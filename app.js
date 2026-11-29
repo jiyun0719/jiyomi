@@ -845,7 +845,8 @@
   mq.addEventListener('change', (e) => {
     if (e.matches) applyPaneVisibility();
     else {
-      const active = document.querySelector('.tab.is-on')?.dataset.tab || 'board';
+      const activeTab = document.querySelector('.tab.is-on');
+      const active = (activeTab && activeTab.dataset.tab) || 'board';
       Object.entries(panes).forEach(([key, pane]) => { pane.hidden = key !== active; });
     }
   });
