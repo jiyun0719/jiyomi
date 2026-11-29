@@ -55,38 +55,72 @@
 
   <main class="layout">
 
-    <!-- ── 픽셀 오피스 맵 ───────────────────────────── -->
-    <section class="stage card" aria-label="픽셀 오피스 맵">
-      <div class="stage-head">
-        <h1 class="stage-title">오피스 맵</h1>
-        <p class="stage-sub">방을 누르면 <b id="actingInline">꿀뚱이</b>가 걸어가요</p>
-      </div>
+    <div class="col-main">
+      <!-- ── 픽셀 오피스 맵 ───────────────────────────── -->
+      <section class="stage card" aria-label="픽셀 오피스 맵">
+        <div class="stage-head">
+          <h1 class="stage-title">오피스 맵</h1>
+          <p class="stage-sub">방을 누르면 <b id="actingInline">꿀뚱이</b>가 걸어가요</p>
+        </div>
 
-      <div class="map-wrap">
-        <canvas id="office" width="480" height="300"
-                aria-label="픽셀 오피스 맵. 작업실, 회의실, 휴게실 중 한 곳을 누르면 선택한 멤버가 이동합니다."></canvas>
-      </div>
+        <div class="map-wrap">
+          <canvas id="office" width="480" height="300"
+                  aria-label="픽셀 오피스 맵. 작업실, 회의실, 휴게실 중 한 곳을 누르면 선택한 멤버가 이동합니다."></canvas>
+        </div>
 
-      <div class="speech-strip" aria-live="polite">
-        <span class="speech-who" id="speechWho">꿀뚱이</span>
-        <span id="speechText">안녕하세요! 오늘도 옆에서 도울게요.</span>
-      </div>
+        <div class="speech-strip" aria-live="polite">
+          <span class="speech-who" id="speechWho">꿀뚱이</span>
+          <span id="speechText">안녕하세요! 오늘도 옆에서 도울게요.</span>
+        </div>
 
-      <div class="mode-bar" role="group" aria-label="선택한 멤버의 상태 변경">
-        <button class="mode-btn" data-mode="idle" type="button">
-          <i class="m-dot" style="--d:#9ec9a6"></i>대기
-        </button>
-        <button class="mode-btn" data-mode="focus" type="button">
-          <i class="m-dot" style="--d:#7fb2e6"></i>집중 업무
-        </button>
-        <button class="mode-btn" data-mode="meeting" type="button">
-          <i class="m-dot" style="--d:#b79ce0"></i>회의
-        </button>
-        <button class="mode-btn" data-mode="rest" type="button">
-          <i class="m-dot" style="--d:#ff9eb5"></i>휴식
-        </button>
-      </div>
-    </section>
+        <div class="mode-bar" role="group" aria-label="선택한 멤버의 상태 변경">
+          <button class="mode-btn" data-mode="idle" type="button">
+            <i class="m-dot" style="--d:#9ec9a6"></i>대기
+          </button>
+          <button class="mode-btn" data-mode="focus" type="button">
+            <i class="m-dot" style="--d:#7fb2e6"></i>집중 업무
+          </button>
+          <button class="mode-btn" data-mode="meeting" type="button">
+            <i class="m-dot" style="--d:#b79ce0"></i>회의
+          </button>
+          <button class="mode-btn" data-mode="rest" type="button">
+            <i class="m-dot" style="--d:#ff9eb5"></i>휴식
+          </button>
+        </div>
+      </section>
+
+      <!-- ── 🍽️ 오늘 뭐 먹지? 미니 룰렛 ─────────────── -->
+      <section class="card menu-card" aria-label="오늘 뭐 먹지 미니 룰렛">
+        <div class="pane-head">
+          <h2>🍽️ 오늘 뭐 먹지?</h2>
+          <span class="pane-meta" id="menuCount">0개</span>
+        </div>
+
+        <div class="menu-body">
+          <div class="slot" id="slot">
+            <span class="slot-emoji" id="slotEmoji" aria-hidden="true">🍽️</span>
+            <span class="slot-window"><span class="slot-name" id="slotName">돌려 볼까요?</span></span>
+            <span class="slot-pointer" aria-hidden="true">▼</span>
+          </div>
+          <div class="menu-actions">
+            <button id="spinBtn" class="add-btn spin-btn" type="button">돌리기!</button>
+            <button id="menuShare" class="ghost-btn" type="button" hidden>톡에 공유</button>
+          </div>
+        </div>
+
+        <p class="menu-last" id="menuLast" aria-live="polite">아직 뽑은 메뉴가 없어요.</p>
+
+        <details class="menu-edit" id="menuEdit">
+          <summary>메뉴 편집</summary>
+          <div class="menu-chips" id="menuChips" role="group" aria-label="메뉴 목록"></div>
+          <form id="menuForm" class="menu-form" autocomplete="off">
+            <input id="menuInput" type="text" maxlength="16" placeholder="메뉴 추가 (예: 돈까스)" aria-label="메뉴 이름">
+            <button type="submit" class="ghost-btn">추가</button>
+          </form>
+          <p class="menu-note">새우·게 같은 갑각류와 회·샐러드는 알레르기·취향 때문에 넣지 않아요.</p>
+        </details>
+      </section>
+    </div>
 
     <!-- ── 패널 (모바일에선 탭) ─────────────────────── -->
     <div class="panel card">
@@ -198,38 +232,6 @@
         <span id="storageTag" class="storage-tag">연결 중…</span>
       </div>
     </div>
-
-    <!-- ── 🍽️ 오늘 뭐 먹지? 미니 룰렛 ─────────────── -->
-    <section class="card menu-card" aria-label="오늘 뭐 먹지 미니 룰렛">
-      <div class="pane-head">
-        <h2>🍽️ 오늘 뭐 먹지?</h2>
-        <span class="pane-meta" id="menuCount">0개</span>
-      </div>
-
-      <div class="menu-body">
-        <div class="slot" id="slot">
-          <span class="slot-emoji" id="slotEmoji" aria-hidden="true">🍽️</span>
-          <span class="slot-window"><span class="slot-name" id="slotName">돌려 볼까요?</span></span>
-          <span class="slot-pointer" aria-hidden="true">▼</span>
-        </div>
-        <div class="menu-actions">
-          <button id="spinBtn" class="add-btn spin-btn" type="button">돌리기!</button>
-          <button id="menuShare" class="ghost-btn" type="button" hidden>톡에 공유</button>
-        </div>
-      </div>
-
-      <p class="menu-last" id="menuLast" aria-live="polite">아직 뽑은 메뉴가 없어요.</p>
-
-      <details class="menu-edit" id="menuEdit">
-        <summary>메뉴 편집</summary>
-        <div class="menu-chips" id="menuChips" role="group" aria-label="메뉴 목록"></div>
-        <form id="menuForm" class="menu-form" autocomplete="off">
-          <input id="menuInput" type="text" maxlength="16" placeholder="메뉴 추가 (예: 돈까스)" aria-label="메뉴 이름">
-          <button type="submit" class="ghost-btn">추가</button>
-        </form>
-        <p class="menu-note">새우·게 같은 갑각류와 회·샐러드는 알레르기·취향 때문에 넣지 않아요.</p>
-      </details>
-    </section>
   </main>
 
   <footer class="foot">

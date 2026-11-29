@@ -1311,12 +1311,24 @@ body {
   line-height: 1.45;
 }
 
-/* 데스크톱: 맵 아래·패널 오른쪽으로 배치 */
+/* 왼쪽 칸(맵 + 룰렛)과 오른쪽 패널 배치 */
 @media (min-width: 900px) {
-  .stage { grid-column: 1; grid-row: 1; }
-  .menu-card { grid-column: 1; grid-row: 2; }
-  .panel { grid-column: 2; grid-row: 1 / span 2; }
+  .col-main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .col-main > .card { width: 100%; }
   .menu-card .pane-head { margin-bottom: 2px; }
+}
+
+@media (max-width: 899px) {
+  /* 모바일: 맵 → 탭 패널 → 룰렛 순서로 보이게 */
+  .col-main { display: contents; }
+  .stage { order: 1; }
+  .panel { order: 2; }
+  .menu-card { order: 3; }
 }
 
 @media (max-width: 360px) {
