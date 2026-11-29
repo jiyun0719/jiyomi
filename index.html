@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFB6C1">
+<title>피클 비서실 · 꿀뚱이의 픽셀 오피스</title>
+<meta name="description" content="지윤 님의 픽셀 오피스 — AI 비서 꿀뚱이가 일하고, 회의하고, 쉬는 비서실.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FFF3F6'/%3E%3Crect x='14' y='4' width='4' height='6' fill='%23FF9EB5'/%3E%3Crect x='6' y='11' width='20' height='8' rx='2' fill='%23FF9EB5'/%3E%3Crect x='10' y='19' width='4' height='9' fill='%23FF9EB5'/%3E%3Crect x='18' y='19' width='4' height='9' fill='%23FF9EB5'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">ㅊ</span>
+      <span class="brand-text">
+        <strong>피클 비서실</strong>
+        <small>지윤 님의 픽셀 오피스</small>
+      </span>
+    </div>
+    <div class="topbar-right">
+      <span class="live"><i class="live-dot"></i>꿀뚱이 온라인</span>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="비서실 설정 및 확장 안내" title="설정 / 확장 안내">⚙</button>
+    </div>
+  </header>
+
+  <main class="layout">
+
+    <!-- ── 픽셀 오피스 맵 ───────────────────────────── -->
+    <section class="stage card" aria-label="픽셀 오피스 맵">
+      <div class="stage-head">
+        <h1 class="stage-title">오피스 맵</h1>
+        <p class="stage-sub">방을 눌러도 꿀뚱이가 걸어가요</p>
+      </div>
+
+      <div class="map-wrap">
+        <canvas id="office" width="480" height="300"
+                aria-label="픽셀 오피스 맵. 작업실, 회의실, 휴게실 중 한 곳을 누르면 꿀뚱이가 이동합니다."></canvas>
+      </div>
+
+      <div class="speech-strip" aria-live="polite">
+        <span class="speech-who">꿀뚱이</span>
+        <span id="speechText">안녕하세요! 오늘도 옆에서 도울게요.</span>
+      </div>
+
+      <div class="mode-bar" role="group" aria-label="비서 상태 변경">
+        <button class="mode-btn" data-mode="idle" type="button">
+          <i class="m-dot" style="--d:#9ec9a6"></i>대기
+        </button>
+        <button class="mode-btn" data-mode="focus" type="button">
+          <i class="m-dot" style="--d:#7fb2e6"></i>집중 업무
+        </button>
+        <button class="mode-btn" data-mode="meeting" type="button">
+          <i class="m-dot" style="--d:#b79ce0"></i>회의
+        </button>
+        <button class="mode-btn" data-mode="rest" type="button">
+          <i class="m-dot" style="--d:#ff9eb5"></i>휴식
+        </button>
+      </div>
+    </section>
+
+    <!-- ── 패널 (모바일에선 탭) ─────────────────────── -->
+    <div class="panel card">
+      <div class="tabs" role="tablist" aria-label="비서실 패널">
+        <button class="tab is-on" role="tab" aria-selected="true" data-tab="board" type="button">할 일 보드</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="team" type="button">멤버 <span class="tab-count">1</span></button>
+      </div>
+
+      <!-- 할 일 & 지시 메모 -->
+      <section id="tab-board" class="tabpane is-on" role="tabpanel" aria-label="할 일과 지시 메모">
+        <div class="pane-head">
+          <h2>할 일 &amp; 지시 메모</h2>
+          <span class="pane-meta" id="todoCount">0 / 0</span>
+        </div>
+        <p class="pane-hint"><code>@꿀뚱이</code>에게 남기는 메모예요. 이 브라우저에만 저장돼요.</p>
+
+        <form id="todoForm" class="todo-form" autocomplete="off">
+          <input id="todoInput" type="text" maxlength="120"
+                 placeholder="@꿀뚱이 에게 시킬 일을 적어 주세요" aria-label="할 일 입력">
+          <button type="submit" class="add-btn" aria-label="할 일 추가">추가</button>
+        </form>
+
+        <ul id="todoList" class="todo-list"></ul>
+        <p id="todoEmpty" class="empty" hidden>아직 할 일이 없어요. 한 줄 적어 주세요!</p>
+      </section>
+
+      <!-- 멤버 슬롯 -->
+      <section id="tab-team" class="tabpane" role="tabpanel" aria-label="비서실 멤버" hidden>
+        <div class="pane-head">
+          <h2>비서실 멤버</h2>
+          <span class="pane-meta">1 / 3 자리</span>
+        </div>
+        <p class="pane-hint">지금은 꿀뚱이 혼자 근무 중이에요. 자리를 눌러 합동 비서실 확장 방법을 확인해 보세요.</p>
+
+        <div class="members">
+          <button class="member is-active" type="button" data-member="honey">
+            <span class="m-avatar">ㅊ</span>
+            <span class="m-body">
+              <span class="m-name">꿀뚱이 <b class="m-badge">메인 비서</b></span>
+              <span class="m-role" id="memberRole">대기 중 · 지시를 기다리는 중</span>
+            </span>
+            <i class="m-state"></i>
+          </button>
+
+          <button class="member is-empty" type="button" data-member="empty1">
+            <span class="m-avatar plus">+</span>
+            <span class="m-body">
+              <span class="m-name">빈 자리</span>
+              <span class="m-role">다른 피클을 초대할 수 있어요</span>
+            </span>
+          </button>
+
+          <button class="member is-empty" type="button" data-member="empty2">
+            <span class="m-avatar plus">+</span>
+            <span class="m-body">
+              <span class="m-name">빈 자리</span>
+              <span class="m-role">합동 비서실 준비 중</span>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <div class="panel-foot">
+        <button id="settingsBtn2" class="ghost-btn" type="button">⚙ 실시간 DB 확장 안내</button>
+        <span class="storage-tag">localStorage 모드</span>
+      </div>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <span>피클 비서실 · 꿀뚱이</span>
+    <span class="foot-sep">·</span>
+    <span>순수 HTML / CSS / JS · 개인정보 없는 데모 페이지</span>
+  </footer>
+</div>
+
+<!-- ── 설정 / 확장 안내 모달 ───────────────────────── -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h2 id="modalTitle">비서실 설정</h2>
+      <button class="icon-btn modal-close" type="button" data-close="1" aria-label="닫기">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="setting-row">
+        <div>
+          <strong>저장 방식</strong>
+          <p>지금은 <b>단일 브라우저 저장 모드</b>예요. 할 일과 꿀뚱이 상태가 이 브라우저의
+             <code>localStorage</code>에만 남고, 다른 기기와는 공유되지 않아요.</p>
+        </div>
+        <span class="pill pill-now">현재</span>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <strong>실시간 DB 연결 (확장)</strong>
+          <p>Firebase Realtime Database 같은 실시간 DB를 연결하면 할 일·상태가 실시간으로
+             동기화되어, <b>다른 피클과 함께 쓰는 합동 비서실</b>로 바뀝니다.</p>
+          <ul class="mini-list">
+            <li>멤버 슬롯을 다른 피클로 채우고 각자의 상태·말풍선 공유</li>
+            <li>한 명이 적은 지시 메모를 모두가 실시간으로 확인</li>
+            <li>지금의 멤버·보드 구조를 그대로 쓸 수 있게 설계되어 있어요</li>
+          </ul>
+        </div>
+        <span class="pill pill-next">다음 단계</span>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <strong>데이터 초기화</strong>
+          <p>이 브라우저에 저장된 할 일과 상태를 지웁니다.</p>
+        </div>
+        <button id="resetBtn" class="ghost-btn danger" type="button">초기화</button>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="add-btn" type="button" data-close="1">확인</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
