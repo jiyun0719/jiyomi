@@ -1018,3 +1018,308 @@ body {
     border-top: 1px dashed var(--pink-line);
   }
 }
+
+/* ── 💕 한 줄 디데이 배너 ───────────────────────── */
+.dday {
+  margin: 0 0 12px;
+}
+.dday-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dday-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1.5px solid #ffd4e0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff7fb, #ffeaf2);
+  color: #a2546d;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #f7dfe8;
+}
+.dday-main:active { transform: translateY(1px); box-shadow: none; }
+.dday.is-empty .dday-main {
+  border-style: dashed;
+  background: #fffafc;
+  color: #b08d9c;
+  box-shadow: none;
+}
+.dday.is-editing .dday-main {
+  border-color: var(--pink-d);
+  box-shadow: 0 0 0 3px rgba(255, 182, 193, .22);
+}
+.dday-emoji {
+  flex: 0 0 auto;
+  font-size: 14px;
+  line-height: 1;
+  animation: ddaybeat 2.6s ease-in-out infinite;
+}
+@keyframes ddaybeat {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+}
+.dday-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dday-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff9eb5, #f8748f);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .2px;
+  white-space: nowrap;
+  box-shadow: inset 0 -1px 0 rgba(160, 60, 80, .25);
+}
+.dday-badge[hidden] { display: none; }
+.dday-date {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: #b98ba0;
+  white-space: nowrap;
+}
+.dday-edit {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #c9a3b3;
+}
+.dday-form[hidden] { display: none; }
+.dday-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 12px;
+  background: #fffafc;
+}
+.dday-form input {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+#ddayTitleInput { flex: 1 1 150px; }
+#ddayDateInput { flex: 0 1 142px; }
+.dday-form input:focus {
+  outline: none;
+  border-color: var(--pink-d);
+  box-shadow: 0 0 0 3px rgba(255, 182, 193, .28);
+}
+.dday-form-btns {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.dday-form .add-btn { padding: 8px 14px; font-size: 12px; }
+.dday-form .ghost-btn { padding: 7px 11px; }
+
+/* ── 🍽️ 오늘 뭐 먹지? 미니 룰렛 ────────────────── */
+.menu-card { padding: 12px; }
+
+.menu-body {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.slot {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px 0 6px;
+  border: 2px dashed #ffc6d6;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fff9fc, #ffeaf2);
+  box-shadow: inset 0 2px 6px rgba(255, 158, 181, .16);
+  overflow: hidden;
+  transition: border-color .2s, box-shadow .2s;
+}
+.slot-emoji {
+  flex: 0 0 auto;
+  font-size: 21px;
+  line-height: 1;
+}
+.slot-window {
+  min-width: 0;
+  overflow: hidden;
+}
+.slot-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  color: #8e4d64;
+  text-align: center;
+}
+.slot-pointer {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  color: #e08fa6;
+  opacity: .75;
+}
+.slot.is-spinning {
+  border-style: solid;
+  border-color: var(--pink-d);
+  box-shadow: inset 0 0 0 2px rgba(255, 158, 181, .22), 0 0 0 3px rgba(255, 182, 193, .16);
+}
+.slot.is-spinning .slot-name { color: #b15874; }
+.slot.tick .slot-emoji { transform: translateY(-1px); }
+.slot.is-win {
+  border-style: solid;
+  border-color: #ff8fab;
+  animation: slotwin .5s cubic-bezier(.2, 1.5, .4, 1);
+}
+@keyframes slotwin {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.06) rotate(-1deg); }
+  70%  { transform: scale(.985) rotate(1deg); }
+  100% { transform: scale(1); }
+}
+
+.menu-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+}
+.spin-btn {
+  padding: 10px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.spin-btn[disabled] {
+  opacity: .62;
+  cursor: default;
+  box-shadow: none;
+}
+.menu-actions .ghost-btn { padding: 7px 10px; font-size: 11px; }
+.menu-actions [hidden] { display: none; }
+
+.menu-last {
+  margin: 8px 2px 2px;
+  font-size: 11.5px;
+  color: #8d7882;
+  min-height: 1.2em;
+}
+
+.menu-edit {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--pink-line);
+}
+.menu-edit summary {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #a2687d;
+  cursor: pointer;
+  list-style: none;
+}
+.menu-edit summary::-webkit-details-marker { display: none; }
+.menu-edit summary::before { content: '▸ '; }
+.menu-edit[open] summary::before { content: '▾ '; }
+
+.menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0;
+}
+.menu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 5px 5px 10px;
+  border: 1.5px solid #f6e3e9;
+  border-radius: 999px;
+  background: #fffafc;
+  color: #8e6a78;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.menu-chip button {
+  padding: 0 2px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #cbb4bf;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.menu-chip button:hover { color: #d4738f; background: #fff0f4; }
+.menu-empty { font-size: 11.5px; color: #b3a3aa; }
+
+.menu-form { display: flex; gap: 6px; }
+#menuInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+#menuInput::placeholder { color: #b9a4ad; }
+#menuInput:focus {
+  outline: none;
+  border-color: var(--pink-d);
+  box-shadow: 0 0 0 3px rgba(255, 182, 193, .28);
+}
+.menu-form .ghost-btn { padding: 8px 11px; font-size: 11.5px; }
+.menu-note {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  color: #b3a3aa;
+  line-height: 1.45;
+}
+
+/* 데스크톱: 맵 아래·패널 오른쪽으로 배치 */
+@media (min-width: 900px) {
+  .stage { grid-column: 1; grid-row: 1; }
+  .menu-card { grid-column: 1; grid-row: 2; }
+  .panel { grid-column: 2; grid-row: 1 / span 2; }
+  .menu-card .pane-head { margin-bottom: 2px; }
+}
+
+@media (max-width: 360px) {
+  .slot-name { font-size: 15.5px; }
+  .spin-btn { padding: 9px 11px; font-size: 12px; }
+}

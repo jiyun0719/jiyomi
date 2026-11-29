@@ -19,6 +19,16 @@
   const POLL_MS = 4000;
   const SHOP_SEED_FLAG = 'pickle-office-shop-seeded-v1';
   const QUICK_SHOPS = ['생수', '두루마리 휴지', '세제', '하늘보리', '우유', '계란'];
+  const MENU_SEED_FLAG = 'pickle-office-menu-seeded-v1';
+  const DEFAULT_MENUS = ['치킨', '떡볶이', '피자', '제육볶음', '김치찜', '삼겹살', '짜장면', '국밥'];
+  // 갑각류(알레르기) · 회 · 샐러드는 목록에 넣지 않아요.
+  const MENU_BLOCK_CRUSTACEAN = ['새우', '대하', '꽃게', '게살', '게장', '킹크랩', '랍스터', '크랩', '가재', '크롤피시', '홍합', '전복'];
+  const MENU_BLOCK_RAWFISH = ['물회', '회덮밥', '사시미', '초밥', '스시', '생선회', '참치회', '연어회', '광어회', '육회덮밥'];
+  const MENU_BLOCK_SALAD = ['샐러드', '샐러트'];
+  const MENU_EMOJI = {
+    치킨: '🍗', 떡볶이: '🌶️', 피자: '🍕', 제육볶음: '🥘', 김치찜: '🍲',
+    삼겹살: '🥓', 짜장면: '🍜', 국밥: '🍚', 돈까스: '🍱', 라면: '🍜',
+  };
 
   const ROOMS = [
     { key: 'work',    title: '작업실', en: 'WORK DESK',    x: 8,   w: 152, doorX: 84,  seat: { x: 94,  y: 126 }, mode: 'focus'   },
@@ -84,6 +94,28 @@
   const shopCount = $('shopCount');
   const shopTabCount = $('shopTabCount');
   const shopChips = $('shopChips');
+  const ddayBar = $('ddayBar');
+  const ddayBtn = $('ddayBtn');
+  const ddayEmoji = $('ddayEmoji');
+  const ddayTitle = $('ddayTitle');
+  const ddayBadge = $('ddayBadge');
+  const ddayDate = $('ddayDate');
+  const ddayForm = $('ddayForm');
+  const ddayTitleInput = $('ddayTitleInput');
+  const ddayDateInput = $('ddayDateInput');
+  const ddayCancel = $('ddayCancel');
+  const ddayClear = $('ddayClear');
+  const menuCount = $('menuCount');
+  const slot = $('slot');
+  const slotEmoji = $('slotEmoji');
+  const slotName = $('slotName');
+  const spinBtn = $('spinBtn');
+  const menuShare = $('menuShare');
+  const menuLast = $('menuLast');
+  const menuChips = $('menuChips');
+  const menuForm = $('menuForm');
+  const menuInput = $('menuInput');
+  const menuEdit = $('menuEdit');
 
   /* ── 작은 도우미 ───────────────────────────────── */
   const pad = (n) => Math.round(n);
@@ -167,6 +199,8 @@
     todos: {},
     chat: {},
     shopping: {},
+    menu: { list: {}, last: null },
+    dday: null,
   };
   const linesOf = (ch) => (CHAR_META[ch.id].lines[ch.mode] || CHAR_META[ch.id].lines.idle);
 
@@ -833,6 +867,7 @@
     pendingTodos: new Set(),
     pendingChat: new Set(),
     pendingShopping: new Set(),
+    pendingMenu: new Set(),
   };
   if (!Array.isArray(store.queue)) store.queue = [];
 
@@ -891,16 +926,18 @@
     net.busy = true;
     try {
       if (store.queue.length) await flushQueue();
-      // 루트 스냅샷 + 장보기 노드(/shopping.json)를 함께 읽어요.
-      const [data, shopRemote] = await Promise.all([
+      // 루트 스냅샷 + 장보기(/shopping) · 메뉴(/menu) · 디데이(/dday) 노드를 함께 읽어요.
+      const [data, shopRemote, menuRemote, ddayRemote] = await Promise.all([
         api('GET', '.json'),
         api('GET', 'shopping.json').catch(() => undefined),
+        api('GET', 'menu.json').catch(() => undefined),
+        api('GET', 'dday.json').catch(() => undefined),
       ]);
       net.online = true;
       net.status = 'online';
       net.error = '';
       net.lastSync = Date.now();
-      await applySnapshot(data || {}, shopRemote);
+      await applySnapshot(data || {}, shopRemote, menuRemote, ddayRemote);
     } catch (e) {
       net.online = false;
       net.status = 'offline';
@@ -913,13 +950,18 @@
 
   /* ── 스냅샷 반영 ───────────────────────────────── */
   let seeding = false;
-  async function applySnapshot(data, shopRemote) {
+  async function applySnapshot(data, shopRemote, menuRemote, ddayRemote) {
     const remoteMembers = (data && data.members) || null;
     const shopData = shopRemote === undefined ? (data && data.shopping) : shopRemote;
+    const menuData = menuRemote === undefined ? (data && data.menu) : menuRemote;
+    const ddayData = ddayRemote === undefined ? (data && data.dday) : ddayRemote;
     applyRemoteShopping(shopData);
     maybeSeedShopping(shopData);
+    applyRemoteMenu(menuData);
+    maybeSeedMenu(menuData);
+    applyRemoteDday(ddayData);
     if (!remoteMembers || !Object.keys(remoteMembers).length) {
-      await seedAll(shopData);
+      await seedAll(shopData, menuData);
       return;
     }
     ORDER.forEach((id) => {
@@ -931,7 +973,7 @@
     applyRemoteChat(data.chat);
     saveJSON(CACHE_KEY, {
       members: data.members || {}, todos: data.todos || {}, chat: data.chat || {},
-      shopping: state.shopping, at: Date.now(),
+      shopping: state.shopping, menu: state.menu, dday: state.dday, at: Date.now(),
     });
     renderMembers();
   }
@@ -973,7 +1015,7 @@
     };
   }
 
-  async function seedAll(shopRemote) {
+  async function seedAll(shopRemote, menuRemote) {
     if (seeding) return;
     seeding = true;
     try {
@@ -998,6 +1040,12 @@
         await write('PUT', 'shopping.json', shopping);
         applyRemoteShopping(shopping);
         saveJSON(SHOP_SEED_FLAG, true);
+      }
+      if (!menuRemote) {
+        const menu = seedMenu();
+        await write('PUT', 'menu.json', menu);
+        applyRemoteMenu(menu);
+        saveJSON(MENU_SEED_FLAG, true);
       }
       ORDER.forEach((id) => renderMemberRow(chars[id]));
       pollSoon(200);
@@ -1383,6 +1431,349 @@
     });
   }
 
+  /* ── 🍽️ 오늘 뭐 먹지? 미니 룰렛 ───────────────── */
+  function emojiOf(name) {
+    const n = String(name || '');
+    if (MENU_EMOJI[n]) return MENU_EMOJI[n];
+    if (n.indexOf('치킨') >= 0) return '🍗';
+    if (n.indexOf('피자') >= 0) return '🍕';
+    if (n.indexOf('떡볶이') >= 0) return '🌶️';
+    if (n.indexOf('국밥') >= 0) return '🍚';
+    if (n.indexOf('면') >= 0) return '🍜';
+    if (n.indexOf('밥') >= 0) return '🍚';
+    return '🍽️';
+  }
+
+  function seedMenu() {
+    const t = Date.now();
+    const list = {};
+    DEFAULT_MENUS.forEach((name, i) => {
+      const id = 'm' + (i + 1);
+      list[id] = { id, name, createdAt: t + i };
+    });
+    return { list, last: null };
+  }
+
+  function menuItems() {
+    return Object.values(state.menu.list)
+      .filter((m) => m && typeof m.name === 'string' && m.name)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
+  // /menu 노드가 없을 때만 이 브라우저에서 한 번 기본 메뉴를 심어요.
+  let menuSeedTried = false;
+  let menuSeenContent = false;
+  function maybeSeedMenu(remote) {
+    if (remote && typeof remote === 'object') {
+      if (remote.list && Object.keys(remote.list).length) menuSeenContent = true;
+      return;
+    }
+    if (remote === undefined) return;
+    if (!net.online || seeding || menuSeedTried || menuSeenContent) return;
+    if (loadJSON(MENU_SEED_FLAG, false)) return;
+    menuSeedTried = true;
+    const menu = seedMenu();
+    applyRemoteMenu(menu);
+    write('PUT', 'menu.json', menu).then((ok) => {
+      if (ok) { saveJSON(MENU_SEED_FLAG, true); pollSoon(300); }
+    });
+  }
+
+  function applyRemoteMenu(remote) {
+    const list = {};
+    if (remote && typeof remote === 'object' && remote.list && typeof remote.list === 'object') {
+      Object.keys(remote.list).forEach((k) => {
+        const m = remote.list[k];
+        if (!m || typeof m.name !== 'string' || !m.name.trim()) return;
+        list[k] = { id: k, name: m.name.trim().slice(0, 16), createdAt: Number(m.createdAt) || 0 };
+      });
+    }
+    store.pendingMenu.forEach((id) => {
+      if (list[id]) store.pendingMenu.delete(id);
+    });
+    store.pendingMenu.forEach((id) => {
+      if (!list[id] && state.menu.list[id]) list[id] = state.menu.list[id];
+    });
+    const lastRaw = remote && typeof remote === 'object' ? remote.last : null;
+    const last = lastRaw && typeof lastRaw.name === 'string' && lastRaw.name.trim()
+      ? { name: lastRaw.name.trim().slice(0, 16), at: Number(lastRaw.at) || 0, by: lastRaw.by || '' }
+      : null;
+    state.menu = { list, last };
+    renderMenu();
+  }
+
+  let menuSig = '';
+  function renderMenu() {
+    const items = menuItems();
+    const last = state.menu.last;
+    if (menuCount) menuCount.textContent = items.length + '개';
+    if (menuLast) {
+      menuLast.textContent = last && last.name
+        ? '최근 뽑힌 메뉴: ' + last.name + ' · ' + clockOf(last.at)
+        : '아직 뽑은 메뉴가 없어요.';
+    }
+    if (menuShare) menuShare.hidden = !(last && last.name);
+
+    const sig = items.map((m) => m.id + ':' + m.name).join('|') + '#' + (last ? last.name + '@' + last.at : '');
+    if (sig === menuSig) return;
+    menuSig = sig;
+
+    if (menuChips) {
+      menuChips.textContent = '';
+      items.forEach((m) => {
+        const chip = document.createElement('span');
+        chip.className = 'menu-chip';
+        chip.appendChild(document.createTextNode(m.name));
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.setAttribute('aria-label', m.name + ' 삭제');
+        del.textContent = '✕';
+        del.addEventListener('click', () => deleteMenuItem(m.id));
+        chip.appendChild(del);
+        menuChips.appendChild(chip);
+      });
+      if (!items.length) {
+        const none = document.createElement('span');
+        none.className = 'menu-empty';
+        none.textContent = '메뉴가 없어요. 아래에 메뉴를 추가해 주세요.';
+        menuChips.appendChild(none);
+      }
+    }
+    if (!spinning && slotName) {
+      slotName.textContent = (last && last.name) ? last.name : '돌려 볼까요?';
+      if (slotEmoji) slotEmoji.textContent = (last && last.name) ? emojiOf(last.name) : '🍽️';
+    }
+  }
+
+  function blockedMenuReason(name) {
+    const n = String(name || '');
+    for (let i = 0; i < MENU_BLOCK_CRUSTACEAN.length; i++) {
+      if (n.indexOf(MENU_BLOCK_CRUSTACEAN[i]) >= 0) return '갑각류 알레르기가 있어서 새우·게 메뉴는 넣지 않아요.';
+    }
+    for (let i = 0; i < MENU_BLOCK_RAWFISH.length; i++) {
+      if (n.indexOf(MENU_BLOCK_RAWFISH[i]) >= 0) return '회 메뉴는 넣지 않아요. 다른 메뉴로 골라 주세요!';
+    }
+    for (let i = 0; i < MENU_BLOCK_SALAD.length; i++) {
+      if (n.indexOf(MENU_BLOCK_SALAD[i]) >= 0) return '샐러드는 목록에 넣지 않아요. 다른 메뉴로 골라 주세요!';
+    }
+    if (/회$/.test(n)) return '회 메뉴는 넣지 않아요. 다른 메뉴로 골라 주세요!';
+    return '';
+  }
+
+  function addMenuItem(name) {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+    if (!clean) return;
+    const blocked = blockedMenuReason(clean);
+    if (blocked) {
+      say(chars[state.acting], blocked, 3600);
+      if (menuInput) { menuInput.value = ''; menuInput.focus(); }
+      return;
+    }
+    if (menuItems().some((m) => m.name === clean)) {
+      say(chars[state.acting], clean + '은(는) 이미 목록에 있어요.', 2600);
+      if (menuInput) menuInput.value = '';
+      return;
+    }
+    const id = newId('mn');
+    const item = { id, name: clean, createdAt: Date.now() };
+    state.menu.list[id] = item;
+    store.pendingMenu.add(id);
+    menuSig = '';
+    renderMenu();
+    write('PUT', 'menu/list/' + id + '.json', item).then((ok) => {
+      if (ok) { store.pendingMenu.delete(id); pollSoon(300); }
+    });
+    say(chars[state.acting], clean + ' 메뉴 추가했어요!', 2400);
+  }
+
+  function deleteMenuItem(id) {
+    const m = state.menu.list[id];
+    if (!m) return;
+    delete state.menu.list[id];
+    store.pendingMenu.delete(id);
+    menuSig = '';
+    renderMenu();
+    write('DELETE', 'menu/list/' + id + '.json').then((ok) => { if (ok) pollSoon(300); });
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let spinning = false;
+  async function spinMenu() {
+    if (spinning) return;
+    const items = menuItems();
+    if (!items.length) {
+      say(chars[state.acting], '메뉴를 먼저 추가해 주세요!', 2800);
+      if (menuEdit) menuEdit.open = true;
+      if (menuInput) menuInput.focus();
+      return;
+    }
+    spinning = true;
+    if (spinBtn) { spinBtn.disabled = true; spinBtn.textContent = '돌리는 중…'; }
+    if (slot) { slot.classList.remove('is-win'); slot.classList.add('is-spinning'); }
+
+    const pickIdx = Math.floor(Math.random() * items.length);
+    const total = items.length * 2 + pickIdx + 1;
+    let delay = 52;
+    for (let i = 0; i < total; i++) {
+      const it = items[i % items.length];
+      if (slotName) slotName.textContent = it.name;
+      if (slotEmoji) slotEmoji.textContent = emojiOf(it.name);
+      if (slot) slot.classList.toggle('tick', i % 2 === 0);
+      if (i > total - 10) delay += 20 + (i - (total - 10)) * 18;
+      await sleep(delay);
+    }
+    const win = items[pickIdx];
+    if (slotName) slotName.textContent = win.name;
+    if (slotEmoji) slotEmoji.textContent = emojiOf(win.name);
+    if (slot) { slot.classList.remove('is-spinning'); slot.classList.add('is-win'); }
+
+    const item = { name: win.name, at: Date.now(), by: state.acting };
+    state.menu.last = item;
+    menuSig = '';
+    renderMenu();
+    if (menuShare) menuShare.hidden = false;
+    write('PUT', 'menu/last.json', item).then((ok) => { if (ok) pollSoon(300); });
+
+    spinning = false;
+    if (spinBtn) { spinBtn.disabled = false; spinBtn.textContent = '돌리기!'; }
+    say(chars[state.acting], '오늘은 ' + win.name + ' 어때요?', 3800);
+  }
+
+  if (spinBtn) spinBtn.addEventListener('click', spinMenu);
+  if (menuForm) {
+    menuForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      const name = menuInput.value.trim();
+      if (!name) { menuInput.focus(); return; }
+      menuInput.value = '';
+      addMenuItem(name);
+    });
+  }
+  if (menuShare) {
+    menuShare.addEventListener('click', () => {
+      const last = state.menu.last;
+      if (!last || !last.name) return;
+      sendChat('오늘의 메뉴는 ' + last.name + '! 🍽️');
+      menuShare.blur();
+    });
+  }
+
+  /* ── 💕 한 줄 디데이 배너 ──────────────────────── */
+  const pad2 = (n) => (n < 10 ? '0' + n : String(n));
+  function todayISO() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function ddayInfo(d) {
+    if (!d || typeof d !== 'object' || !d.date) return null;
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(d.date));
+    if (!m) return null;
+    const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(target.getTime())) return null;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diff = Math.round((target.getTime() - today.getTime()) / 86400000);
+    return {
+      title: String(d.title || '').trim().slice(0, 30) || '기념일',
+      date: String(d.date),
+      diff: diff,
+      target: target,
+    };
+  }
+  let ddaySig = '';
+  function renderDday() {
+    if (!ddayBar) return;
+    const info = ddayInfo(state.dday);
+    ddayBar.classList.toggle('is-empty', !info);
+    if (!info) {
+      if (ddayEmoji) ddayEmoji.textContent = '💕';
+      if (ddayTitle) ddayTitle.textContent = '기념일을 설정해 보세요';
+      if (ddayBadge) { ddayBadge.hidden = true; ddayBadge.textContent = ''; }
+      if (ddayDate) ddayDate.textContent = '';
+      ddaySig = '';
+      return;
+    }
+    const label = info.diff === 0 ? 'D-DAY' : (info.diff > 0 ? 'D-' + info.diff : 'D+' + (-info.diff));
+    const sig = [info.title, info.date, label].join('|');
+    if (ddaySig === sig) return;
+    ddaySig = sig;
+    if (ddayEmoji) ddayEmoji.textContent = info.diff === 0 ? '🎉' : (info.diff > 0 ? '💕' : '💗');
+    if (ddayTitle) ddayTitle.textContent = info.title;
+    if (ddayBadge) { ddayBadge.hidden = false; ddayBadge.textContent = label; }
+    if (ddayDate) {
+      const wd = ['일', '월', '화', '수', '목', '금', '토'][info.target.getDay()];
+      ddayDate.textContent = (info.target.getMonth() + 1) + '월 ' + info.target.getDate() + '일 (' + wd + ')';
+    }
+  }
+
+  function applyRemoteDday(remote) {
+    if (remote === undefined) return;
+    if (remote && typeof remote === 'object' && remote.date) {
+      state.dday = {
+        title: typeof remote.title === 'string' ? remote.title.slice(0, 30) : '',
+        date: String(remote.date),
+        updatedAt: Number(remote.updatedAt) || 0,
+        by: remote.by || '',
+      };
+    } else {
+      state.dday = null;
+    }
+    renderDday();
+  }
+
+  function openDdayEditor() {
+    if (!ddayForm) return;
+    const info = ddayInfo(state.dday);
+    if (ddayTitleInput) ddayTitleInput.value = info ? (state.dday.title || '') : '';
+    if (ddayDateInput) ddayDateInput.value = info ? info.date : todayISO();
+    ddayForm.hidden = false;
+    if (ddayBar) ddayBar.classList.add('is-editing');
+    if (ddayBtn) ddayBtn.setAttribute('aria-expanded', 'true');
+    if (ddayTitleInput) ddayTitleInput.focus();
+  }
+  function closeDdayEditor() {
+    if (!ddayForm) return;
+    ddayForm.hidden = true;
+    if (ddayBar) ddayBar.classList.remove('is-editing');
+    if (ddayBtn) ddayBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  if (ddayBtn) {
+    ddayBtn.addEventListener('click', () => {
+      if (ddayForm && ddayForm.hidden) openDdayEditor();
+      else closeDdayEditor();
+    });
+  }
+  if (ddayCancel) ddayCancel.addEventListener('click', closeDdayEditor);
+  if (ddayForm) {
+    ddayForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      const title = (ddayTitleInput.value || '').trim() || '기념일';
+      const date = ddayDateInput.value;
+      if (!date) {
+        say(chars[state.acting], '날짜를 골라 주세요.', 2600);
+        ddayDateInput.focus();
+        return;
+      }
+      const item = { title: title.slice(0, 30), date: date, updatedAt: Date.now(), by: state.acting };
+      state.dday = item;
+      ddaySig = '';
+      renderDday();
+      closeDdayEditor();
+      write('PUT', 'dday.json', item).then((ok) => { if (ok) pollSoon(300); });
+      say(chars[state.acting], '디데이 저장했어요!', 3000);
+    });
+  }
+  if (ddayClear) {
+    ddayClear.addEventListener('click', () => {
+      state.dday = null;
+      ddaySig = '';
+      closeDdayEditor();
+      renderDday();
+      write('DELETE', 'dday.json').then((ok) => { if (ok) pollSoon(300); });
+    });
+  }
+
   /* ── 실시간 톡 ────────────────────────────────── */
   let chatSig = '';
   function renderChat(forceBottom = false) {
@@ -1541,13 +1932,18 @@
     store.pendingTodos.clear();
     store.pendingChat.clear();
     store.pendingShopping.clear();
+    store.pendingMenu.clear();
     state.todos = {};
     state.chat = {};
     state.shopping = {};
-    todoSig = ''; chatSig = ''; shopSig = '';
+    state.menu = { list: {}, last: null };
+    state.dday = null;
+    todoSig = ''; chatSig = ''; shopSig = ''; menuSig = ''; ddaySig = '';
     renderTodos();
     renderChat(true);
     renderShopping();
+    renderMenu();
+    renderDday();
     closeModal();
     say(chars[state.acting], '캐시를 비웠어요. 실시간 DB에서 다시 불러올게요.', 3200);
     poll();
@@ -1616,6 +2012,8 @@
     if (cached.todos) applyRemoteTodos(cached.todos);
     if (cached.chat) applyRemoteChat(cached.chat);
     if (cached.shopping) applyRemoteShopping(cached.shopping);
+    if (cached.menu) applyRemoteMenu(cached.menu);
+    if (cached.dday) applyRemoteDday(cached.dday);
     syncModeUI();
   }
 
@@ -1628,6 +2026,8 @@
     selectActing(state.acting, { silent: true });
     renderMembers();
     renderShopChips();
+    renderMenu();
+    renderDday();
     renderTodos();
     renderShopping();
     renderChat(true);
@@ -1641,7 +2041,7 @@
     poll();
     setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-    setInterval(() => { if (net.online) renderMembers(); }, 30000);
+    setInterval(() => { if (net.online) { renderMembers(); renderDday(); } }, 30000);
   }
 
   init();

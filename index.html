@@ -29,6 +29,30 @@
     </div>
   </header>
 
+  <!-- ── 💕 한 줄 디데이 배너 ─────────────────────── -->
+  <section class="dday" id="ddayBar" aria-label="디데이 카운트다운">
+    <div class="dday-line">
+      <button class="dday-main" id="ddayBtn" type="button" aria-expanded="false" aria-controls="ddayForm">
+        <span class="dday-emoji" id="ddayEmoji" aria-hidden="true">💕</span>
+        <span class="dday-title" id="ddayTitle">기념일을 설정해 보세요</span>
+        <span class="dday-badge" id="ddayBadge" hidden>D-0</span>
+        <span class="dday-date" id="ddayDate"></span>
+        <span class="dday-edit" aria-hidden="true">✎</span>
+      </button>
+      <button class="dday-fill" id="ddayFill" type="button" hidden aria-label="디데이 설정">설정</button>
+    </div>
+
+    <form class="dday-form" id="ddayForm" hidden autocomplete="off">
+      <input id="ddayTitleInput" type="text" maxlength="30" placeholder="기념일 이름 (예: 우리 첫 데이트)" aria-label="기념일 이름">
+      <input id="ddayDateInput" type="date" aria-label="기념일 날짜">
+      <div class="dday-form-btns">
+        <button type="submit" class="add-btn">저장</button>
+        <button type="button" class="ghost-btn" id="ddayCancel">취소</button>
+        <button type="button" class="ghost-btn danger" id="ddayClear">지우기</button>
+      </div>
+    </form>
+  </section>
+
   <main class="layout">
 
     <!-- ── 픽셀 오피스 맵 ───────────────────────────── -->
@@ -174,6 +198,38 @@
         <span id="storageTag" class="storage-tag">연결 중…</span>
       </div>
     </div>
+
+    <!-- ── 🍽️ 오늘 뭐 먹지? 미니 룰렛 ─────────────── -->
+    <section class="card menu-card" aria-label="오늘 뭐 먹지 미니 룰렛">
+      <div class="pane-head">
+        <h2>🍽️ 오늘 뭐 먹지?</h2>
+        <span class="pane-meta" id="menuCount">0개</span>
+      </div>
+
+      <div class="menu-body">
+        <div class="slot" id="slot">
+          <span class="slot-emoji" id="slotEmoji" aria-hidden="true">🍽️</span>
+          <span class="slot-window"><span class="slot-name" id="slotName">돌려 볼까요?</span></span>
+          <span class="slot-pointer" aria-hidden="true">▼</span>
+        </div>
+        <div class="menu-actions">
+          <button id="spinBtn" class="add-btn spin-btn" type="button">돌리기!</button>
+          <button id="menuShare" class="ghost-btn" type="button" hidden>톡에 공유</button>
+        </div>
+      </div>
+
+      <p class="menu-last" id="menuLast" aria-live="polite">아직 뽑은 메뉴가 없어요.</p>
+
+      <details class="menu-edit" id="menuEdit">
+        <summary>메뉴 편집</summary>
+        <div class="menu-chips" id="menuChips" role="group" aria-label="메뉴 목록"></div>
+        <form id="menuForm" class="menu-form" autocomplete="off">
+          <input id="menuInput" type="text" maxlength="16" placeholder="메뉴 추가 (예: 돈까스)" aria-label="메뉴 이름">
+          <button type="submit" class="ghost-btn">추가</button>
+        </form>
+        <p class="menu-note">새우·게 같은 갑각류와 회·샐러드는 알레르기·취향 때문에 넣지 않아요.</p>
+      </details>
+    </section>
   </main>
 
   <footer class="foot">
