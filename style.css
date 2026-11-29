@@ -1929,3 +1929,9 @@ body.is-night .modal-footer { background: #1a1636; }
   .pet-btns { justify-content: flex-start; }
   .pet-id { flex: 1 1 100%; }
 }
+
+/* 데스크톱: 패널이 좁으니 탭은 두 줄로 접어 모두 보이게 */
+@media (min-width: 900px) {
+  .tabs { flex-wrap: wrap; overflow-x: visible; }
+  .tab { padding: 8px 10px; font-size: 12px; }
+}

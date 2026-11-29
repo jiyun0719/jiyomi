@@ -1116,7 +1116,6 @@
   }
 
   function applyRemotePet(remote) {
-    if (remote === undefined) return;
     let p;
     if (remote && typeof remote === 'object') {
       p = {
@@ -2214,7 +2213,7 @@
   }
 
   /* ── ⚖️ 커플 재판소 ────────────────────────────── */
-  let courtSig = '';
+  let courtSig = null;
   let lawFromCase = null;
 
   function stampOf(at) {
@@ -2368,7 +2367,7 @@
     };
     state.court[id] = item;
     store.pendingCourt.add(id);
-    courtSig = '';
+    courtSig = null;
     renderCourt();
     write('PUT', `court/${id}.json`, item).then((ok) => {
       if (ok) { store.pendingCourt.delete(id); pollSoon(300); }
@@ -2386,7 +2385,7 @@
       decidedAt: now, updatedAt: now,
     };
     Object.assign(c, patch);
-    courtSig = '';
+    courtSig = null;
     renderCourt();
     write('PATCH', `court/${id}.json`, patch).then((ok) => { if (ok) pollSoon(300); });
     logEvent(`재판 판결: "${shortText(c.title, 20)}" → ${patch.verdictLabel}`);
@@ -2398,7 +2397,7 @@
     if (!c) return;
     delete state.court[id];
     store.pendingCourt.delete(id);
-    courtSig = '';
+    courtSig = null;
     renderCourt();
     write('DELETE', `court/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
   }
@@ -2408,7 +2407,7 @@
     if (!c) return;
     lawFromCase = id;
     const verdict = c.verdictLabel || (VERDICTS[c.verdict] || {}).label || '';
-    if (lawText) lawText.value = (verdict ? `[${c.title}] ${verdict}` : `[${c.title}] `).slice(0, 120);
+    if (lawText) lawText.value = (verdict ? `${c.title} 판결: ${verdict}` : `${c.title} 규칙: `).slice(0, 120);
     switchTab('law');
     setTimeout(() => {
       if (!lawText) return;
@@ -2434,7 +2433,7 @@
   }
 
   /* ── 📝 야식·지름신 결재판 ─────────────────────── */
-  let apprSig = '';
+  let apprSig = null;
   const justStamped = {};
 
   function applyRemoteApprovals(remote) {
@@ -2570,7 +2569,7 @@
     };
     state.approvals[id] = entry;
     store.pendingAppr.add(id);
-    apprSig = '';
+    apprSig = null;
     renderApprovals();
     write('PUT', `approvals/${id}.json`, entry).then((ok) => {
       if (ok) { store.pendingAppr.delete(id); pollSoon(300); }
@@ -2585,7 +2584,7 @@
     const patch = { status, decidedAt: now, updatedAt: now };
     Object.assign(a, patch);
     justStamped[id] = true;
-    apprSig = '';
+    apprSig = null;
     renderApprovals();
     write('PATCH', `approvals/${id}.json`, patch).then((ok) => { if (ok) pollSoon(300); });
     logEvent(`결재: "${shortText(a.item, 18)}" ${APPR_STATUS[status].label}`);
@@ -2597,7 +2596,7 @@
     if (!a) return;
     delete state.approvals[id];
     store.pendingAppr.delete(id);
-    apprSig = '';
+    apprSig = null;
     renderApprovals();
     write('DELETE', `approvals/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
   }
@@ -2618,7 +2617,7 @@
   }
 
   /* ── 📜 우리 집 헌법 ───────────────────────────── */
-  let lawSig = '';
+  let lawSig = null;
 
   function applyRemoteLaw(remote) {
     const next = {};
@@ -2715,7 +2714,7 @@
     const item = { id, text: clean, pinned: false, by: '', createdAt: now, updatedAt: now };
     state.law[id] = item;
     store.pendingLaw.add(id);
-    lawSig = '';
+    lawSig = null;
     renderLaw();
     write('PUT', `constitution/${id}.json`, item).then((ok) => {
       if (ok) { store.pendingLaw.delete(id); pollSoon(300); }
@@ -2726,7 +2725,7 @@
       const c = state.court[cid];
       if (c) {
         c.lawSaved = true;
-        courtSig = '';
+        courtSig = null;
         renderCourt();
         write('PATCH', `court/${cid}.json`, { lawSaved: true, updatedAt: now })
           .then((ok) => { if (ok) pollSoon(300); });
@@ -2740,7 +2739,7 @@
     if (!l) return;
     l.pinned = !l.pinned;
     l.updatedAt = Date.now();
-    lawSig = '';
+    lawSig = null;
     renderLaw();
     write('PATCH', `constitution/${id}.json`, { pinned: l.pinned, updatedAt: l.updatedAt })
       .then((ok) => { if (ok) pollSoon(300); });
@@ -2752,7 +2751,7 @@
     if (!l) return;
     delete state.law[id];
     store.pendingLaw.delete(id);
-    lawSig = '';
+    lawSig = null;
     renderLaw();
     write('DELETE', `constitution/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
   }
@@ -2940,7 +2939,7 @@
     state.approvals = {};
     state.law = {};
     todoSig = ''; chatSig = ''; shopSig = ''; menuSig = ''; ddaySig = '';
-    courtSig = ''; apprSig = ''; lawSig = '';
+    courtSig = null; apprSig = null; lawSig = null;
     renderTodos();
     renderChat(true);
     renderShopping();
