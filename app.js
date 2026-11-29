@@ -1063,7 +1063,7 @@
     if (!petState.hearts.length) return;
     ctx.save();
     petState.hearts.forEach((h) => {
-      ctx.globalAlpha = clamp(h.life / 0.9, 0, 1);
+      ctx.globalAlpha = clamp(h.life / 1.2, 0, 1);
       const x = pad(h.x), y = pad(h.y);
       px(x - 4, y - 3, 3, 3, '#ff7fa6');
       px(x + 1, y - 3, 3, 3, '#ff7fa6');
@@ -1160,13 +1160,13 @@
         x: petState.x + (Math.random() * 18 - 9),
         y: petState.y - 18 - Math.random() * 8,
         vx: Math.random() * 16 - 8,
-        life: 0.7 + Math.random() * 0.6,
+        life: 1.3 + Math.random() * 1.0,
       });
     }
     petState.nextBlink = now + 2500;
-    petSay(pick(action.lines), 2400);
+    petSay(pick(action.lines), 3400);
     if (v >= 100 && (Number(cur.intimacy) || 0) < 100) {
-      petSay('냥! 이제 우리 찰떡이야 💕', 3200);
+      petSay('냥! 이제 우리 찰떡이야 💕', 4200);
     }
   }
 
