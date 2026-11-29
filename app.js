@@ -848,7 +848,7 @@
         ? '야간 네온 모드 켜짐 · 누르면 낮 모드로'
         : '야간 네온 모드 (자동 22:00~05:59) · 눌러서 미리보기';
     }
-    if (nightAuto) nightAuto.hidden = nightOverride !== null;
+    if (nightAuto) nightAuto.hidden = nightOverride === null;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', on ? '#171334' : '#FFB6C1');
   }
