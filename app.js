@@ -30,6 +30,33 @@
     삼겹살: '🥓', 짜장면: '🍜', 국밥: '🍚', 돈까스: '🍱', 라면: '🍜',
   };
 
+  /* ── 확장 2 상수 ──────────────────────────────── */
+  const NIGHT_KEY = 'pickle-office-night-v1';
+  const PEOPLE = ['지윤', '경현'];
+  const PET_LEVELS = [
+    { min: 0,  name: '낯가림' },
+    { min: 10, name: '친구' },
+    { min: 25, name: '단짝' },
+    { min: 45, name: '가족' },
+    { min: 70, name: '찰떡' },
+  ];
+  const PET_ACTIONS = {
+    feed: { gain: 3, key: 'feed', lines: ['냥~ 맛있다!', '밥 최고야 🐟', '한 입만 더…', '츄르 냄새 나!'] },
+    pet:  { gain: 2, key: 'pet',  lines: ['그르렁~', '손이 참 좋아…', '한 번 더 해 줘', '냥… (눈 감음)'] },
+    play: { gain: 4, key: 'play', lines: ['냥냥! 신난다!', '공 쫓아갈래!', '같이 놀자!', '꼬리 잡아 봐!'] },
+  };
+  const VERDICTS = {
+    jiyun:      { label: '지윤 승',        cls: 'is-win-a' },
+    gyeonghyeon:{ label: '경현 승',        cls: 'is-win-b' },
+    both:       { label: '쌍방 과실·화해', cls: '' },
+  };
+  const APPR_STATUS = {
+    pending:     { label: '대기',       cls: 'is-pending',   stamp: '' },
+    approved:    { label: '승인',       cls: 'is-approved',  stamp: '승인' },
+    rejected:    { label: '반려',       cls: 'is-rejected',  stamp: '반려' },
+    conditional: { label: '조건부 승인', cls: 'is-conditional', stamp: '조건부 승인' },
+  };
+
   const ROOMS = [
     { key: 'work',    title: '작업실', en: 'WORK DESK',    x: 8,   w: 152, doorX: 84,  seat: { x: 94,  y: 126 }, mode: 'focus'   },
     { key: 'meeting', title: '회의실', en: 'MEETING ROOM', x: 168, w: 144, doorX: 240, seat: { x: 240, y: 132 }, mode: 'meeting' },
@@ -116,6 +143,38 @@
   const menuForm = $('menuForm');
   const menuInput = $('menuInput');
   const menuEdit = $('menuEdit');
+  const nightBtn = $('nightBtn');
+  const nightAuto = $('nightAuto');
+  const petLevel = $('petLevel');
+  const petStage = $('petStage');
+  const petGauge = $('petGauge');
+  const petGaugeWrap = $('petGaugeWrap');
+  const petPoints = $('petPoints');
+  const courtForm = $('courtForm');
+  const courtTitle = $('courtTitle');
+  const courtBy = $('courtBy');
+  const courtMemoA = $('courtMemoA');
+  const courtMemoB = $('courtMemoB');
+  const courtList = $('courtList');
+  const courtEmpty = $('courtEmpty');
+  const courtMeta = $('courtMeta');
+  const courtTabCount = $('courtTabCount');
+  const apprForm = $('apprForm');
+  const apprItem = $('apprItem');
+  const apprReason = $('apprReason');
+  const apprBy = $('apprBy');
+  const apprAmount = $('apprAmount');
+  const apprNote = $('apprNote');
+  const apprList = $('apprList');
+  const apprEmpty = $('apprEmpty');
+  const apprMeta = $('apprMeta');
+  const apprTabCount = $('apprTabCount');
+  const lawForm = $('lawForm');
+  const lawText = $('lawText');
+  const lawList = $('lawList');
+  const lawEmpty = $('lawEmpty');
+  const lawMeta = $('lawMeta');
+  const lawTabCount = $('lawTabCount');
 
   /* ── 작은 도우미 ───────────────────────────────── */
   const pad = (n) => Math.round(n);
@@ -201,6 +260,10 @@
     shopping: {},
     menu: { list: {}, last: null },
     dday: null,
+    pet: { intimacy: 0, feed: 0, pet: 0, play: 0, updatedAt: 0, by: '' },
+    court: {},
+    approvals: {},
+    law: {},
   };
   const linesOf = (ch) => (CHAR_META[ch.id].lines[ch.mode] || CHAR_META[ch.id].lines.idle);
 
@@ -761,6 +824,364 @@
     ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
   }
 
+  /* ── 🌙 야간 네온 모드 ────────────────────────── */
+  let nightOverride = loadJSON(NIGHT_KEY, null);   // null = 자동 · 'on' · 'off'
+  let nightT = 0;                                   // 0(낮) → 1(밤) 부드러운 전환
+  function autoNightNow() {
+    const h = new Date().getHours();
+    return h >= 22 || h < 6;                        // 22:00 ~ 05:59
+  }
+  function isNight() {
+    if (nightOverride === 'on') return true;
+    if (nightOverride === 'off') return false;
+    return autoNightNow();
+  }
+
+  function applyNightUI() {
+    const on = isNight();
+    document.body.classList.toggle('is-night', on);
+    if (nightBtn) {
+      nightBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const lbl = nightBtn.querySelector('.night-label');
+      if (lbl) lbl.textContent = '야간모드';
+      nightBtn.title = on
+        ? '야간 네온 모드 켜짐 · 누르면 낮 모드로'
+        : '야간 네온 모드 (자동 22:00~05:59) · 눌러서 미리보기';
+    }
+    if (nightAuto) nightAuto.hidden = nightOverride !== null;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', on ? '#171334' : '#FFB6C1');
+  }
+
+  if (nightBtn) {
+    nightBtn.addEventListener('click', () => {
+      const wasNight = isNight();
+      nightOverride = wasNight ? 'off' : 'on';
+      saveJSON(NIGHT_KEY, nightOverride);
+      applyNightUI();
+      say(chars[state.acting], wasNight
+        ? '네온 불 끄고 낮 모드로 볼게요.'
+        : '야간 네온 모드 켰어요. 밤 오피스 어때요? 🌙', 3000);
+    });
+  }
+  if (nightAuto) {
+    nightAuto.addEventListener('click', () => {
+      nightOverride = null;
+      saveJSON(NIGHT_KEY, null);
+      applyNightUI();
+      say(chars[state.acting], '야간모드를 자동(22:00~05:59)으로 되돌렸어요.', 3000);
+    });
+  }
+
+  function drawNightTint() {
+    if (nightT <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(11,9,32,${0.48 * nightT})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  function drawNightWindow(x, y, w, h) {
+    ctx.save();
+    ctx.globalAlpha = nightT;
+    px(x, y, w, h, '#0b1330');
+    [[0.14, 0.22], [0.34, 0.58], [0.56, 0.26], [0.72, 0.72], [0.86, 0.4], [0.44, 0.86]].forEach(([sx, sy]) => {
+      px(x + sx * w, y + sy * h, 1, 1, '#dfe8ff');
+    });
+    const mx = x + w - 8, my = y + 4;
+    ctx.shadowColor = 'rgba(255,244,200,.9)';
+    ctx.shadowBlur = 9 * nightT;
+    px(mx, my, 5, 5, '#fff6cf');
+    px(mx + 1, my + 1, 3, 3, '#fffdf0');
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(150,200,255,.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.restore();
+  }
+
+  function drawNightAccents() {
+    if (nightT <= 0.01) return;
+    drawNightWindow(69, 33, 34, 24);    // 작업실 창밖 밤하늘
+    drawNightWindow(438, 32, 18, 12);   // 휴게실 창밖
+
+    ctx.save();
+    ctx.globalAlpha = nightT;
+    // 작업실 모니터 불빛
+    ctx.shadowColor = '#8ff3ff';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = 'rgba(160,242,255,.8)';
+    ctx.fillRect(74, 92, 24, 14);
+    // 회의실 스크린 불빛
+    ctx.shadowColor = '#c9a6ff';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = 'rgba(200,170,255,.6)';
+    ctx.fillRect(212, 36, 32, 22);
+
+    // 복도 간판 네온
+    ctx.font = 'bold 7px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#ff7ad9';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ffe1f7';
+    ctx.fillText('PICKLE', 240, 270);
+
+    // 방 이름 네온사인
+    ctx.font = 'bold 9px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+    ctx.textAlign = 'left';
+    ROOMS.forEach((r) => {
+      ctx.shadowColor = '#7ff0ff';
+      ctx.shadowBlur = 9;
+      ctx.fillStyle = '#d9fbff';
+      ctx.fillText(r.title, r.x + 6, r.y + 13);
+    });
+    ctx.restore();
+  }
+
+  /* ── 🐾 오피스 고양이 ──────────────────────────── */
+  const petState = {
+    x: 238, y: 256, target: null, dir: 1, t: 0,
+    nextMove: performance.now() + 2200,
+    nextBlink: performance.now() + 2400, blinkUntil: 0,
+    reactUntil: 0,
+    bubble: { text: '', until: 0 },
+    hearts: [],
+  };
+  let petLocalAt = 0;
+
+  function petLevelOf(v) {
+    let lv = 1;
+    for (let i = 0; i < PET_LEVELS.length; i++) if (v >= PET_LEVELS[i].min) lv = i + 1;
+    return lv;
+  }
+  function petStageOf(v) {
+    const lv = petLevelOf(v);
+    return PET_LEVELS[lv - 1].name;
+  }
+
+  function updatePet(dt, now) {
+    petState.t += dt;
+    if (!petState.target && now >= petState.nextMove && now >= petState.reactUntil) {
+      petState.target = {
+        x: 26 + Math.random() * 428,
+        y: 244 + Math.random() * 30,
+      };
+      petState.nextMove = now + 5000 + Math.random() * 7000;
+    }
+    if (petState.target) {
+      const dx = petState.target.x - petState.x;
+      const dy = petState.target.y - petState.y;
+      const dist = Math.hypot(dx, dy);
+      const step = (now < petState.reactUntil ? 0 : 24) * dt;
+      if (dist <= step || dist < 0.8) {
+        petState.x = petState.target.x;
+        petState.y = petState.target.y;
+        petState.target = null;
+        petState.nextMove = now + 3500 + Math.random() * 6000;
+      } else if (step > 0) {
+        petState.x += (dx / dist) * step;
+        petState.y += (dy / dist) * step;
+        petState.dir = dx < 0 ? -1 : 1;
+      }
+    }
+    if (now > petState.nextBlink) {
+      petState.blinkUntil = now + 130;
+      petState.nextBlink = now + 2300 + Math.random() * 3200;
+    }
+    petState.hearts = petState.hearts.filter((h) => {
+      h.life -= dt;
+      h.y -= 15 * dt;
+      h.x += h.vx * dt;
+      return h.life > 0;
+    });
+  }
+
+  function drawPet() {
+    const st = petState;
+    const now = performance.now();
+    const walking = !!st.target;
+    const cx = pad(st.x);
+    const hop = now < st.reactUntil ? -Math.abs(Math.sin((st.reactUntil - now) / 150)) * 4 : 0;
+    const bob = walking ? Math.round(Math.sin(st.t * 9)) : Math.round(Math.sin(st.t * 2.2));
+    const feetY = pad(st.y) + bob + Math.round(hop);
+    const d = st.dir >= 0 ? 1 : -1;
+
+    const fur = '#f2b26b', furD = '#cf8a45', cream = '#ffe7c6', ink = '#4a2f22', pink = '#ff9fb0';
+
+    ctx.fillStyle = 'rgba(90,60,35,.16)';
+    ctx.beginPath();
+    ctx.ellipse(cx, pad(st.y) + 1, 10, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const sway = Math.round(Math.sin(st.t * (walking ? 8 : 3)) * 3);
+    pixelLine(cx - d * 7, feetY - 9, cx - d * 13, feetY - 12 + sway, 3, furD);
+
+    const swing = walking ? Math.round(Math.sin(st.t * 9) * 2) : 0;
+    px(cx - 6 + swing, feetY - 4, 3, 4, furD);
+    px(cx + 3 - swing, feetY - 4, 3, 4, furD);
+
+    roundRectPath(cx - 8, feetY - 12, 16, 9, 3);
+    ctx.fillStyle = fur;
+    ctx.fill();
+    ctx.strokeStyle = furD;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    px(cx - 4, feetY - 10, 5, 2, cream);
+    px(cx - d * 2 + 4, feetY - 12, 2, 2, furD);
+
+    const hx = cx + d * 4;
+    roundRectPath(hx - 6, feetY - 21, 13, 11, 4);
+    ctx.fillStyle = fur;
+    ctx.fill();
+    ctx.strokeStyle = furD;
+    ctx.stroke();
+    px(hx - 6, feetY - 24, 4, 4, fur);
+    px(hx + 3, feetY - 24, 4, 4, fur);
+    px(hx - 5, feetY - 23, 2, 2, pink);
+    px(hx + 4, feetY - 23, 2, 2, pink);
+    px(hx - 2, feetY - 20, 4, 2, furD);
+
+    const closed = now < st.blinkUntil;
+    if (closed) {
+      px(hx - 4, feetY - 17, 3, 1, ink);
+      px(hx + 2, feetY - 17, 3, 1, ink);
+    } else {
+      px(hx - 4, feetY - 18, 2, 3, ink);
+      px(hx + 2, feetY - 18, 2, 3, ink);
+      px(hx - 4, feetY - 18, 1, 1, '#ffffff');
+      px(hx + 2, feetY - 18, 1, 1, '#ffffff');
+    }
+    px(hx - 1, feetY - 15, 2, 1, pink);
+    px(hx - 3, feetY - 14, 1, 1, furD);
+    px(hx + 2, feetY - 14, 1, 1, furD);
+    px(hx - 6, feetY - 15, 2, 1, pink);
+    px(hx + 5, feetY - 15, 2, 1, pink);
+  }
+
+  function drawPetHearts() {
+    if (!petState.hearts.length) return;
+    ctx.save();
+    petState.hearts.forEach((h) => {
+      ctx.globalAlpha = clamp(h.life / 0.9, 0, 1);
+      const x = pad(h.x), y = pad(h.y);
+      px(x - 4, y - 3, 3, 3, '#ff7fa6');
+      px(x + 1, y - 3, 3, 3, '#ff7fa6');
+      px(x - 2, y, 5, 2, '#ff7fa6');
+      px(x - 1, y + 2, 3, 2, '#ff7fa6');
+    });
+    ctx.restore();
+  }
+
+  function drawPetBubble() {
+    const now = performance.now();
+    if (!petState.bubble.text || now > petState.bubble.until) return;
+    ctx.font = '8px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+    const lines = wrapText(petState.bubble.text, 84);
+    const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const bw = Math.min(120, Math.round(textW) + 12);
+    const bh = lines.length * 10 + 8;
+    let bx = Math.round(clamp(pad(petState.x) - bw / 2, 6, W - bw - 6));
+    let by = Math.round(pad(petState.y) - 38 - bh);
+    if (by < 6) by = Math.round(pad(petState.y) + 6);
+    roundRectPath(bx, by, bw, bh, 5);
+    ctx.fillStyle = '#fff8ec';
+    ctx.fill();
+    ctx.strokeStyle = '#cf8a45';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#7a4a24';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    lines.forEach((line, i) => ctx.fillText(line, bx + bw / 2, by + 11 + i * 10));
+    ctx.textAlign = 'left';
+  }
+
+  function petSay(text, dur = 2200) {
+    petState.bubble.text = text;
+    petState.bubble.until = performance.now() + dur;
+  }
+
+  let petSig = '';
+  function renderPet() {
+    const p = state.pet || {};
+    const v = clamp(Number(p.intimacy) || 0, 0, 100);
+    const lv = petLevelOf(v);
+    if (petLevel) petLevel.textContent = 'Lv.' + lv;
+    if (petStage) petStage.textContent = petStageOf(v);
+    if (petGauge) petGauge.style.width = v + '%';
+    if (petGaugeWrap) petGaugeWrap.setAttribute('aria-valuenow', String(Math.round(v)));
+    if (petPoints) petPoints.textContent = '친밀도 ' + Math.round(v);
+    petSig = String(v);
+  }
+
+  function applyRemotePet(remote) {
+    if (remote === undefined) return;
+    let p;
+    if (remote && typeof remote === 'object') {
+      p = {
+        intimacy: clamp(Number(remote.intimacy) || 0, 0, 100),
+        feed: Number(remote.feed) || 0,
+        pet: Number(remote.pet) || 0,
+        play: Number(remote.play) || 0,
+        updatedAt: Number(remote.updatedAt) || 0,
+        by: remote.by || '',
+      };
+    } else {
+      p = { intimacy: 0, feed: 0, pet: 0, play: 0, updatedAt: 0, by: '' };
+    }
+    if (p.updatedAt && p.updatedAt < petLocalAt) return;
+    state.pet = p;
+    renderPet();
+  }
+
+  function petAction(kind) {
+    const action = PET_ACTIONS[kind];
+    if (!action) return;
+    const cur = state.pet || {};
+    const v = Math.min(100, (Number(cur.intimacy) || 0) + action.gain);
+    const payload = {
+      intimacy: v,
+      feed: Number(cur.feed) || 0,
+      pet: Number(cur.pet) || 0,
+      play: Number(cur.play) || 0,
+      updatedAt: Date.now(),
+      by: state.acting,
+    };
+    payload[action.key] += 1;
+    state.pet = payload;
+    petLocalAt = payload.updatedAt;
+    renderPet();
+    write('PATCH', 'pet.json', payload).then((ok) => { if (ok) pollSoon(400); });
+
+    petState.reactUntil = performance.now() + 1400;
+    const now = performance.now();
+    for (let i = 0; i < 6; i++) {
+      petState.hearts.push({
+        x: petState.x + (Math.random() * 18 - 9),
+        y: petState.y - 18 - Math.random() * 8,
+        vx: Math.random() * 16 - 8,
+        life: 0.7 + Math.random() * 0.6,
+      });
+    }
+    petState.nextBlink = now + 2500;
+    petSay(pick(action.lines), 2400);
+    if (v >= 100 && (Number(cur.intimacy) || 0) < 100) {
+      petSay('냥! 이제 우리 찰떡이야 💕', 3200);
+    }
+  }
+
+  document.querySelectorAll('.pet-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      petAction(btn.dataset.pet);
+      btn.classList.remove('is-once');
+      void btn.offsetWidth;
+      btn.classList.add('is-once');
+      setTimeout(() => btn.classList.remove('is-once'), 400);
+      logEvent(`${CHAR_META[state.acting].name} 님이 고양이와 놀아 줬어요 (${btn.textContent.trim()})`, true);
+    });
+  });
+
   function draw() {
     drawBackdrop();
     drawBuildingShell();
@@ -769,7 +1190,12 @@
     drawHover();
     const list = ORDER.map((id) => chars[id]).sort((a, b) => a.y - b.y);
     list.forEach(drawChar);
+    drawPet();
+    drawNightTint();
+    drawNightAccents();
     list.forEach(drawBubble);
+    drawPetBubble();
+    drawPetHearts();
   }
 
   /* ── 프레임 루프 ───────────────────────────────── */
@@ -778,6 +1204,10 @@
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     ORDER.forEach((id) => { updateChar(chars[id], dt); tickAuto(chars[id], now); });
+    updatePet(dt, now);
+    const target = isNight() ? 1 : 0;
+    nightT += (target - nightT) * Math.min(1, dt * 2.6);
+    if (Math.abs(target - nightT) < 0.01) nightT = target;
     draw();
     requestAnimationFrame(loop);
   }
@@ -868,6 +1298,9 @@
     pendingChat: new Set(),
     pendingShopping: new Set(),
     pendingMenu: new Set(),
+    pendingCourt: new Set(),
+    pendingAppr: new Set(),
+    pendingLaw: new Set(),
   };
   if (!Array.isArray(store.queue)) store.queue = [];
 
@@ -960,6 +1393,10 @@
     applyRemoteMenu(menuData);
     maybeSeedMenu(menuData);
     applyRemoteDday(ddayData);
+    applyRemotePet(data && data.pet);
+    applyRemoteCourt(data && data.court);
+    applyRemoteApprovals(data && data.approvals);
+    applyRemoteLaw(data && data.constitution);
     if (!remoteMembers || !Object.keys(remoteMembers).length) {
       await seedAll(shopData, menuData);
       return;
@@ -973,7 +1410,9 @@
     applyRemoteChat(data.chat);
     saveJSON(CACHE_KEY, {
       members: data.members || {}, todos: data.todos || {}, chat: data.chat || {},
-      shopping: state.shopping, menu: state.menu, dday: state.dday, at: Date.now(),
+      shopping: state.shopping, menu: state.menu, dday: state.dday,
+      pet: state.pet, court: state.court, approvals: state.approvals, law: state.law,
+      at: Date.now(),
     });
     renderMembers();
   }
@@ -1774,6 +2213,561 @@
     });
   }
 
+  /* ── ⚖️ 커플 재판소 ────────────────────────────── */
+  let courtSig = '';
+  let lawFromCase = null;
+
+  function stampOf(at) {
+    if (!at) return '';
+    const d = new Date(at);
+    return (d.getMonth() + 1) + '.' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function applyRemoteCourt(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const c = remote[k];
+        if (!c || typeof c.title !== 'string' || !c.title.trim()) return;
+        next[k] = {
+          id: k,
+          title: c.title.trim().slice(0, 40),
+          by: PEOPLE.indexOf(c.by) >= 0 ? c.by : '지윤',
+          memoA: typeof c.memoA === 'string' ? c.memoA.slice(0, 180) : '',
+          memoB: typeof c.memoB === 'string' ? c.memoB.slice(0, 180) : '',
+          status: c.status === 'done' ? 'done' : 'open',
+          verdict: VERDICTS[c.verdict] ? c.verdict : '',
+          verdictLabel: typeof c.verdictLabel === 'string' ? c.verdictLabel.slice(0, 20) : '',
+          decidedAt: Number(c.decidedAt) || 0,
+          lawSaved: !!c.lawSaved,
+          createdAt: Number(c.createdAt) || 0,
+          updatedAt: Number(c.updatedAt) || 0,
+        };
+      });
+    }
+    store.pendingCourt.forEach((id) => { if (next[id]) store.pendingCourt.delete(id); });
+    store.pendingCourt.forEach((id) => { if (!next[id] && state.court[id]) next[id] = state.court[id]; });
+    state.court = next;
+    renderCourt();
+  }
+
+  function courtItems() {
+    return Object.values(state.court)
+      .filter((c) => c && c.title)
+      .sort((a, b) => ((a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+  }
+
+  function memoBlock(label, text, cls) {
+    const p = document.createElement('p');
+    p.className = 'case-memo ' + cls + (text ? '' : ' is-empty');
+    const b = document.createElement('b');
+    b.textContent = label;
+    p.append(b, document.createTextNode(text || '아직 입장이 없어요'));
+    return p;
+  }
+
+  function courtRow(c) {
+    const li = document.createElement('li');
+    li.className = 'case-item ' + (c.status === 'done' ? 'is-done' : 'is-open');
+    li.dataset.id = c.id;
+
+    const top = document.createElement('div');
+    top.className = 'case-top';
+    const title = document.createElement('b');
+    title.className = 'case-title';
+    title.textContent = c.title;
+    const status = document.createElement('span');
+    status.className = 'case-status ' + (c.status === 'done' ? 'is-done' : 'is-open');
+    status.textContent = c.status === 'done' ? '판결 완료' : '진행 중';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'case-del';
+    del.setAttribute('aria-label', '사건 삭제');
+    del.textContent = '✕';
+    del.addEventListener('click', () => deleteCase(c.id));
+    top.append(title, status, del);
+
+    const meta = document.createElement('div');
+    meta.className = 'case-meta';
+    meta.textContent = '신청 ' + c.by + ' · ' + stampOf(c.createdAt || c.updatedAt);
+
+    const memos = document.createElement('div');
+    memos.className = 'case-memos';
+    memos.append(memoBlock('원고 입장', c.memoA, 'is-a'), memoBlock('피고 입장', c.memoB, 'is-b'));
+
+    li.append(top, meta, memos);
+
+    if (c.status === 'done') {
+      const box = document.createElement('div');
+      box.className = 'case-verdict';
+      const label = document.createElement('b');
+      label.textContent = c.verdictLabel || (VERDICTS[c.verdict] || {}).label || '판결';
+      const when = document.createElement('span');
+      when.textContent = '판결 완료' + (c.decidedAt ? ' · ' + stampOf(c.decidedAt) : '');
+      box.append(document.createTextNode('📢 '), label, document.createTextNode(' '), when);
+      li.appendChild(box);
+    } else {
+      const row = document.createElement('div');
+      row.className = 'case-actions';
+      const label = document.createElement('span');
+      label.className = 'case-label';
+      label.textContent = '판결';
+      row.appendChild(label);
+      Object.keys(VERDICTS).forEach((key) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'verdict-btn ' + (VERDICTS[key].cls || '');
+        btn.textContent = VERDICTS[key].label;
+        btn.addEventListener('click', () => decideCase(c.id, key));
+        row.appendChild(btn);
+      });
+      li.appendChild(row);
+    }
+
+    const lawRow = document.createElement('div');
+    lawRow.className = 'case-actions';
+    const lawBtn = document.createElement('button');
+    lawBtn.type = 'button';
+    lawBtn.className = 'law-link';
+    lawBtn.textContent = c.lawSaved ? '📜 헌법 등록됨' : '📜 헌법으로 등록';
+    lawBtn.disabled = !!c.lawSaved;
+    lawBtn.addEventListener('click', () => registerCaseAsLaw(c.id));
+    lawRow.appendChild(lawBtn);
+    li.appendChild(lawRow);
+    return li;
+  }
+
+  function renderCourt() {
+    if (!courtList) return;
+    const items = courtItems();
+    const open = items.filter((c) => c.status === 'open').length;
+    if (courtMeta) courtMeta.textContent = `진행 중 ${open}건 · 전체 ${items.length}건`;
+    if (courtTabCount) courtTabCount.textContent = String(open);
+    if (courtEmpty) courtEmpty.hidden = items.length > 0;
+    const sig = items.map((c) => [c.id, c.status, c.verdict, c.lawSaved ? 1 : 0, c.title, c.memoA, c.memoB, c.updatedAt].join(':')).join('|');
+    if (sig === courtSig) return;
+    courtSig = sig;
+    const scrollTop = courtList.scrollTop;
+    courtList.textContent = '';
+    items.forEach((c) => courtList.appendChild(courtRow(c)));
+    courtList.scrollTop = scrollTop;
+  }
+
+  function addCase(title, by, memoA, memoB) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return null;
+    const id = newId('ct');
+    const now = Date.now();
+    const item = {
+      id, title: clean,
+      by: PEOPLE.indexOf(by) >= 0 ? by : '지윤',
+      memoA: String(memoA || '').replace(/\s+$/, '').slice(0, 180),
+      memoB: String(memoB || '').replace(/\s+$/, '').slice(0, 180),
+      status: 'open', verdict: '', verdictLabel: '', decidedAt: 0, lawSaved: false,
+      createdAt: now, updatedAt: now,
+    };
+    state.court[id] = item;
+    store.pendingCourt.add(id);
+    courtSig = '';
+    renderCourt();
+    write('PUT', `court/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingCourt.delete(id); pollSoon(300); }
+    });
+    return item;
+  }
+
+  function decideCase(id, verdict) {
+    const c = state.court[id];
+    if (!c || !VERDICTS[verdict]) return;
+    const now = Date.now();
+    const patch = {
+      status: 'done', verdict,
+      verdictLabel: VERDICTS[verdict].label,
+      decidedAt: now, updatedAt: now,
+    };
+    Object.assign(c, patch);
+    courtSig = '';
+    renderCourt();
+    write('PATCH', `court/${id}.json`, patch).then((ok) => { if (ok) pollSoon(300); });
+    logEvent(`재판 판결: "${shortText(c.title, 20)}" → ${patch.verdictLabel}`);
+    say(chars[state.acting], patch.verdictLabel + ' 판결! 기록에 남겼어요.', 3000);
+  }
+
+  function deleteCase(id) {
+    const c = state.court[id];
+    if (!c) return;
+    delete state.court[id];
+    store.pendingCourt.delete(id);
+    courtSig = '';
+    renderCourt();
+    write('DELETE', `court/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
+  }
+
+  function registerCaseAsLaw(id) {
+    const c = state.court[id];
+    if (!c) return;
+    lawFromCase = id;
+    const verdict = c.verdictLabel || (VERDICTS[c.verdict] || {}).label || '';
+    if (lawText) lawText.value = (verdict ? `[${c.title}] ${verdict}` : `[${c.title}] `).slice(0, 120);
+    switchTab('law');
+    setTimeout(() => {
+      if (!lawText) return;
+      lawText.focus();
+      try { lawText.setSelectionRange(lawText.value.length, lawText.value.length); } catch (_) {}
+    }, 80);
+    say(chars[state.acting], '헌법 조항으로 등록할 내용을 확인해 주세요.', 2800);
+  }
+
+  if (courtForm) {
+    courtForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      const title = courtTitle.value.trim();
+      if (!title) { courtTitle.focus(); return; }
+      const item = addCase(title, courtBy.value, courtMemoA.value, courtMemoB.value);
+      if (!item) return;
+      courtTitle.value = '';
+      courtMemoA.value = '';
+      courtMemoB.value = '';
+      courtTitle.focus();
+      say(chars[state.acting], '사건 접수했어요. 양쪽 입장 들어 볼까요?', 3000);
+    });
+  }
+
+  /* ── 📝 야식·지름신 결재판 ─────────────────────── */
+  let apprSig = '';
+  const justStamped = {};
+
+  function applyRemoteApprovals(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const a = remote[k];
+        if (!a || typeof a.item !== 'string' || !a.item.trim()) return;
+        next[k] = {
+          id: k,
+          item: a.item.trim().slice(0, 40),
+          reason: typeof a.reason === 'string' ? a.reason.slice(0, 60) : '',
+          by: PEOPLE.indexOf(a.by) >= 0 ? a.by : '지윤',
+          amount: Number(a.amount) > 0 ? Math.min(9999999, Math.round(Number(a.amount))) : 0,
+          note: typeof a.note === 'string' ? a.note.slice(0, 40) : '',
+          status: APPR_STATUS[a.status] ? a.status : 'pending',
+          decidedAt: Number(a.decidedAt) || 0,
+          createdAt: Number(a.createdAt) || 0,
+          updatedAt: Number(a.updatedAt) || 0,
+        };
+      });
+    }
+    store.pendingAppr.forEach((id) => { if (next[id]) store.pendingAppr.delete(id); });
+    store.pendingAppr.forEach((id) => { if (!next[id] && state.approvals[id]) next[id] = state.approvals[id]; });
+    state.approvals = next;
+    renderApprovals();
+  }
+
+  function apprItems() {
+    return Object.values(state.approvals)
+      .filter((a) => a && a.item)
+      .sort((a, b) => ((a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+  }
+
+  function apprRow(a) {
+    const st = APPR_STATUS[a.status] || APPR_STATUS.pending;
+    const li = document.createElement('li');
+    li.className = 'appr-item ' + st.cls;
+    li.dataset.id = a.id;
+
+    const top = document.createElement('div');
+    top.className = 'appr-top';
+    const name = document.createElement('b');
+    name.className = 'appr-item-name';
+    name.textContent = a.item;
+    top.appendChild(name);
+    if (a.amount > 0) {
+      const amount = document.createElement('span');
+      amount.className = 'appr-amount';
+      amount.textContent = '₩' + a.amount.toLocaleString('ko-KR');
+      top.appendChild(amount);
+    }
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'appr-del';
+    del.setAttribute('aria-label', '기안 삭제');
+    del.textContent = '✕';
+    del.addEventListener('click', () => deleteApproval(a.id));
+    top.appendChild(del);
+
+    li.appendChild(top);
+    if (a.reason) {
+      const reason = document.createElement('p');
+      reason.className = 'appr-reason';
+      reason.textContent = '사유 · ' + a.reason;
+      li.appendChild(reason);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'appr-meta';
+    meta.textContent = '기안 ' + a.by + ' · ' + stampOf(a.createdAt || a.updatedAt)
+      + (a.note ? ' · ' + a.note : '');
+    li.appendChild(meta);
+
+    if (a.status === 'pending') {
+      const row = document.createElement('div');
+      row.className = 'appr-stamps';
+      [['approved', '승인', 'stamp-ok'], ['rejected', '반려', 'stamp-no'], ['conditional', '조건부 승인', 'stamp-cond']].forEach(([key, label, cls]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'stamp-btn ' + cls;
+        btn.textContent = '[' + label + ']';
+        btn.addEventListener('click', () => decideApproval(a.id, key));
+        row.appendChild(btn);
+      });
+      li.appendChild(row);
+    } else {
+      const stamp = document.createElement('span');
+      stamp.className = 'appr-stamp st-' + a.status;
+      stamp.textContent = st.stamp;
+      if (justStamped[a.id]) {
+        li.classList.add('is-slam');
+        stamp.classList.add('is-slam');
+        setTimeout(() => { delete justStamped[a.id]; }, 800);
+      }
+      const row = document.createElement('div');
+      row.className = 'appr-stamps';
+      row.appendChild(stamp);
+      li.appendChild(row);
+    }
+    return li;
+  }
+
+  function renderApprovals() {
+    if (!apprList) return;
+    const items = apprItems();
+    const pending = items.filter((a) => a.status === 'pending').length;
+    if (apprMeta) apprMeta.textContent = `대기 ${pending}건 · 전체 ${items.length}건`;
+    if (apprTabCount) apprTabCount.textContent = String(pending);
+    if (apprEmpty) apprEmpty.hidden = items.length > 0;
+    const sig = items.map((a) => [a.id, a.status, a.item, a.reason, a.amount, a.note, a.by, a.updatedAt].join(':')).join('|');
+    if (sig === apprSig) return;
+    apprSig = sig;
+    const scrollTop = apprList.scrollTop;
+    apprList.textContent = '';
+    items.forEach((a) => apprList.appendChild(apprRow(a)));
+    apprList.scrollTop = scrollTop;
+  }
+
+  function addApproval(item, reason, by, amount, note) {
+    const clean = String(item || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return null;
+    const id = newId('ap');
+    const now = Date.now();
+    const amt = Number(amount);
+    const entry = {
+      id, item: clean,
+      reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+      by: PEOPLE.indexOf(by) >= 0 ? by : '지윤',
+      amount: amt > 0 ? Math.min(9999999, Math.round(amt)) : 0,
+      note: String(note || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+      status: 'pending', decidedAt: 0, createdAt: now, updatedAt: now,
+    };
+    state.approvals[id] = entry;
+    store.pendingAppr.add(id);
+    apprSig = '';
+    renderApprovals();
+    write('PUT', `approvals/${id}.json`, entry).then((ok) => {
+      if (ok) { store.pendingAppr.delete(id); pollSoon(300); }
+    });
+    return entry;
+  }
+
+  function decideApproval(id, status) {
+    const a = state.approvals[id];
+    if (!a || !APPR_STATUS[status] || status === 'pending') return;
+    const now = Date.now();
+    const patch = { status, decidedAt: now, updatedAt: now };
+    Object.assign(a, patch);
+    justStamped[id] = true;
+    apprSig = '';
+    renderApprovals();
+    write('PATCH', `approvals/${id}.json`, patch).then((ok) => { if (ok) pollSoon(300); });
+    logEvent(`결재: "${shortText(a.item, 18)}" ${APPR_STATUS[status].label}`);
+    say(chars[state.acting], APPR_STATUS[status].label + ' 도장 찍었어요!', 2800);
+  }
+
+  function deleteApproval(id) {
+    const a = state.approvals[id];
+    if (!a) return;
+    delete state.approvals[id];
+    store.pendingAppr.delete(id);
+    apprSig = '';
+    renderApprovals();
+    write('DELETE', `approvals/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
+  }
+
+  if (apprForm) {
+    apprForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      const item = apprItem.value.trim();
+      if (!item) { apprItem.focus(); return; }
+      addApproval(item, apprReason.value, apprBy.value, apprAmount.value, apprNote.value);
+      apprItem.value = '';
+      apprReason.value = '';
+      apprAmount.value = '';
+      apprNote.value = '';
+      apprItem.focus();
+      say(chars[state.acting], '기안 올렸어요. 도장은 상대방 몫!', 2800);
+    });
+  }
+
+  /* ── 📜 우리 집 헌법 ───────────────────────────── */
+  let lawSig = '';
+
+  function applyRemoteLaw(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const l = remote[k];
+        if (!l || typeof l.text !== 'string' || !l.text.trim()) return;
+        next[k] = {
+          id: k,
+          text: l.text.trim().slice(0, 120),
+          pinned: !!l.pinned,
+          by: typeof l.by === 'string' ? l.by : '',
+          createdAt: Number(l.createdAt) || 0,
+          updatedAt: Number(l.updatedAt) || 0,
+        };
+      });
+    }
+    store.pendingLaw.forEach((id) => { if (next[id]) store.pendingLaw.delete(id); });
+    store.pendingLaw.forEach((id) => { if (!next[id] && state.law[id]) next[id] = state.law[id]; });
+    state.law = next;
+    renderLaw();
+  }
+
+  function lawItems() {
+    return Object.values(state.law)
+      .filter((l) => l && l.text)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
+  function lawRow(l, index) {
+    const li = document.createElement('li');
+    li.className = 'law-item' + (l.pinned ? ' is-pinned' : '');
+    li.dataset.id = l.id;
+
+    const no = document.createElement('span');
+    no.className = 'law-no';
+    no.textContent = '제' + (index + 1) + '조';
+
+    const body = document.createElement('div');
+    body.className = 'law-body';
+    const text = document.createElement('p');
+    text.className = 'law-text';
+    text.textContent = l.text;
+    if (l.pinned) {
+      const pin = document.createElement('span');
+      pin.className = 'law-pin';
+      pin.textContent = '📌 박제';
+      text.appendChild(pin);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'law-meta';
+    meta.textContent = (l.by ? l.by + ' · ' : '') + stampOf(l.createdAt || l.updatedAt);
+    body.append(text, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'law-actions';
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'law-pin-btn' + (l.pinned ? ' is-on' : '');
+    pinBtn.textContent = l.pinned ? '박제 해제' : '박제';
+    pinBtn.addEventListener('click', () => toggleLawPin(l.id));
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'law-del';
+    del.setAttribute('aria-label', '조항 삭제');
+    del.textContent = '✕';
+    del.addEventListener('click', () => deleteLaw(l.id));
+    actions.append(pinBtn, del);
+
+    li.append(no, body, actions);
+    return li;
+  }
+
+  function renderLaw() {
+    if (!lawList) return;
+    const items = lawItems();
+    if (lawMeta) lawMeta.textContent = items.length + '조';
+    if (lawTabCount) lawTabCount.textContent = String(items.length);
+    if (lawEmpty) lawEmpty.hidden = items.length > 0;
+    const sig = items.map((l) => [l.id, l.text, l.pinned ? 1 : 0, l.by, l.updatedAt].join(':')).join('|');
+    if (sig === lawSig) return;
+    lawSig = sig;
+    const scrollTop = lawList.scrollTop;
+    lawList.textContent = '';
+    items.forEach((l, i) => lawList.appendChild(lawRow(l, i)));
+    lawList.scrollTop = scrollTop;
+  }
+
+  function addLaw(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!clean) return null;
+    const id = newId('law');
+    const now = Date.now();
+    const item = { id, text: clean, pinned: false, by: '', createdAt: now, updatedAt: now };
+    state.law[id] = item;
+    store.pendingLaw.add(id);
+    lawSig = '';
+    renderLaw();
+    write('PUT', `constitution/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingLaw.delete(id); pollSoon(300); }
+    });
+    if (lawFromCase) {
+      const cid = lawFromCase;
+      lawFromCase = null;
+      const c = state.court[cid];
+      if (c) {
+        c.lawSaved = true;
+        courtSig = '';
+        renderCourt();
+        write('PATCH', `court/${cid}.json`, { lawSaved: true, updatedAt: now })
+          .then((ok) => { if (ok) pollSoon(300); });
+      }
+    }
+    return item;
+  }
+
+  function toggleLawPin(id) {
+    const l = state.law[id];
+    if (!l) return;
+    l.pinned = !l.pinned;
+    l.updatedAt = Date.now();
+    lawSig = '';
+    renderLaw();
+    write('PATCH', `constitution/${id}.json`, { pinned: l.pinned, updatedAt: l.updatedAt })
+      .then((ok) => { if (ok) pollSoon(300); });
+    say(chars[state.acting], l.pinned ? '조항을 박제했어요. 이제 안 바뀌어요!' : '박제를 풀었어요.', 2600);
+  }
+
+  function deleteLaw(id) {
+    const l = state.law[id];
+    if (!l) return;
+    delete state.law[id];
+    store.pendingLaw.delete(id);
+    lawSig = '';
+    renderLaw();
+    write('DELETE', `constitution/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
+  }
+
+  if (lawForm) {
+    lawForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      if (!lawText.value.trim()) { lawText.focus(); return; }
+      const item = addLaw(lawText.value);
+      lawText.value = '';
+      lawText.focus();
+      if (item) say(chars[state.acting], '헌법에 한 조항 추가했어요.', 2600);
+    });
+  }
+
   /* ── 실시간 톡 ────────────────────────────────── */
   let chatSig = '';
   function renderChat(forceBottom = false) {
@@ -1933,17 +2927,29 @@
     store.pendingChat.clear();
     store.pendingShopping.clear();
     store.pendingMenu.clear();
+    store.pendingCourt.clear();
+    store.pendingAppr.clear();
+    store.pendingLaw.clear();
     state.todos = {};
     state.chat = {};
     state.shopping = {};
     state.menu = { list: {}, last: null };
     state.dday = null;
+    state.pet = { intimacy: 0, feed: 0, pet: 0, play: 0, updatedAt: 0, by: '' };
+    state.court = {};
+    state.approvals = {};
+    state.law = {};
     todoSig = ''; chatSig = ''; shopSig = ''; menuSig = ''; ddaySig = '';
+    courtSig = ''; apprSig = ''; lawSig = '';
     renderTodos();
     renderChat(true);
     renderShopping();
     renderMenu();
     renderDday();
+    renderPet();
+    renderCourt();
+    renderApprovals();
+    renderLaw();
     closeModal();
     say(chars[state.acting], '캐시를 비웠어요. 실시간 DB에서 다시 불러올게요.', 3200);
     poll();
@@ -1958,41 +2964,36 @@
   const panes = {
     board: $('tab-board'),
     shopping: $('tab-shopping'),
+    court: $('tab-court'),
+    approvals: $('tab-approvals'),
+    law: $('tab-law'),
     team: $('tab-team'),
     chat: $('tab-chat'),
   };
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      tabs.forEach((t) => {
-        const on = t === tab;
-        t.classList.toggle('is-on', on);
-        t.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-      Object.entries(panes).forEach(([key, pane]) => {
-        const on = key === tab.dataset.tab;
-        pane.classList.toggle('is-on', on);
-        pane.hidden = !on;
-      });
-      if (tab.dataset.tab === 'chat') renderChat(true);
-      if (tab.dataset.tab === 'shopping') renderShopping();
-    });
-  });
 
-  const mq = window.matchMedia('(min-width: 900px)');
-  function applyPaneVisibility() {
-    Object.values(panes).forEach((pane) => { pane.hidden = false; });
+  function switchTab(name) {
+    if (!panes[name]) name = 'board';
+    tabs.forEach((t) => {
+      const on = t.dataset.tab === name;
+      t.classList.toggle('is-on', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    Object.entries(panes).forEach(([key, pane]) => {
+      const on = key === name;
+      pane.classList.toggle('is-on', on);
+      pane.hidden = !on;
+    });
+    if (name === 'chat') renderChat(true);
+    if (name === 'shopping') renderShopping();
+    if (name === 'court') renderCourt();
+    if (name === 'approvals') renderApprovals();
+    if (name === 'law') renderLaw();
+    const onTab = document.querySelector('.tab.is-on');
+    if (onTab && onTab.scrollIntoView) onTab.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
-  if (mq.matches) applyPaneVisibility();
-  mq.addEventListener('change', (e) => {
-    if (e.matches) applyPaneVisibility();
-    else {
-      const activeTab = document.querySelector('.tab.is-on');
-      const active = (activeTab && activeTab.dataset.tab) || 'board';
-      Object.entries(panes).forEach(([key, pane]) => {
-        pane.classList.toggle('is-on', key === active);
-        pane.hidden = key !== active;
-      });
-    }
+
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   });
 
   /* ── 캐시 즉시 그리기 ─────────────────────────── */
@@ -2014,6 +3015,10 @@
     if (cached.shopping) applyRemoteShopping(cached.shopping);
     if (cached.menu) applyRemoteMenu(cached.menu);
     if (cached.dday) applyRemoteDday(cached.dday);
+    if (cached.pet) applyRemotePet(cached.pet);
+    if (cached.court) applyRemoteCourt(cached.court);
+    if (cached.approvals) applyRemoteApprovals(cached.approvals);
+    if (cached.law) applyRemoteLaw(cached.law);
     syncModeUI();
   }
 
@@ -2031,6 +3036,11 @@
     renderTodos();
     renderShopping();
     renderChat(true);
+    renderPet();
+    renderCourt();
+    renderApprovals();
+    renderLaw();
+    applyNightUI();
     updateStatusUI();
 
     say(chars.honey, '합동 비서실에 오신 걸 환영해요!', 5200);
@@ -2041,7 +3051,10 @@
     poll();
     setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-    setInterval(() => { if (net.online) { renderMembers(); renderDday(); } }, 30000);
+    setInterval(() => {
+      if (net.online) { renderMembers(); renderDday(); }
+      applyNightUI();
+    }, 30000);
   }
 
   init();
