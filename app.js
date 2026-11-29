@@ -17,6 +17,8 @@
   const QUEUE_KEY = 'pickle-office-queue-v3';
   const ACT_KEY = 'pickle-office-acting-v2';
   const POLL_MS = 4000;
+  const SHOP_SEED_FLAG = 'pickle-office-shop-seeded-v1';
+  const QUICK_SHOPS = ['생수', '두루마리 휴지', '세제', '하늘보리', '우유', '계란'];
 
   const ROOMS = [
     { key: 'work',    title: '작업실', en: 'WORK DESK',    x: 8,   w: 152, doorX: 84,  seat: { x: 94,  y: 126 }, mode: 'focus'   },
@@ -74,6 +76,14 @@
   const chatForm = $('chatForm');
   const chatCount = $('chatCount');
   const chatTabCount = $('chatTabCount');
+  const shopForm = $('shopForm');
+  const shopName = $('shopName');
+  const shopNote = $('shopNote');
+  const shopList = $('shopList');
+  const shopEmpty = $('shopEmpty');
+  const shopCount = $('shopCount');
+  const shopTabCount = $('shopTabCount');
+  const shopChips = $('shopChips');
 
   /* ── 작은 도우미 ───────────────────────────────── */
   const pad = (n) => Math.round(n);
@@ -156,6 +166,7 @@
     hoverRoom: -1,
     todos: {},
     chat: {},
+    shopping: {},
   };
   const linesOf = (ch) => (CHAR_META[ch.id].lines[ch.mode] || CHAR_META[ch.id].lines.idle);
 
@@ -821,6 +832,7 @@
     localAt: {},
     pendingTodos: new Set(),
     pendingChat: new Set(),
+    pendingShopping: new Set(),
   };
   if (!Array.isArray(store.queue)) store.queue = [];
 
@@ -879,12 +891,16 @@
     net.busy = true;
     try {
       if (store.queue.length) await flushQueue();
-      const data = await api('GET', '.json');
+      // 루트 스냅샷 + 장보기 노드(/shopping.json)를 함께 읽어요.
+      const [data, shopRemote] = await Promise.all([
+        api('GET', '.json'),
+        api('GET', 'shopping.json').catch(() => undefined),
+      ]);
       net.online = true;
       net.status = 'online';
       net.error = '';
       net.lastSync = Date.now();
-      await applySnapshot(data || {});
+      await applySnapshot(data || {}, shopRemote);
     } catch (e) {
       net.online = false;
       net.status = 'offline';
@@ -897,10 +913,13 @@
 
   /* ── 스냅샷 반영 ───────────────────────────────── */
   let seeding = false;
-  async function applySnapshot(data) {
+  async function applySnapshot(data, shopRemote) {
     const remoteMembers = (data && data.members) || null;
+    const shopData = shopRemote === undefined ? (data && data.shopping) : shopRemote;
+    applyRemoteShopping(shopData);
+    maybeSeedShopping(shopData);
     if (!remoteMembers || !Object.keys(remoteMembers).length) {
-      await seedAll();
+      await seedAll(shopData);
       return;
     }
     ORDER.forEach((id) => {
@@ -910,7 +929,10 @@
     });
     applyRemoteTodos(data.todos);
     applyRemoteChat(data.chat);
-    saveJSON(CACHE_KEY, { members: data.members || {}, todos: data.todos || {}, chat: data.chat || {}, at: Date.now() });
+    saveJSON(CACHE_KEY, {
+      members: data.members || {}, todos: data.todos || {}, chat: data.chat || {},
+      shopping: state.shopping, at: Date.now(),
+    });
     renderMembers();
   }
 
@@ -951,7 +973,7 @@
     };
   }
 
-  async function seedAll() {
+  async function seedAll(shopRemote) {
     if (seeding) return;
     seeding = true;
     try {
@@ -970,6 +992,12 @@
         const chat = seedChat();
         await write('PUT', 'chat.json', chat);
         applyRemoteChat(chat);
+      }
+      if (!shopRemote) {
+        const shopping = seedShopping();
+        await write('PUT', 'shopping.json', shopping);
+        applyRemoteShopping(shopping);
+        saveJSON(SHOP_SEED_FLAG, true);
       }
       ORDER.forEach((id) => renderMemberRow(chars[id]));
       pollSoon(200);
@@ -1149,6 +1177,212 @@
     addTodo(text);
   });
 
+  /* ── 🛒 우리 집 장보기 ──────────────────────── */
+  function seedShopping() {
+    const t = Date.now();
+    return {
+      seeds1: { id: 'seeds1', name: '생수', note: '2L · 6병', done: false, createdAt: t - 2000, updatedAt: t - 2000, by: 'honey' },
+      seeds2: { id: 'seeds2', name: '두루마리 휴지', note: '한 팩', done: false, createdAt: t - 1000, updatedAt: t - 1000, by: 'kkuldaeji' },
+    };
+  }
+
+  // 장보기 노드(/shopping)가 아예 없을 때만 이 브라우저에서 딱 한 번 가벼운 예시를 심어요.
+  // 이미 있었다가 사용자가 다 지운 경우({})엔 다시 심지 않습니다.
+  let shopSeedTried = false;
+  let shopSeenContent = false;
+  function maybeSeedShopping(remote) {
+    if (remote && typeof remote === 'object') {
+      if (Object.keys(remote).length) shopSeenContent = true;
+      return;
+    }
+    if (remote === undefined) return;
+    if (!net.online || seeding || shopSeedTried || shopSeenContent) return;
+    if (loadJSON(SHOP_SEED_FLAG, false)) return;
+    shopSeedTried = true;
+    const shopping = seedShopping();
+    applyRemoteShopping(shopping);
+    write('PUT', 'shopping.json', shopping).then((ok) => {
+      if (ok) { saveJSON(SHOP_SEED_FLAG, true); pollSoon(300); }
+    });
+  }
+
+  function applyRemoteShopping(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const s = remote[k];
+        if (!s || typeof s.name !== 'string' || !s.name.trim()) return;
+        next[k] = {
+          id: k,
+          name: s.name.trim().slice(0, 40),
+          note: typeof s.note === 'string' ? s.note.trim().slice(0, 30) : '',
+          done: !!s.done,
+          createdAt: Number(s.createdAt) || 0,
+          updatedAt: Number(s.updatedAt) || 0,
+          by: s.by || '',
+        };
+      });
+    }
+    store.pendingShopping.forEach((id) => {
+      if (next[id]) store.pendingShopping.delete(id);
+    });
+    store.pendingShopping.forEach((id) => {
+      if (!next[id] && state.shopping[id]) next[id] = state.shopping[id];
+    });
+    state.shopping = next;
+    renderShopping();
+  }
+
+  let shopSig = '';
+  function renderShopping() {
+    const items = Object.values(state.shopping)
+      .filter((s) => s && typeof s.name === 'string' && s.name.trim())
+      .sort((a, b) => ((a.done ? 1 : 0) - (b.done ? 1 : 0)) || ((a.createdAt || 0) - (b.createdAt || 0)));
+    const left = items.filter((s) => !s.done).length;
+    if (shopCount) shopCount.textContent = items.length ? `남은 ${left}개 / 전체 ${items.length}` : '0개';
+    if (shopTabCount) shopTabCount.textContent = String(left);
+    if (shopEmpty) shopEmpty.hidden = items.length > 0;
+
+    const sig = items.map((s) => [s.id, s.done ? 1 : 0, s.name, s.note, s.updatedAt].join(':')).join('|');
+    if (sig === shopSig) return;
+    shopSig = sig;
+
+    const scrollTop = shopList.scrollTop;
+    shopList.textContent = '';
+    items.forEach((s) => {
+      const li = document.createElement('li');
+      li.className = 'shop-item' + (s.done ? ' done' : '');
+      li.dataset.id = s.id;
+
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'shop-check';
+      check.setAttribute('aria-label', s.done ? '구매 완료 취소' : '구매 완료 표시');
+      check.setAttribute('aria-pressed', s.done ? 'true' : 'false');
+      check.textContent = '✓';
+      check.addEventListener('click', () => toggleShopItem(s.id));
+
+      const body = document.createElement('span');
+      body.className = 'shop-text';
+      const name = document.createElement('b');
+      name.className = 'shop-name';
+      name.textContent = s.name;
+      body.appendChild(name);
+      if (s.note) {
+        const note = document.createElement('span');
+        note.className = 'shop-note';
+        note.textContent = s.note;
+        body.appendChild(note);
+      }
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'shop-del';
+      del.setAttribute('aria-label', '장보기에서 삭제');
+      del.textContent = '✕';
+      del.addEventListener('click', () => deleteShopItem(s.id));
+
+      li.append(check, body, del);
+      shopList.appendChild(li);
+    });
+    shopList.scrollTop = scrollTop;
+  }
+
+  function addShopItem(name, note) {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return null;
+    const cleanNote = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+    const id = newId('s');
+    const now = Date.now();
+    const item = {
+      id, name: clean, note: cleanNote, done: false,
+      createdAt: now, updatedAt: now, by: state.acting,
+    };
+    state.shopping[id] = item;
+    store.pendingShopping.add(id);
+    shopSig = '';
+    renderShopping();
+    shopList.scrollTop = 0;
+    write('PUT', `shopping/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingShopping.delete(id); pollSoon(300); }
+    });
+    return item;
+  }
+
+  function toggleShopItem(id) {
+    const s = state.shopping[id];
+    if (!s) return;
+    s.done = !s.done;
+    s.updatedAt = Date.now();
+    shopSig = '';
+    renderShopping();
+    write('PATCH', `shopping/${id}.json`, { done: s.done, updatedAt: s.updatedAt }).then((ok) => {
+      if (ok) pollSoon(300);
+    });
+    if (s.done) logEvent(`${CHAR_META[state.acting].name} 님이 장보기 완료: "${shortText(s.name)}"`);
+  }
+
+  function deleteShopItem(id) {
+    const s = state.shopping[id];
+    if (!s) return;
+    delete state.shopping[id];
+    store.pendingShopping.delete(id);
+    shopSig = '';
+    renderShopping();
+    write('DELETE', `shopping/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
+  }
+
+  function flashShopItem(id) {
+    const row = shopList.querySelector('.shop-item[data-id="' + id + '"]');
+    if (!row) return;
+    row.classList.remove('is-flash');
+    void row.offsetWidth;
+    row.classList.add('is-flash');
+    if (row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+    setTimeout(() => row.classList.remove('is-flash'), 900);
+  }
+
+  // 자주 사는 품목 원터치 칩 — 이미 담겨 있으면 중복으로 넣지 않고 그 줄을 깜박여 보여 줘요.
+  function quickAddShop(name) {
+    const already = Object.values(state.shopping)
+      .filter((s) => s && !s.done && s.name === name)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    if (already) {
+      flashShopItem(already.id);
+      say(chars[state.acting], name + '는 이미 장바구니에 있어요.', 2400);
+      return;
+    }
+    const item = addShopItem(name, '');
+    if (item) say(chars[state.acting], name + ' 담아 뒀어요!', 2400);
+  }
+
+  function renderShopChips() {
+    if (!shopChips) return;
+    shopChips.textContent = '';
+    QUICK_SHOPS.forEach((name) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'shop-chip';
+      chip.textContent = name;
+      chip.addEventListener('click', () => quickAddShop(name));
+      shopChips.appendChild(chip);
+    });
+  }
+
+  if (shopForm) {
+    shopForm.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      const name = shopName.value.trim();
+      const note = shopNote.value.trim();
+      if (!name) { shopName.focus(); return; }
+      shopName.value = '';
+      shopNote.value = '';
+      const item = addShopItem(name, note);
+      if (item) say(chars[state.acting], shortText(item.name, 12) + ' 담아 뒀어요!', 2600);
+      shopName.focus();
+    });
+  }
+
   /* ── 실시간 톡 ────────────────────────────────── */
   let chatSig = '';
   function renderChat(forceBottom = false) {
@@ -1306,11 +1540,14 @@
     store.queue = [];
     store.pendingTodos.clear();
     store.pendingChat.clear();
+    store.pendingShopping.clear();
     state.todos = {};
     state.chat = {};
-    todoSig = ''; chatSig = '';
+    state.shopping = {};
+    todoSig = ''; chatSig = ''; shopSig = '';
     renderTodos();
     renderChat(true);
+    renderShopping();
     closeModal();
     say(chars[state.acting], '캐시를 비웠어요. 실시간 DB에서 다시 불러올게요.', 3200);
     poll();
@@ -1324,6 +1561,7 @@
   const tabs = [...document.querySelectorAll('.tab')];
   const panes = {
     board: $('tab-board'),
+    shopping: $('tab-shopping'),
     team: $('tab-team'),
     chat: $('tab-chat'),
   };
@@ -1340,6 +1578,7 @@
         pane.hidden = !on;
       });
       if (tab.dataset.tab === 'chat') renderChat(true);
+      if (tab.dataset.tab === 'shopping') renderShopping();
     });
   });
 
@@ -1376,6 +1615,7 @@
     });
     if (cached.todos) applyRemoteTodos(cached.todos);
     if (cached.chat) applyRemoteChat(cached.chat);
+    if (cached.shopping) applyRemoteShopping(cached.shopping);
     syncModeUI();
   }
 
@@ -1387,7 +1627,9 @@
     applyCache();
     selectActing(state.acting, { silent: true });
     renderMembers();
+    renderShopChips();
     renderTodos();
+    renderShopping();
     renderChat(true);
     updateStatusUI();
 

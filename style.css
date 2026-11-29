@@ -859,3 +859,162 @@ body {
 .muted { color: #b39ca5; }
 
 .panel-foot { flex-wrap: wrap; }
+
+/* ── 🛒 우리 집 장보기 ──────────────────────────── */
+.shop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 2px 9px;
+}
+.shop-chip {
+  padding: 6px 10px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 999px;
+  background: #fffafc;
+  color: #a2687d;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.shop-chip:hover { background: #fff0f4; border-color: var(--pink); }
+.shop-chip:active { transform: translateY(1px); background: #ffe6ec; }
+
+.shop-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.shop-form input {
+  padding: 10px 11px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 10px;
+  background: #fffafc;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+#shopName { flex: 1 1 100%; }
+#shopNote { flex: 1 1 auto; font-size: 12.5px; }
+.shop-form input::placeholder { color: #b9a4ad; }
+.shop-form input:focus {
+  outline: none;
+  border-color: var(--pink-d);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 182, 193, .28);
+}
+.shop-form .add-btn { padding: 10px 13px; }
+
+.shop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 42vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 900px) {
+  .shop-list { max-height: 224px; }
+}
+
+.shop-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 9px 9px 10px;
+  border: 1.5px solid #f6e3e9;
+  border-left: 3px solid #9ec9a6;
+  border-radius: 11px;
+  background: #fffdfe;
+}
+.shop-item.done {
+  background: #fbf7f8;
+  border-color: #f2ecee;
+  border-left-color: #e3d9dd;
+}
+
+.shop-check {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1.5px solid #9ec9a6;
+  border-radius: 6px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+.shop-item.done .shop-check {
+  background: #7cba7c;
+  border-color: #6fac70;
+  color: #fff;
+}
+
+.shop-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 1px;
+}
+.shop-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+.shop-note {
+  font-size: 11px;
+  color: #a2939b;
+  word-break: break-word;
+}
+.shop-item.done .shop-name {
+  color: #b3a3aa;
+  text-decoration: line-through;
+}
+.shop-item.done .shop-note { color: #c3b6bd; }
+
+.shop-del {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #c9b6bd;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.shop-del:hover { background: #fff0f4; color: #d4738f; }
+
+.shop-item.is-flash { animation: shopflash .9s ease; }
+@keyframes shopflash {
+  0%   { background: #fff4cf; border-color: #f0d79a; }
+  100% { background: #fffdfe; border-color: #f6e3e9; }
+}
+
+/* 데스크톱: 탭이 없어 패널이 길어지니 섹션 사이에 가벼운 구분선 */
+@media (min-width: 900px) {
+  .panel .tabpane + .tabpane {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--pink-line);
+  }
+}

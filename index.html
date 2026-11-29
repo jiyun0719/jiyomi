@@ -67,7 +67,8 @@
     <!-- ── 패널 (모바일에선 탭) ─────────────────────── -->
     <div class="panel card">
       <div class="tabs" role="tablist" aria-label="비서실 패널">
-        <button class="tab is-on" role="tab" aria-selected="true" data-tab="board" type="button">할 일 보드</button>
+        <button class="tab is-on" role="tab" aria-selected="true" data-tab="board" type="button">할 일</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="shopping" type="button">장보기 <span class="tab-count" id="shopTabCount">0</span></button>
         <button class="tab" role="tab" aria-selected="false" data-tab="team" type="button">멤버 <span class="tab-count">2</span></button>
         <button class="tab" role="tab" aria-selected="false" data-tab="chat" type="button">톡 <span class="tab-count" id="chatTabCount">0</span></button>
       </div>
@@ -88,6 +89,28 @@
 
         <ul id="todoList" class="todo-list"></ul>
         <p id="todoEmpty" class="empty" hidden>아직 할 일이 없어요. 한 줄 적어 주세요!</p>
+      </section>
+
+      <!-- 🛒 우리 집 장보기 -->
+      <section id="tab-shopping" class="tabpane" role="tabpanel" aria-label="우리 집 장보기" hidden>
+        <div class="pane-head">
+          <h2>🛒 우리 집 장보기</h2>
+          <span class="pane-meta" id="shopCount">0개</span>
+        </div>
+        <p class="pane-hint">사야 할 생필품을 담아 두면 두 화면에 바로 보여요. 체크하면 구매 완료로 내려가요.</p>
+
+        <div id="shopChips" class="shop-chips" role="group" aria-label="자주 사는 품목"></div>
+
+        <form id="shopForm" class="shop-form" autocomplete="off">
+          <input id="shopName" type="text" maxlength="40"
+                 placeholder="품목 (예: 우유)" aria-label="장볼 품목">
+          <input id="shopNote" type="text" maxlength="30"
+                 placeholder="메모·수량 (선택)" aria-label="메모 또는 수량">
+          <button type="submit" class="add-btn" aria-label="장보기 목록에 추가">추가</button>
+        </form>
+
+        <ul id="shopList" class="shop-list"></ul>
+        <p id="shopEmpty" class="empty" hidden>장바구니가 비었어요. 위에서 품목을 담아 보세요!</p>
       </section>
 
       <!-- 멤버 슬롯 -->
@@ -183,7 +206,7 @@
       <div class="setting-row">
         <div>
           <strong>저장 방식</strong>
-          <p>멤버 상태·위치, 할 일 보드, 톡이 Firebase Realtime Database에 저장돼
+          <p>멤버 상태·위치, 할 일 보드, 🛒 장보기, 톡이 Firebase Realtime Database에 저장돼
              <b>꿀뚱이와 꿀대지 화면이 실시간으로 같아집니다</b>. 연결이 끊기면 이 브라우저의
              <code>localStorage</code>에 임시 저장했다가 다시 연결되면 자동으로 보내요.</p>
         </div>
