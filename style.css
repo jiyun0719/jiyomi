@@ -713,3 +713,149 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ── 합동 비서실 확장 ───────────────────────────── */
+
+/* 연결 상태 */
+.live.is-off {
+  background: #fff8ec;
+  border-color: #f2e2c4;
+  color: #9a7434;
+}
+.live.is-off .live-dot {
+  background: #e0a63c;
+  animation: none;
+  box-shadow: 0 0 0 3px rgba(224, 166, 60, .16);
+}
+
+/* 멤버 색 */
+.tone-pink { background: linear-gradient(180deg, var(--pink) 0%, var(--pink-d) 100%); }
+.tone-red {
+  background: linear-gradient(180deg, #ff7a7e 0%, #e63946 100%);
+  color: #fff;
+}
+.m-avatar.tone-red { box-shadow: inset 0 -2px 0 rgba(150, 30, 40, .35); }
+.m-badge.alt { background: #fff0f0; color: #c2454f; }
+
+.speech-who.tone-red { background: #e63946; }
+
+.member.is-active {
+  border-color: var(--pink-d);
+  background: #fff7fa;
+  box-shadow: 0 0 0 2px rgba(255, 158, 181, .18);
+}
+.member[data-member="kkuldaeji"].is-active {
+  border-color: #ff8a8e;
+  background: #fff7f7;
+  box-shadow: 0 0 0 2px rgba(255, 90, 95, .16);
+}
+
+/* 할 일 담당 표시 */
+.todo-item.ass-honey { border-left: 3px solid var(--pink); }
+.todo-item.ass-kkuldaeji { border-left: 3px solid #ff7a7e; }
+.todo-item.ass-all { border-left: 3px solid #d9c7cf; }
+.todo-text .tag-red { color: #cf4351; }
+
+/* 실시간 톡 */
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 44vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 2px 1px;
+  margin-top: 2px;
+}
+@media (min-width: 900px) {
+  .chat-list { max-height: 238px; }
+}
+
+.chat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.chat-avatar {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #fff;
+  font-family: var(--pixel-font);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 rgba(120, 60, 70, .18);
+  margin-top: 2px;
+}
+.chat-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 9px 7px;
+  border: 1.5px solid #f6e3e9;
+  border-radius: 11px;
+  background: #fffdfe;
+}
+.chat-item.is-mine .chat-body { background: #fff5f8; border-color: #f8dde6; }
+.chat-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.chat-name { font-size: 11px; color: #8a6b77; }
+.chat-time { font-size: 10px; color: #b9a4ad; }
+.chat-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.chat-item.is-log {
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 2px 1px 4px;
+  color: #ab97a0;
+  font-size: 11px;
+}
+.chat-item.is-log .chat-time { flex: 0 0 auto; font-size: 10px; }
+.chat-log-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.chat-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+#chatInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1.5px solid var(--pink-line);
+  border-radius: 10px;
+  background: #fffafc;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+}
+#chatInput::placeholder { color: #b9a4ad; }
+#chatInput:focus {
+  outline: none;
+  border-color: var(--pink-d);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 182, 193, .28);
+}
+
+/* 상태 pill */
+.pill-off { background: #fff6e8; color: #9a7434; }
+.pill-wait { background: #f4f0f2; color: #8a7681; }
+.muted { color: #b39ca5; }
+
+.panel-foot { flex-wrap: wrap; }

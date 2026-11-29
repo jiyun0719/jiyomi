@@ -1,6 +1,6 @@
 /* ────────────────────────────────────────────────
-   피클 비서실 · 꿀뚱이의 픽셀 오피스
-   Canvas 픽셀 맵 + 꿀뚱이 애니메이션 + 할 일 보드
+   피클 합동 비서실 · 꿀뚱이 & 꿀대지의 픽셀 오피스
+   Canvas 픽셀 맵 + Firebase Realtime Database REST 동기화
    (의존성 없음 · 개인정보 없음)
    ──────────────────────────────────────────────── */
 (() => {
@@ -12,52 +12,68 @@
   const CORRIDOR_Y = 232;    // 복도 이동 라인
   const WALL_BOTTOM = 288;
 
-  const MODE_KEY = 'pickle-office-mode-v1';
-  const TODO_KEY = 'pickle-office-todos-v1';
+  const DB_URL = 'https://jiyun07199-default-rtdb.firebaseio.com';
+  const CACHE_KEY = 'pickle-office-cache-v3';
+  const QUEUE_KEY = 'pickle-office-queue-v3';
+  const ACT_KEY = 'pickle-office-acting-v2';
+  const POLL_MS = 4000;
 
   const ROOMS = [
     { key: 'work',    title: '작업실', en: 'WORK DESK',    x: 8,   w: 152, doorX: 84,  seat: { x: 94,  y: 126 }, mode: 'focus'   },
     { key: 'meeting', title: '회의실', en: 'MEETING ROOM', x: 168, w: 144, doorX: 240, seat: { x: 240, y: 132 }, mode: 'meeting' },
     { key: 'lounge',  title: '휴게실', en: 'LOUNGE',       x: 320, w: 152, doorX: 396, seat: { x: 384, y: 146 }, mode: 'rest'    },
-  ].map(r => ({ ...r, y: 8, h: FLOOR_TOP - 8 }));
+  ].map((r) => ({ ...r, y: 8, h: FLOOR_TOP - 8 }));
 
   const MODES = {
-    idle: {
-      label: '대기', room: -1, color: '#9ec9a6',
-      role: '대기 중 · 지시를 기다리는 중',
-      lines: ['대기 중이에요. 뭐 도와드릴까요?', '지시 기다리는 중이에요!', '할 일 있으면 보드에 적어 주세요.', '오늘은 뭐부터 할까요?'],
-    },
-    focus: {
-      label: '집중 업무', room: 0, color: '#7fb2e6',
-      role: '집중 업무 중 · 데스크',
-      lines: ['집중 업무 중이에요.', '메일 정리하는 중…', '자료 조사 중이에요.', '조용히 집중할게요.'],
-    },
-    meeting: {
-      label: '회의', room: 1, color: '#b79ce0',
-      role: '회의 중 · 회의실',
-      lines: ['회의 중이에요.', '브리핑 준비 중…', '일정 조율하고 있어요.', '회의록 정리 중!'],
-    },
-    rest: {
-      label: '휴식', room: 2, color: '#9ec9a6',
-      role: '휴식 중 · 휴게실',
-      lines: ['잠깐 쉬는 중이에요.', '커피 한 잔 하고 올게요.', '충전 중… 곧 다시 일할게요!', '소파가 최고예요.'],
-    },
+    idle:    { label: '대기',      room: -1, color: '#9ec9a6', role: '지시를 기다리는 중' },
+    focus:   { label: '집중 업무', room: 0,  color: '#7fb2e6', role: '데스크에서 집중 업무' },
+    meeting: { label: '회의',      room: 1,  color: '#b79ce0', role: '회의실에서 회의 중' },
+    rest:    { label: '휴식',      room: 2,  color: '#ff9eb5', role: '휴게실에서 휴식' },
   };
 
+  const CHAR_META = {
+    honey: {
+      name: '꿀뚱이', glyph: 'ㅊ', badge: '메인 비서', tone: 'pink', seatDx: -14,
+      lines: {
+        idle:    ['대기 중이에요. 뭐 도와드릴까요?', '지시 기다리는 중이에요!', '할 일 있으면 보드에 적어 주세요.', '오늘은 뭐부터 할까요?'],
+        focus:   ['집중 업무 중이에요.', '메일 정리하는 중…', '자료 조사 중이에요.', '조용히 집중할게요.'],
+        meeting: ['회의 중이에요.', '브리핑 준비 중…', '일정 조율하고 있어요.', '회의록 정리 중!'],
+        rest:    ['잠깐 쉬는 중이에요.', '커피 한 잔 하고 올게요.', '충전 중… 곧 다시 일할게요!', '소파가 최고예요.'],
+      },
+    },
+    kkuldaeji: {
+      name: '꿀대지', glyph: 'ㄱ', badge: '파트너 비서', tone: 'red', seatDx: 14,
+      lines: {
+        idle:    ['대기 중이에요. ㄱ 모양답게 각 잡고 있을게요.', '부르면 바로 갈게요!', '꿀뚱이랑 같이 기다리는 중이에요.', '오늘은 뭐 할까요?'],
+        focus:   ['집중 업무 중! 각 잡고 처리할게요.', 'ㄱ자로 깔끔하게 정리 중이에요.', '자료 정리하는 중…', '조용히 집중할게요.'],
+        meeting: ['회의 중이에요.', '브리핑 준비 중…', '일정 맞춰 볼게요.', '회의록 정리 중!'],
+        rest:    ['잠깐 쉬는 중이에요.', '커피 한 잔 하고 올게요.', '충전 중… 곧 복귀할게요!', '소파가 최고예요.'],
+      },
+    },
+  };
+  const ORDER = ['honey', 'kkuldaeji'];
+
   /* ── DOM ──────────────────────────────────────── */
-  const canvas = document.getElementById('office');
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('office');
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  const speechText = document.getElementById('speechText');
+  const speechWho = $('speechWho');
+  const speechText = $('speechText');
   const modeBtns = [...document.querySelectorAll('.mode-btn')];
-  const memberRole = document.getElementById('memberRole');
-  const modal = document.getElementById('modal');
-  const todoForm = document.getElementById('todoForm');
-  const todoInput = document.getElementById('todoInput');
-  const todoList = document.getElementById('todoList');
-  const todoEmpty = document.getElementById('todoEmpty');
-  const todoCount = document.getElementById('todoCount');
+  const modal = $('modal');
+  const todoForm = $('todoForm');
+  const todoInput = $('todoInput');
+  const todoList = $('todoList');
+  const todoEmpty = $('todoEmpty');
+  const todoCount = $('todoCount');
+  const chatList = $('chatList');
+  const chatEmpty = $('chatEmpty');
+  const chatInput = $('chatInput');
+  const chatForm = $('chatForm');
+  const chatCount = $('chatCount');
+  const chatTabCount = $('chatTabCount');
 
   /* ── 작은 도우미 ───────────────────────────────── */
   const pad = (n) => Math.round(n);
@@ -90,7 +106,6 @@
   const pick = (arr) => arr[(Math.random() * arr.length) | 0];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  /* ── 저장소 ───────────────────────────────────── */
   function loadJSON(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -100,32 +115,64 @@
   function saveJSON(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* 저장 불가 시 무시 */ }
   }
+  function hexA(hex, a) {
+    const h = String(hex).replace('#', '');
+    return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`;
+  }
+  function relTime(at) {
+    if (!at) return '기록 없음';
+    const diff = Math.max(0, Date.now() - at);
+    if (diff < 60000) return '방금 전';
+    const m = Math.floor(diff / 60000);
+    if (m < 60) return m + '분 전';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + '시간 전';
+    return Math.floor(h / 24) + '일 전';
+  }
+  const clockOf = (at) => new Date(at || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  const newId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function shortText(text, n = 26) {
+    const s = String(text).replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  }
 
-  /* ── 상태 ─────────────────────────────────────── */
+  /* ── 멤버(캐릭터) ──────────────────────────────── */
+  function makeChar(id, startX) {
+    return {
+      id, x: startX, y: CORRIDOR_Y, path: [], t: 0, arrive: null,
+      mode: 'idle', updatedAt: 0,
+      nextAuto: performance.now() + 9000 + Math.random() * 6000,
+      pendingReturn: null,
+      bubble: { text: '', until: 0 },
+    };
+  }
+  const chars = {
+    honey: makeChar('honey', 206),
+    kkuldaeji: makeChar('kkuldaeji', 274),
+  };
+
   const state = {
-    mode: 'idle',
+    acting: 'honey',
     hoverRoom: -1,
-    todos: [],
+    todos: {},
+    chat: {},
   };
+  const linesOf = (ch) => (CHAR_META[ch.id].lines[ch.mode] || CHAR_META[ch.id].lines.idle);
 
-  const honey = {
-    x: ROOMS[0].doorX,
-    y: CORRIDOR_Y,
-    path: [],
-    t: 0,
-    arrive: null,
-    working: false,
-  };
-
-  const bubble = { text: '', until: 0 };
-
-  function say(text, dur = 4200) {
-    bubble.text = text;
-    bubble.until = performance.now() + dur;
+  /* ── 말풍선 / 말하기 ──────────────────────────── */
+  let lastSpeaker = 'honey';
+  function say(ch, text, dur = 4200) {
+    ch.bubble.text = text;
+    ch.bubble.until = performance.now() + dur;
+    lastSpeaker = ch.id;
+    if (speechWho) {
+      speechWho.textContent = CHAR_META[ch.id].name;
+      speechWho.classList.toggle('tone-red', ch.id === 'kkuldaeji');
+    }
     if (speechText) speechText.textContent = text;
   }
 
-  /* ── 모드 / 이동 ──────────────────────────────── */
+  /* ── 방 / 경로 ────────────────────────────────── */
   function roomAt(x, y) {
     if (y >= FLOOR_TOP - 6) return -1;
     for (let i = 0; i < ROOMS.length; i++) {
@@ -134,9 +181,12 @@
     }
     return -1;
   }
-
-  function buildPath(roomIdx) {
-    const cur = roomAt(honey.x, honey.y);
+  function seatFor(ch, roomIdx) {
+    const r = ROOMS[roomIdx];
+    return { x: r.seat.x + CHAR_META[ch.id].seatDx, y: r.seat.y };
+  }
+  function buildPath(ch, roomIdx) {
+    const cur = roomAt(ch.x, ch.y);
     const pts = [];
     if (cur >= 0) {
       pts.push({ x: ROOMS[cur].doorX, y: FLOOR_TOP - 26 });
@@ -147,126 +197,122 @@
         pts.push({ x: ROOMS[roomIdx].doorX, y: CORRIDOR_Y });
         pts.push({ x: ROOMS[roomIdx].doorX, y: FLOOR_TOP - 26 });
       }
-      pts.push({ x: ROOMS[roomIdx].seat.x, y: ROOMS[roomIdx].seat.y });
+      pts.push(seatFor(ch, roomIdx));
     }
     return pts;
   }
-
-  function syncModeUI() {
-    const m = MODES[state.mode] || MODES.idle;
-    modeBtns.forEach((b) => {
-      const on = b.dataset.mode === state.mode;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    if (memberRole) memberRole.textContent = m.role;
+  function placeAt(ch, roomIdx) {
+    ch.path = [];
+    ch.arrive = null;
+    if (roomIdx >= 0) {
+      const s = seatFor(ch, roomIdx);
+      ch.x = s.x; ch.y = s.y;
+    } else {
+      ch.y = CORRIDOR_Y;
+    }
   }
 
-  function setMode(mode, { announce = true, walk = true } = {}) {
+  /* ── 상태 변경 ────────────────────────────────── */
+  function setMode(ch, mode, { announce = true, walk = true, remote = false, silent = false } = {}) {
     if (!MODES[mode]) mode = 'idle';
-    state.mode = mode;
-    syncModeUI();
-    saveJSON(MODE_KEY, mode);
+    const meta = CHAR_META[ch.id];
+    const changed = ch.mode !== mode;
+    ch.mode = mode;
+    if (!remote) {
+      ch.updatedAt = Date.now();
+      pushMember(ch);
+    }
+    if (ch.id === state.acting) syncModeUI();
+    renderMemberRow(ch);
 
     const roomIdx = MODES[mode].room;
     if (!walk) {
-      honey.path = [];
-      if (roomIdx >= 0) { honey.x = ROOMS[roomIdx].seat.x; honey.y = ROOMS[roomIdx].seat.y; }
-      else { honey.x = 240; honey.y = CORRIDOR_Y; }
+      placeAt(ch, roomIdx);
+      if (announce && changed) say(ch, pick(linesOf(ch)));
+      if (!remote && changed) logEvent(`${meta.name} → ${MODES[mode].label}`, silent);
       return;
     }
 
-    honey.path = buildPath(roomIdx);
-    if (roomIdx < 0) honey.path.push({ x: clamp(240 + (Math.random() * 80 - 40), 40, 440), y: CORRIDOR_Y });
-    honey.arrive = () => { if (announce) say(pick(MODES[state.mode].lines)); nextAuto = performance.now() + 12000 + Math.random() * 10000; };
-    if (!honey.path.length) honey.arrive();
+    ch.pendingReturn = null;
+    ch.path = buildPath(ch, roomIdx);
+    if (roomIdx < 0) ch.path.push({ x: clamp(ch.x + (Math.random() * 80 - 40), 40, 440), y: CORRIDOR_Y });
+    ch.arrive = () => {
+      if (announce && changed) say(ch, pick(linesOf(ch)));
+      ch.nextAuto = performance.now() + 13000 + Math.random() * 10000;
+    };
+    if (!ch.path.length) ch.arrive();
+    if (!remote && changed) logEvent(`${meta.name} → ${MODES[mode].label}`, silent);
   }
 
-  function visitRoom(roomIdx, { returnAfter = 0 } = {}) {
-    honey.path = buildPath(roomIdx);
-    honey.arrive = () => {
-      say('잠깐 들러 볼게요.', 3000);
+  function visitRoom(ch, roomIdx, returnAfter = 0) {
+    ch.path = buildPath(ch, roomIdx);
+    ch.arrive = () => {
+      say(ch, '잠깐 들러 볼게요.', 3000);
       if (returnAfter > 0) {
-        const back = MODES[state.mode].room;
-        if (back >= 0) pendingReturn = { room: back, at: performance.now() + returnAfter };
+        const back = MODES[ch.mode].room;
+        if (back >= 0) ch.pendingReturn = { room: back, at: performance.now() + returnAfter };
       }
     };
-    if (!honey.path.length) honey.arrive();
+    if (!ch.path.length) ch.arrive();
   }
 
-  function wanderCorridor(tx) {
-    honey.path = buildPath(-1);
-    honey.path.push({ x: clamp(tx, 40, 440), y: CORRIDOR_Y });
-    honey.arrive = () => { if (Math.random() < 0.6) say(pick(MODES[state.mode].lines)); };
-    if (!honey.path.length) honey.arrive();
+  function wander(ch, tx, after) {
+    ch.path = buildPath(ch, -1);
+    ch.path.push({ x: clamp(tx, 40, 440), y: CORRIDOR_Y });
+    ch.arrive = after || (() => { if (Math.random() < 0.6) say(ch, pick(linesOf(ch))); });
+    if (!ch.path.length) ch.arrive();
   }
 
-  /* ── 자율 이동 ────────────────────────────────── */
-  let nextAuto = performance.now() + 9000;
-  let pendingReturn = null;
+  function tickAuto(ch, now) {
+    if (ch.path.length) return;
 
-  function tickAuto(now) {
-    if (honey.path.length) return;
-
-    if (pendingReturn && now >= pendingReturn.at) {
-      const back = pendingReturn.room;
-      pendingReturn = null;
-      const path = buildPath(back);
-      honey.path = path;
-      honey.arrive = () => say(pick(MODES[state.mode].lines));
+    if (ch.pendingReturn && now >= ch.pendingReturn.at) {
+      const back = ch.pendingReturn.room;
+      ch.pendingReturn = null;
+      ch.path = buildPath(ch, back);
+      ch.arrive = () => say(ch, pick(linesOf(ch)), 3400);
       return;
     }
-    if (now < nextAuto) return;
-    nextAuto = now + 11000 + Math.random() * 11000;
+    if (now < ch.nextAuto) return;
+    ch.arrive = null;
+    ch.nextAuto = now + 13000 + Math.random() * 13000;
 
-    const room = MODES[state.mode].room;
-
+    const room = MODES[ch.mode].room;
     if (room < 0) {
-      // 대기: 복도 산책, 가끔 방 구경
-      if (Math.random() < 0.28) {
-        const target = (Math.random() * 3) | 0;
-        visitRoom(target, { returnAfter: 6000 });
-      } else {
-        wanderCorridor(60 + Math.random() * 360);
-      }
-    } else if (Math.random() < 0.45) {
-      // 집중/회의/휴식 중 잠깐 스트레칭
-      wanderCorridor(60 + Math.random() * 360);
-      honey.arrive = () => {
-        say('잠깐 스트레칭하고 올게요.', 3200);
-        pendingReturn = { room, at: performance.now() + 5500 };
-      };
+      if (Math.random() < 0.25) visitRoom(ch, (Math.random() * ROOMS.length) | 0, 6000);
+      else wander(ch, 60 + Math.random() * 360);
+    } else if (Math.random() < 0.4) {
+      wander(ch, 60 + Math.random() * 360, () => {
+        say(ch, '잠깐 스트레칭하고 올게요.', 3200);
+        ch.pendingReturn = { room, at: performance.now() + 5500 };
+      });
     } else {
-      say(pick(MODES[state.mode].lines), 3400);
+      say(ch, pick(linesOf(ch)), 3400);
     }
   }
 
-  /* ── 이동 업데이트 ────────────────────────────── */
   const SPEED = 52; // px/sec
-
-  function updateHoney(dt) {
-    honey.t += dt;
-    if (!honey.path.length) return;
-
-    const target = honey.path[0];
-    const dx = target.x - honey.x;
-    const dy = target.y - honey.y;
+  function updateChar(ch, dt) {
+    ch.t += dt;
+    if (!ch.path.length) return;
+    const target = ch.path[0];
+    const dx = target.x - ch.x;
+    const dy = target.y - ch.y;
     const dist = Math.hypot(dx, dy);
     const step = SPEED * dt;
-
     if (dist <= step || dist < 0.6) {
-      honey.x = target.x;
-      honey.y = target.y;
-      honey.path.shift();
-      if (!honey.path.length && honey.arrive) {
-        const fn = honey.arrive;
-        honey.arrive = null;
+      ch.x = target.x;
+      ch.y = target.y;
+      ch.path.shift();
+      if (!ch.path.length && ch.arrive) {
+        const fn = ch.arrive;
+        ch.arrive = null;
         fn();
       }
       return;
     }
-    honey.x += (dx / dist) * step;
-    honey.y += (dy / dist) * step;
+    ch.x += (dx / dist) * step;
+    ch.y += (dy / dist) * step;
   }
 
   /* ── 그리기: 배경 ──────────────────────────────── */
@@ -283,13 +329,11 @@
   }
 
   function drawBuildingShell() {
-    px(4, 4, 472, 294, '#b9909f');     // 바깥 테두리
-    px(6, 6, 468, 290, '#cfa9b8');     // 벽 단면
-    // 복도 바닥
+    px(4, 4, 472, 294, '#b9909f');
+    px(6, 6, 468, 290, '#cfa9b8');
     px(8, FLOOR_TOP, 464, WALL_BOTTOM - FLOOR_TOP, '#f6e7df');
     for (let x = 8; x < 472; x += 24) px(x, FLOOR_TOP, 1, WALL_BOTTOM - FLOOR_TOP, '#edd8cf');
     for (let y = FLOOR_TOP; y < WALL_BOTTOM; y += 24) px(8, y, 464, 1, '#edd8cf');
-    // 아래 벽
     px(8, WALL_BOTTOM, 464, H - WALL_BOTTOM - 8, '#d8b5c3');
     px(8, WALL_BOTTOM, 464, 2, '#c9a4b3');
   }
@@ -297,35 +341,28 @@
   /* ── 그리기: 가구 ──────────────────────────────── */
   function drawWorkRoom(r) {
     const { x, y, w } = r;
-
-    // 벽 상단 + 몰딩
     px(x, y, w, 18, '#f0d9e2');
     px(x, y + 18, w, 2, '#dcc0cb');
 
-    // 벽시계
     px(x + 118, y + 22, 16, 16, '#fff');
     px(x + 118, y + 22, 16, 2, '#cfb3be');
     px(x + 125, y + 26, 2, 6, '#8a7480');
     px(x + 126, y + 31, 4, 2, '#8a7480');
 
-    // 책장(왼쪽)
     px(x + 12, y + 24, 4, 30, '#b98a5d');
     px(x + 16, y + 24, 2, 30, '#c9a58b');
     ['#f2a8bd', '#9cc4de', '#cdb1e6', '#f5d6a0'].forEach((c, i) => px(x + 18, y + 26 + i * 7, 8, 6, c));
 
-    // 러그
     px(x + 34, y + 88, 84, 44, '#fbe4ea');
     px(x + 34, y + 88, 84, 2, '#f6d3dd');
     px(x + 34, y + 130, 84, 2, '#f6d3dd');
 
-    // 책상
     px(x + 24, y + 56, 108, 8, '#dcae7d');
     px(x + 24, y + 64, 108, 12, '#c1935f');
     px(x + 24, y + 56, 108, 2, '#eac49b');
     px(x + 30, y + 76, 5, 11, '#9c7148');
     px(x + 121, y + 76, 5, 11, '#9c7148');
 
-    // 모니터
     px(x + 58, y + 22, 40, 32, '#4a4450');
     px(x + 61, y + 25, 34, 24, '#cdeeff');
     px(x + 65, y + 29, 18, 2, '#a6cfe4');
@@ -334,19 +371,16 @@
     px(x + 75, y + 54, 6, 3, '#33303a');
     px(x + 70, y + 52, 16, 2, '#4a4450');
 
-    // 머그컵 + 서류
     px(x + 106, y + 48, 7, 8, '#ffffff');
     px(x + 113, y + 50, 2, 4, '#ffffff');
     px(x + 40, y + 50, 14, 6, '#fff6f1');
     px(x + 40, y + 50, 14, 1, '#e5cbb9');
 
-    // 의자
     px(x + 66, y + 84, 24, 14, '#c6d3de');
     px(x + 66, y + 84, 24, 2, '#dbe5ec');
     px(x + 68, y + 98, 20, 6, '#a9bacb');
     px(x + 76, y + 104, 4, 6, '#8f9fae');
 
-    // 화분
     px(x + 12, y + 138, 16, 14, '#d99a72');
     px(x + 12, y + 138, 16, 2, '#e8b391');
     px(x + 10, y + 118, 20, 20, '#7cba7c');
@@ -356,11 +390,9 @@
 
   function drawMeetingRoom(r) {
     const { x, y, w } = r;
-
     px(x, y, w, 18, '#f0d9e2');
     px(x, y + 18, w, 2, '#dcc0cb');
 
-    // 화이트보드
     px(x + 14, y + 22, 72, 38, '#bfaeb6');
     px(x + 16, y + 24, 68, 34, '#ffffff');
     px(x + 20, y + 29, 18, 2, '#f2a8bd');
@@ -371,26 +403,22 @@
     px(x + 48, y + 38, 16, 2, '#b7a4ae');
     px(x + 48, y + 43, 20, 2, '#b7a4ae');
 
-    // 회의 테이블
     px(x + 20, y + 74, 104, 8, '#dcb98d');
     px(x + 20, y + 74, 104, 2, '#eacaa2');
     px(x + 20, y + 82, 104, 14, '#c39d6d');
     px(x + 26, y + 96, 6, 10, '#a07f55');
     px(x + 112, y + 96, 6, 10, '#a07f55');
 
-    // 노트북 + 컵
     px(x + 62, y + 68, 16, 5, '#c6d3de');
     px(x + 66, y + 66, 8, 3, '#a9bacb');
     px(x + 96, y + 68, 5, 6, '#ffffff');
 
-    // 의자
     [x + 30, x + 92].forEach((cx) => {
       px(cx, y + 60, 18, 8, '#c6d3de');
       px(cx, y + 100, 18, 8, '#c6d3de');
       px(cx + 4, y + 108, 4, 5, '#8f9fae');
     });
 
-    // 화분 (오른쪽)
     px(x + 126, y + 128, 12, 12, '#d99a72');
     px(x + 124, y + 110, 16, 18, '#7cba7c');
     px(x + 128, y + 104, 8, 10, '#8fca8f');
@@ -399,21 +427,17 @@
 
   function drawLoungeRoom(r) {
     const { x, y, w } = r;
-
     px(x, y, w, 18, '#f0d9e2');
     px(x, y + 18, w, 2, '#dcc0cb');
 
-    // 벽 액자
     px(x + 116, y + 22, 22, 16, '#fff');
     px(x + 118, y + 24, 18, 12, '#ffd9e3');
     px(x + 124, y + 26, 6, 8, '#f2a8bd');
 
-    // 러그
     px(x + 8, y + 96, 132, 50, '#fbe4ea');
     px(x + 8, y + 96, 132, 2, '#f6d3dd');
     px(x + 8, y + 144, 132, 2, '#f6d3dd');
 
-    // 소파
     px(x + 8, y + 64, 10, 32, '#e08fa6');
     px(x + 106, y + 64, 10, 32, '#e08fa6');
     px(x + 14, y + 56, 96, 16, '#e08fa6');
@@ -422,14 +446,12 @@
     px(x + 64, y + 74, 40, 16, '#ffc9d8');
     px(x + 14, y + 94, 96, 3, '#d9829c');
 
-    // 탁자
     px(x + 34, y + 106, 52, 8, '#dcb98d');
     px(x + 34, y + 106, 52, 2, '#eacaa2');
     px(x + 34, y + 114, 52, 4, '#c39d6d');
     px(x + 40, y + 118, 4, 8, '#a07f55');
     px(x + 76, y + 118, 4, 8, '#a07f55');
 
-    // 커피머신
     px(x + 122, y + 26, 26, 38, '#d3d7de');
     px(x + 122, y + 26, 26, 3, '#e4e7ec');
     px(x + 126, y + 32, 18, 10, '#b3b8c3');
@@ -438,39 +460,31 @@
     px(x + 128, y + 46, 8, 7, '#ffffff');
     px(x + 122, y + 58, 26, 4, '#b3b8c3');
 
-    // 화분
     px(x + 120, y + 128, 14, 14, '#d99a72');
     px(x + 118, y + 110, 18, 18, '#7cba7c');
     px(x + 122, y + 104, 8, 10, '#8fca8f');
     px(x + 126, y + 118, 8, 8, '#5fa05f');
   }
 
-  /* ── 그리기: 방 하나 ──────────────────────────── */
   function drawRoom(r, index) {
     const { x, y, w, h } = r;
-
-    // 바닥
     px(x, y, w, h, '#fff7f2');
     for (let gx = x; gx < x + w; gx += 20) px(gx, y + 20, 1, h - 20, '#f8ece6');
     for (let gy = y + 20; gy < y + h; gy += 20) px(x, gy, w, 1, '#f8ece6');
 
-    // 방 테두리
     px(x, y, 2, h, '#cfa9b8');
     px(x + w - 2, y, 2, h, '#cfa9b8');
     px(x, y, w, 2, '#cfa9b8');
 
-    // 아래 벽 + 출입문 구멍
     const doorL = r.doorX - 10, doorR = r.doorX + 10;
     px(x, y + h - 2, doorL - x, 2, '#cfa9b8');
     px(doorR, y + h - 2, x + w - doorR, 2, '#cfa9b8');
-    // 문턱
     px(doorL, y + h - 2, 20, 2, '#e2c0cd');
 
     if (index === 0) drawWorkRoom(r);
     else if (index === 1) drawMeetingRoom(r);
     else drawLoungeRoom(r);
 
-    // 방 이름
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.font = 'bold 9px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
@@ -482,16 +496,13 @@
     ctx.fillText(r.en, x + 10 + titleW, y + 13);
   }
 
-  /* ── 그리기: 복도 소품 ────────────────────────── */
   function drawCorridorProps() {
-    // 화분 두 개
     [[24, 262], [444, 262]].forEach(([bx, by]) => {
       px(bx, by, 14, 12, '#d99a72');
       px(bx - 2, by - 16, 18, 16, '#7cba7c');
       px(bx + 2, by - 22, 8, 10, '#8fca8f');
       px(bx + 6, by - 12, 8, 8, '#5fa05f');
     });
-    // 안내 표지
     px(220, 260, 40, 14, '#fff6f1');
     px(220, 260, 40, 1, '#e5cbb9');
     ctx.font = 'bold 7px "Malgun Gothic", sans-serif';
@@ -501,35 +512,31 @@
     ctx.textAlign = 'left';
   }
 
-  /* ── 그리기: 꿀뚱이 ───────────────────────────── */
-  function drawHoney() {
-    const walking = honey.path.length > 0;
-    const cx = pad(honey.x);
-    const phase = honey.t * (walking ? 8.5 : 2.0);
+  /* ── 그리기: 꿀뚱이 (연분홍 ㅊ) ────────────────── */
+  function drawHoney(ch) {
+    const walking = ch.path.length > 0;
+    const cx = pad(ch.x);
+    const phase = ch.t * (walking ? 8.5 : 2.0);
     const bob = walking ? Math.round(Math.sin(phase * 2)) : Math.round(Math.sin(phase));
-    const feetY = pad(honey.y) + bob;
+    const feetY = pad(ch.y) + bob;
 
     const pink = '#FFB6C1';
     const pinkDark = '#E58BA0';
     const pinkLight = '#FFD8E0';
     const ink = '#3f2b35';
 
-    // 그림자
     ctx.fillStyle = 'rgba(120,80,95,.14)';
     ctx.beginPath();
-    ctx.ellipse(pad(honey.x), pad(honey.y) + 1, 11, 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(pad(ch.x), pad(ch.y) + 1, 11, 3, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 다리 (ㅊ의 두 획)
     const sway = walking ? Math.round(Math.sin(phase) * 3) : 0;
     pixelLine(cx - 5, feetY - 13, cx - 9 - sway, feetY - 1, 3, pinkDark);
     pixelLine(cx + 5, feetY - 13, cx + 9 + sway, feetY - 1, 3, pinkDark);
 
-    // ㅊ 위쪽 짧은 획
     px(cx - 1, feetY - 31, 3, 5, pinkDark);
     px(cx - 1, feetY - 31, 3, 2, pink);
 
-    // ㅊ 가로획 = 몸통
     roundRectPath(cx - 11, feetY - 26, 22, 11, 4);
     ctx.fillStyle = pink;
     ctx.fill();
@@ -537,16 +544,13 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 하이라이트
     px(cx - 8, feetY - 25, 7, 2, pinkLight);
 
-    // 팔
-    const armY = feetY - 23 + (state.mode === 'focus' ? Math.round(Math.sin(honey.t * 7)) : 0);
+    const armY = feetY - 23 + (ch.mode === 'focus' ? Math.round(Math.sin(ch.t * 7)) : 0);
     px(cx - 14, armY, 3, 6, pink);
     px(cx + 11, armY, 3, 6, pink);
 
-    // 눈 (깜빡임)
-    const blink = (honey.t % 3.8) < 0.12;
+    const blink = (ch.t % 3.8) < 0.12;
     if (blink) {
       px(cx - 5, feetY - 21, 3, 1, ink);
       px(cx + 3, feetY - 21, 3, 1, ink);
@@ -555,51 +559,122 @@
       px(cx + 3, feetY - 22, 2, 3, ink);
     }
 
-    // 볼터치
     px(cx - 9, feetY - 19, 3, 2, '#FF9EB5');
     px(cx + 6, feetY - 19, 3, 2, '#FF9EB5');
+    px(cx - 1, feetY - 18, 2, 1, '#8a5a68');
+  }
+
+  /* ── 그리기: 꿀대지 (빨간 ㄱ) ──────────────────── */
+  function drawKkuldaeji(ch) {
+    const walking = ch.path.length > 0;
+    const cx = pad(ch.x);
+    const phase = ch.t * (walking ? 8.5 : 2.0);
+    const bob = walking ? Math.round(Math.sin(phase * 2)) : Math.round(Math.sin(phase));
+    const feetY = pad(ch.y) + bob;
+
+    const red = '#FF5A5F';
+    const redDark = '#C62E3B';
+    const redLight = '#FF9CA0';
+    const ink = '#3b1f22';
+
+    ctx.fillStyle = 'rgba(150,50,60,.14)';
+    ctx.beginPath();
+    ctx.ellipse(pad(ch.x), pad(ch.y) + 1, 12, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 왼쪽 다리 (걷기 흔들림)
+    const sway = walking ? Math.round(Math.sin(phase) * 3) : 0;
+    pixelLine(cx + 2, feetY - 12, cx - 2 - sway, feetY - 1, 3, redDark);
+
+    // ㄱ의 세로획 (몸통)
+    roundRectPath(cx + 5, feetY - 24, 7, 23, 3);
+    ctx.fillStyle = red;
+    ctx.fill();
+    ctx.strokeStyle = redDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // ㄱ의 가로획 (머리)
+    roundRectPath(cx - 12, feetY - 32, 24, 11, 4);
+    ctx.fillStyle = red;
+    ctx.fill();
+    ctx.strokeStyle = redDark;
+    ctx.stroke();
+
+    // 하이라이트
+    px(cx - 8, feetY - 31, 9, 2, redLight);
+
+    // 팔
+    const armY = feetY - 24 + (ch.mode === 'focus' ? Math.round(Math.sin(ch.t * 7)) : 0);
+    px(cx - 16, armY, 3, 6, red);
+    px(cx + 13, armY, 3, 6, red);
+
+    // 눈 (깜빡임)
+    const blink = (ch.t % 3.4) < 0.12;
+    if (blink) {
+      px(cx - 7, feetY - 27, 3, 1, ink);
+      px(cx + 1, feetY - 27, 3, 1, ink);
+    } else {
+      px(cx - 7, feetY - 28, 2, 3, ink);
+      px(cx + 1, feetY - 28, 2, 3, ink);
+    }
+
+    // 볼터치
+    px(cx - 11, feetY - 25, 3, 2, redLight);
+    px(cx + 8, feetY - 25, 2, 2, redLight);
 
     // 입
-    px(cx - 1, feetY - 18, 2, 1, '#8a5a68');
+    px(cx - 2, feetY - 25, 4, 1, '#8a222a');
+  }
+
+  function drawChar(ch) {
+    if (ch.id === 'honey') drawHoney(ch);
+    else drawKkuldaeji(ch);
+
+    // 이름표
+    ctx.font = '6px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+    ctx.fillStyle = 'rgba(74,58,65,.55)';
+    ctx.textAlign = 'center';
+    ctx.fillText(CHAR_META[ch.id].name, pad(ch.x), pad(ch.y) + 10);
+    ctx.textAlign = 'left';
   }
 
   /* ── 그리기: 말풍선 ───────────────────────────── */
   function wrapText(text, maxW) {
     const lines = [];
     let line = '';
-    for (const ch of text) {
-      if (ch === '\n') { lines.push(line); line = ''; continue; }
-      const test = line + ch;
-      if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = ch; }
+    for (const c of text) {
+      if (c === '\n') { lines.push(line); line = ''; continue; }
+      const test = line + c;
+      if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = c; }
       else line = test;
     }
     if (line) lines.push(line);
     return lines.slice(0, 3);
   }
 
-  function drawBubble() {
+  function drawBubble(ch) {
     const now = performance.now();
-    if (!bubble.text || now > bubble.until) return;
+    if (!ch.bubble.text || now > ch.bubble.until) return;
 
     ctx.font = '9px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
-    const lines = wrapText(bubble.text, 108);
+    const lines = wrapText(ch.bubble.text, 104);
     const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
     const bw = Math.min(148, Math.round(textW) + 16);
     const bh = lines.length * 11 + 10;
-    const headTop = pad(honey.y) - 36;
-    const cx = pad(honey.x);
+    const isRed = ch.id === 'kkuldaeji';
+    const headTop = pad(ch.y) - (isRed ? 40 : 36);
+    const cx = pad(ch.x);
 
     let bx = Math.round(clamp(cx - bw / 2, 6, W - bw - 6));
     let by = Math.round(headTop - bh - 6);
     let below = false;
-    if (by < 6) { by = Math.round(pad(honey.y) + 6); below = true; }
+    if (by < 6) { by = Math.round(pad(ch.y) + 12); below = true; }
 
-    // 그림자
     roundRectPath(bx + 1, by + 2, bw, bh, 5);
     ctx.fillStyle = 'rgba(60,40,50,.14)';
     ctx.fill();
 
-    // 본체 + 꼬리 한 경로로
     const tailX = clamp(cx, bx + 8, bx + bw - 8);
     ctx.beginPath();
     const rr = 5;
@@ -620,21 +695,17 @@
     ctx.closePath();
     ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.strokeStyle = '#4a3a41';
+    ctx.strokeStyle = isRed ? '#C62E3B' : '#4a3a41';
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 글자
     ctx.fillStyle = '#4a3a41';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    lines.forEach((line, i) => {
-      ctx.fillText(line, bx + bw / 2, by + 12 + i * 11);
-    });
+    lines.forEach((line, i) => ctx.fillText(line, bx + bw / 2, by + 12 + i * 11));
     ctx.textAlign = 'left';
   }
 
-  /* ── 그리기: 호버 강조 ────────────────────────── */
   function drawHover() {
     if (state.hoverRoom < 0) return;
     const r = ROOMS[state.hoverRoom];
@@ -645,28 +716,28 @@
     ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
   }
 
-  /* ── 프레임 ───────────────────────────────────── */
   function draw() {
     drawBackdrop();
     drawBuildingShell();
     ROOMS.forEach((r, i) => drawRoom(r, i));
     drawCorridorProps();
     drawHover();
-    drawHoney();
-    drawBubble();
+    const list = ORDER.map((id) => chars[id]).sort((a, b) => a.y - b.y);
+    list.forEach(drawChar);
+    list.forEach(drawBubble);
   }
 
+  /* ── 프레임 루프 ───────────────────────────────── */
   let last = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    updateHoney(dt);
-    tickAuto(now);
+    ORDER.forEach((id) => { updateChar(chars[id], dt); tickAuto(chars[id], now); });
     draw();
     requestAnimationFrame(loop);
   }
 
-  /* ── 입력: 맵 클릭 ────────────────────────────── */
+  /* ── 입력: 맵 ─────────────────────────────────── */
   function canvasPoint(evt) {
     const rect = canvas.getBoundingClientRect();
     const x = ((evt.clientX - rect.left) / rect.width) * W;
@@ -677,59 +748,323 @@
   canvas.addEventListener('click', (evt) => {
     const p = canvasPoint(evt);
     const room = roomAt(p.x, p.y);
-    pendingReturn = null;
+    const ch = chars[state.acting];
 
     if (room >= 0) {
-      setMode(ROOMS[room].mode);
-      say(ROOMS[room].title + '으로 이동할게요!', 2600);
+      setMode(ch, ROOMS[room].mode);
+      say(ch, ROOMS[room].title + '으로 이동할게요!', 2600);
       return;
     }
-
     if (p.y > FLOOR_TOP - 4) {
-      setMode('idle');
-      const lastPt = honey.path[honey.path.length - 1];
+      setMode(ch, 'idle');
+      ch.pendingReturn = null;
+      const lastPt = ch.path[ch.path.length - 1];
       if (lastPt && Math.abs(lastPt.y - CORRIDOR_Y) < 1) lastPt.x = clamp(p.x, 40, 440);
     }
   });
 
-  function hoverFromEvent(evt) {
+  canvas.addEventListener('pointermove', (evt) => {
     if (evt.pointerType === 'touch') return;
     const p = canvasPoint(evt);
     state.hoverRoom = roomAt(p.x, p.y);
     canvas.style.cursor = state.hoverRoom >= 0 ? 'pointer' : 'default';
-  }
-  canvas.addEventListener('pointermove', hoverFromEvent);
+  });
   canvas.addEventListener('pointerleave', () => { state.hoverRoom = -1; });
 
-  /* ── 모드 버튼 ────────────────────────────────── */
+  /* ── 멤버 선택 / 모드 버튼 ─────────────────────── */
+  function selectActing(id, { silent = false } = {}) {
+    if (!chars[id]) id = 'honey';
+    state.acting = id;
+    saveJSON(ACT_KEY, id);
+    document.querySelectorAll('.member[data-member]').forEach((el) => {
+      const on = el.dataset.member === id;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const name = CHAR_META[id].name;
+    const inline = $('actingInline');
+    if (inline) inline.textContent = name;
+    speechWho.textContent = name;
+    speechWho.classList.toggle('tone-red', id === 'kkuldaeji');
+    syncModeUI();
+    if (!silent) say(chars[id], '네, 제가 조작 중이에요. 방을 눌러 보세요!', 2600);
+  }
+
+  function syncModeUI() {
+    const ch = chars[state.acting];
+    modeBtns.forEach((b) => {
+      const on = b.dataset.mode === ch.mode;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      pendingReturn = null;
-      setMode(btn.dataset.mode);
+      const ch = chars[state.acting];
+      setMode(ch, btn.dataset.mode);
     });
   });
 
-  /* ── 할 일 보드 ───────────────────────────────── */
-  function uid() {
-    return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  document.querySelectorAll('.member[data-member]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.member;
+      if (id === 'empty1' || !chars[id]) { openModal(); return; }
+      selectActing(id);
+    });
+  });
+
+  /* ── 저장소 / 실시간 DB ───────────────────────── */
+  const net = { online: false, status: 'connecting', lastSync: 0, error: '', busy: false };
+  const store = {
+    queue: loadJSON(QUEUE_KEY, []),
+    localAt: {},
+    pendingTodos: new Set(),
+    pendingChat: new Set(),
+  };
+  if (!Array.isArray(store.queue)) store.queue = [];
+
+  const dbPath = (p) => DB_URL + '/' + String(p).replace(/^\/+/, '');
+  async function api(method, path, body) {
+    const opts = { method, cache: 'no-store' };
+    if (body !== undefined) {
+      opts.headers = { 'Content-Type': 'application/json' };
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(dbPath(path), opts);
+    if (!res.ok) throw new Error('DB HTTP ' + res.status);
+    if (res.status === 204) return null;
+    const txt = await res.text();
+    return txt ? JSON.parse(txt) : null;
+  }
+  function saveQueue() {
+    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(store.queue)); } catch (_) {}
+  }
+  function queueWrite(method, path, body) {
+    store.queue.push({ method, path, body, at: Date.now() });
+    saveQueue();
+  }
+  async function write(method, path, body) {
+    if (!net.online) { queueWrite(method, path, body); return false; }
+    try {
+      await api(method, path, body);
+      return true;
+    } catch (e) {
+      net.online = false;
+      net.status = 'offline';
+      net.error = e.message;
+      updateStatusUI();
+      queueWrite(method, path, body);
+      return false;
+    }
+  }
+  async function flushQueue() {
+    while (store.queue.length) {
+      const item = store.queue[0];
+      try { await api(item.method, item.path, item.body); }
+      catch (e) { saveQueue(); throw e; }
+      store.queue.shift();
+      saveQueue();
+    }
   }
 
-  const DEFAULT_TODOS = [
-    { id: 'demo1', text: '@꿀뚱이 오늘 온 메일 중 중요한 것만 골라서 알려줘', done: false },
-    { id: 'demo2', text: '@꿀뚱이 이번 주 일정 한눈에 정리해줘', done: false },
-    { id: 'demo3', text: '@꿀뚱이 장보기 목록 메모 (우유, 계란)', done: true },
-  ];
-
-  function loadTodos() {
-    const saved = loadJSON(TODO_KEY, null);
-    state.todos = Array.isArray(saved) ? saved.filter((t) => t && typeof t.text === 'string') : DEFAULT_TODOS.slice();
+  let pollTimer = null;
+  function pollSoon(ms = 350) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, ms);
   }
 
+  async function poll() {
+    if (net.busy) return;
+    net.busy = true;
+    try {
+      if (store.queue.length) await flushQueue();
+      const data = await api('GET', '.json');
+      net.online = true;
+      net.status = 'online';
+      net.error = '';
+      net.lastSync = Date.now();
+      await applySnapshot(data || {});
+    } catch (e) {
+      net.online = false;
+      net.status = 'offline';
+      net.error = e.message || '연결 실패';
+    } finally {
+      net.busy = false;
+      updateStatusUI();
+    }
+  }
+
+  /* ── 스냅샷 반영 ───────────────────────────────── */
+  let seeding = false;
+  async function applySnapshot(data) {
+    const remoteMembers = (data && data.members) || null;
+    if (!remoteMembers || !Object.keys(remoteMembers).length) {
+      await seedAll();
+      return;
+    }
+    ORDER.forEach((id) => {
+      const m = remoteMembers[id];
+      if (m) applyRemoteMember(id, m);
+      else ensureMember(id);
+    });
+    applyRemoteTodos(data.todos);
+    applyRemoteChat(data.chat);
+    saveJSON(CACHE_KEY, { members: data.members || {}, todos: data.todos || {}, chat: data.chat || {}, at: Date.now() });
+    renderMembers();
+  }
+
+  function applyRemoteMember(id, m) {
+    const ch = chars[id];
+    if (!ch || !m || !MODES[m.mode]) return;
+    const at = Number(m.updatedAt) || 0;
+    const floor = Math.max(ch.updatedAt || 0, store.localAt[id] || 0);
+    if (at && at < floor) return;
+    if (ch.mode !== m.mode) setMode(ch, m.mode, { announce: false, remote: true });
+    ch.updatedAt = at || ch.updatedAt;
+    renderMemberRow(ch);
+  }
+
+  const DEFAULT_MEMBER = (id) => ({
+    id, name: CHAR_META[id].name, glyph: CHAR_META[id].glyph,
+    mode: 'idle', room: -1, updatedAt: Date.now(),
+  });
+
+  function ensureMember(id) {
+    if (!net.online || seeding) return;
+    write('PATCH', `members/${id}.json`, DEFAULT_MEMBER(id));
+  }
+
+  function seedTodos() {
+    const t = Date.now();
+    return {
+      seed1: { id: 'seed1', text: '@꿀뚱이 오늘 온 메일 중 중요한 것만 골라서 알려줘', done: false, assignee: 'honey', createdAt: t - 3000, updatedAt: t - 3000, by: 'honey' },
+      seed2: { id: 'seed2', text: '@꿀대지 내일 일정 브리핑 준비 부탁해', done: false, assignee: 'kkuldaeji', createdAt: t - 2000, updatedAt: t - 2000, by: 'kkuldaeji' },
+      seed3: { id: 'seed3', text: '@전체 이번 주 합동 비서실 점검하기', done: true, assignee: 'all', createdAt: t - 1000, updatedAt: t - 1000, by: 'honey' },
+    };
+  }
+  function seedChat() {
+    const t = Date.now();
+    return {
+      seedc1: { id: 'seedc1', who: 'honey', kind: 'chat', text: '꿀대지야, 합동 비서실 오픈했어! 잘 부탁해.', at: t - 90000 },
+      seedc2: { id: 'seedc2', who: 'kkuldaeji', kind: 'chat', text: '응! ㄱ 모양답게 각 잡고 도울게.', at: t - 70000 },
+    };
+  }
+
+  async function seedAll() {
+    if (seeding) return;
+    seeding = true;
+    try {
+      const members = {};
+      ORDER.forEach((id) => { members[id] = DEFAULT_MEMBER(id); });
+      await write('PUT', 'members.json', members);
+
+      let snap = null;
+      try { snap = await api('GET', '.json'); } catch (_) { snap = null; }
+      if (!snap || !snap.todos) {
+        const todos = seedTodos();
+        await write('PUT', 'todos.json', todos);
+        applyRemoteTodos(todos);
+      }
+      if (!snap || !snap.chat) {
+        const chat = seedChat();
+        await write('PUT', 'chat.json', chat);
+        applyRemoteChat(chat);
+      }
+      ORDER.forEach((id) => renderMemberRow(chars[id]));
+      pollSoon(200);
+    } finally {
+      seeding = false;
+    }
+  }
+
+  function applyRemoteTodos(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const t = remote[k];
+        if (!t || typeof t.text !== 'string') return;
+        next[k] = {
+          id: k, text: t.text, done: !!t.done,
+          assignee: t.assignee || detectAssignee(t.text),
+          createdAt: Number(t.createdAt) || 0,
+          updatedAt: Number(t.updatedAt) || 0,
+          by: t.by || '',
+        };
+      });
+    }
+    store.pendingTodos.forEach((id) => {
+      if (next[id]) store.pendingTodos.delete(id);
+    });
+    store.pendingTodos.forEach((id) => {
+      if (!next[id] && state.todos[id]) next[id] = state.todos[id];
+    });
+    state.todos = next;
+    renderTodos();
+  }
+
+  function applyRemoteChat(remote) {
+    const next = {};
+    if (remote && typeof remote === 'object') {
+      Object.keys(remote).forEach((k) => {
+        const m = remote[k];
+        if (!m || typeof m.text !== 'string') return;
+        next[k] = {
+          id: k, who: CHAR_META[m.who] ? m.who : 'honey',
+          kind: m.kind === 'log' ? 'log' : 'chat',
+          text: m.text, at: Number(m.at) || 0,
+        };
+      });
+    }
+    store.pendingChat.forEach((id) => {
+      if (next[id]) store.pendingChat.delete(id);
+    });
+    store.pendingChat.forEach((id) => {
+      if (!next[id] && state.chat[id]) next[id] = state.chat[id];
+    });
+    state.chat = next;
+    renderChat();
+  }
+
+  /* ── DB 쓰기: 멤버 ────────────────────────────── */
+  function pushMember(ch) {
+    const meta = CHAR_META[ch.id];
+    const mode = MODES[ch.mode] || MODES.idle;
+    const payload = {
+      id: ch.id, name: meta.name, glyph: meta.glyph,
+      mode: ch.mode, room: mode.room, updatedAt: ch.updatedAt,
+    };
+    store.localAt[ch.id] = ch.updatedAt;
+    write('PATCH', `members/${ch.id}.json`, payload).then((ok) => { if (ok) pollSoon(400); });
+  }
+
+  /* ── 할 일 ────────────────────────────────────── */
+  function detectAssignee(text) {
+    if (text.startsWith('@꿀대지')) return 'kkuldaeji';
+    if (text.startsWith('@전체')) return 'all';
+    if (text.startsWith('@꿀뚱이')) return 'honey';
+    if (text.includes('꿀대지')) return 'kkuldaeji';
+    if (text.includes('꿀뚱이')) return 'honey';
+    return 'all';
+  }
+
+  let todoSig = '';
   function renderTodos() {
+    const items = Object.values(state.todos)
+      .filter((t) => t && typeof t.text === 'string')
+      .sort((a, b) => ((a.done ? 1 : 0) - (b.done ? 1 : 0)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+    const sig = items.map((t) => t.id + (t.done ? '1' : '0')).join('|');
+    const done = items.filter((t) => t.done).length;
+    todoCount.textContent = `${done} / ${items.length}`;
+    todoEmpty.hidden = items.length > 0;
+    if (sig === todoSig) return;
+    todoSig = sig;
+
+    const scrollTop = todoList.scrollTop;
     todoList.textContent = '';
-    state.todos.forEach((t) => {
+    items.forEach((t) => {
       const li = document.createElement('li');
-      li.className = 'todo-item' + (t.done ? ' done' : '');
+      li.className = 'todo-item ass-' + (t.assignee || 'all') + (t.done ? ' done' : '');
 
       const check = document.createElement('button');
       check.type = 'button';
@@ -737,22 +1072,18 @@
       check.setAttribute('aria-label', t.done ? '완료 취소' : '완료 표시');
       check.setAttribute('aria-pressed', t.done ? 'true' : 'false');
       check.textContent = '✓';
-      check.addEventListener('click', () => {
-        t.done = !t.done;
-        saveJSON(TODO_KEY, state.todos);
-        renderTodos();
-        if (t.done) say('하나 끝! 잘했어요.', 2400);
-      });
+      check.addEventListener('click', () => toggleTodo(t.id));
 
       const text = document.createElement('span');
       text.className = 'todo-text';
-      t.text.split(/(@꿀뚱이)/g).forEach((part) => {
-        if (part === '@꿀뚱이') {
+      t.text.split(/(@꿀뚱이|@꿀대지|@전체)/g).forEach((part) => {
+        if (!part) return;
+        if (part[0] === '@' && (part === '@꿀뚱이' || part === '@꿀대지' || part === '@전체')) {
           const tag = document.createElement('span');
-          tag.className = 'tag';
+          tag.className = 'tag' + (part === '@꿀대지' ? ' tag-red' : '');
           tag.textContent = part;
           text.appendChild(tag);
-        } else if (part) {
+        } else {
           text.appendChild(document.createTextNode(part));
         }
       });
@@ -762,64 +1093,239 @@
       del.className = 'todo-del';
       del.setAttribute('aria-label', '삭제');
       del.textContent = '✕';
-      del.addEventListener('click', () => {
-        state.todos = state.todos.filter((x) => x.id !== t.id);
-        saveJSON(TODO_KEY, state.todos);
-        renderTodos();
-      });
+      del.addEventListener('click', () => deleteTodo(t.id));
 
       li.append(check, text, del);
       todoList.appendChild(li);
     });
+    todoList.scrollTop = scrollTop;
+  }
 
-    const done = state.todos.filter((t) => t.done).length;
-    todoCount.textContent = `${done} / ${state.todos.length}`;
-    todoEmpty.hidden = state.todos.length > 0;
+  function addTodo(text) {
+    const id = newId('t');
+    const now = Date.now();
+    const item = {
+      id, text, done: false,
+      assignee: detectAssignee(text),
+      createdAt: now, updatedAt: now, by: state.acting,
+    };
+    state.todos[id] = item;
+    store.pendingTodos.add(id);
+    todoSig = '';
+    renderTodos();
+    todoList.scrollTop = 0;
+    write('PUT', `todos/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingTodos.delete(id); pollSoon(300); }
+    });
+    logEvent(`${CHAR_META[state.acting].name} 님이 할 일 추가: "${shortText(text)}"`);
+    say(chars[state.acting], '적어 뒀어요. 순서대로 처리할게요!', 3200);
+  }
+
+  function toggleTodo(id) {
+    const t = state.todos[id];
+    if (!t) return;
+    t.done = !t.done;
+    t.updatedAt = Date.now();
+    todoSig = '';
+    renderTodos();
+    write('PATCH', `todos/${id}.json`, { done: t.done, updatedAt: t.updatedAt }).then((ok) => { if (ok) pollSoon(300); });
+    if (t.done) logEvent(`${CHAR_META[state.acting].name} 님이 완료: "${shortText(t.text)}"`);
+  }
+
+  function deleteTodo(id) {
+    const t = state.todos[id];
+    if (!t) return;
+    delete state.todos[id];
+    todoSig = '';
+    renderTodos();
+    write('DELETE', `todos/${id}.json`).then((ok) => { if (ok) pollSoon(300); });
   }
 
   todoForm.addEventListener('submit', (evt) => {
     evt.preventDefault();
     const text = todoInput.value.trim();
     if (!text) return;
-    state.todos.unshift({ id: uid(), text, done: false });
-    saveJSON(TODO_KEY, state.todos);
     todoInput.value = '';
-    renderTodos();
-    todoList.scrollTop = 0;
-    say('적어 뒀어요. 순서대로 처리할게요!', 3200);
+    addTodo(text);
   });
 
-  /* ── 모달 ─────────────────────────────────────── */
+  /* ── 실시간 톡 ────────────────────────────────── */
+  let chatSig = '';
+  function renderChat(forceBottom = false) {
+    const items = Object.values(state.chat)
+      .filter((m) => m && typeof m.text === 'string')
+      .sort((a, b) => (a.at || 0) - (b.at || 0))
+      .slice(-80);
+    const sig = items.map((m) => m.id).join('|');
+    if (sig === chatSig && !forceBottom) return;
+    chatSig = sig;
+
+    const nearBottom = forceBottom || (chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 48);
+    chatList.textContent = '';
+    const frag = document.createDocumentFragment();
+
+    items.forEach((m) => {
+      const meta = CHAR_META[m.who] || CHAR_META.honey;
+      const row = document.createElement('div');
+
+      if (m.kind === 'log') {
+        row.className = 'chat-item is-log';
+        const time = document.createElement('span');
+        time.className = 'chat-time';
+        time.textContent = clockOf(m.at);
+        const logText = document.createElement('span');
+        logText.className = 'chat-log-text';
+        logText.textContent = m.text;
+        row.append(time, logText);
+      } else {
+        row.className = 'chat-item' + (m.who === state.acting ? ' is-mine' : '');
+        const av = document.createElement('span');
+        av.className = 'chat-avatar tone-' + meta.tone;
+        av.setAttribute('aria-hidden', 'true');
+        av.textContent = meta.glyph;
+
+        const body = document.createElement('div');
+        body.className = 'chat-body';
+        const metaRow = document.createElement('div');
+        metaRow.className = 'chat-meta';
+        const name = document.createElement('b');
+        name.className = 'chat-name';
+        name.textContent = meta.name;
+        const time = document.createElement('span');
+        time.className = 'chat-time';
+        time.textContent = clockOf(m.at);
+        metaRow.append(name, time);
+        const text = document.createElement('div');
+        text.className = 'chat-text';
+        text.textContent = m.text;
+        body.append(metaRow, text);
+        row.append(av, body);
+      }
+      frag.appendChild(row);
+    });
+
+    chatList.appendChild(frag);
+    chatEmpty.hidden = items.length > 0;
+    chatCount.textContent = items.length + '개';
+    chatTabCount.textContent = String(items.length);
+    if (nearBottom) chatList.scrollTop = chatList.scrollHeight;
+  }
+
+  function logEvent(text, silent = false) {
+    if (silent) return;
+    const id = newId('l');
+    const item = { id, who: state.acting, kind: 'log', text, at: Date.now() };
+    state.chat[id] = item;
+    store.pendingChat.add(id);
+    renderChat(true);
+    write('PUT', `chat/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingChat.delete(id); pollSoon(400); }
+    });
+  }
+
+  function sendChat(text) {
+    const id = newId('c');
+    const item = { id, who: state.acting, kind: 'chat', text, at: Date.now() };
+    state.chat[id] = item;
+    store.pendingChat.add(id);
+    renderChat(true);
+    write('PUT', `chat/${id}.json`, item).then((ok) => {
+      if (ok) { store.pendingChat.delete(id); pollSoon(300); }
+    });
+    say(chars[state.acting], '톡 남겼어요!', 1800);
+  }
+
+  chatForm.addEventListener('submit', (evt) => {
+    evt.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text) return;
+    chatInput.value = '';
+    sendChat(text);
+  });
+
+  /* ── 멤버 패널 렌더 ───────────────────────────── */
+  function renderMemberRow(ch) {
+    const roleEl = $('role-' + ch.id);
+    const dotEl = $('dot-' + ch.id);
+    if (!roleEl || !dotEl) return;
+    const mode = MODES[ch.mode] || MODES.idle;
+    const roomName = mode.room >= 0 ? ROOMS[mode.room].title : '복도';
+    roleEl.textContent = `${mode.label} · ${roomName} · ${relTime(ch.updatedAt)}`;
+    dotEl.style.background = mode.color;
+    dotEl.style.boxShadow = `0 0 0 3px ${hexA(mode.color, 0.18)}`;
+  }
+  function renderMembers() {
+    ORDER.forEach((id) => renderMemberRow(chars[id]));
+  }
+
+  /* ── 상태 표시 ────────────────────────────────── */
+  function updateStatusUI() {
+    const badge = $('liveBadge');
+    const text = $('liveText');
+    if (badge && text) {
+      badge.classList.toggle('is-off', !net.online);
+      text.textContent = net.online ? '합동 비서실 연결' : (net.status === 'connecting' ? '연결 중…' : '오프라인 저장');
+    }
+    const tag = $('storageTag');
+    if (tag) tag.textContent = net.online ? '실시간 DB 연결됨' : 'localStorage 모드';
+
+    const pill = $('dbPill');
+    if (pill) {
+      pill.textContent = net.online ? '연결됨' : (net.status === 'connecting' ? '확인 중' : '오프라인');
+      pill.className = 'pill ' + (net.online ? 'pill-now' : (net.status === 'connecting' ? 'pill-wait' : 'pill-off'));
+    }
+    const dbState = $('dbStateText');
+    if (dbState) dbState.textContent = net.online ? '실시간 합동 비서실 연결됨' : '연결 대기 중 (오프라인 저장)';
+    const dbSync = $('dbSyncText');
+    if (dbSync) {
+      dbSync.textContent = net.lastSync
+        ? `마지막 동기화 ${new Date(net.lastSync).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+        : (net.error ? `오류: ${net.error}` : '아직 동기화 전');
+    }
+  }
+
+  /* ── 모달 / 탭 / 설정 ─────────────────────────── */
   function openModal() {
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
+    updateStatusUI();
   }
   function closeModal() {
     modal.hidden = true;
     document.body.style.overflow = '';
   }
   document.querySelectorAll('[data-close]').forEach((el) => el.addEventListener('click', closeModal));
-  document.getElementById('settingsBtn').addEventListener('click', openModal);
-  document.getElementById('settingsBtn2').addEventListener('click', openModal);
+  $('settingsBtn').addEventListener('click', openModal);
+  $('settingsBtn2').addEventListener('click', openModal);
   document.addEventListener('keydown', (evt) => {
     if (evt.key === 'Escape' && !modal.hidden) closeModal();
   });
 
-  const resetBtn = document.getElementById('resetBtn');
-  resetBtn.addEventListener('click', () => {
-    try { localStorage.removeItem(TODO_KEY); localStorage.removeItem(MODE_KEY); } catch (_) {}
-    state.todos = DEFAULT_TODOS.slice();
+  $('resetBtn').addEventListener('click', () => {
+    try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(QUEUE_KEY); } catch (_) {}
+    store.queue = [];
+    store.pendingTodos.clear();
+    store.pendingChat.clear();
+    state.todos = {};
+    state.chat = {};
+    todoSig = ''; chatSig = '';
     renderTodos();
-    setMode('idle', { walk: false });
-    say('데이터를 초기화했어요.', 2600);
+    renderChat(true);
     closeModal();
+    say(chars[state.acting], '캐시를 비웠어요. 실시간 DB에서 다시 불러올게요.', 3200);
+    poll();
   });
 
-  /* ── 탭 (모바일) ──────────────────────────────── */
+  $('syncNow').addEventListener('click', () => {
+    poll();
+    say(chars[state.acting], '최신 상태를 다시 불러올게요.', 2000);
+  });
+
   const tabs = [...document.querySelectorAll('.tab')];
   const panes = {
-    board: document.getElementById('tab-board'),
-    team: document.getElementById('tab-team'),
+    board: $('tab-board'),
+    team: $('tab-team'),
+    chat: $('tab-chat'),
   };
   tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -833,10 +1339,10 @@
         pane.classList.toggle('is-on', on);
         pane.hidden = !on;
       });
+      if (tab.dataset.tab === 'chat') renderChat(true);
     });
   });
 
-  // 데스크톱에서는 두 패널 모두 보이게
   const mq = window.matchMedia('(min-width: 900px)');
   function applyPaneVisibility() {
     Object.values(panes).forEach((pane) => { pane.hidden = false; });
@@ -847,42 +1353,53 @@
     else {
       const activeTab = document.querySelector('.tab.is-on');
       const active = (activeTab && activeTab.dataset.tab) || 'board';
-      Object.entries(panes).forEach(([key, pane]) => { pane.hidden = key !== active; });
+      Object.entries(panes).forEach(([key, pane]) => {
+        pane.classList.toggle('is-on', key === active);
+        pane.hidden = key !== active;
+      });
     }
   });
 
-  // 빈 멤버 슬롯 → 확장 안내
-  document.querySelectorAll('.member.is-empty').forEach((el) => el.addEventListener('click', openModal));
+  /* ── 캐시 즉시 그리기 ─────────────────────────── */
+  function applyCache() {
+    const cached = loadJSON(CACHE_KEY, null);
+    if (!cached) return;
+    ORDER.forEach((id) => {
+      const m = cached.members && cached.members[id];
+      if (m && MODES[m.mode]) {
+        const ch = chars[id];
+        ch.mode = m.mode;
+        ch.updatedAt = Number(m.updatedAt) || 0;
+        placeAt(ch, MODES[m.mode].room);
+        renderMemberRow(ch);
+      }
+    });
+    if (cached.todos) applyRemoteTodos(cached.todos);
+    if (cached.chat) applyRemoteChat(cached.chat);
+    syncModeUI();
+  }
 
   /* ── 시작 ─────────────────────────────────────── */
   function init() {
-    loadTodos();
+    state.acting = loadJSON(ACT_KEY, 'honey');
+    if (!chars[state.acting]) state.acting = 'honey';
+
+    applyCache();
+    selectActing(state.acting, { silent: true });
+    renderMembers();
     renderTodos();
+    renderChat(true);
+    updateStatusUI();
 
-    const savedMode = loadJSON(MODE_KEY, 'idle');
-    state.mode = MODES[savedMode] ? savedMode : 'idle';
-    syncModeUI();
-
-    const roomIdx = MODES[state.mode].room;
-    if (roomIdx >= 0) {
-      honey.x = ROOMS[roomIdx].seat.x;
-      honey.y = ROOMS[roomIdx].seat.y;
-      honey.path = [];
-    } else {
-      honey.x = 240;
-      honey.y = CORRIDOR_Y;
-      honey.path = [];
-    }
-
-    const greeting = {
-      idle: '안녕하세요! 오늘도 옆에서 도울게요.',
-      focus: '집중 업무 중이에요. 필요하면 불러 주세요!',
-      meeting: '회의 중이에요. 끝나면 바로 볼게요.',
-      rest: '잠깐 쉬는 중이에요. 금방 돌아올게요!',
-    };
-    say(greeting[state.mode], 5200);
+    say(chars.honey, '합동 비서실에 오신 걸 환영해요!', 5200);
+    setTimeout(() => say(chars.kkuldaeji, '꿀대지도 왔어요. 잘 부탁해요!', 5200), 2200);
 
     requestAnimationFrame((t) => { last = t; loop(t); });
+
+    poll();
+    setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    setInterval(() => { if (net.online) renderMembers(); }, 30000);
   }
 
   init();
