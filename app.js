@@ -1304,6 +1304,24 @@
   if (!Array.isArray(store.queue)) store.queue = [];
 
   const dbPath = (p) => DB_URL + '/' + String(p).replace(/^\/+/, '');
+
+  /* 루트 전체(.json) 스냅샷 대신 노드별로 읽습니다.
+     → 보안 규칙에서 루트 읽기를 닫아도 비서실이 계속 동작합니다. */
+  const ROOT_NODES = ['members','todos','chat','pet','court','approvals','constitution','shopping','menu','dday'];
+  async function readRootSnapshot() {
+    const out = {};
+    let ok = 0, firstErr = null;
+    await Promise.all(ROOT_NODES.map(async (k) => {
+      try {
+        const v = await api('GET', k + '.json');
+        ok++;
+        if (v != null) out[k] = v;
+      } catch (e) { if (!firstErr) firstErr = e; }
+    }));
+    // 한 노드도 못 읽었으면 네트워크 문제로 보고 오프라인 처리 (빈 DB로 오인해 다시 시드하지 않도록)
+    if (!ok) throw firstErr || new Error('DB 읽기 실패');
+    return out;
+  }
   async function api(method, path, body) {
     const opts = { method, cache: 'no-store' };
     if (body !== undefined) {
@@ -1360,7 +1378,7 @@
       if (store.queue.length) await flushQueue();
       // 루트 스냅샷 + 장보기(/shopping) · 메뉴(/menu) · 디데이(/dday) 노드를 함께 읽어요.
       const [data, shopRemote, menuRemote, ddayRemote] = await Promise.all([
-        api('GET', '.json'),
+        readRootSnapshot(),
         api('GET', 'shopping.json').catch(() => undefined),
         api('GET', 'menu.json').catch(() => undefined),
         api('GET', 'dday.json').catch(() => undefined),
@@ -1462,7 +1480,7 @@
       await write('PUT', 'members.json', members);
 
       let snap = null;
-      try { snap = await api('GET', '.json'); } catch (_) { snap = null; }
+      try { snap = await readRootSnapshot(); } catch (_) { snap = null; }
       if (!snap || !snap.todos) {
         const todos = seedTodos();
         await write('PUT', 'todos.json', todos);
