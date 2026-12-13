@@ -154,12 +154,12 @@ export function makePerson(cfg = {}) {
   chest.position.y = 0.10;
   spine.add(chest);
   const torsoPts = [
-    [0.001, -0.09], [0.118, -0.08], [0.148, -0.02], [0.152, 0.06],
-    [0.140, 0.14], [0.144, 0.22], [0.160, 0.30], [0.176, 0.36],
-    [0.174, 0.40], [0.140, 0.425], [0.075, 0.435], [0.001, 0.435],
+    [0.001, -0.09], [0.112, -0.08], [0.140, -0.02], [0.144, 0.06],
+    [0.132, 0.14], [0.136, 0.22], [0.150, 0.30], [0.162, 0.36],
+    [0.158, 0.40], [0.128, 0.425], [0.070, 0.435], [0.001, 0.435],
   ];
   const torso = mesh(lathe('torso3', torsoPts), outfit === 'dress' ? outerM : outerM, 0, 0, 0);
-  torso.scale.set(build, 1, 0.64);
+  torso.scale.set(build, 1, 0.60);
   torso.castShadow = true; torso.receiveShadow = true;
   chest.add(torso);
   // 셔츠 깃 (V)
@@ -214,11 +214,11 @@ export function makePerson(cfg = {}) {
   const shoulders = [], elbows = [];
   for (const s of [-1, 1]) {
     const sh = new THREE.Group();
-    sh.position.set(s * 0.182 * build, 0.335, 0);
-    const cap = mesh(geo('shoulder2', () => new THREE.SphereGeometry(0.072, 14, 12)), outerM, 0, 0.0, 0);
-    cap.scale.set(0.95, 0.82, 0.9); cap.castShadow = true;
+    sh.position.set(s * 0.152 * build, 0.345, 0);
+    const cap = mesh(geo('shoulder2', () => new THREE.SphereGeometry(0.060, 14, 12)), outerM, 0, 0.0, 0);
+    cap.scale.set(0.98, 0.80, 0.92); cap.castShadow = true;
     sh.add(cap);
-    const upper = mesh(geo('upperarm2', () => new THREE.CapsuleGeometry(0.049 * build, 0.20, 6, 14)), outerM, 0, -0.135, 0);
+    const upper = mesh(geo('upperarm2', () => new THREE.CapsuleGeometry(0.044 * build, 0.20, 6, 14)), outerM, 0, -0.135, 0);
     upper.castShadow = true;
     sh.add(upper);
     const el = new THREE.Group();
@@ -242,15 +242,15 @@ export function makePerson(cfg = {}) {
   }
 
   /* --- 목 · 머리 --- */
-  const neck = mesh(geo('neck2', () => new THREE.CylinderGeometry(0.046, 0.055, 0.11, 14)), skinM, 0, 0.405, 0.004);
+  const neck = mesh(geo('neck2', () => new THREE.CylinderGeometry(0.042, 0.050, 0.12, 14)), skinM, 0, 0.408, 0.004);
   neck.scale.set(build, 1, 0.9);
   chest.add(neck);
   const head = new THREE.Group();
-  head.position.set(0, 0.455, 0);
+  head.position.set(0, 0.462, 0);
   chest.add(head);
   // 두개골 (달걀형) + 턱
-  const skull = mesh(geo('skull2', () => new THREE.SphereGeometry(0.098, 24, 18)), skinM, 0, 0.078, 0);
-  skull.scale.set(0.93, 1.1, 0.97); skull.castShadow = true;
+  const skull = mesh(geo('skull2', () => new THREE.SphereGeometry(0.103, 24, 18)), skinM, 0, 0.076, 0);
+  skull.scale.set(0.94, 1.08, 0.97); skull.castShadow = true;
   head.add(skull);
   const jaw = mesh(geo('jaw2', () => new THREE.SphereGeometry(0.078, 18, 14)), skinM, 0, 0.026, 0.012);
   jaw.scale.set(0.92, 0.82, 0.9);
