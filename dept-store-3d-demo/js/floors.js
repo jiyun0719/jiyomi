@@ -59,7 +59,7 @@ function themeMaterials(def, M) {
   }
   if (t === 'cinema') {
     return {
-      floor: new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0xb44e6a, roughness: 0.96 }),
+      floor: new THREE.MeshStandardMaterial({ color: 0xa8405c, roughness: 0.9 }),
       wall: new THREE.MeshStandardMaterial({ color: 0x5e3a46, roughness: 0.9 }),
       accent: new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.3, metalness: 0.7 }),
       cove: new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb060, emissiveIntensity: 1.7, roughness: 0.5 }),
@@ -210,7 +210,7 @@ function buildFloor(scene, W, def, M) {
   const amb = new THREE.HemisphereLight(def.theme === 'cinema' ? 0x60404a : 0xfff2e0, 0x5a5048, 1.15);
   amb.position.set(0, H - 0.2, 0);
   g.add(amb);
-  const amb2 = new THREE.AmbientLight(0xfff4e8, def.theme === 'cinema' ? 0.75 : 0.85);
+  const amb2 = new THREE.AmbientLight(0xfff4e8, def.theme === 'cinema' ? 1.05 : 0.85);
   g.add(amb2);
   lights.push(amb, amb2);
   for (const [x, z] of [[-8.0, 7.0], [-8.0, -6.0], [8.0, -6.0], [8.0, 7.0]]) {
