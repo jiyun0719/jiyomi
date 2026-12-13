@@ -135,6 +135,7 @@ export function buildStore(scene, renderer) {
     // 샹들리에 회전
     if (W.chandelier) W.chandelier.rotation.y = t * 0.05;
     if (W.atriumMobile) W.atriumMobile.rotation.y = t * 0.08;
+    if (W.fountainJet && W.fountainJet.visible) W.fountainJet.scale.y = 1 + Math.sin(t * 3.4) * 0.12;
     // 조명 미세 흔들림
     if (W.lightStripMat) W.lightStripMat.emissiveIntensity = 1.5 + Math.sin(t * 3.1) * 0.04;
   };
@@ -1636,7 +1637,10 @@ function buildExterior(scene, W, M) {
   walk.position.set(0, 0.03, P.roadZ - 3.4);
   scene.add(walk);
   addBox(scene, 100, 0.18, 0.25, M.steel, 0, 0.09, P.roadZ - 2.1, { receive: true });
-  // 도시 스카이라인
+  // 지역별 외부 풍경 그룹 (도심 / 소도시 / 분수 광장)
+  const cityG = new THREE.Group(); scene.add(cityG);
+  W.regionGroups = { city: cityG, town: new THREE.Group(), plaza: new THREE.Group() };
+  scene.add(W.regionGroups.town); scene.add(W.regionGroups.plaza);
   const seeds = [3, 7, 11, 19, 23, 29, 31, 41, 43, 47];
   for (let i = 0; i < 10; i++) {
     const w = 8 + (i % 3) * 3.5, h = 12 + ((i * 7) % 6) * 4.5, d = 8;
@@ -1645,7 +1649,7 @@ function buildExterior(scene, W, M) {
     const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.5, roughness: 0.85 });
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     b.position.set(x, h / 2, 58 + (i % 2) * 8);
-    scene.add(b);
+    cityG.add(b);
   }
   for (const sx of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
@@ -1653,9 +1657,53 @@ function buildExterior(scene, W, M) {
       const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, roughness: 0.9 });
       const b = new THREE.Mesh(new THREE.BoxGeometry(12, 18 + i * 4, 12), mat);
       b.position.set(sx * (34 + i * 14), 9 + i * 2, 30 + i * 12);
-      scene.add(b);
+      cityG.add(b);
     }
   }
+  // ── 지방 소도시: 낮은 집 · 언덕 · 나무
+  const T = W.regionGroups.town;
+  for (let i = 0; i < 12; i++) {
+    const hx = -52 + i * 9.4, hz = 60 + (i % 3) * 9;
+    const hh = 5 + (i % 3) * 1.6;
+    addBox(T, 7, hh, 6, M.cream, hx, hh / 2, hz, { receive: false });
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.4, 2.6, 4), new THREE.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.85 }));
+    roof.position.set(hx, hh + 1.2, hz); roof.rotation.y = Math.PI / 4; T.add(roof);
+    const tr = makePlant(M, 1.7); tr.position.set(hx + 4.2, 0, hz - 1.5); T.add(tr);
+  }
+  for (const [hx, hh, hz] of [[-40, 16, 86], [8, 22, 96], [44, 14, 82]]) {
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(hh, 20, 14), new THREE.MeshStandardMaterial({ color: 0x5a7a4a, roughness: 1 }));
+    hill.position.set(hx, -hh * 0.45, hz); hill.scale.set(1.7, 1, 1);
+    T.add(hill);
+  }
+  // ── 분수 광장: 넓은 대리석 광장 + 대형 분수대 + 벤치
+  const PZ = W.regionGroups.plaza;
+  const apron = plane(30, 12, M.marble, { rx: -Math.PI / 2, receive: true });
+  apron.position.set(0, 0.03, 20.2); PZ.add(apron);
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.3, 0.55, 32), M.marble);
+  basin.position.set(0, 0.28, 20.4); basin.castShadow = true; PZ.add(basin);
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 2.9, 0.08, 32), new THREE.MeshPhysicalMaterial({ color: 0x9fd0e8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.82, envMapIntensity: 1.4 }));
+  water.position.set(0, 0.58, 20.4); PZ.add(water);
+  const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.35, 24), M.marble);
+  tier2.position.set(0, 1.0, 20.4); PZ.add(tier2);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 2.2, 16), M.marble);
+  column.position.set(0, 1.6, 20.4); PZ.add(column);
+  const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.02, 1.5, 10), new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, transparent: true, opacity: 0.55, roughness: 0.05 }));
+  jet.position.set(0, 3.1, 20.4); PZ.add(jet);
+  W.fountainJet = jet;
+  for (const a of [0.6, 2.2, 3.9, 5.4]) {
+    const bx = Math.cos(a) * 5.2, bz = 20.4 + Math.sin(a) * 5.2;
+    addBox(PZ, 1.5, 0.12, 0.5, M.walnutLight, bx, 0.45, bz, { receive: false });
+    addBox(PZ, 0.12, 0.45, 0.42, M.darkMetal, bx - 0.6, 0.22, bz, { receive: false });
+    addBox(PZ, 0.12, 0.45, 0.42, M.darkMetal, bx + 0.6, 0.22, bz, { receive: false });
+  }
+  W.fountainCol = W.addCollider(-3.3, 3.3, 17.1, 23.7, { floor: 0, tag: 'fountain', active: false });
+  W.setRegion = (id) => {
+    const r = id || 'city';
+    for (const k of Object.keys(W.regionGroups)) W.regionGroups[k].visible = (k === r);
+    if (W.fountainCol) { W.fountainCol.active = (r === 'plaza'); }
+    W.currentRegion = r;
+    if (W.navDirty !== undefined) W.navDirty = true;
+  };
   // 가로등 · 가로수 (도로변)
   for (let i = -4; i <= 4; i++) {
     const x = i * 12;

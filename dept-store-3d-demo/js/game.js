@@ -104,6 +104,7 @@ const G = {
   priceRejects: 0,
   theme: 'cream',
   difficulty: 'normal',
+  region: 'city',
   wholesale: { day: 0, map: {} },
 };
 
@@ -1105,7 +1106,7 @@ function visitRestroom(c, cb) {
   c.bubble('화장실 다녀올게요', 2.0);
   const ok = c.goTo(W.restroom.x, W.restroom.z, 0, () => {
     later(2.2 + Math.random() * 1.2, () => {
-      G.rep = Math.min(5, G.rep + 0.03);
+      G.rep = Math.min(5, G.rep + 0.03 * (G.region === 'town' ? 1.3 : 1));
       G.stats.restroom = (G.stats.restroom || 0) + 1;
       G.pt += 0.5;
       c.bubble('깔끔하네요 👍', 1.8);
@@ -2062,6 +2063,7 @@ function startGame(resume) {
   }
   G.saveName = ($('storeNameInput').value || '1호점 플레이').slice(0, 18);
   setStoreName('메종 루미에르');
+  applyRegion(G.region);
   $('startScreen').classList.add('hidden');
   $('hud').classList.remove('hidden');
   requestLock();
@@ -2189,7 +2191,7 @@ function saveGame(manual) {
       booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
     },
     prices: { ...G.prices },
-    theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty,
+    theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty, region: G.region,
     shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
     booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
     stats: { ...G.stats },
@@ -2277,6 +2279,8 @@ function applySave(d) {
   G.prices = { ...(d.prices || {}) };
   G.wholesale = d.wholesale || { day: 0, map: {} };
   G.difficulty = d.difficulty || 'normal';
+  G.region = d.region || 'city';
+  if (W.setRegion) W.setRegion(G.region);
   applyTheme(d.theme || 'cream');
   // 진열 재고 복원
   for (const sh of W.shelves) sh.clearItems();
@@ -2340,8 +2344,9 @@ function initStreet() {
     G.traffic.push({ group: g, x: g.position.x, z: lane.z, dir: lane.dir, speed: 6 + Math.random() * 5 });
   }
   // 보도·광장 행인
-  for (let i = 0; i < 12; i++) {
-    const sidewalk = i < 8;
+  const walkerN = G.region === 'town' ? 8 : G.region === 'plaza' ? 14 : 12;
+  for (let i = 0; i < walkerN; i++) {
+    const sidewalk = i < Math.round(walkerN * 0.66);
     const w = new Walker(GAME, {
       x: -30 + Math.random() * 60,
       z: sidewalk ? P.roadZ - 3.2 : 15.9 + Math.random() * 1.6,
@@ -2446,6 +2451,16 @@ function startNewGame(name) {
 }
 let modeChoice = 'solo';
 let diffChoice = 'normal';
+let regionChoice = 'city';
+function pickRegion(id) {
+  regionChoice = id;
+  document.querySelectorAll('.mode-card[data-region]').forEach((b) => b.classList.toggle('on', b.dataset.region === id));
+}
+function applyRegion(id) {
+  G.region = id || 'city';
+  if (W.setRegion) W.setRegion(G.region);
+  rebuildNav();
+}
 function pickDiff(d) {
   diffChoice = d;
   document.querySelectorAll('.mode-card[data-diff]').forEach((b) => b.classList.toggle('on', b.dataset.diff === d));
@@ -2669,6 +2684,7 @@ refreshStartScreen();
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   G.difficulty = diffChoice;
+  G.region = regionChoice;
   startNewGame($('storeNameInput').value);
 });
 $('menuNew').addEventListener('click', (e) => {
@@ -2679,6 +2695,7 @@ $('menuNew').addEventListener('click', (e) => {
 $('modeClose').addEventListener('click', (e) => { e.stopPropagation(); $('modePicker').classList.add('hidden'); });
 document.querySelectorAll('.mode-card[data-mode]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); pickMode(b.dataset.mode); }));
 document.querySelectorAll('.mode-card[data-diff]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); pickDiff(b.dataset.diff); }));
+document.querySelectorAll('.mode-card[data-region]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); pickRegion(b.dataset.region); }));
 $('resumeBtn').addEventListener('click', (e) => { e.stopPropagation(); startGame(true); });
 $('menuSettings').addEventListener('click', (e) => { e.stopPropagation(); openSettings(false); });
 $('menuQuit').addEventListener('click', (e) => { e.stopPropagation(); quitGame(); });
@@ -2780,6 +2797,7 @@ window.__DEPT__ = {
   hireBooth(id, g = 1) { const ok = hireBoothStaff(id, g); renderTablet(); return ok; },
   open() { openStore(); return G.open; },
   theme(id) { applyTheme(id); return G.theme; },
+  region(id) { applyRegion(id); updateHUD(true); return G.region; },
   wholesale() { return { ...G.wholesale }; },
   rollWholesale() { rollWholesale(G.day); return G.wholesale; },
   close() { closeStore(); return G.phase; },
