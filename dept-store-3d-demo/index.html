@@ -19,7 +19,7 @@
   <div id="hud" class="hidden">
     <div class="hud-top">
       <div class="brand-block">
-        <div class="brand-line"><i class="live"></i><span id="storeNameHud">메종 루미에르</span><em><b>1F</b> · <b>2F</b></em></div>
+        <div class="brand-line"><i class="live"></i><span id="storeNameHud">메종 루미에르</span><em id="floorTag">1F · 뷰티</em></div>
         <div class="day-line">
           <span id="dayLabel">DAY 1</span><i class="sep"></i>
           <span id="clockLabel">10:00</span><i class="sep"></i>
@@ -33,6 +33,16 @@
         <div class="stat small"><span class="k" data-i18n="security">보안</span><b id="security">0%</b></div>
       </div>
       <div class="zone-chips" id="zoneChips"></div>
+      <div id="seasonChip" class="season-chip"></div>
+    </div>
+
+    <div id="floorRail" class="floor-rail"></div>
+
+    <div id="floorPicker" class="panel floor-picker hidden"></div>
+
+    <div id="placeBar" class="place-bar hidden">
+      <div class="pb-left"><span class="pb-ico">▦</span><div><b id="placeName">배치</b><span id="placeHint">바닥을 클릭해 설치</span></div></div>
+      <div class="pb-right"><span id="placePrice">0</span><button id="placeCancel" class="mini-btn">취소 <kbd>Esc</kbd></button></div>
     </div>
 
     <div class="hud-right">
@@ -90,6 +100,8 @@
       <button data-tab="expand">확장</button>
       <button data-tab="brand">브랜드</button>
       <button data-tab="staff">직원</button>
+      <button data-tab="restroom">화장실</button>
+      <button data-tab="place">배치</button>
       <button data-tab="decor">꾸미기·보안</button>
     </div>
     <div id="tabBody" class="tab-body"></div>
@@ -206,7 +218,10 @@
       <div class="help-row"><kbd>마우스</kbd><span>시점 회전. 클릭하면 고정, ESC로 해제.</span></div>
       <div class="help-row"><kbd>O / C</kbd><span>영업 오픈 / 영업 마감 — 마감하면 하루 정산 후 준비 모드로 돌아갑니다.</span></div>
       <div class="help-row"><kbd>K</kbd><span>저장 — 브라우저에 자동 저장됩니다. 시작 화면에서 이어하기.</span></div>
-      <div class="help-row"><kbd>E / 좌클릭</kbd><span>상자 집기 · 진열 · 부스 카운터 스캔 · POS · 엘리베이터.</span></div>
+      <div class="help-row"><kbd>E / 좌클릭</kbd><span>상자 집기 · 진열 · 부스 카운터 스캔 · POS · 엘리베이터 층 선택.</span></div>
+      <div class="help-row"><kbd>층 레일</kbd><span>오른쪽 B2~5F 버튼 또는 엘리베이터 패널로 층을 이동합니다. 현재 층의 3D만 켜져 렉이 없습니다.</span></div>
+      <div class="help-row"><kbd>Tab → 화장실</kbd><span>남/여 변기·세면대를 1/3 → 2/3 → 3/3으로 확장하고 비데·드라이기·파우더룸·수유실·미화실을 개방합니다.</span></div>
+      <div class="help-row"><kbd>Tab → 배치</kbd><span>천장이 열린 3D 탑뷰에서 설치합니다. 초록 미리보기만 설치되고, 구역 밖·잠긴 칸은 빨간색으로 막힙니다.</span></div>
       <div class="help-row"><kbd>Tab</kbd><span>태블릿 — 발주 · 구역/층 확장 · 브랜드 입점 · 직원 · 꾸미기/보안.</span></div>
       <div class="help-row"><kbd>G</kbd><span>계산대에서 선물 포장 켜기/끄기. 요청 손님에게 해주면 팁+평판.</span></div>
       <div class="help-row"><kbd>F2 / F3</kbd><span>현금 / 카드 결제.</span></div>

@@ -1,13 +1,13 @@
-// 건물 배치 상수 — store.js와 game.js가 함께 쓴다.
+// 건물 배치 상수 — store.js와 game.js·floors.js가 함께 쓴다.
 export const L = {
   floor: { x1: -13, x2: 13, z1: -15, z2: 15, h1: 4.0, h2: 7.75, slabZMax: 1.5 },
   stair: { x1: 8.6, x2: 12.6, z1: 1.5, z2: 10.0, rise: 4.0, width: 4.0 },
   door: { x1: -4.4, x2: 4.4, z: 15, h: 3.6 },
   zones: {
     starter: { x1: -12.6, x2: -3.4, z1: 1.6, z2: 10.0, name: '1F 스타터 코너' },
-    fashion: { x1: 0.6, x2: 8.3, z1: 1.6, z2: 10.0, name: '1F 패션·잡화관' },
-    food: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 0.0, name: '1F 푸드코트' },
-    floor2: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 1.5, name: '2F 리빙·라이프스타일관' },
+    fashion: { x1: 0.6, x2: 8.3, z1: 1.6, z2: 10.0, name: '1F 명품관' },
+    food: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 0.0, name: '1F 델리·카페' },
+    floor2: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 1.5, name: '2F 패션관' },
     staffRoom: { x1: -12.6, x2: -8.8, z1: 10.2, z2: 14.6, name: '직원휴게실' },
   },
   // 부스 부속 집기 규격 (부스 로컬 좌표 기준, +z가 매장 앞)
@@ -17,7 +17,7 @@ export const L = {
     shelfInset: 1.28,      // 진열 벽이 랙 쪽에서 비워 두는 폭
     shelfEndPad: 0.16,     // 진열 벽 오른쪽 여백
     standZ: 0.92,          // 손님이 진열대를 보는 위치
-    customerZ: 1.35,       // 카운터 앞 손님 위치 (부스 앞면 기준)
+    customerZ: 1.35,       // 카운เตอร์ 앞 손님 위치 (부스 앞면 기준)
     cashierZ: 0.20,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준)
     queueGap: 0.8,
     queueMax: 2,
@@ -39,6 +39,25 @@ export const L = {
   breakRoom: { x1: -12.6, x2: -8.8, z1: 10.2, z2: 14.6 },
 };
 
+/* ================= 층 정의 (B2 ~ 5F) ================= */
+// code: 물리 레이어 번호. 0=1F 1=2F 2=에스컬레이터 램프, 3=3F 4=4F 5=5F, -1=B1, -2=B2
+export const FLOOR_Y = { '-2': -8.0, '-1': -4.0, 0: 0, 1: 4.0, 2: 4.0, 3: 7.75, 4: 11.5, 5: 15.25 };
+
+export const FLOORS = [
+  { id: 'B2', code: -2, y: -8.0, kr: '지하 주차장', en: 'B2 PARKING', short: 'P', icon: '🅿', theme: 'parking', price: 0, needs: null },
+  { id: 'B1', code: -1, y: -4.0, kr: '푸드코트 · 식품관', en: 'FOOD HALL', short: 'F&B', icon: '🍽', theme: 'food', price: 120000, needs: 'food' },
+  { id: '1F', code: 0, y: 0, kr: '뷰티 · 명품관', en: 'BEAUTY & LUXURY', short: 'BEAUTY', icon: '💄', theme: 'beauty', price: 0, needs: null },
+  { id: '2F', code: 1, y: 4.0, kr: '패션관', en: 'FASHION HALL', short: 'FASHION', icon: '👗', theme: 'fashion', price: 190000, needs: 'fashion' },
+  { id: '3F', code: 3, y: 7.75, kr: '리빙 · 가전관', en: 'LIVING & APPLIANCE', short: 'LIVING', icon: '🛋', theme: 'living', price: 260000, needs: 'floor2' },
+  { id: '4F', code: 4, y: 11.5, kr: '컬처 · 키즈관', en: 'CULTURE & KIDS', short: 'CULTURE', icon: '🎠', theme: 'culture', price: 340000, needs: 'floor3' },
+  { id: '5F', code: 5, y: 15.25, kr: '영화관 · VIP 라운지', en: 'CINEMA & VIP', short: 'CINEMA', icon: '🎬', theme: 'cinema', price: 450000, needs: 'floor4' },
+];
+export const FLOOR_BY_ID = Object.fromEntries(FLOORS.map((f) => [f.id, f]));
+export const FLOOR_BY_CODE = Object.fromEntries(FLOORS.map((f) => [f.code, f]));
+export const INTERIOR_LAYERS = FLOORS.map((f) => f.code).filter((c) => c !== 2);
+export const floorY = (code) => (FLOOR_Y[code] !== undefined ? FLOOR_Y[code] : 0);
+export const floorOf = (code) => FLOOR_BY_CODE[code] || FLOOR_BY_CODE[0];
+
 export const STAIR_RISE = L.stair.rise;
 export const STAIR_RUN = L.stair.z2 - L.stair.z1;
 export const FACE_YAW = { S: 0, N: Math.PI, W: -Math.PI / 2, E: Math.PI / 2 };
@@ -51,8 +70,9 @@ export function inRamp(x, z) {
   return x > L.stair.x1 + 0.05 && x < L.stair.x2 - 0.05 && z > L.stair.z1 + 0.05 && z < L.stair.z2 - 0.05;
 }
 export function surfaceY(x, z, floor) {
-  if (inRamp(x, z)) return rampY(z);
-  return floor === 1 ? L.floor.h1 : 0;
+  const c = floor === null || floor === undefined ? 0 : floor;
+  if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
+  return floorY(c);
 }
 
 // 부스 로컬 좌표 → 월드 좌표 (회전은 90° 단위)
@@ -78,6 +98,7 @@ export function boothModule(cfg) {
   }
   const counter = localToWorld(cfg, counterLocal.x, counterLocal.z);
   const isVertical = cfg.face === 'E' || cfg.face === 'W';
+  const fl = cfg.floor === undefined ? 0 : cfg.floor;
   return {
     cs,
     counterLocal, rackLocal, cashierLocal, customerLocal, standLocal,
@@ -90,6 +111,6 @@ export function boothModule(cfg) {
     // 월드 AABB 크기 (회전 90° 단위)
     cw: isVertical ? M.counter.d : M.counter.w,
     cd: isVertical ? M.counter.w : M.counter.d,
-    floor: cfg.floor === 1 ? 1 : 0,
+    floor: fl,
   };
 }

@@ -62,6 +62,46 @@ export const PRODUCTS = [
   P('bedding', 'form', '프리미엄 침구 세트', '침구세트', '이집트 코튼 · 퀸', '침구', 320000, 195000, 2, '#e8e4dc', '#a8a49a', 'throw', 'bedding', 0.4, 0.16, 0.3),
   P('pot_set', 'kitchen', '스테인리스 냄비 3종', '냄비세트', '인덕션 · 3중 바닥', '주방용품', 189000, 115000, 2, '#c8ccd0', '#5a5a60', 'pot', 'pot', 0.26, 0.2, 0.26),
   P('tableware', 'kitchen', '본차이나 6인 식기', '식기세트', '화이트 · 24피스', '주방용품', 149000, 92000, 2, '#f4f2ec', '#c9a45c', 'tableware', 'tableware', 0.3, 0.12, 0.3),
+
+  /* ── 2F 패션관 ── */
+  P('blouse', 'mode', '실크 블라우스', '블라우스', '봄 시즌 · 아이보리', '여성복', 68000, 40000, 3, '#f2ead8', '#b08d57', 'garment', 'garment', 0.3, 0.56, 0.1, 'SEASON'),
+  P('skirt', 'mode', '미디 플리츠 스커트', '스커트', '울 혼방 · 차콜', '여성복', 54000, 32000, 3, '#4a4a52', '#c9a45c', 'garment', 'garment', 0.28, 0.5, 0.09),
+  P('boots', 'mode', '앵클 부츠', '앵클부츠', '카프스킨 · 브라운', '슈즈', 89000, 52000, 3, '#5a3a26', '#e8c98a', 'shoe', 'shoe', 0.24, 0.2, 0.1),
+  P('hoodie', 'street', '오버핏 후디', '후디', '기모 · 그레이', '캐주얼', 42000, 24000, 4, '#8b8d92', '#2a2a2e', 'garment', 'garment', 0.32, 0.58, 0.12),
+  P('puffer', 'street', '숏 패딩 재킷', '숏패딩', '구스 다운 · 블랙', '아우터', 129000, 78000, 2, '#22262c', '#c9a45c', 'garment', 'garment', 0.34, 0.6, 0.14, 'WINTER'),
+  P('ballcap', 'street', '로고 볼캡', '볼캡', '코튼 트윌 · 네이비', '액세서리', 26000, 14500, 5, '#2b3444', '#e8c98a', 'fold', 'fold', 0.22, 0.09, 0.2),
+  P('trainer', 'sport', '러닝 트레이너', '러닝화', '쿠셔닝 · 화이트', '스포츠', 79000, 46000, 3, '#eceae4', '#3a8a6a', 'shoe', 'shoe', 0.27, 0.1, 0.1),
+  P('leggings', 'sport', '컴프레션 레깅스', '레깅스', '요가 · 블랙', '스포츠', 38000, 21000, 4, '#1f1f22', '#c9a45c', 'fold', 'fold', 0.2, 0.09, 0.16),
+  P('sportbag', 'sport', '요가 매트백', '요가백', '캔버스 · 샌드', '스포츠', 32000, 18000, 4, '#c4ae90', '#6a4a2a', 'bag', 'bag', 0.3, 0.2, 0.14),
+  P('oxford', 'shoebox', '클래식 옥스퍼드', '옥스퍼드', '스웨이드 · 토프', '슈즈', 96000, 58000, 2, '#6a5140', '#e8c98a', 'shoe', 'shoe', 0.26, 0.09, 0.1),
+  P('sandal', 'shoebox', '레더 샌들', '샌들', '여름 · 브라운', '슈즈', 48000, 28000, 4, '#8a5a34', '#c9a45c', 'shoe', 'shoe', 0.22, 0.07, 0.09),
+  P('belt', 'shoebox', '황동 버클 벨트', '벨트', '이탈리안 레더', '액세서리', 39000, 22000, 4, '#3a2a20', '#c9a45c', 'smallbox', 'smallbox', 0.16, 0.06, 0.16),
+
+  /* ── 4F 컬처 · 키즈관 ── */
+  P('novel', 'pageone', '베스트 소설', '소설', '이달의 화제작', '도서', 16800, 10500, 6, '#efe6d2', '#8a2a34', 'smallbox', 'smallbox', 0.15, 0.21, 0.04),
+  P('artbook', 'pageone', '아트북 컬렉션', '아트북', '컬러 도판 · 양장', '도서', 48000, 29000, 3, '#2b2b30', '#c9a45c', 'smallbox', 'smallbox', 0.24, 0.3, 0.04),
+  P('magazine', 'pageone', '라이프 매거진', '매거진', '월간 · 200p', '도서', 12000, 7000, 6, '#e8e2c8', '#3a6a8a', 'fold', 'fold', 0.21, 0.05, 0.28),
+  P('figure', 'toybox', '한정판 피규어', '피규어', '박스 포장 · 1/12', '토이', 42000, 25000, 3, '#d97a3a', '#2a2a2e', 'smallbox', 'smallbox', 0.16, 0.2, 0.15, 'LIMIT'),
+  P('boardgame', 'toybox', '패밀리 보드게임', '보드게임', '2~5인 · 40분', '토이', 36000, 20000, 4, '#3a5a7a', '#e8c98a', 'smallbox', 'smallbox', 0.3, 0.08, 0.3),
+  P('plush', 'toybox', '캐릭터 인형', '인형', '높이 30cm', '토이', 24000, 13000, 5, '#e8c8b0', '#8a5a34', 'crate', 'crate', 0.22, 0.22, 0.2),
+  P('notebook', 'mono', '하드커버 노트', '노트', '도트 그리드 · A5', '문구', 9800, 5200, 8, '#e8dfcc', '#b08d57', 'smallbox', 'smallbox', 0.15, 0.21, 0.02),
+  P('fountainpen', 'mono', '만년필 세트', '만년필', 'F촉 · 잉크 2병', '문구', 58000, 35000, 3, '#1f1f22', '#c9a45c', 'smallbox', 'smallbox', 0.18, 0.06, 0.06, 'GIFT'),
+  P('sticker', 'mono', '스티커 팩', '스티커', '다꾸 · 40장', '문구', 6500, 3200, 8, '#f0d8e0', '#8a5a8a', 'fold', 'fold', 0.14, 0.02, 0.18),
+  P('kidtee', 'little', '키즈 프린트 티', '키즈티', '면 100% · 110~150', '키즈', 19000, 11000, 5, '#e8b8b0', '#5a6a8a', 'garment', 'garment', 0.24, 0.4, 0.08),
+  P('kidpants', 'little', '키즈 조거 팬츠', '키즈팬츠', '기모 · 네이비', '키즈', 26000, 15000, 4, '#2b3444', '#c9a45c', 'fold', 'fold', 0.22, 0.09, 0.18),
+  P('kidbag', 'little', '어린이 백팩', '키즈백팩', '캐릭터 · 경량', '키즈', 32000, 18500, 4, '#e0a34d', '#4a6a2a', 'bag', 'bag', 0.26, 0.32, 0.14),
+
+  /* ── B1 푸드코트 · 식품관 ── */
+  P('baguette', 'bakery', '바게트', '바게트', '천연 발효 · 당일 구움', '베이커리', 4500, 1700, 8, '#e0b070', '#8a5a2a', 'pastry', 'pastry', 0.3, 0.08, 0.09),
+  P('tart', 'bakery', '과일 타르트', '타르트', '제철 과일 · 1개', '디저트', 7500, 3200, 6, '#f2d89a', '#c4442f', 'cake', 'cake', 0.12, 0.06, 0.12),
+  P('sourdough', 'bakery', '사워도우 식빵', '사워도우', '통밀 · 1斤', '베이커리', 8900, 4200, 6, '#c98a4a', '#6a3a1a', 'pastry', 'pastry', 0.26, 0.12, 0.2),
+  P('sandwich', 'deli', '클럽 샌드위치', '샌드위치', '터키 · 치즈 · 1팩', '델리', 8900, 4000, 8, '#f0e2c4', '#4a6a2a', 'pastry', 'pastry', 0.2, 0.07, 0.14),
+  P('salad', 'deli', '시저 샐러드', '샐러드', '로메인 · 그릴드 치킨', '델리', 9800, 4300, 8, '#c8d4a8', '#e8c25a', 'plate', 'plate', 0.22, 0.08, 0.22),
+  P('eggs', 'grocer', '유기농 달걀 10구', '달걀', '동물복지 · 10구', '신선식품', 6900, 3800, 6, '#e8d9b0', '#8a6a3a', 'crate', 'crate', 0.28, 0.1, 0.18),
+  P('milk', 'grocer', '목초 우유 1L', '우유', '저온살균 · 1L', '신선식품', 4200, 2400, 8, '#f4f2ec', '#3a6a8a', 'smallbox', 'smallbox', 0.09, 0.24, 0.09),
+  P('cheese', 'grocer', '치즈 플래터', '치즈', '3종 · 200g', '신선식품', 14800, 8600, 4, '#e8c25a', '#8a6a2a', 'crate', 'crate', 0.24, 0.08, 0.2),
+  P('sushi_set', 'sushi', '모둠 초밥 12P', '초밥세트', '숙성 · 당일 제조', '일식', 18900, 10500, 5, '#f4efe2', '#c4442f', 'plate', 'plate', 0.3, 0.09, 0.3, 'FRESH'),
+  P('ramen', 'sushi', '돈코츠 라멘', '라멘', '진한 육수 · 차슈', '일식', 11500, 5200, 6, '#e8c89a', '#8a3a2a', 'plate', 'plate', 0.26, 0.1, 0.26),
 ];
 
 export const BY_ID = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
@@ -82,14 +122,29 @@ export const BRANDS = [
   { id: 'greenmarket', name: 'GREEN MARKET', kor: '그린 마켓', zone: 'food', pt: 28, desc: '신선식품 · 정육', color: '#4a6a2a', products: ['fruit_set', 'hanwoo', 'veggie_box'] },
   { id: 'maisongift', name: 'MAISON GIFT', kor: '메종 기프트', zone: 'food', pt: 32, desc: '명절 · 프리미엄 선물세트', color: '#6a1f24', products: ['gift_set', 'wine', 'tea_set'] },
 
-  { id: 'maisonL', name: 'SAINT LOREN', kor: '생로렌', zone: 'floor2', pt: 30, desc: '조명 · 홈프래그런스 라인', color: '#a8842f', products: ['lamp', 'candle', 'diffuser'] },
-  { id: 'terra', name: 'TERRA', kor: '테라', zone: 'floor2', pt: 22, desc: '세라믹 · 패브릭 오브제', color: '#8a7a5a', products: ['vase', 'throw', 'rug'] },
-  { id: 'techno', name: 'TECHNO', kor: '테크노', zone: 'floor2', pt: 45, desc: '생활가전 · TV · 냉장고', color: '#3a3a40', products: ['tv', 'fridge', 'washer', 'purifier'] },
-  { id: 'form', name: 'FORM', kor: '폼', zone: 'floor2', pt: 38, desc: '가구 · 침구', color: '#6a4a2a', products: ['sofa', 'dtable', 'bedding'] },
-  { id: 'kitchen', name: 'KITCHEN LAB', kor: '키친 랩', zone: 'floor2', pt: 26, desc: '주방용품 · 테이블웨어', color: '#5a5a60', products: ['pot_set', 'tableware'] },
+  { id: 'mode', name: 'MODE M', kor: '모드 엠', zone: 'floor2', floor: 1, pt: 16, desc: '여성복 · 시즌 컬렉션', color: '#b08d57', products: ['blouse', 'skirt', 'boots'] },
+  { id: 'street', name: 'STREET 9', kor: '스트리트 나인', zone: 'floor2', floor: 1, pt: 20, desc: '스트리트 · 아우터', color: '#2a2a2e', products: ['hoodie', 'puffer', 'ballcap'] },
+  { id: 'sport', name: 'SPORTX', kor: '스포츠엑스', zone: 'floor2', floor: 1, pt: 24, desc: '러닝 · 요가 · 스포츠', color: '#3a8a6a', products: ['trainer', 'leggings', 'sportbag'] },
+  { id: 'shoebox', name: 'SHOE BOX', kor: '슈박스', zone: 'floor2', floor: 1, pt: 28, desc: '슈즈 · 레더 액세서리', color: '#6a5140', products: ['oxford', 'sandal', 'belt'] },
+
+  { id: 'maisonL', name: 'SAINT LOREN', kor: '생로렌', zone: 'floor3', floor: 3, pt: 30, desc: '조명 · 홈프래그런스 라인', color: '#a8842f', products: ['lamp', 'candle', 'diffuser'] },
+  { id: 'terra', name: 'TERRA', kor: '테라', zone: 'floor3', floor: 3, pt: 22, desc: '세라믹 · 패브릭 오브제', color: '#8a7a5a', products: ['vase', 'throw', 'rug'] },
+  { id: 'techno', name: 'TECHNO', kor: '테크노', zone: 'floor3', floor: 3, pt: 45, desc: '생활가전 · TV · 냉장고', color: '#3a3a40', products: ['tv', 'fridge', 'washer', 'purifier'] },
+  { id: 'form', name: 'FORM', kor: '폼', zone: 'floor3', floor: 3, pt: 38, desc: '가구 · 침구', color: '#6a4a2a', products: ['sofa', 'dtable', 'bedding'] },
+  { id: 'kitchen', name: 'KITCHEN LAB', kor: '키친 랩', zone: 'floor3', floor: 3, pt: 26, desc: '주방용품 · 테이블웨어', color: '#5a5a60', products: ['pot_set', 'tableware'] },
+
+  { id: 'pageone', name: 'PAGE ONE', kor: '페이지 원', zone: 'floor4', floor: 4, pt: 18, desc: '도서 · 아트북 · 매거진', color: '#8a2a34', products: ['novel', 'artbook', 'magazine'] },
+  { id: 'toybox', name: 'TOY BOX', kor: '토이박스', zone: 'floor4', floor: 4, pt: 22, desc: '피규어 · 보드게임 · 인형', color: '#d97a3a', products: ['figure', 'boardgame', 'plush'] },
+  { id: 'mono', name: 'MONO STATIONERY', kor: '모노 문구', zone: 'floor4', floor: 4, pt: 15, desc: '노트 · 만년필 · 다꾸', color: '#8a5a8a', products: ['notebook', 'fountainpen', 'sticker'] },
+  { id: 'little', name: 'LITTLE', kor: '리틀', zone: 'floor4', floor: 4, pt: 26, desc: '키즈 의류 · 백팩', color: '#e0a34d', products: ['kidtee', 'kidpants', 'kidbag'] },
+
+  { id: 'bakery', name: 'BOULANGERIE', kor: '불랑주리', zone: 'b1', floor: -1, pt: 14, desc: '당일 구움 빵 · 디저트', color: '#c98a4a', products: ['baguette', 'tart', 'sourdough'] },
+  { id: 'deli', name: 'DELI 9', kor: '델리 나인', zone: 'b1', floor: -1, pt: 18, desc: '샌드위치 · 샐러드', color: '#4a6a2a', products: ['sandwich', 'salad'] },
+  { id: 'grocer', name: 'FRESH GROCER', kor: '프레시 그로서', zone: 'b1', floor: -1, pt: 24, desc: '신선식품 · 유제품', color: '#3a6a8a', products: ['eggs', 'milk', 'cheese'] },
+  { id: 'sushi', name: 'SUSHI KAI', kor: '스시 카이', zone: 'b1', floor: -1, pt: 30, desc: '초밥 · 라멘', color: '#c4442f', products: ['sushi_set', 'ramen'] },
 ];
 export const BRAND_BY_ID = Object.fromEntries(BRANDS.map((b) => [b.id, b]));
-const DEPT = { starter: 'BEAUTY', fashion: 'FASHION', food: 'F&B', floor2: 'LIVING' };
+const DEPT = { starter: 'BEAUTY', fashion: 'LUXURY', food: 'CAFE & DELI', floor2: 'FASHION', floor3: 'LIVING', floor4: 'CULTURE', b1: 'FOOD HALL' };
 PRODUCTS.forEach((p) => {
   const b = BRAND_BY_ID[p.brand];
   p.brandName = b.name;
@@ -129,19 +184,49 @@ export const BOOTHS = [
   { id: 'bo_gift', brand: 'maisongift', kind: 'food', x: 6.4, z: -13.1, face: 'S', w: 4.2, d: 1.1, cs: 1,
     levels: [{ pid: 'gift_set', y: 1.12, slots: 3 }, { pid: 'wine', y: 1.44, slots: 4 }, { pid: 'tea_set', y: 1.68, slots: 3 }] },
 
-  // 2F 리빙·가전관 (북쪽 벽 부스 6)
-  { id: 'bo_maison', brand: 'maisonL', kind: 'living', x: -10.9, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  // 2F 패션관 (북쪽 벽 부스 4)
+  { id: 'bo_mode', brand: 'mode', kind: 'fashion', x: -10.4, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 1,
+    levels: [{ pid: 'blouse', y: 1.05, slots: 3 }, { pid: 'skirt', y: 1.78, slots: 3 }, { pid: 'boots', y: 2.48, slots: 3 }] },
+  { id: 'bo_street', brand: 'street', kind: 'fashion', x: -6.3, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 1,
+    levels: [{ pid: 'hoodie', y: 1.05, slots: 3 }, { pid: 'puffer', y: 1.78, slots: 3 }, { pid: 'ballcap', y: 2.48, slots: 4 }] },
+  { id: 'bo_sport', brand: 'sport', kind: 'fashion', x: -2.2, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 1,
+    levels: [{ pid: 'trainer', y: 1.05, slots: 3 }, { pid: 'leggings', y: 1.78, slots: 4 }, { pid: 'sportbag', y: 2.48, slots: 3 }] },
+  { id: 'bo_shoebox', brand: 'shoebox', kind: 'fashion', x: 1.9, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 1,
+    levels: [{ pid: 'oxford', y: 1.05, slots: 3 }, { pid: 'sandal', y: 1.78, slots: 3 }, { pid: 'belt', y: 2.48, slots: 4 }] },
+
+  // 3F 리빙·가전관 (북쪽 벽 부스 6) — 2F에서 층만 올렸다
+  { id: 'bo_maison', brand: 'maisonL', kind: 'living', x: -10.9, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'lamp', y: 0.95, slots: 3 }, { pid: 'candle', y: 1.65, slots: 4 }, { pid: 'diffuser', y: 2.35, slots: 4 }] },
-  { id: 'bo_terra', brand: 'terra', kind: 'living', x: -6.8, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  { id: 'bo_terra', brand: 'terra', kind: 'living', x: -6.8, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'vase', y: 0.95, slots: 3 }, { pid: 'throw', y: 1.65, slots: 4 }, { pid: 'rug', y: 2.35, slots: 3 }] },
-  { id: 'bo_techno', brand: 'techno', kind: 'living', x: -2.7, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  { id: 'bo_techno', brand: 'techno', kind: 'living', x: -2.7, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'tv', y: 1.42, slots: 2 }, { pid: 'purifier', y: 0.42, slots: 2 }] },
-  { id: 'bo_fridge', brand: 'techno', kind: 'living', x: 1.4, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  { id: 'bo_fridge', brand: 'techno', kind: 'living', x: 1.4, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'fridge', y: 0.12, slots: 2 }] },
-  { id: 'bo_form', brand: 'form', kind: 'living', x: 5.5, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  { id: 'bo_form', brand: 'form', kind: 'living', x: 5.5, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'sofa', y: 1.02, slots: 2 }, { pid: 'dtable', y: 1.72, slots: 2 }, { pid: 'bedding', y: 2.42, slots: 3 }] },
-  { id: 'bo_kitchen', brand: 'kitchen', kind: 'living', x: 9.6, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1,
+  { id: 'bo_kitchen', brand: 'kitchen', kind: 'living', x: 9.6, z: -13.2, face: 'S', w: 2.9, d: 1.0, cs: 1, floor: 3,
     levels: [{ pid: 'pot_set', y: 0.98, slots: 3 }, { pid: 'tableware', y: 1.68, slots: 3 }] },
+
+  // 4F 컬처·키즈관 (북쪽 벽 부스 4)
+  { id: 'bo_page', brand: 'pageone', kind: 'fashion', x: -10.4, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 4,
+    levels: [{ pid: 'novel', y: 1.05, slots: 4 }, { pid: 'artbook', y: 1.72, slots: 3 }, { pid: 'magazine', y: 2.32, slots: 4 }] },
+  { id: 'bo_toy', brand: 'toybox', kind: 'fashion', x: -6.3, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 4,
+    levels: [{ pid: 'figure', y: 1.05, slots: 3 }, { pid: 'boardgame', y: 1.72, slots: 3 }, { pid: 'plush', y: 2.32, slots: 3 }] },
+  { id: 'bo_mono', brand: 'mono', kind: 'fashion', x: -2.2, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 4,
+    levels: [{ pid: 'notebook', y: 1.05, slots: 5 }, { pid: 'fountainpen', y: 1.72, slots: 3 }, { pid: 'sticker', y: 2.32, slots: 5 }] },
+  { id: 'bo_little', brand: 'little', kind: 'fashion', x: 1.9, z: -13.2, face: 'S', w: 3.0, d: 1.0, cs: 1, floor: 4,
+    levels: [{ pid: 'kidtee', y: 1.05, slots: 3 }, { pid: 'kidpants', y: 1.72, slots: 3 }, { pid: 'kidbag', y: 2.32, slots: 3 }] },
+
+  // B1 푸드코트 · 식품관 (북쪽 카운터 4)
+  { id: 'bo_bakery', brand: 'bakery', kind: 'food', x: -10.4, z: -13.1, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    levels: [{ pid: 'baguette', y: 1.12, slots: 6 }, { pid: 'tart', y: 1.44, slots: 4 }, { pid: 'sourdough', y: 1.68, slots: 4 }] },
+  { id: 'bo_deli', brand: 'deli', kind: 'food', x: -5.0, z: -13.1, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    levels: [{ pid: 'sandwich', y: 1.12, slots: 5 }, { pid: 'salad', y: 1.44, slots: 5 }] },
+  { id: 'bo_grocer', brand: 'grocer', kind: 'food', x: 0.4, z: -13.1, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    levels: [{ pid: 'eggs', y: 1.12, slots: 4 }, { pid: 'milk', y: 1.44, slots: 4 }, { pid: 'cheese', y: 1.68, slots: 3 }] },
+  { id: 'bo_sushi', brand: 'sushi', kind: 'food', x: 5.8, z: -13.1, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    levels: [{ pid: 'sushi_set', y: 1.12, slots: 4 }, { pid: 'ramen', y: 1.44, slots: 4 }] },
 ];
 PRODUCTS.forEach((p) => {
   const b = BRAND_BY_ID[p.brand];
@@ -530,5 +615,5 @@ export function productThumb(p) {
   return thumbCache.get(p.id);
 }
 
-export const STAGE_LABEL = { starter: '1F 스타터', fashion: '1F 패션관', food: '1F 푸드코트', floor2: '2F 리빙관' };
+export const STAGE_LABEL = { starter: '1F 뷰티', fashion: '1F 명품관', food: '1F 델리·카페', floor2: '2F 패션관', floor3: '3F 리빙·가전', floor4: '4F 컬처·키즈', b1: 'B1 푸드·식품' };
 export { L };

@@ -1,5 +1,5 @@
-// 격자 기반 A* 길찾기 — 1F(0) / 2F(1) / 에스컬레이터 램프(2) 3개 레이어를 하나의 그래프로 연결한다.
-import { L, surfaceY, inRamp } from './layout.js';
+// 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
+import { L, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE } from './layout.js';
 
 const DIRS = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -12,7 +12,7 @@ export class NavWorld {
     this.cell = cell;
     this.nx = Math.round((bounds.x2 - bounds.x1) / cell);
     this.nz = Math.round((bounds.z2 - bounds.z1) / cell);
-    this.layers = [0, 1, 2];
+    this.layers = [...INTERIOR_LAYERS, 2];
     this.blocked = {};
     for (const ly of this.layers) this.blocked[ly] = new Uint8Array(this.nx * this.nz);
     this.colliders = [];
@@ -38,9 +38,14 @@ export class NavWorld {
     if (ly === 1) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02;
     if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
     // 1F: 실내 + 실외 주차장
-    if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
-    const p = L.parking;
-    if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < p.z2) return true;
+    if (ly === 0) {
+      if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
+      const p = L.parking;
+      if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < p.z2) return true;
+      return false;
+    }
+    // 3F~5F · B1 · B2: 같은 건물 평면 안쪽
+    if (FLOOR_BY_CODE[ly]) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
     return false;
   }
 
@@ -156,7 +161,7 @@ export class NavWorld {
       // 층 전환 (램프를 통해서만): 인접 셀의 다른 레이어
       for (const ly2 of this.layers) {
         if (ly2 === ly) continue;
-        if (!((ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly === 1) && ly2 === 2))) continue;
+        if (!((ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly2 === 1 || ly === 1) && ly2 === 2))) continue;
         for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const a = i + di, b = j + dj;
           if (!this.inGrid(a, b)) continue;

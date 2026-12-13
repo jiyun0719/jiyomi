@@ -1,8 +1,9 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule } from './layout.js';
-import { BOOTHS, BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
+import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, floorY, floorOf, FLOORS } from './layout.js';
+import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
+import { buildFloors, applyRestroomState } from './floors.js';
 
 const geoCache = new Map();
 function boxGeo(w, h, d) {
@@ -80,7 +81,6 @@ export function buildStore(scene, renderer) {
   buildPopup(scene, W, M);
   buildCCTVSpots(scene, W, M);
   buildEntrance(scene, W, M);
-  buildRestroom(scene, W, M);
   buildParking(scene, W, M);
   buildExterior(scene, W, M);
 
@@ -264,45 +264,37 @@ export function buildStore(scene, renderer) {
     scene.add(g);
     const x1 = -12.0, x2 = -10.6, z1 = -3.2, z2 = -1.8;
     const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-    // 샤프트
-    for (let lv = 0; lv < 2; lv++) {
-      const y0 = lv * L.floor.h1;
+    // 샤프트 (1F·2F) + 층 선택 패널
+    for (const lv of [{ id: '1F', y: 0 }, { id: '2F', y: L.floor.h1 }]) {
+      const y0 = lv.y;
       addBox(g, x2 - x1, L.floor.h1, 0.06, M.glass, cx, y0 + L.floor.h1 / 2, z1, { receive: false });
       addBox(g, x2 - x1, L.floor.h1, 0.06, M.glass, cx, y0 + L.floor.h1 / 2, z2, { receive: false });
       addBox(g, 0.06, L.floor.h1, z2 - z1, M.glass, x1, y0 + L.floor.h1 / 2, cz, { receive: false });
-      addBox(g, x2 - x1 + 0.08, 0.06, 0.08, M.brassDim, cx, y0 + 0.05, z1, { receive: false });
-      addBox(g, x2 - x1 + 0.08, 0.06, 0.08, M.brassDim, cx, y0 + 0.05, z2, { receive: false });
-      // 문 (x2 면)
-      const doorTex = TEX.signTex(lv === 0 ? '1F' : '2F', 'ELEVATOR', { bg: '#22262c', fg: '#e8f0f4', accent: '#8fb6d8', w: 256, h: 512 });
+      const doorTex = TEX.signTex(lv.id, 'ELEVATOR', { bg: '#22262c', fg: '#e8f0f4', accent: '#8fb6d8', w: 256, h: 512 });
       const doorMat = new THREE.MeshStandardMaterial({ map: doorTex, emissive: 0xffffff, emissiveMap: doorTex, emissiveIntensity: 0.7, roughness: 0.5, metalness: 0.4 });
-      const d1 = plane(0.62, 2.0, doorMat, { ry: Math.PI / 2, receive: false });
-      d1.position.set(x2 + 0.02, y0 + 1.05, cz - 0.33);
-      g.add(d1);
-      const d2 = plane(0.62, 2.0, doorMat.clone(), { ry: Math.PI / 2, receive: false });
-      d2.position.set(x2 + 0.02, y0 + 1.05, cz + 0.33);
-      g.add(d2);
-      if (!W.elevatorDoors) W.elevatorDoors = [];
-      W.elevatorDoors.push({ d1, d2, base1: cz - 0.33, base2: cz + 0.33, y: y0 });
-      // 층 표시
+      for (const s of [-1, 1]) {
+        const d1 = plane(0.62, 2.0, doorMat, { ry: Math.PI / 2, receive: false });
+        d1.position.set(x2 + 0.02, y0 + 1.05, cz + s * 0.33);
+        g.add(d1);
+      }
       const ind = plane(0.5, 0.22, new THREE.MeshBasicMaterial({ color: 0xffc35a }), { ry: Math.PI / 2, receive: false });
       ind.position.set(x2 + 0.03, y0 + 2.35, cz);
       g.add(ind);
-      // 호출 버튼
-      addBox(g, 0.06, 0.12, 0.06, M.brass, x2 + 0.06, y0 + 1.1, cz + 0.75, { receive: false });
-      const hit = plane(0.5, 1.1, new THREE.MeshBasicMaterial({ visible: false }), { ry: Math.PI / 2, receive: false });
-      hit.position.set(x2 + 0.08, y0 + 1.1, cz);
-      hit.userData = { kind: 'elevator' };
-      g.add(hit);
-      W.interactables.push(hit);
+      const panel = plane(0.5, 1.05, new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.16, side: THREE.DoubleSide }), { ry: Math.PI / 2, receive: false });
+      panel.position.set(x2 + 0.05, y0 + 1.25, cz + 1.25);
+      panel.userData = { kind: 'floorpanel' };
+      g.add(panel);
+      W.interactables.push(panel);
+      const ps = plane(0.42, 0.22, signMat(TEX.signTex('E', '층 선택', { bg: '#171410', fg: '#f8f1e2', accent: '#ffc35a', w: 256, h: 128 }), 0.9), { ry: Math.PI / 2, receive: false });
+      ps.position.set(x2 + 0.04, y0 + 2.0, cz + 1.25);
+      g.add(ps);
+      W.addCollider(x1 - 0.05, x2 + 0.03, z1 - 0.05, z2 + 0.05, { floor: lv.y ? 1 : 0, tag: 'elevator' });
     }
-    // 상단 박스 · 사인
     addBox(g, x2 - x1 + 0.2, 0.3, z2 - z1 + 0.2, M.charcoal, cx, L.floor.h2 - 0.2, cz, { receive: false });
-    const sgn = plane(1.6, 0.46, signMat(TEX.signTex('ELEVATOR', '1F ↔ 2F', { bg: '#211f1b', fg: '#f4e8cd', accent: '#8fb6d8' }), 0.7), { receive: false });
+    const sgn = plane(1.6, 0.46, signMat(TEX.signTex('ELEVATOR', 'B2 ↔ 5F', { bg: '#211f1b', fg: '#f4e8cd', accent: '#8fb6d8' }), 0.7), { receive: false });
     sgn.position.set(x2 + 0.05, 2.95, cz);
     sgn.rotation.y = Math.PI / 2;
     g.add(sgn);
-    W.addCollider(x1 - 0.05, x2 + 0.03, z1 - 0.05, z2 + 0.05, { floor: 0, tag: 'elevator' });
-    W.addCollider(x1 - 0.05, x2 + 0.03, z1 - 0.05, z2 + 0.05, { floor: 1, tag: 'elevator' });
     W.elevator = g;
   };
 
@@ -328,6 +320,28 @@ export function buildStore(scene, renderer) {
   W.setZoneLights('fashion', false);
   W.setZoneLights('food', false);
   W.setLoungeLevel(1);
+
+  // ── B2~5F 7개 층 + 화장실 시스템
+  buildFloors(scene, W);
+  W.applyRestroom = applyRestroomState;
+
+  // 1F·2F 부스·계산대를 층 그룹으로 옮겨 담는다(층 전환 시 함께 꺼짐)
+  for (const b of W.booths) {
+    const fg = W.floorGroups[b.floorId || '1F'];
+    if (!fg) continue;
+    fg.add(b.group);
+    b.group.position.set(b.x, floorY(b.floor) - (fg.position.y || 0), b.z); // 층 그룹 기준 로컬 좌표
+  }
+  for (const r of W.registers) {
+    const b = r.booth;
+    const fid = b ? (b.floorId || '1F') : '1F';
+    const fg = W.floorGroups[fid];
+    if (!fg || !r.group) continue;
+    const wy = r.group.position.y;
+    fg.add(r.group);
+    r.group.position.set(r.def?.cx ?? r.group.position.x, wy - (fg.position.y || 0), r.def?.cz ?? r.group.position.z);
+  }
+  if (W.elevator) W.floorGroups['1F'].add(W.elevator);
 
   return W;
 }
@@ -593,6 +607,11 @@ function buildShaft(scene, W, M) {
   slabPiece(A.x1, A.x2, F.z1, A.z1);
   slabPiece(A.x1, A.x2, A.z2, F.slabZMax);
   buildAtrium(scene, W, M, A);
+  // 1F 탑뷰에서 위를 가리는 2F 슬래브는 따로 기억해 두었다가 숨긴다
+  W.topBlockers = W.topBlockers || [];
+  scene.traverse((o) => {
+    if (o.isMesh && o.geometry && o.geometry.type === 'PlaneGeometry' && Math.abs(o.rotation.x + Math.PI / 2) < 0.01 && Math.abs(o.position.y - (F.h1 + 0.02)) < 0.03) W.topBlockers.push(o);
+  });
   // 슬래브 하단 마감
   addBox(scene, F.x2 - F.x1, 0.18, 0.14, M.cream, 0, F.h1 - 0.09, F.slabZMax - 0.07, { receive: false });
   // 2F 난간 (계단 입구 제외)
@@ -884,23 +903,26 @@ function buildBoothCounters(scene, W, M) {
 function buildBooths(scene, W, M) {
   for (const cfg of BOOTHS) {
     const faceYaw = FACE_YAW[cfg.face];
+    const fl = cfg.floor === undefined ? 0 : cfg.floor;
+    const fdef = floorOf(fl);
+    const y0 = floorY(fl);
+    const brandInfo = require_brand(cfg.brand);
+    const zone = brandInfo ? brandInfo.zone : 'starter';
     const group = new THREE.Group();
-    group.position.set(cfg.x, 0, cfg.z);
-    const is2F = cfg.brand === 'maisonL' || cfg.brand === 'terra' || cfg.brand === 'techno' || cfg.brand === 'form' || cfg.brand === 'kitchen';
-    group.position.y = is2F ? L.floor.h1 : 0;
-    const mod = boothModule({ ...cfg, floor: is2F ? 1 : 0 });
+    group.position.set(cfg.x, y0, cfg.z);
     group.rotation.y = faceYaw;
     scene.add(group);
+    const mod = boothModule({ ...cfg, floor: fl });
     const w = cfg.w, d = cfg.d;
     const h = cfg.kind === 'fashion' ? 3.25 : cfg.kind === 'living' ? 3.7 : cfg.kind === 'food' ? 2.95 : 2.45;
     group.visible = false;
 
     // 백패널 · 브랜드 플레이트
-    const brand = BY_ID[cfg.levels[0].pid].brand;
+    const brand = BY_ID[cfg.levels[0].pid];
     addBox(group, w, h, 0.12, cfg.kind === 'food' ? M.walnut : M.cream, 0, h / 2, -d / 2 + 0.06);
     // 매장 상단 발광 헤더 (블랙 밴드 + 밝은 로고)
     addBox(group, w + 0.22, 0.66, 0.24, M.charcoal, 0, h - 0.33, -d / 2 + 0.12, { receive: false });
-    const headTex = TEX.signTex(brand.brandName, `${brand.deptName} · ${is2F ? '2F' : '1F'}`, { bg: '#171410', fg: '#f8f1e2', accent: '#c9a45c', w: 1024, h: 256 });
+    const headTex = TEX.signTex(brand.brandName, `${brand.deptName} · ${fdef.id}`, { bg: '#171410', fg: '#f8f1e2', accent: '#c9a45c', w: 1024, h: 256 });
     const header = plane(w * 0.84, 0.4, signMat(headTex, 0.9), { receive: false });
     header.position.set(0, h - 0.33, -d / 2 + 0.245);
     group.add(header);
@@ -997,7 +1019,7 @@ function buildBooths(scene, W, M) {
     group.updateMatrixWorld(true);
 
     // 전용 스톡 랙(창고) — 부스 안쪽 한쪽 끝
-    const rack = buildStockRack(group, M, mod, cfg, is2F);
+    const rack = buildStockRack(group, M, mod, cfg, fl);
 
     // shelves + slots (스톡 랙 반대쪽에 진열)
     const shelves = [];
@@ -1019,7 +1041,7 @@ function buildBooths(scene, W, M) {
       }
       const s = {
         id: cfg.id + '_' + li, boothId: cfg.id, brand: cfg.brand, productId: null, tier: prod.id,
-        zone: is2F ? 'floor2' : cfg.brand === 'atelier' || cfg.brand === 'ode' || cfg.brand === 'urban' || cfg.brand === 'maisonH' ? 'fashion' : cfg.brand === 'cafe' || cfg.brand === 'trattoria' || cfg.brand === 'greenmarket' || cfg.brand === 'maisongift' ? 'food' : 'starter',
+        zone, floor: fl,
         max: lv.slots, items: [], slots, localSlots: locals, active: false, level: li, y: lv.y,
         label: prod.short, booth: cfg, group, slotPid: new Array(lv.slots).fill(null),
       };
@@ -1107,14 +1129,18 @@ function buildBooths(scene, W, M) {
     const halfW = (cfg.face === 'S' || cfg.face === 'N') ? w / 2 : d / 2;
     const halfD = (cfg.face === 'S' || cfg.face === 'N') ? d / 2 : w / 2;
     const col = W.addCollider(cfg.x - halfW - 0.04, cfg.x + halfW + 0.04, cfg.z - halfD - 0.04, cfg.z + halfD + 0.04, {
-      floor: is2F ? 1 : 0, tag: 'booth-' + cfg.id, active: false, kind: 'booth',
+      floor: fl, tag: 'booth-' + cfg.id, active: false, kind: 'booth',
     });
     W.booths.push({
       ...cfg, group, shelves, colliders: [col], mod, rack,
-      floorY: is2F ? L.floor.h1 : 0,
-      zone: is2F ? 'floor2' : cfg.brand === 'atelier' || cfg.brand === 'ode' || cfg.brand === 'urban' || cfg.brand === 'maisonH' ? 'fashion' : cfg.brand === 'cafe' || cfg.brand === 'trattoria' || cfg.brand === 'greenmarket' || cfg.brand === 'maisongift' ? 'food' : 'starter',
+      floorY: y0, floor: fl, floorId: fdef.id,
+      zone,
     });
   }
+}
+
+function require_brand(id) {
+  return BRAND_BY_ID[id] || null;
 }
 
 /* 전용 스톡 랙 — 부스 안쪽 끝에 세우는 창고 선반 (6칸) */

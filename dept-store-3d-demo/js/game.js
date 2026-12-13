@@ -4,8 +4,11 @@ import { buildStore } from './store.js';
 import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar } from './actors.js';
 import { GameAudio } from './audio.js';
-import { L, rampY, inRamp, surfaceY } from './layout.js';
+import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
+import { LANGS, T, langTable as tableFor } from './i18n.js';
+import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
+import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
 
 /* ================= 렌더러 ================= */
 const AUTOMATED = navigator.webdriver === true;
@@ -22,38 +25,8 @@ let quality = AUTOMATED ? 'low' : 'high';
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 
 /* ================= 다국어 (i18n) ================= */
-const LANGS = [
-  ['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'],
-  ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'],
-  ['pt-BR', 'Português-Brasil'], ['ru', 'Русский'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['th', 'ไทย'],
-  ['id', 'Bahasa Indonesia'], ['vi', 'Tiếng Việt'], ['nl', 'Nederlands'], ['sv', 'Svenska'], ['no', 'Norsk'],
-  ['da', 'Dansk'], ['fi', 'Suomi'], ['cs', 'Čeština'], ['hu', 'Magyar'], ['ro', 'Română'],
-  ['uk', 'Українська'], ['el', 'Ελληνικά'], ['ar', 'العربية'],
-];
-const T = {
-  ko: { newGame: '새 게임', newGameSub: '이름을 정하고 5만 원으로 시작합니다', resume: '이어하기', settings: '환경설정', settingsSub: '화질 · 마우스 감도 · 소리', quit: '나가기', quitSub: '저장하고 게임을 종료합니다',
-        money: '잔고', pt: '평판 PT', prestige: '고급도', security: '보안', bizOpen: '영업 오픈', bizClose: '영업 마감', save: '저장', tablet: '태블릿', sale: '타임세일', help: '도움말',
-        region: '지역 선택', difficulty: '난이도', mode: '플레이 모드', quality: '그래픽 화질', sens: '마우스 감도', volume: '효과음 볼륨', mute: '음소거', language: '언어',
-        saveToTitle: '저장하고 타이틀로', continue: '계속하기', dayResults: '오늘의 백화점', dayResult: '오늘의 백화점', nextDay: '다음 날 열기',
-        ready: '준비중', openNow: '영업중', closing: '마감 중', closing2: '마감' },
-  en: { newGame: 'New Game', newGameSub: 'Name your play and start with ₩50,000', resume: 'Continue', settings: 'Settings', settingsSub: 'Graphics · Mouse · Sound', quit: 'Quit', quitSub: 'Save and leave the game',
-        money: 'Cash', pt: 'Reputation', prestige: 'Prestige', security: 'Security', bizOpen: 'Open Store', bizClose: 'Close Store', save: 'Save', tablet: 'Tablet', sale: 'Flash Sale', help: 'Help',
-        region: 'Region', difficulty: 'Difficulty', mode: 'Play Mode', quality: 'Graphics', sens: 'Mouse Sensitivity', volume: 'Sound Volume', mute: 'Mute', language: 'Language',
-        saveToTitle: 'Save & Title', continue: 'Resume', dayResult: 'Today\u2019s Store', nextDay: 'Next Day',
-        ready: 'Preparing', openNow: 'Open', closing: 'Closing', closing2: 'Closed' },
-  ja: { newGame: '新しいゲーム', newGameSub: '名前を決めて5万ウォンで開始', resume: '続きから', settings: '設定', settingsSub: '画質・マウス・サウンド', quit: '終了', quitSub: '保存してゲームを終了',
-        money: '残高', pt: '評判', prestige: '高級度', security: 'セキュリティ', bizOpen: '開店', bizClose: '閉店', save: '保存', tablet: 'タブレット', sale: 'タイムセール', help: 'ヘルプ',
-        region: '地域', difficulty: '難易度', mode: 'プレイモード', quality: '画質', sens: 'マウス感度', volume: '音量', mute: 'ミュート', language: '言語',
-        saveToTitle: '保存してタイトルへ', continue: '再開', dayResult: '本日の百貨店', nextDay: '翌日へ',
-        ready: '準備中', openNow: '営業中', closing: '閉店中', closing2: '閉店' },
-  'zh-Hans': { newGame: '新游戏', newGameSub: '命名并以5万韩元开始', resume: '继续游戏', settings: '设置', settingsSub: '画质·鼠标·声音', quit: '退出', quitSub: '保存并退出游戏',
-        money: '余额', pt: '声誉', prestige: '高级度', security: '安保', bizOpen: '开始营业', bizClose: '结束营业', save: '保存', tablet: '平板', sale: '限时特卖', help: '帮助',
-        region: '地区', difficulty: '难度', mode: '游戏模式', quality: '画质', sens: '鼠标灵敏度', volume: '音量', mute: '静音', language: '语言',
-        saveToTitle: '保存并回到标题', continue: '继续', dayResult: '今日百货', nextDay: '下一天',
-        ready: '准备中', openNow: '营业中', closing: '打烊中', closing2: '打烊' },
-};
 let LANG = settings.lang || 'en';
-function langTable() { return T[LANG] || T.en; }
+function langTable() { return tableFor(LANG); }
 function applyLang() {
   const t = langTable();
   document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -105,6 +78,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 const W = buildStore(scene, renderer);
+const weatherFX = new WeatherFX(scene);
 const audio = new GameAudio();
 const nav = new NavWorld({ x1: -20.5, x2: 20.5, z1: -15.5, z2: 28.0 }, 0.5);
 nav.rebuild(W.colliders);
@@ -133,7 +107,12 @@ const G = {
   rep: 4.0,
   storeName: '메종 루미에르',
   saveName: '1호점 플레이',
-  zones: { starter: true, fashion: false, food: false, floor2: false },
+  zones: { starter: true, fashion: false, food: false, floor2: false, floor3: false, floor4: false, floor5: false, b1: false },
+  floors: { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false },
+  restrooms: {},
+  season: 'spring',
+  weather: 'clear',
+  placing: null,
   brands: new Set(['lumiere']),
   staff: { stocker: null },
   boothStaff: {},
@@ -202,15 +181,20 @@ const BOOTH_STAFF = [
 ];
 
 const EXPANSIONS = {
-  fashion: { label: '1F 패션·잡화관 오픈', price: 35000, type: 'zone', zone: 'fashion', desc: '유리 가벽이 열리고 매장 면적이 넓어집니다.' },
-  food: { label: '1F 푸드코트 오픈', price: 95000, type: 'zone', zone: 'food', requires: ['fashion'], desc: '식음료 카운터 · 테이블 24석이 열립니다.' },
-  floor2: { label: '2F 리빙·가전관 오픈', price: 190000, type: 'zone', zone: 'floor2', requires: ['fashion'], desc: '계단이 열리고 2층 매장이 열립니다.' },
+  fashion: { label: '1F 명품관 오픈', price: 35000, type: 'zone', zone: 'fashion', desc: '유리 가벽이 열리고 매장 면적이 넓어집니다.' },
+  food: { label: '1F 델리·카페 오픈', price: 95000, type: 'zone', zone: 'food', requires: ['fashion'], desc: '식음료 카운터 · 테이블 24석이 열립니다.' },
+  floor2: { label: '2F 패션관 오픈', price: 120000, type: 'zone', zone: 'floor2', floor: '2F', requires: ['fashion'], desc: '계단이 열리고 2F 패션관이 열립니다.' },
+  floor3: { label: '3F 리빙·가전관 오픈', price: 160000, type: 'zone', zone: 'floor3', floor: '3F', requires: ['floor2'], desc: '엘리베이터로 3F 리빙·가전관이 열립니다.' },
+  floor4: { label: '4F 컬처·키즈관 오픈', price: 210000, type: 'zone', zone: 'floor4', floor: '4F', requires: ['floor3'], desc: '도서·토이·문구·키즈 매장이 열립니다.' },
+  floor5: { label: '5F 영화관·VIP 라운지 오픈', price: 280000, type: 'zone', zone: 'floor5', floor: '5F', requires: ['floor4'], desc: '매표소·팝콘·상영관 입구·VIP 라운지가 열립니다.' },
+  b1: { label: 'B1 푸드코트·식품관 오픈', price: 140000, type: 'zone', zone: 'b1', floor: 'B1', requires: ['food'], desc: '베이커리·델리·그로서·스시와 식당가가 열립니다.' },
+  b2: { label: 'B2 지하 주차장 오픈', price: 60000, type: 'zone', zone: 'b2', floor: 'B2', desc: '지하 주차 16면 · 손님 유입이 늘어납니다.' },
   parking2: { label: '주차장 확장 (4 → 8면)', price: 25000, type: 'parking', cap: 8, desc: '주차 대수가 늘어 손님이 더 자주 옵니다.' },
   parking3: { label: '주차장 확장 (8 → 12면)', price: 60000, type: 'parking', cap: 12, requires: ['parking2'], desc: 'VIP 방문 확률이 함께 올라갑니다.' },
   lounge2: { label: '휴게실 업그레이드 Lv.2', price: 20000, type: 'lounge', level: 2, desc: '커피머신 · 직원 효율 +8%' },
   lounge3: { label: '휴게실 업그레이드 Lv.3', price: 40000, type: 'lounge', level: 3, requires: ['lounge2'], desc: '마사지 체어 · 직원 효율 +16%' },
   escalator: { label: '에스컬레이터 설치', price: 60000, type: 'transport', id: 'escalator', requires: ['floor2'], desc: '2층 이동 속도 +45% · 2층 방문 증가' },
-  elevator: { label: '엘리베이터 설치', price: 120000, type: 'transport', id: 'elevator', requires: ['floor2'], desc: 'E키로 즉시 층 이동 · VIP 2층 유입 증가' },
+  elevator: { label: '엘리베이터 설치 (B2~5F)', price: 90000, type: 'transport', id: 'elevator', requires: ['floor2'], desc: 'E키·층 선택 패널로 B2~5F 즉시 이동' },
 };
 
 const player = {
@@ -242,6 +226,7 @@ window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (code === 'Tab') { e.preventDefault(); if (G.phase === 'play' || G.phase === 'tablet') toggleTablet(); return; }
   if (code === 'Escape') {
+    if (G.placing) { cancelPlacement(); return; }
     if (G.phase === 'tablet') { closeTablet(); return; }
     if (!$('settingsPanel').classList.contains('hidden')) { closeSettings(); return; }
     if (G.phase === 'play') { openSettings(true); return; }
@@ -270,10 +255,12 @@ canvas.addEventListener('mousedown', (e) => {
   audio.init();
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
+  if (G.placing) return;
   if (!pointerLocked() && !fallbackLook) requestLock();
 });
 window.addEventListener('mousemove', (e) => {
   if (G.phase !== 'play') return;
+  if (G.placing) return;
   if (performance.now() < lookGuard) return;
   let dx = e.movementX || 0, dy = e.movementY || 0;
   dx = Math.max(-70, Math.min(70, dx)); dy = Math.max(-70, Math.min(70, dy));
@@ -287,6 +274,7 @@ window.addEventListener('mouseup', (e) => {
   if (!dragging) return;
   dragging = false;
   if (G.phase !== 'play') return;
+  if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (dragDist < 10 && (pointerLocked() || fallbackLook)) interact();
 });
 
@@ -321,19 +309,21 @@ function updatePlayer(dt) {
     player.stepAcc += dt * speed;
     if (player.stepAcc > (sprint ? 0.95 : 0.75)) { player.stepAcc = 0; audio.step(); }
   } else player.walkPhase += dt * 1.4;
-  // 층 판정 (램프 포함)
-  if (inRamp(player.pos.x, player.pos.z)) {
-    player.floor = 2;
-  } else if (player.pos.z < L.stair.z1 + 0.05 && player.pos.x > L.stair.x1 && player.pos.x < L.stair.x2) {
-    player.floor = 1;
-  } else if (player.floor === 2) {
-    player.floor = 0;
+  // 층 판정 (1F↔2F 계단 램프만) — 3F 이상·지하는 엘리베이터로만 이동한다
+  if (player.floor === 0 || player.floor === 1 || player.floor === 2) {
+    if (inRamp(player.pos.x, player.pos.z)) {
+      player.floor = 2;
+    } else if (player.pos.z < L.stair.z1 + 0.05 && player.pos.x > L.stair.x1 && player.pos.x < L.stair.x2) {
+      player.floor = 1;
+    } else if (player.floor === 2) {
+      player.floor = 0;
+    }
   }
   const targetBob = moving ? Math.sin(player.walkPhase * 2) * (sprint ? 0.032 : 0.024) : 0;
   player.bob += (targetBob - player.bob) * Math.min(1, dt * 10);
   player.moving = moving; player.sprint = sprint;
 }
-function playerY() { return surfaceY(player.pos.x, player.pos.z, player.floor === 1 ? 1 : 0); }
+function playerY() { return surfaceY(player.pos.x, player.pos.z, player.floor); }
 
 /* ================= 상호작용 ================= */
 const raycaster = new THREE.Raycaster();
@@ -381,7 +371,7 @@ function interact() {
   if (h.kind === 'card') return payRegister(h.reg, 'card');
   if (h.kind === 'cash') return payRegister(h.reg, 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
-  if (h.kind === 'elevator') return useElevator();
+  if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
 }
 
 /* ================= UI 기본 ================= */
@@ -447,14 +437,20 @@ function updateHUD(force) {
   setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.open ? _t.openNow : _t.ready);
   updateBizButtons();
   const chips = [
-    ['스타터', true], ['패션관', G.zones.fashion], ['푸드코트', G.zones.food], ['2F 리빙관', G.zones.floor2],
+    ['1F 뷰티', true], ['명품관', G.zones.fashion], ['델리·카페', G.zones.food], ['2F 패션', G.zones.floor2],
+    ['3F 리빙', G.zones.floor3], ['4F 컬처', G.zones.floor4], ['5F 영화관', G.zones.floor5], ['B1 푸드', G.zones.b1], ['B2 주차', G.floors.B2],
   ];
-  const key = chips.map((c) => c[1] ? 1 : 0).join('');
+  const key = chips.map((c) => c[1] ? 1 : 0).join('') + (G.popup ? 'P' : '');
   if (force || hudCache.chips !== key) {
     hudCache.chips = key;
-    $('zoneChips').innerHTML = chips.map(([n, on]) => `<span class="chip ${on ? 'on' : 'off'}">${n}</span>`).join('')
+    $('zoneChips').innerHTML = chips.filter((c) => c[1] || force).map(([n, on]) => `<span class="chip ${on ? 'on' : 'off'}">${n}</span>`).join('')
       + (G.popup ? `<span class="chip popup">팝업</span>` : '');
   }
+  const fl = FLOOR_BY_ID[currentFloorId()];
+  setText('curFloorLabel', `${fl ? fl.id : '1F'} ${fl ? fl.kr : ''}`);
+  const fd = $('floorTag');
+  if (fd) fd.textContent = `${fl ? fl.id : '1F'} · ${fl ? fl.kr : ''}`;
+  renderFloorRail();
   const sb = $('saleBanner');
   if (G.sale.active) sb.classList.remove('hidden'); else sb.classList.add('hidden');
   const pb = $('popupBadge');
@@ -496,7 +492,8 @@ function updateHoverUI() {
   else if (h.kind === 'cash') { action = '현금 결제'; note = 'F2'; }
   else if (h.kind === 'self') { action = '셀프 계산대'; note = '무인 운영'; }
   else if (h.kind === 'belt') { action = '바코드 스캔'; note = BY_ID[h.item.productId].short; }
-  else if (h.kind === 'elevator') { action = '엘리베이터'; note = player.floor === 1 ? '1F로' : '2F로'; }
+  else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
+  else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
   $('hoverAction').textContent = action;
   $('hoverNote').textContent = note;
   tag.classList.remove('hidden'); cross.classList.add('hot');
@@ -515,7 +512,8 @@ function updateHint(h) {
     if (h.kind === 'box') hint = '클릭해 상자를 들어보세요';
     else if (h.kind === 'shelf') hint = '클릭해 상품을 진열합니다';
     else if (h.kind === 'belt') hint = '클릭하면 바코드가 찍힙니다';
-    else if (h.kind === 'elevator') hint = 'E로 ' + (player.floor === 1 ? '1층' : '2층') + ' 이동';
+    else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
+    else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
   }
   setText('hintText', hint);
   const co = $('checkoutBar');
@@ -1040,10 +1038,10 @@ const BROWSE = ['이거 괜찮네', '선물용으로 좋겠다', '색이 예쁘�
 const PICK = ['이거 주세요', '이걸로 할게요', '하나만 더', '포장해 주세요'];
 const FOOD = ['여기 커피 맛있네', '디저트도 사야지', '잠깐 앉았다 갈까', '냄새 좋다…'];
 function unlockedShelfPool(opts = {}) {
-  return W.shelves.filter((s) => s.active && s.items.length > 0 && (!opts.zone || s.zone === opts.zone) && (!opts.notFood || s.zone !== 'food') && (!opts.food || s.zone === 'food'));
+  return W.shelves.filter((s) => s.active && s.items.length > 0 && (!opts.zone || s.zone === opts.zone) && (!opts.notFood || s.zone !== 'food') && (!opts.food || s.zone === 'food') && (opts.floor === undefined || s.floor === opts.floor) && (opts.maxFloor === undefined || (s.floor ?? 0) <= opts.maxFloor));
 }
 function pickShelfFor(c, opts = {}) {
-  let pool = unlockedShelfPool(opts);
+  let pool = unlockedShelfPool({ ...opts, maxFloor: opts.maxFloor ?? 1 });
   if (!pool.length) return null;
   if (c.vip) {
     pool = [...pool].sort((a, b) => BY_ID[b.productId].price - BY_ID[a.productId].price).slice(0, 6);
@@ -1205,7 +1203,7 @@ function shopRounds(c, n) {
   }
   const prefer2F = G.zones.floor2 && (c.vip ? Math.random() < 0.55 : Math.random() < 0.3 + (G.transport.elevator ? 0.08 : 0));
   const pool2 = unlockedShelfPool({ zone: 'floor2' });
-  const pool1 = unlockedShelfPool({ notFood: true });
+  const pool1 = unlockedShelfPool({ notFood: true, maxFloor: 1 });
   let shelf = null;
   if (prefer2F && pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
   else if (pool1.length) shelf = pool1[Math.floor(Math.random() * pool1.length)];
@@ -1217,7 +1215,7 @@ function browse(c, shelf, cb) {
   if (!c.alive || !shelf) return cb && cb();
   c.shelf = shelf;
   c.zone = shelf.zone;
-  const layer = shelf.zone === 'floor2' ? 1 : 0;
+  const layer = shelf.floor !== undefined ? shelf.floor : (shelf.zone === 'floor2' ? 1 : 0);
   const go = () => {
     const st = shelf.stand;
     c.state = 'browse';
@@ -1641,8 +1639,15 @@ function hasExpansion(id) {
   if (id === 'fashion') return G.zones.fashion;
   if (id === 'food') return G.zones.food;
   if (id === 'floor2') return G.zones.floor2;
+  if (id === 'floor3') return G.zones.floor3;
+  if (id === 'floor4') return G.zones.floor4;
+  if (id === 'floor5') return G.zones.floor5;
+  if (id === 'b1') return G.zones.b1;
+  if (id === 'b2') return !!G.floors.B2;
   if (id === 'parking2') return G.parkingCap >= 8;
   if (id === 'lounge2') return G.loungeLevel >= 2;
+  if (id === 'elevator') return !!G.transport.elevator;
+  if (id === 'escalator') return !!G.transport.escalator;
   return false;
 }
 function buyExpansion(id) {
@@ -1660,13 +1665,20 @@ function buyExpansion(id) {
   G.money -= ex.price;
   if (ex.type === 'zone') {
     G.zones[ex.zone] = true;
+    if (ex.floor) {
+      G.floors[ex.floor] = true;
+      restState(ex.floor);
+      if (ex.floor === '2F') { W.openPartition('stairs'); W.setFloor2Lights(true); }
+      if (ex.floor === '3F' || ex.floor === '4F' || ex.floor === '5F') { /* 새 층 전용 공간은 이미 지어져 있다 */ }
+    }
     if (id === 'fashion') { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
     if (id === 'food') W.openPartition('foodS');
     if (id === 'floor2') { W.openPartition('stairs'); W.setFloor2Lights(true); }
     W.setZoneLights(ex.zone, true);
     rebuildNav();
     audio.door();
-    toast(`<b>${ex.label}</b> — 가벽이 열렸습니다! 브랜드를 입점시켜 채워보세요`);
+    toast(`<b>${ex.label}</b> — ${ex.floor ? ex.floor + ' 층이 열렸습니다! 엘리베이터로 이동하세요' : '가벽이 열렸습니다! 브랜드를 입점시켜 채워보세요'}`);
+    if (ex.floor) renderFloorRail();
   } else if (ex.type === 'parking') {
     G.parkingCap = ex.cap;
     audio.pop();
@@ -1707,21 +1719,419 @@ function admitBrand(bid) {
   updateHUD(true);
 }
 
-/* ================= 기획전(에스컬레이터/엘리베이터) ================= */
-function useElevator() {
-  const pad = W.elevatorPad;
-  if (!G.transport.elevator || !pad) return;
-  const from = player.floor === 1 ? 1 : 0;
-  player.floor = from === 1 ? 0 : 1;
-  player.pos.set(pad.x, 0, pad.z + (player.floor === 1 ? 0 : 0));
-  if (player.floor === 1) player.pos.z = pad.z;
+/* ================= 층 이동 · 층 선택기 ================= */
+function floorIdOfCode(code) { const f = FLOORS.find((x) => x.code === code); return f ? f.id : '1F'; }
+function floorUnlocked(id) { return id === '1F' ? true : !!G.floors[id]; }
+function currentFloorId() { return floorIdOfCode(player.floor); }
+function restState(fid) {
+  if (!G.restrooms[fid]) G.restrooms[fid] = { open: fid === '1F', men: fid === '1F' ? 1 : 0, women: fid === '1F' ? 1 : 0, bidetMen: false, bidetWomen: false, dryer: false, powder: false, nursing: false, janitor: false, extra: null };
+  return G.restrooms[fid];
+}
+function syncRestroom(fid) {
+  const unit = W.restrooms[fid];
+  if (!unit) return;
+  W.applyRestroom(unit, restState(fid));
+}
+function gotoFloor(id, opts = {}) {
+  const def = FLOOR_BY_ID[id];
+  if (!def) return false;
+  if (!floorUnlocked(id)) {
+    toast(`<b>${id}</b> ${def.kr} — 아직 잠겨 있습니다. 태블릿 확장에서 계약하세요`, 'warn');
+    if (!opts.silent) openTablet('expand');
+    return false;
+  }
+  if (def.code !== 0 && !G.transport.elevator) {
+    toast('엘리베이터를 먼저 설치해야 층을 이동할 수 있습니다', 'warn');
+    if (!opts.silent) openTablet('expand');
+    return false;
+  }
+  if (G.placing) cancelPlacement();
+  player.floor = def.code;
+  const lx = def.code === 0 ? -8.4 : -9.2;
+  player.pos.set(lx, 0, -2.5);
+  player.yaw = -Math.PI / 2; player.pitch = -0.02;
+  W.setFloorView(def.code);
   const flash = $('flash');
   flash.classList.add('on');
-  setTimeout(() => flash.classList.remove('on'), 380);
+  setTimeout(() => flash.classList.remove('on'), 360);
   audio.door();
-  toast('엘리베이터 — ' + (player.floor === 1 ? '2F 리빙관' : '1F'));
+  const info = seasonInfo(G.day);
+  toast(`<b>${def.id} ${def.kr}</b> · ${info.icon} ${info.kr} ${WEATHER[G.weather] ? WEATHER[G.weather].kr : ''}`);
+  if (id !== '1F' && !restState(id).open) toast('이 층 화장실은 아직 휴무입니다 — 태블릿 > 화장실에서 유료 개방', 'info');
+  updateHUD(true);
+  renderFloorRail();
+  requestLock();
+  return true;
+}
+
+function renderFloorRail() {
+  const rail = $('floorRail');
+  if (!rail) return;
+  const cur = currentFloorId();
+  const key = FLOORS.map((f) => `${f.id}${floorUnlocked(f.id) ? 1 : 0}${cur === f.id ? '*' : ''}`).join('|');
+  if (rail.dataset.key === key) return;
+  rail.dataset.key = key;
+  rail.innerHTML = [...FLOORS].sort((a, b) => b.code - a.code).map((f) => {
+    const on = floorUnlocked(f.id);
+    return `<button class="floor-btn ${cur === f.id && player.floor !== 2 ? 'on' : ''} ${on ? '' : 'locked'}" data-floor="${f.id}" title="${f.kr}">
+      <b>${f.id}</b><span>${on ? f.icon : '🔒'}</span></button>`;
+  }).join('');
+  rail.querySelectorAll('button[data-floor]').forEach((b) => b.addEventListener('click', () => gotoFloor(b.dataset.floor)));
+}
+
+function openFloorPicker() {
+  const p = $('floorPicker');
+  if (!p) return;
+  if (G.placing) cancelPlacement();
+  if (document.pointerLockElement) document.exitPointerLock();
+  p.innerHTML = `<div class="fp-head"><b>층 선택 · ELEVATOR</b><button class="close-btn" id="fpClose">✕</button></div>
+    <div class="fp-grid">${[...FLOORS].sort((a, b) => b.code - a.code).map((f) => {
+      const on = floorUnlocked(f.id);
+      return `<button class="fp-item ${on ? '' : 'locked'} ${currentFloorId() === f.id ? 'on' : ''}" data-floor="${f.id}">
+        <b>${f.id}</b><span>${f.icon} ${f.kr}</span><em>${on ? (restState(f.id).open ? '화장실 영업' : '화장실 휴무') : '잠김'}</em></button>`;
+    }).join('')}</div>
+    <div class="fp-note">엘리베이터로 이동합니다 · 잠긴 층은 태블릿 확장에서 계약</div>`;
+  p.classList.remove('hidden');
+  $('fpClose').addEventListener('click', () => p.classList.add('hidden'));
+  p.querySelectorAll('button[data-floor]').forEach((b) => b.addEventListener('click', () => {
+    if (gotoFloor(b.dataset.floor)) p.classList.add('hidden');
+  }));
+}
+
+function useElevator() { openFloorPicker(); }
+
+/* ================= 화장실 · 유료 개방 ================= */
+const REST_PRICE = { open: 25000, tier: [15000, 22000], bidet: 18000, dryer: 9000, powder: 12000, nursing: 45000, janitor: 20000, extra: 60000 };
+function restroomUnitOf(fid) { return W.restrooms[fid]; }
+function restSummary(fid) {
+  const st = restState(fid);
+  return `남 ${st.men}/3 · 여 ${st.women}/3${st.bidetMen || st.bidetWomen ? ' · 비데' : ''}${st.dryer ? ' · 드라이기' : ''}${st.powder ? ' · 파우더룸' : ''}${st.nursing ? ' · 수유실' : ''}${st.janitor ? ' · 미화실' : ''}`;
+}
+function buyRestroomOpen(fid) {
+  const st = restState(fid);
+  if (st.open) return;
+  if (G.money < REST_PRICE.open) { toast('잔고가 부족합니다', 'warn'); return; }
+  G.money -= REST_PRICE.open;
+  st.open = true;
+  if (st.men < 1) st.men = 1;
+  if (st.women < 1) st.women = 1;
+  syncRestroom(fid);
+  audio.door();
+  toast(`<b>${fid} 화장실</b> 유료 개방 — ${fmt(REST_PRICE.open)} · 변기 1/3 · 세면대 1/3`, 'ok');
+  updateHUD(true);
+}
+
+/* ================= 배치 모드 (천장 오픈 3D 탑뷰) ================= */
+const PLACE_ITEMS = {
+  stallMen: { name: '남자 변기 칸', desc: '변기 + 세면대 한 칸 (1/3 → 3/3)', price: 0, room: 'men' },
+  stallWomen: { name: '여자 변기 칸', desc: '변기 + 세면대 한 칸 (1/3 → 3/3)', price: 0, room: 'women' },
+  bidet: { name: '비데 업그레이드', desc: '화장실 변기 전체에 비데 설치', price: REST_PRICE.bidet },
+  dryer: { name: '핸드드라이기', desc: '세면대 옆 벽걸이 드라이어', price: REST_PRICE.dryer },
+  powder: { name: '파우더룸', desc: '여자 화장실 화장대 · 거울', price: REST_PRICE.powder },
+  nursing: { name: '수유실 (NURSING ROOM)', desc: '별도 구획 수유실 개방', price: REST_PRICE.nursing },
+  janitor: { name: '청소도구함 (미화실)', desc: '별도 구획 청소도구 보관실', price: REST_PRICE.janitor },
+  extra: { name: '1F 추가 화장실', desc: '1F 남측 로비에 화장실 추가 (위치 선택)', price: REST_PRICE.extra },
+  fountain: { name: '야외 분수대', desc: '분수 광장 앞마당 대형 분수', price: 35000 },
+};
+const EXTRA_1F_ZONE = { x1: 4.9, x2: 8.3, z1: 11.2, z2: 14.6 };
+
+function restroomRestRect(fid) {
+  const u = W.restrooms[fid];
+  return u ? { x1: u.x1, x2: u.x2, z1: u.z1, z2: u.z2 } : null;
+}
+function inRect(r, x, z, m = 0) { return r && x > r.x1 + m && x < r.x2 - m && z > r.z1 + m && z < r.z2 - m; }
+
+function startPlacement(itemId) {
+  const item = PLACE_ITEMS[itemId];
+  if (!item) return;
+  const fid = currentFloorId();
+  if (itemId === 'extra' && fid !== '1F') { toast('1F에서만 추가 화장실을 배치할 수 있습니다', 'warn'); return; }
+  if (itemId === 'fountain' && G.region !== 'plaza') { toast('분수 광장 지역에서만 분수대를 배치할 수 있습니다', 'warn'); return; }
+  if (G.phase === 'tablet') closeTablet();
+  if (document.pointerLockElement) document.exitPointerLock();
+  G.placing = { id: itemId, item, fid, valid: false, pos: new THREE.Vector3(), slot: -1, room: item.room || null };
+  W.setTopView(true, player.floor);
+  buildGhost(itemId);
+  $('placeBar').classList.remove('hidden');
+  $('placeName').textContent = item.name;
+  $('placePrice').textContent = item.price ? fmt(item.price) : '확장 ' + fmt(REST_PRICE.tier[0]) + '부터';
+  $('hud').classList.add('placing');
+  toast(`<b>${item.name}</b> — 바닥을 클릭해 설치 · 초록/빨강 미리보기`, 'info');
+}
+
+
+/* 배치 모드 카메라 — 천장 오픈 3D 탑뷰 */
+function placeCamera() {
+  if (!G.placing) return;
+  const fy = floorY(player.floor);
+  if (player.floor < 0) {
+    const p = G.placing.pos || { x: 0, z: 0 };
+    camera.fov = 96;
+    camera.position.set(p.x, fy + 3.15, p.z + 0.02);
+    camera.rotation.set(-Math.PI / 2 + 0.01, 0, 0);
+  } else {
+    camera.fov = 55;
+    camera.position.set(0, fy + 30, 3);
+    camera.lookAt(0, fy, -0.5);
+  }
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+}
+
+function buildGhost(itemId) {
+  if (G.ghost) { scene.remove(G.ghost); G.ghost = null; }
+  const g = new THREE.Group();
+  const ok = new THREE.MeshBasicMaterial({ color: 0x4dff9e, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+  const bad = new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+  const m1 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.1, 1.0), ok);
+  m1.position.y = 0.55;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32), ok.clone());
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 8), ok.clone());
+  beam.position.y = 1.6;
+  g.add(m1, ring, beam);
+  g.traverse((o) => { if (o.isMesh) { o.renderOrder = 999; o.castShadow = false; o.receiveShadow = false; } });
+  g.position.y = floorY(player.floor);
+  g.userData = { ok, bad, m1, ring };
+  scene.add(g);
+  G.ghost = g;
+}
+
+function cancelPlacement() {
+  if (!G.placing) return;
+  G.placing = null;
+  if (G.ghost) { scene.remove(G.ghost); G.ghost = null; }
+  W.setTopView(false, player.floor);
+  const bar = $('placeBar'); if (bar) bar.classList.add('hidden');
+  const hud = $('hud'); if (hud) hud.classList.remove('placing');
+  camera.fov = 70; camera.updateProjectionMatrix();
   requestLock();
 }
+
+const placeRay = new THREE.Raycaster();
+const placeMouse = new THREE.Vector2(0, 0);
+let placeMousePx = { x: 0, y: 0 };
+canvas.addEventListener('mousemove', (e) => {
+  placeMousePx = { x: e.clientX, y: e.clientY };
+});
+function floorPointFromMouse() {
+  const rect = canvas.getBoundingClientRect();
+  placeMouse.x = ((placeMousePx.x - rect.left) / rect.width) * 2 - 1;
+  placeMouse.y = -((placeMousePx.y - rect.top) / rect.height) * 2 + 1;
+  placeRay.setFromCamera(placeMouse, camera);
+  const y = floorY(player.floor);
+  const plane3 = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y);
+  const hit = new THREE.Vector3();
+  if (!placeRay.ray.intersectPlane(plane3, hit)) return null;
+  return hit;
+}
+
+function evaluatePlacement(itemId, pos) {
+  if (!pos) return { valid: false, reason: '바닥 밖' };
+  const fid = currentFloorId();
+  const st = restState(fid);
+  const rr = restroomRestRect(fid);
+  const unit = W.restrooms[fid];
+  if (itemId === 'extra') {
+    if (!inRect(EXTRA_1F_ZONE, pos.x, pos.z, 1.4)) return { valid: false, reason: '허용 구역(남측 로비) 밖' };
+    if (G.restrooms['1F'].extra) return { valid: false, reason: '이미 추가 화장실이 있습니다' };
+    return { valid: true };
+  }
+  if (itemId === 'fountain') {
+    const z = { x1: -10, x2: 10, z1: 16.0, z2: 24.5 };
+    if (!inRect(z, pos.x, pos.z, 0.5)) return { valid: false, reason: '분수 광장 앞마당 밖' };
+    if (W.fountainPlaced) return { valid: false, reason: '이미 설치됨' };
+    return { valid: true };
+  }
+  if (!rr) return { valid: false, reason: '이 층 화장실이 없습니다' };
+  if (itemId === 'nursing') {
+    if (st.nursing) return { valid: false, reason: '이미 개방됨' };
+    if (!inRect(unit.nurseRect, pos.x, pos.z, 0.15)) return { valid: false, reason: '수유실 구획 밖' };
+    return { valid: true };
+  }
+  if (itemId === 'janitor') {
+    if (st.janitor) return { valid: false, reason: '이미 개방됨' };
+    if (!inRect(unit.janRect, pos.x, pos.z, 0.15)) return { valid: false, reason: '미화실 구획 밖' };
+    return { valid: true };
+  }
+  if (!inRect(rr, pos.x, pos.z, 0.15)) return { valid: false, reason: '이 층 화장실 구역 밖' };
+  if (!st.open) return { valid: false, reason: '화장실 유료 개방이 필요합니다' };
+  if (itemId === 'stallMen' || itemId === 'stallWomen') {
+    const room = itemId === 'stallMen' ? unit.men : unit.women;
+    const count = itemId === 'stallMen' ? st.men : st.women;
+    // 가장 가까운 칸 슬롯 찾기
+    let best = -1, bd = 1e9;
+    room.stalls.forEach((s, i) => {
+      const d = Math.hypot(s.pos.x - pos.x, s.pos.z - pos.z);
+      if (d < bd) { bd = d; best = i; }
+    });
+    if (best < 0) return { valid: false, reason: '칸 슬롯 없음' };
+    if (best < count) return { valid: false, reason: `이미 설치된 ${best + 1}/3 칸입니다` };
+    if (best > count) return { valid: false, reason: `잠긴 ${best + 1}/3 구역 — ${count + 1}/3부터 순서대로 확장` };
+    return { valid: true, slot: best, room: itemId === 'stallMen' ? 'men' : 'women' };
+  }
+  if (itemId === 'bidet') {
+    if (st.bidetMen && st.bidetWomen) return { valid: false, reason: '이미 비데 설치됨' };
+    return { valid: true };
+  }
+  if (itemId === 'dryer') {
+    if (st.dryer) return { valid: false, reason: '이미 설치됨' };
+    return { valid: true };
+  }
+  if (itemId === 'powder') {
+    if (st.powder) return { valid: false, reason: '이미 설치됨' };
+    const women = { x1: rr.x1, x2: rr.x2, z1: (rr.z1 + rr.z2) / 2, z2: rr.z2 };
+    if (!inRect(women, pos.x, pos.z, 0.1)) return { valid: false, reason: '여자 화장실 안에만 설치' };
+    return { valid: true };
+  }
+  return { valid: false, reason: '알 수 없음' };
+}
+
+function placePriceFor(itemId, ev) {
+  const item = PLACE_ITEMS[itemId];
+  if (itemId === 'stallMen' || itemId === 'stallWomen') {
+    const fid = currentFloorId();
+    const st = restState(fid);
+    const n = itemId === 'stallMen' ? st.men : st.women;
+    return REST_PRICE.tier[Math.max(0, Math.min(1, n - 1))];
+  }
+  return item.price;
+}
+
+function updatePlacementGhost() {
+  if (!G.placing || !G.ghost) return;
+  const p = floorPointFromMouse();
+  const ev = evaluatePlacement(G.placing.id, p);
+  G.placing.valid = ev.valid;
+  G.placing.slot = ev.slot ?? -1;
+  if (p) {
+    G.ghost.position.set(p.x, floorY(player.floor) + 0.02, p.z);
+    G.ghost.visible = true;
+  } else G.ghost.visible = false;
+  const u = G.ghost.userData;
+  u.ok.opacity = ev.valid ? 0.55 : 0.05;
+  u.bad.opacity = ev.valid ? 0.05 : 0.6;
+  u.ring.material = ev.valid ? u.ok : u.bad;
+  const hint = $('placeHint');
+  if (hint) hint.textContent = ev.valid ? '설치 가능 — 클릭' : ev.reason;
+}
+
+function commitPlacement() {
+  if (!G.placing) return;
+  const { id, fid } = G.placing;
+  const p = floorPointFromMouse();
+  const ev = evaluatePlacement(id, p);
+  if (!ev.valid) { toast(ev.reason || '여기에는 설치할 수 없습니다', 'warn'); return; }
+  const st = restState(fid);
+  const price = placePriceFor(id, ev);
+  if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return; }
+  G.money -= price;
+  if (id === 'stallMen' || id === 'stallWomen') {
+    if (id === 'stallMen') st.men = Math.min(3, st.men + 1); else st.women = Math.min(3, st.women + 1);
+    syncRestroom(fid);
+    audio.pop();
+    toast(`<b>${PLACE_ITEMS[id].name}</b> 설치 — ${id === 'stallMen' ? '남' : '여'} ${id === 'stallMen' ? st.men : st.women}/3`, 'ok');
+  } else if (id === 'bidet') {
+    st.bidetMen = st.bidetWomen = true; syncRestroom(fid); audio.pop();
+    toast('<b>비데</b> 업그레이드 완료 — 전 변기 비데 장착', 'ok');
+  } else if (id === 'dryer') {
+    st.dryer = true; syncRestroom(fid); audio.pop(); toast('<b>핸드드라이기</b> 설치', 'ok');
+  } else if (id === 'powder') {
+    st.powder = true; syncRestroom(fid); audio.pop(); toast('<b>파우더룸</b> 개방 — 여자 화장실 화장대', 'ok');
+  } else if (id === 'nursing') {
+    st.nursing = true; syncRestroom(fid); audio.door(); toast('<b>수유실</b> 개방 — 유아 휴게 공간', 'ok');
+  } else if (id === 'janitor') {
+    st.janitor = true; syncRestroom(fid); audio.door(); toast('<b>미화실</b> 개방 — 청소도구 보관', 'ok');
+  } else if (id === 'extra') {
+    buildExtraRestroom(p.x, p.z);
+    audio.door();
+    toast('<b>1F 추가 화장실</b> 배치 완료 — 남/여 1/3씩 오픈', 'ok');
+  } else if (id === 'fountain') {
+    buildPlacedFountain(p.x, p.z);
+    audio.pop();
+    toast('<b>야외 분수대</b> 설치 — 광장 방문객 증가', 'ok');
+  }
+  rebuildNav();
+  updateHUD(true);
+  cancelPlacement();
+}
+
+function buildPlacedFountain(x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  scene.add(g);
+  const M = W.M;
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.5, 32), M.marble);
+  basin.position.y = 0.25; basin.castShadow = true; g.add(basin);
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.08, 32), new THREE.MeshPhysicalMaterial({ color: 0x9fd0e8, roughness: 0.05, transparent: true, opacity: 0.8 }));
+  water.position.y = 0.52; g.add(water);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.8, 16), M.marble);
+  col.position.y = 1.3; g.add(col);
+  const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.02, 1.4, 10), new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, transparent: true, opacity: 0.55 }));
+  jet.position.y = 2.6; g.add(jet);
+  W.plazaFountain = g;
+  W.fountainPlaced = true;
+  W.addCollider(x - 2.5, x + 2.5, z - 2.5, z + 2.5, { floor: 0, tag: 'fountain' });
+  return g;
+}
+
+function buildExtraRestroom(cx, cz) {
+  const gx1 = Math.max(EXTRA_1F_ZONE.x1, cx - 1.55), gx2 = Math.min(EXTRA_1F_ZONE.x2, cx + 1.55);
+  const gz1 = Math.max(EXTRA_1F_ZONE.z1, cz - 1.6), gz2 = Math.min(EXTRA_1F_ZONE.z2, cz + 1.6);
+  // 기존 유닛은 정적 지오메트리만 정리하고 새로 짓는다
+  const unit = buildRestroomUnitPublic(scene, W, { floor: 0, x1: gx1, x2: gx2, z1: gz1, z2: gz2, id: '1F-extra', label: '1F+' });
+  W.restrooms['1F-extra'] = unit;
+  G.restrooms['1F-extra'] = { open: true, men: 1, women: 1, bidetMen: false, bidetWomen: false, dryer: false, powder: false, nursing: false, janitor: false };
+  G.restrooms['1F'].extra = { x1: gx1, x2: gx2, z1: gz1, z2: gz2 };
+  W.applyRestroom(unit, G.restrooms['1F-extra']);
+  return unit;
+}
+
+/* ================= 층별 백그라운드 영업 ================= */
+function updateFloorSales() {
+  if (!G.open || G.closing) return;
+  if (G.time < (G.floorSaleAt || 0)) return;
+  G.floorSaleAt = G.time + 12;
+  for (const def of FLOORS) {
+    if (def.code === 0 || def.code === 1) continue; // 1F·2F는 실제 손님 AI가 계산·결제까지 처리
+    if (!floorUnlocked(def.id)) continue;
+    if (Math.random() > 0.25 + (G.boothStaff ? 0 : 0)) continue;
+    const shelves = W.shelves.filter((s) => s.active && s.floor === def.code && s.items.length > 0);
+    if (!shelves.length) continue;
+    const staffed = W.booths.filter((b) => b.floor === def.code && G.boothStaff[b.id]).length;
+    const s = shelves[Math.floor(Math.random() * shelves.length)];
+    const pid = s.pickPid();
+    if (!pid) continue;
+    // 객단가가 높은 층은 하루 몇 건만 — 매출 기여는 "층 유입 몫"으로 작게 잡는다
+    const price = Math.max(600, Math.round(priceOf(pid) * 0.15 * (1 + staffed * 0.25) * (G.sale.active ? 0.75 : 1)));
+    G.money += price;
+    G.pt += 0.08;
+    G.stats.sales += price;
+    G.stats.daySales += price;
+    G.stats.served += 1;
+    G.stats.dayServed += 1;
+    s.takeItem(pid);
+    if (player.floor === def.code) popupText('+' + price.toLocaleString(), 'beep');
+  }
+}
+
+/* ================= 사계절 ================= */
+function applySeason(force) {
+  const info = seasonInfo(G.day);
+  const w = weatherOf(G.day, info.id);
+  if (!force && G.season === info.id && G.weather === w) return;
+  G.season = info.id;
+  G.weather = w;
+  weatherFX.set(scene, W, info.id, w);
+  const chip = $('seasonChip');
+  if (chip) {
+    const wi = WEATHER[w] || WEATHER.clear;
+    chip.innerHTML = `<b>${info.icon} ${info.kr}</b><span>${wi.icon} ${wi.kr}</span><em>시즌 상품 수요 +42%</em>`;
+  }
+  renderFloorRail();
+}
+
 
 /* ================= 태블릿 ================= */
 let tabletTab = 'order';
@@ -1761,6 +2171,8 @@ function renderTablet() {
   else if (tabletTab === 'expand') body.innerHTML = viewPlan('expand') + viewExpand();
   else if (tabletTab === 'brand') body.innerHTML = viewPlan('brand') + viewBrands();
   else if (tabletTab === 'staff') body.innerHTML = viewStaff();
+  else if (tabletTab === 'restroom') body.innerHTML = viewRestrooms();
+  else if (tabletTab === 'place') body.innerHTML = viewPlace();
   else body.innerHTML = viewDecor();
   if (tabletTab === 'expand' || tabletTab === 'brand') { drawPlan(tabletTab); }
   bindTabBody();
@@ -1805,25 +2217,35 @@ function viewExpand() {
   const rows = [];
   const zoneRow = (id, label, on, desc) => `
     <div class="card ${on ? 'done' : ''}">
-      <div class="card-top"><b>${label}</b><span class="badge ${on ? 'ok' : ''}">${on ? '오픈' : '잠김'}</span></div>
+      <div class="card-top"><b>${EXPANSIONS[id].label || label}</b><span class="badge ${on ? 'ok' : ''}">${on ? '오픈' : '잠김'}</span></div>
       <p>${desc}</p>
       ${on ? '' : `<button data-exp="${id}" ${G.money < EXPANSIONS[id].price ? 'disabled' : ''}>${fmt(EXPANSIONS[id].price)} · 계약</button>`}
     </div>`;
-  rows.push(zoneRow('fashion', '1F 패션·잡화관', G.zones.fashion, EXPANSIONS.fashion.desc));
-  rows.push(zoneRow('food', '1F 푸드코트', G.zones.food, EXPANSIONS.food.desc));
-  rows.push(zoneRow('floor2', '2F 리빙·가전관', G.zones.floor2, EXPANSIONS.floor2.desc));
+  rows.push(zoneRow('fashion', '1F 명품관', G.zones.fashion, EXPANSIONS.fashion.desc));
+  rows.push(zoneRow('food', '1F 델리·카페', G.zones.food, EXPANSIONS.food.desc));
+  rows.push(zoneRow('floor2', '2F 패션관', G.zones.floor2, EXPANSIONS.floor2.desc));
+  rows.push(zoneRow('floor3', '3F 리빙·가전관', G.zones.floor3, EXPANSIONS.floor3.desc));
+  rows.push(zoneRow('floor4', '4F 컬처·키즈관', G.zones.floor4, EXPANSIONS.floor4.desc));
+  rows.push(zoneRow('floor5', '5F 영화관·VIP', G.zones.floor5, EXPANSIONS.floor5.desc));
+  rows.push(zoneRow('b1', 'B1 푸드코트·식품관', G.zones.b1, EXPANSIONS.b1.desc));
+  rows.push(zoneRow('b2', 'B2 지하 주차장', !!G.floors.B2, EXPANSIONS.b2.desc));
   const park = G.parkingCap >= 12 ? null : (G.parkingCap >= 8 ? 'parking3' : 'parking2');
   rows.push(park ? `<div class="card"><div class="card-top"><b>주차장</b><span class="badge">${G.parkingCap}면</span></div>
       <p>${EXPANSIONS[park].desc}</p><button data-exp="${park}" ${G.money < EXPANSIONS[park].price ? 'disabled' : ''}>${fmt(EXPANSIONS[park].price)} · 확장</button></div>`
     : `<div class="card done"><div class="card-top"><b>주차장</b><span class="badge ok">12면</span></div><p>최대 확장 완료</p></div>`);
   rows.push(`<div class="card ${G.transport.escalator ? 'done' : ''}"><div class="card-top"><b>에스컬레이터</b><span class="badge ${G.transport.escalator ? 'ok' : ''}">${G.transport.escalator ? '설치' : '미설치'}</span></div>
     <p>${EXPANSIONS.escalator.desc}</p>${G.transport.escalator ? '' : `<button data-exp="escalator" ${G.money < 60000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(60000)} · 설치</button>`}</div>`);
-  rows.push(`<div class="card ${G.transport.elevator ? 'done' : ''}"><div class="card-top"><b>엘리베이터</b><span class="badge ${G.transport.elevator ? 'ok' : ''}">${G.transport.elevator ? '설치' : '미설치'}</span></div>
-    <p>${EXPANSIONS.elevator.desc}</p>${G.transport.elevator ? '' : `<button data-exp="elevator" ${G.money < 120000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(120000)} · 설치</button>`}</div>`);
+  rows.push(`<div class="card ${G.transport.elevator ? 'done' : ''}"><div class="card-top"><b>엘리베이터 (B2~5F)</b><span class="badge ${G.transport.elevator ? 'ok' : ''}">${G.transport.elevator ? '설치' : '미설치'}</span></div>
+    <p>${EXPANSIONS.elevator.desc}</p>${G.transport.elevator ? '' : `<button data-exp="elevator" ${G.money < 90000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(90000)} · 설치</button>`}</div>`);
+  const floorRows = FLOORS.map((f) => `<div class="fh-row ${floorUnlocked(f.id) ? 'on' : ''}">
+      <b>${f.id}</b><span>${f.icon} ${f.kr}</span><em>${floorUnlocked(f.id) ? (restState(f.id).open ? '화장실 영업' : '화장실 휴무') : '잠김'}</em>
+      ${floorUnlocked(f.id) ? `<button class="mini-btn" data-gotofloor="${f.id}">이동</button>` : ''}</div>`).join('');
   return `<div class="sec-title">구역 · 층 확장 <span>돈으로 면적을 넓힙니다</span></div>
     <div class="plan-hint">도면에서 잠긴 구역을 클릭해 바로 계약할 수 있습니다 · 1F/2F 전환</div>
     <div class="cards">${rows.join('')}</div>
-    <div class="note">2층은 계단으로 이동합니다. 에스컬레이터·엘리베이터를 설치하면 손님의 2층 방문이 늘어납니다.</div>`;
+    <div class="sec-title">7개 층 현황 <span>엘리베이터 · 층 선택 패널</span></div>
+    <div class="floor-list">${floorRows}</div>
+    <div class="note">엘리베이터를 설치하면 E키나 오른쪽 층 레일로 B2~5F를 오갑니다. 새 층을 열면 그 층 화장실은 <b>태블릿 &gt; 화장실</b>에서 유료로 개방합니다.</div>`;
 }
 function viewBrands() {
   const cards = BRANDS.map((b) => {
@@ -1915,6 +2337,57 @@ function viewDecor() {
     <div class="sec-title">팝업존 계약 <span>1F 중앙 · 기간 한정</span></div>
     ${popup}
     <div class="note">CCTV가 커버하는 구역에서 발생한 도난은 자동 적발됩니다. 커버리지가 낮으면 손실과 평판 하락이 생깁니다.</div>`;
+}
+
+/* ---------- 화장실 · 수유실 · 미화실 ---------- */
+function tierDots(n, max = 3) { let s = ''; for (let i = 0; i < max; i++) s += `<i class="dot ${i < n ? 'on' : ''}"></i>`; return s; }
+function viewRestrooms() {
+  const cur = currentFloorId();
+  const blocks = FLOORS.slice().reverse().map((f) => {
+    const on = floorUnlocked(f.id);
+    const st = restState(f.id);
+    const unit = W.restrooms[f.id];
+    const isCur = f.id === cur;
+    const itemBtn = (id, label, extra = '') => {
+      const price = PLACE_ITEMS[id].price;
+      return `<button class="place-btn" data-place="${id}" ${!on || !st.open || G.money < (id.startsWith('stall') ? 15000 : price) ? 'disabled' : ''}>${label}${price ? ' · ' + fmt(price) : ''}${extra}</button>`;
+    };
+    return `<div class="rest-block ${on ? '' : 'locked'} ${isCur ? 'cur' : ''}">
+      <div class="rest-head"><b>${f.id} ${f.kr}</b><span>${on ? (st.open ? restSummary(f.id) : '휴무 — 유료 개방 필요') : '층 잠김'}</span>
+        ${on && !isCur ? `<button class="mini-btn" data-gotofloor="${f.id}">이동</button>` : ''}</div>
+      ${!on ? `<p class="rest-note">태블릿 &gt; 확장에서 ${f.id} 층을 먼저 여세요.</p>` : !st.open ? `<p class="rest-note">개방하면 남/여 변기 1칸 + 세면대 1개씩 영업합니다.</p>
+        <button class="place-btn wide" data-restopen="${f.id}" ${G.money < REST_PRICE.open ? 'disabled' : ''}>화장실 유료 개방 · ${fmt(REST_PRICE.open)}</button>` : `
+      <div class="rest-cols">
+        <div><b>남자 화장실</b><div class="dots">${tierDots(st.men)}<em>${st.men}/3</em></div>${itemBtn('stallMen', '변기+세면대 확장', '')}</div>
+        <div><b>여자 화장실</b><div class="dots">${tierDots(st.women)}<em>${st.women}/3</em></div>${itemBtn('stallWomen', '변기+세면대 확장', '')}</div>
+      </div>
+      <div class="rest-items">
+        ${itemBtn('bidet', st.bidetMen && st.bidetWomen ? '비데 설치됨' : '비데 업그레이드')}
+        ${itemBtn('dryer', st.dryer ? '핸드드라이기 설치됨' : '핸드드라이기')}
+        ${itemBtn('powder', st.powder ? '파우더룸 개방됨' : '파우더룸 (여)')}
+        ${itemBtn('nursing', st.nursing ? '수유실 개방됨' : '수유실 (NURSING ROOM)')}
+        ${itemBtn('janitor', st.janitor ? '미화실 개방됨' : '청소도구함 (미화실)')}
+        ${f.id === '1F' ? itemBtn('extra', G.restrooms['1F'].extra ? '1F 추가 화장실 배치됨' : '1F 추가 화장실 (위치 선택)') : ''}
+      </div>
+      <p class="rest-note">설치할 위치를 탑뷰에서 직접 고릅니다. 구역 밖·잠긴 칸은 빨간 미리보기로 막힙니다.</p>`}
+    </div>`;
+  }).join('');
+  return `<div class="sec-title">화장실 · 수유실 · 미화실 <span>측면 배치 · 칸별 유료 확장</span></div>
+    <div class="plan-hint">남/여 각각 변기 1 + 세면대 1로 시작해 1/3 → 2/3 → 3/3 순서로 확장합니다. 중앙 홀을 가리지 않게 측면에 배치됩니다.</div>
+    ${blocks}`;
+}
+function viewPlace() {
+  const cur = currentFloorId();
+  const rows = Object.entries(PLACE_ITEMS).map(([id, it]) => `
+    <div class="card ${G.money < (id.startsWith('stall') ? 15000 : it.price) ? 'dim' : ''}">
+      <div class="card-top"><b>${it.name}</b><span class="badge">${it.price ? fmt(it.price) : '15,000~'}</span></div>
+      <p>${it.desc}</p>
+      <button data-place="${id}">탑뷰에서 배치</button>
+    </div>`).join('');
+  return `<div class="sec-title">배치 모드 <span>천장 오픈 3D 탑뷰 · 구역 검증</span></div>
+    <div class="plan-hint">현재 층: <b>${cur}</b> · 배치를 누르면 천장이 사라지고 위에서 내려다보는 탑뷰로 전환합니다. 허용 구역은 초록색, 구역 밖이거나 잠긴 2/3·3/3 칸은 빨간색 미리보기로 설치가 막힙니다.</div>
+    <div class="cards">${rows}</div>
+    <div class="note">화장실 기구는 그 층 화장실 안에서만, 수유실·미화실은 각자 구획 안에서만 설치됩니다. 야외 분수대는 분수 광장 지역에서만 배치할 수 있습니다.</div>`;
 }
 
 /* ---------- 2D 도면 ---------- */
@@ -2091,6 +2564,9 @@ function bindTabBody() {
   body.querySelectorAll('button[data-decor]').forEach((b) => b.addEventListener('click', () => { buyDecor(b.dataset.decor); renderTablet(); }));
   body.querySelectorAll('button[data-cctv]').forEach((b) => b.addEventListener('click', () => { buyCCTV(b.dataset.cctv); renderTablet(); }));
   body.querySelectorAll('button[data-popup]').forEach((b) => b.addEventListener('click', () => { contractPopup(b.dataset.popup); renderTablet(); }));
+  body.querySelectorAll('button[data-gotofloor]').forEach((b) => b.addEventListener('click', () => { closeTablet(); gotoFloor(b.dataset.gotofloor); }));
+  body.querySelectorAll('button[data-restopen]').forEach((b) => b.addEventListener('click', () => { buyRestroomOpen(b.dataset.restopen); renderTablet(); }));
+  body.querySelectorAll('button[data-place]').forEach((b) => b.addEventListener('click', () => { startPlacement(b.dataset.place); }));
   const cv = document.getElementById('planCanvas');
   if (cv) cv.addEventListener('click', planClick);
   body.querySelectorAll('button[data-planfloor]').forEach((b) => b.addEventListener('click', () => { planFloor = Number(b.dataset.planfloor); renderTablet(); }));
@@ -2129,6 +2605,16 @@ function startGame(resume) {
   G.saveName = ($('storeNameInput').value || '1호점 플레이').slice(0, 18);
   setStoreName('메종 루미에르');
   applyRegion(G.region);
+  G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
+  G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
+  G.restrooms = {};
+  restState('1F');
+  syncRestroom('1F');
+  player.floor = 0;
+  player.pos.set(0, 0, 13.5);
+  W.setFloorView(0);
+  renderFloorRail();
+  applySeason(true);
   $('startScreen').classList.add('hidden');
   $('hud').classList.remove('hidden');
   requestLock();
@@ -2178,6 +2664,8 @@ function nextDay() {
   G.sale.usedDay = 0;
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
   rollWholesale(G.day);
+  const beforeSeason = G.season;
+  applySeason(true);
   G.phase = 'play';
   $('dayModal').classList.add('hidden');
   G.open = false;
@@ -2185,7 +2673,9 @@ function nextDay() {
   G.nextCarAt = G.time + 2;
   updateHUD(true);
   requestLock();
-  toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
+  const info = seasonInfo(G.day);
+  if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
+  else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
 }
 
 /* ================= 영업 오픈 / 마감 ================= */
@@ -2249,6 +2739,7 @@ function saveGame(manual) {
     saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
     open: G.open,
     zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
+    floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
     transport: { ...G.transport }, loungeLevel: G.loungeLevel,
     decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
     staff: {
@@ -2319,7 +2810,11 @@ function createStocker(grade) {
 function applySave(d) {
   G.saveName = d.saveName || '1호점 플레이';
   G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
-  G.zones = { starter: true, fashion: !!d.zones?.fashion, food: !!d.zones?.food, floor2: !!d.zones?.floor2 };
+  G.zones = { starter: true, fashion: !!d.zones?.fashion, food: !!d.zones?.food, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
+  if (d.floors) G.floors = { '1F': true, '2F': !!d.floors['2F'], '3F': !!d.floors['3F'], '4F': !!d.floors['4F'], '5F': !!d.floors['5F'], 'B1': !!d.floors['B1'], 'B2': !!d.floors['B2'] };
+  G.restrooms = {};
+  for (const [fid, v] of Object.entries(d.restrooms || {})) G.restrooms[fid] = { ...v };
+  for (const def of FLOORS) { restState(def.id); syncRestroom(def.id); }
   if (G.zones.fashion) { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
   if (G.zones.food) W.openPartition('foodS');
   if (G.zones.floor2) { W.openPartition('stairs'); W.setFloor2Lights(true); }
@@ -2346,6 +2841,9 @@ function applySave(d) {
   G.difficulty = d.difficulty || 'normal';
   G.region = d.region || 'city';
   if (W.setRegion) W.setRegion(G.region);
+  G.day = d.day || 1;
+  applySeason(true);
+  if (G.floors['1F']) W.setFloorView(player.floor === 2 ? 2 : player.floor);
   applyTheme(d.theme || 'cream');
   // 진열 재고 복원
   for (const sh of W.shelves) sh.clearItems();
@@ -2603,6 +3101,7 @@ function stepSim(dt) {
   updateRegisters(dt);
   updateStocker(dt);
   updateBoothStaff(dt);
+  updateFloorSales();
   advanceQueues();
   for (const reg of G.registers) if (reg.active) layoutQueue(reg);
   queueWatchdog(dt);
@@ -2615,7 +3114,12 @@ function animate() {
   if (G.phase === 'play') updatePlayer(dt);
   for (const c of G.customers) if (!c.moving) c.update(0.0001, G.time * 0.001);
   // 카메라
-  if (G.phase === 'title') {
+  if (G.placing) {
+    placeCamera();
+    updatePlacementGhost();
+  } else if (G.phase === 'title') {
+    camera.fov = 70;
+    camera.updateProjectionMatrix();
     // 타이틀 라이브 배경 — 아트리움 주변을 천천히 유영
     const a = G.time;
     camera.position.set(0.7 + Math.sin(a * 0.07) * 1.6, 1.82 + Math.sin(a * 0.11) * 0.04, 12.5 + Math.cos(a * 0.07) * 0.5);
@@ -2651,6 +3155,7 @@ function animate() {
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
   }
   if (G.phase !== 'title') updateStreet(dt);
+  weatherFX.update(dt, player.pos);
   // 문 근처
   const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);
   W.update(dt, G.time, player.pos, doorNear);
@@ -2745,6 +3250,14 @@ deliverBox('bo_lum', 'handcream');
 $('loadNote').textContent = '백화점 준비 완료 — 매장 열기를 눌러 시작하세요';
 initLang();
 refreshStartScreen();
+// 7개 층 · 화장실 · 사계절 초기 상태
+restState('1F');
+syncRestroom('1F');
+W.setFloorView(0);
+renderFloorRail();
+applySeason(false);
+$('placeCancel').addEventListener('click', cancelPlacement);
+$('floorRail').addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   G.difficulty = diffChoice;
@@ -2801,6 +3314,17 @@ $('copyCode2').addEventListener('click', () => copyRoomCode());
 $('joinBtn2').addEventListener('click', () => tryJoinCode($('joinCode2').value));
 $('nameSave').addEventListener('click', () => { setStoreName($('nameInput').value); toast('상호를 변경했습니다'); });
 document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.tab; renderTablet(); }));
+// HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
+const HUD_BINDS = {
+  btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true),
+  btnTablet: () => toggleTablet(), btnSale: () => startSale(), btnHelp: () => toggleHelp(),
+  btnSound: () => toggleSound(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
+  tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), closeSettingsBtn: () => closeSettings(),
+};
+for (const [id, fn] of Object.entries(HUD_BINDS)) {
+  const el = $(id);
+  if (el && !el.dataset.bound) { el.dataset.bound = '1'; el.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); }
+}
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -2812,6 +3336,87 @@ animate();
 /* ================= QA 훅 ================= */
 window.__DEPT__ = {
   get ready() { return true; },
+  floors() { return FLOORS.map((f) => ({ ...f, unlocked: floorUnlocked(f.id), restroom: { ...restState(f.id) } })); },
+  floorView() {
+    return {
+      current: currentFloorId(), playerFloor: player.floor, y: floorY(player.floor),
+      groups: Object.fromEntries(FLOORS.map((f) => [f.id, !!W.floorGroups[f.id] && W.floorGroups[f.id].visible])),
+      ceilVisible: Object.fromEntries(FLOORS.map((f) => [f.id, (W.floorCeils[f.id] || []).some((m) => m.visible)])),
+      topview: !!G.placing,
+    };
+  },
+  gotoFloor(id) { return gotoFloor(id, { silent: true }); },
+  unlockFloor(id) {
+    G.floors[id] = true;
+    const f = FLOOR_BY_ID[id];
+    if (f && f.theme === 'food') G.zones.b1 = true;
+    if (f && f.theme === 'living') G.zones.floor3 = true;
+    if (f && f.theme === 'culture') G.zones.floor4 = true;
+    if (f && f.theme === 'cinema') G.zones.floor5 = true;
+    if (id === '2F') G.zones.floor2 = true;
+    restState(id);
+    renderFloorRail();
+    updateHUD(true);
+    return floorUnlocked(id);
+  },
+  restroom(fid) { const st = restState(fid); return { ...st, summary: restSummary(fid), unit: !!W.restrooms[fid] }; },
+  openRestroom(fid) { buyRestroomOpen(fid); return restState(fid); },
+  restUnits() { return Object.fromEntries(Object.entries(W.restrooms).map(([k, u]) => [k, { x1: u.x1, x2: u.x2, z1: u.z1, z2: u.z2, men: u.men.stalls.map((s) => s.group.visible), women: u.women.stalls.map((s) => s.group.visible), nursing: u.nursing.visible, janitor: u.janitor.visible }])); },
+  labels() {
+    return W.booths.map((b) => {
+      const p = BY_ID[b.levels[0].pid];
+      return { id: b.id, floor: b.floorId, main: p.brandName, sub: `${p.deptName} · ${b.floorId}`, bad: !p.brandName || !p.deptName || /undefined/.test(String(p.brandName) + String(p.deptName)) };
+    });
+  },
+  startPlace(item) { startPlacement(item); return !!G.placing; },
+  evalPlace(item, x, z) { return evaluatePlacement(item, new THREE.Vector3(x, floorY(player.floor), z)); },
+  placeAt(item, x, z) {
+    if (!G.placing || G.placing.id !== item) startPlacement(item);
+    const p = new THREE.Vector3(x, floorY(player.floor), z);
+    G.placing.pos = p;
+    const ev = evaluatePlacement(item, p);
+    if (!ev.valid) return { ok: false, reason: ev.reason };
+    const before = G.money;
+    // 마우스 없이 바로 설치하기 위해 commit 경로를 재사용한다
+    const saved = G.placing;
+    placeMousePx = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+    const price = placePriceFor(item, ev);
+    if (G.money < price) return { ok: false, reason: '잔고 부족' };
+    G.money -= price;
+    const fid = G.placing.fid;
+    const st = restState(fid);
+    if (item === 'stallMen' || item === 'stallWomen') { if (item === 'stallMen') st.men = Math.min(3, st.men + 1); else st.women = Math.min(3, st.women + 1); syncRestroom(fid); }
+    else if (item === 'bidet') { st.bidetMen = st.bidetWomen = true; syncRestroom(fid); }
+    else if (item === 'dryer') { st.dryer = true; syncRestroom(fid); }
+    else if (item === 'powder') { st.powder = true; syncRestroom(fid); }
+    else if (item === 'nursing') { st.nursing = true; syncRestroom(fid); }
+    else if (item === 'janitor') { st.janitor = true; syncRestroom(fid); }
+    else if (item === 'extra') buildExtraRestroom(x, z);
+    else if (item === 'fountain') buildPlacedFountain(x, z);
+    G.placing = saved;
+    cancelPlacement();
+    rebuildNav();
+    updateHUD(true);
+    return { ok: true, price, money: G.money, state: { ...st } };
+  },
+  cancelPlace() { cancelPlacement(); },
+  ghostAt(x, z) {
+    if (!G.placing) return null;
+    placeCamera();
+    const p = new THREE.Vector3(x, floorY(player.floor), z).project(camera);
+    const rect = canvas.getBoundingClientRect();
+    placeMousePx = { x: rect.left + (p.x * 0.5 + 0.5) * rect.width, y: rect.top + (-p.y * 0.5 + 0.5) * rect.height };
+    updatePlacementGhost();
+    return { hint: $('placeHint').textContent, valid: G.placing.valid };
+  },
+  project(x, y, z) {
+    const p = new THREE.Vector3(x, y, z).project(camera);
+    return { x: p.x, y: p.y, z: p.z };
+  },
+  season() { const i = seasonInfo(G.day); return { season: G.season, info: i, weather: G.weather, w: WEATHER[G.weather], products: SEASON_PRODUCTS[G.season] }; },
+  setDay(n) { G.day = n; applySeason(true); updateHUD(true); return G.day; },
+  seatView(name) { this.screenshotPose(name); },
+  topviewScreenshot() {},
   state() {
     return {
       phase: G.phase, money: G.money, pt: G.pt, day: G.day, clock: $('clockLabel').textContent,
@@ -2852,7 +3457,7 @@ window.__DEPT__ = {
   setPrice(pid, v) { return setPrice(pid, v); },
   prices() { return PRODUCTS.map((p) => ({ id: p.id, base: p.price, now: priceOf(p.id), ratio: +(priceOf(p.id) / p.price).toFixed(2) })); },
   priceReport() { return { rejects: G.priceRejects, sales: G.stats.sales }; },
-  setStoreName, setDay(n) { G.day = n; updateHUD(true); },
+  setStoreName, setDayRaw(n) { G.day = n; updateHUD(true); },
   order(id) { orderBox(id); renderTablet(); },
   fastDelivery() { for (const o of G.orders) o.at = G.time; },
   buy(id) { buyExpansion(id); renderTablet(); },
@@ -3010,12 +3615,12 @@ window.__DEPT__ = {
     for (const c of G.customers) {
       for (const p of c.trail) {
         samples++;
-        const tag = nav.insideCollider(p.layer === 1 ? 1 : 0, p.x, p.z, 0.0);
+        const tag = nav.insideCollider(p.layer, p.x, p.z, 0.0);
         if (tag) violations.push({ who: c.vip ? 'vip' : 'customer', x: +p.x.toFixed(2), z: +p.z.toFixed(2), layer: p.layer, tag });
       }
       // 경로 노드
       for (const node of c.path) {
-        const tag = nav.insideCollider(node.layer === 1 ? 1 : 0, node.x, node.z, 0.0);
+        const tag = nav.insideCollider(node.layer, node.x, node.z, 0.0);
         if (tag) violations.push({ who: 'path', x: +node.x.toFixed(2), z: +node.z.toFixed(2), layer: node.layer, tag });
       }
     }
