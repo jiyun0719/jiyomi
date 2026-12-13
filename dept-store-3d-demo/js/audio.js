@@ -2,6 +2,7 @@
 export class GameAudio {
   constructor() {
     this.enabled = true;
+    this.volume = 0.75;
     this.ctx = null;
     this.master = null;
     this.noiseBuf = null;
@@ -18,7 +19,7 @@ export class GameAudio {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.enabled ? 0.75 : 0;
+    this.master.gain.value = this.enabled ? (this.volume ?? 0.75) : 0;
     this.master.connect(this.ctx.destination);
     // 노이즈 버퍼
     const len = this.ctx.sampleRate * 1.2;
@@ -29,9 +30,18 @@ export class GameAudio {
     this.startAmbience();
   }
 
+  click() {
+    if (!this._ok()) return;
+    this._tone(880, 0.05, 0.05, 'triangle');
+    this._tone(1320, 0.04, 0.03, 'triangle', null, 0.03);
+  }
   setEnabled(on) {
     this.enabled = on;
-    if (this.master) this.master.gain.setTargetAtTime(on ? 0.75 : 0, this.ctx.currentTime, 0.05);
+    if (this.master) this.master.gain.setTargetAtTime(on ? this.volume ?? 0.75 : 0, this.ctx.currentTime, 0.05);
+  }
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master && this.enabled) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
   }
 
   _now() { return this.ctx ? this.ctx.currentTime : 0; }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildStore } from './store.js';
 import { NavWorld } from './pathfind.js';
-import { Customer, Staff, makeCar } from './actors.js';
+import { Customer, Staff, Walker, makeCar } from './actors.js';
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
@@ -12,13 +12,28 @@ const AUTOMATED = navigator.webdriver === true;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
 const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.4);
+const SETTINGS_KEY = 'grand-dept-settings-v1';
+const settings = { quality: AUTOMATED ? 'low' : 'high', sens: 1, volume: 0.75, muted: false };
+try {
+  const raw = localStorage.getItem(SETTINGS_KEY);
+  if (raw) Object.assign(settings, JSON.parse(raw));
+} catch (e) {}
 let quality = AUTOMATED ? 'low' : 'high';
-renderer.setPixelRatio(AUTOMATED ? 0.62 : HI_RATIO);
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+function setQuality(q) {
+  quality = q;
+  settings.quality = q;
+  renderer.setPixelRatio(q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO);
+  renderer.shadowMap.enabled = q !== 'low';
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  return quality;
+}
+renderer.setPixelRatio(settings.quality === 'low' ? 0.62 : settings.quality === 'mid' ? 0.85 : HI_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = !AUTOMATED;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = settings.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
@@ -54,9 +69,16 @@ const G = {
   pt: 0,
   rep: 4.0,
   storeName: '메종 루미에르',
+  saveName: '1호점 플레이',
   zones: { starter: true, fashion: false, food: false, floor2: false },
   brands: new Set(['lumiere']),
-  staff: { cashier: null, stocker: null },
+  staff: { stocker: null },
+  boothStaff: {},
+  open: false,
+  closing: false,
+  closeDeadline: 0,
+  lastSaveAt: 0,
+  saveNote: '',
   loungeLevel: 1,
   decor: new Set(),
   cctv: new Set(),
@@ -80,6 +102,9 @@ const G = {
   lastDaySummary: null,
   prices: {},
   priceRejects: 0,
+  theme: 'cream',
+  difficulty: 'normal',
+  wholesale: { day: 0, map: {} },
 };
 
 GAME.G = G;
@@ -97,15 +122,27 @@ const STAFF_SPEC = {
   ],
 };
 
+/* 부스별 전용 캐셔 — 부스 하나당 한 명, 카운터 뒤에 상주 */
+/* 난이도 — 인내심·도매가·도난·인건비 */
+const DIFFICULTY = {
+  easy: { label: '쉬움', patience: 1.35, price: 0.9, theft: 0.022, wage: 0.85, sens: 0.8 },
+  normal: { label: '보통', patience: 1.0, price: 1.0, theft: 0.055, wage: 1.0, sens: 1.0 },
+  hard: { label: '어려움', patience: 0.75, price: 1.12, theft: 0.095, wage: 1.2, sens: 1.35 },
+};
+const diff = () => DIFFICULTY[G.difficulty] || DIFFICULTY.normal;
+
+const BOOTH_STAFF = [
+  { grade: 1, name: '수습', cost: 15000, wage: 2500, speed: 1.85, desc: '느린 스캔 · 기본 응대' },
+  { grade: 2, name: '숙련', cost: 30000, wage: 4200, speed: 1.1, desc: '안정적인 스캔 · 선물 포장' },
+  { grade: 3, name: '베테랑', cost: 48000, wage: 6500, speed: 0.6, desc: '초고속 · 포장·VIP 응대' },
+];
+
 const EXPANSIONS = {
   fashion: { label: '1F 패션·잡화관 오픈', price: 35000, type: 'zone', zone: 'fashion', desc: '유리 가벽이 열리고 매장 면적이 넓어집니다.' },
   food: { label: '1F 푸드코트 오픈', price: 95000, type: 'zone', zone: 'food', requires: ['fashion'], desc: '식음료 카운터 · 테이블 24석이 열립니다.' },
   floor2: { label: '2F 리빙·가전관 오픈', price: 190000, type: 'zone', zone: 'floor2', requires: ['fashion'], desc: '계단이 열리고 2층 매장이 열립니다.' },
   parking2: { label: '주차장 확장 (4 → 8면)', price: 25000, type: 'parking', cap: 8, desc: '주차 대수가 늘어 손님이 더 자주 옵니다.' },
   parking3: { label: '주차장 확장 (8 → 12면)', price: 60000, type: 'parking', cap: 12, requires: ['parking2'], desc: 'VIP 방문 확률이 함께 올라갑니다.' },
-  register2: { label: '일반 계산대 2호기', price: 40000, type: 'register', id: 'r2', desc: '직원이 없으면 직접 응대해야 합니다.' },
-  kiosk1: { label: '셀프 계산대 1', price: 30000, type: 'register', id: 'k1', desc: '손님이 직접 스캔·결제, 인건비 0원.' },
-  kiosk2: { label: '셀프 계산대 2', price: 25000, type: 'register', id: 'k2', requires: ['kiosk1'], desc: '셀프 계산대 추가.' },
   lounge2: { label: '휴게실 업그레이드 Lv.2', price: 20000, type: 'lounge', level: 2, desc: '커피머신 · 직원 효율 +8%' },
   lounge3: { label: '휴게실 업그레이드 Lv.3', price: 40000, type: 'lounge', level: 3, requires: ['lounge2'], desc: '마사지 체어 · 직원 효율 +16%' },
   escalator: { label: '에스컬레이터 설치', price: 60000, type: 'transport', id: 'escalator', requires: ['floor2'], desc: '2층 이동 속도 +45% · 2층 방문 증가' },
@@ -140,7 +177,12 @@ document.addEventListener('pointerlockchange', () => {
 window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (code === 'Tab') { e.preventDefault(); if (G.phase === 'play' || G.phase === 'tablet') toggleTablet(); return; }
-  if (code === 'Escape') { if (G.phase === 'tablet') closeTablet(); return; }
+  if (code === 'Escape') {
+    if (G.phase === 'tablet') { closeTablet(); return; }
+    if (!$('settingsPanel').classList.contains('hidden')) { closeSettings(); return; }
+    if (G.phase === 'play') { openSettings(true); return; }
+    return;
+  }
   if (G.phase === 'title') { if (code === 'Enter') { e.preventDefault(); startGame(); } return; }
   if (G.phase === 'modal') { if (code === 'Enter') { e.preventDefault(); nextDay(); } return; }
   if (G.phase !== 'play') return;
@@ -148,6 +190,9 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyE') { e.preventDefault(); interact(); }
   if (code === 'KeyG') { e.preventDefault(); toggleWrap(); }
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
+  if (code === 'KeyO') { e.preventDefault(); openStore(); }
+  if (code === 'KeyC') { e.preventDefault(); closeStore(); }
+  if (code === 'KeyK') { e.preventDefault(); saveGame(true); }
   if (code === 'KeyM') toggleSound();
   if (code === 'KeyF1') { e.preventDefault(); toggleHelp(); }
   if (code === 'F2') { e.preventDefault(); payCurrent('cash'); }
@@ -169,8 +214,9 @@ window.addEventListener('mousemove', (e) => {
   let dx = e.movementX || 0, dy = e.movementY || 0;
   dx = Math.max(-70, Math.min(70, dx)); dy = Math.max(-70, Math.min(70, dy));
   if (dragging) dragDist += Math.abs(dx) + Math.abs(dy);
-  if (pointerLocked()) { player.yaw -= dx * 0.0022; player.pitch -= dy * 0.0022; }
-  else if (dragging) { player.yaw -= dx * 0.0028; player.pitch -= dy * 0.0028; }
+  const sens = settings.sens || 1;
+  if (pointerLocked()) { player.yaw -= dx * 0.0022 * sens; player.pitch -= dy * 0.0022 * sens; }
+  else if (dragging) { player.yaw -= dx * 0.0028 * sens; player.pitch -= dy * 0.0028 * sens; }
   player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch));
 });
 window.addEventListener('mouseup', (e) => {
@@ -237,6 +283,7 @@ function activeInteractables() {
     const ud = o.userData;
     if (ud.kind === 'shelf' && !ud.shelf.active) continue;
     if (ud.reg && !ud.reg.active) continue;
+    if (ud.box && ud.box.booth && !ud.box.booth.group.visible) continue;
     out.push(o);
   }
   return out;
@@ -255,7 +302,7 @@ function pickHover() {
   const hits = raycaster.intersectObjects(activeInteractables(), false);
   if (hits.length) {
     const ud = hits[0].object.userData;
-    G.hover = { kind: ud.kind, ud, object: hits[0].object, shelf: ud.shelf, reg: ud.reg, box: ud.box };
+    G.hover = { kind: ud.kind, ud, object: hits[0].object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: hits[0].point };
     return;
   }
   G.hover = null;
@@ -264,7 +311,7 @@ function interact() {
   const h = G.hover;
   if (!h) return;
   if (h.kind === 'box') return pickupBox(h.box);
-  if (h.kind === 'shelf') return fillShelf(h.shelf);
+  if (h.kind === 'shelf') return fillShelf(h.shelf, h.point);
   if (h.kind === 'pos') { openTablet('order'); return; }
   if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
   if (h.kind === 'card') return payRegister(h.reg, 'card');
@@ -277,6 +324,7 @@ function interact() {
 const hudCache = {};
 function setText(id, v) { if (hudCache[id] === v) return; hudCache[id] = v; const el = $(id); if (el) el.textContent = v; }
 const fmt = (n) => '₩' + Math.round(n).toLocaleString('ko-KR');
+const brandName = (id) => (BRAND_BY_ID[id] ? BRAND_BY_ID[id].name : id);
 const R = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function priceOf(pid) { return G.prices[pid] ?? BY_ID[pid].price; }
 function setPrice(pid, v) {
@@ -293,7 +341,9 @@ function toast(html, cls = '') {
   const el = document.createElement('div');
   el.className = 'toast-item ' + cls;
   el.innerHTML = html;
-  $('toast').appendChild(el);
+  const box = $('toast');
+  box.appendChild(el);
+  while (box.children.length > 4) box.removeChild(box.firstChild);
   setTimeout(() => el.remove(), 3400);
 }
 function popupText(text, cls = 'info') {
@@ -329,7 +379,8 @@ function updateHUD(force) {
   const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 11 * 60;
   const hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   setText('clockLabel', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
-  setText('phaseTag', G.sale.active ? '타임세일' : G.phase === 'modal' ? '마감' : '영업중');
+  setText('phaseTag', G.sale.active ? '타임세일' : G.phase === 'modal' ? '마감' : G.closing ? '마감 중' : G.open ? '영업중' : '준비중');
+  updateBizButtons();
   const chips = [
     ['스타터', true], ['패션관', G.zones.fashion], ['푸드코트', G.zones.food], ['2F 리빙관', G.zones.floor2],
   ];
@@ -418,6 +469,20 @@ function updateHint(h) {
   }
 }
 
+function updateBizButtons() {
+  const open = $('btnOpen'), close = $('btnClose');
+  if (!open || !close) return;
+  open.classList.toggle('hidden', G.open || G.closing);
+  close.classList.toggle('hidden', !G.open && !G.closing);
+  close.classList.toggle('on-air', !!G.open);
+  close.classList.toggle('biz-btn', !!G.open);
+  const lbl = $('closeLabel');
+  if (lbl) lbl.textContent = G.closing ? '마감 중…' : '영업 마감';
+  const saveLbl = $('saveLabel');
+  if (saveLbl) saveLbl.textContent = G.saveNote ? `저장 ${G.saveNote}` : '저장';
+}
+function updateSaveLabel() { updateBizButtons(); }
+
 /* ================= 발주 ================= */
 function renderOrderList() {
   const list = $('orderList');
@@ -437,69 +502,205 @@ function renderOrderList() {
     </div>`).join('');
   list.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => orderBox(b.dataset.pid)));
 }
+function boothForProduct(pid) {
+  const pool = W.booths.filter((b) => b.shelves.some((sh) => sh.productId === pid));
+  if (!pool.length) return null;
+  const active = pool.filter((b) => b.group.visible);
+  const list = active.length ? active : pool;
+  return [...list].sort((a, b) => a.rack.boxes.length - b.rack.boxes.length)[0];
+}
+function boothStock(boothId) {
+  const b = W.booths.find((x) => x.id === boothId);
+  const out = { boxes: 0, units: 0, items: {} };
+  if (!b) return out;
+  for (const box of b.rack.boxes) {
+    out.boxes += 1;
+    out.units += box.units;
+    out.items[box.productId] = (out.items[box.productId] || 0) + box.units;
+  }
+  return out;
+}
+function rollWholesale(day) {
+  const pool = PRODUCTS.filter((p) => G.brands.has(p.brand));
+  const map = {};
+  const n = Math.min(3, pool.length);
+  const picked = new Set();
+  while (picked.size < n) picked.add(Math.floor(Math.random() * pool.length));
+  for (const i of picked) {
+    const p = pool[i];
+    map[p.id] = 0.15 + Math.round(Math.random() * 10) / 100; // 15~25% 할인
+  }
+  G.wholesale = { day, map };
+}
+function wholesaleOf(pid) {
+  const w = G.wholesale;
+  if (!w || w.day !== G.day) return 0;
+  return w.map[pid] || 0;
+}
+function boxPriceOf(pid) {
+  const p = BY_ID[pid];
+  const d = wholesaleOf(pid);
+  return Math.round(p.boxPrice * (1 - d) * diff().price);
+}
+function applyTheme(id) {
+  G.theme = id || 'cream';
+  const M = W.M;
+  const set = (mat, hex) => { if (mat && mat.color) mat.color.setHex(hex); };
+  if (G.theme === 'wood') {
+    set(M.floor, 0xe9dcc4); set(M.wall, 0xefe2cb); set(M.ceiling, 0xe8ddc9);
+    set(M.wallWarm, 0xe6d6bd); set(M.cream, 0xeadfcc); set(M.cove, 0xffe3b0);
+    set(M.lightStrip, 0xffe0ac); scene.background = new THREE.Color(0x1a1712);
+  } else if (G.theme === 'luxe') {
+    set(M.floor, 0x4a4a52); set(M.wall, 0x3a3530); set(M.ceiling, 0x33302c);
+    set(M.wallWarm, 0x3d3833); set(M.cream, 0xd9c9a8); set(M.cove, 0xffd98a);
+    set(M.lightStrip, 0xffcf7a); scene.background = new THREE.Color(0x0b0a09);
+  } else {
+    set(M.floor, 0xf1ebdf); set(M.wall, 0xf2ece0); set(M.ceiling, 0xefe9dd);
+    set(M.wallWarm, 0xefe8da); set(M.cream, 0xf1eade); set(M.cove, 0xfff4e0);
+    set(M.lightStrip, 0xfff6e4); scene.background = new THREE.Color(0x0b0d12);
+  }
+  if (M.floor) M.floor.needsUpdate = true;
+}
 function orderBox(pid) {
   const p = BY_ID[pid];
   if (!G.brands.has(p.brand)) { toast('아직 입점하지 않은 브랜드입니다', 'warn'); return; }
-  if (G.money < p.boxPrice) { toast('잔고가 부족합니다', 'warn'); audio.error(); return; }
-  G.money -= p.boxPrice;
-  G.orders.push({ productId: pid, at: G.time + 12 });
+  const cost = boxPriceOf(pid);
+  if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return; }
+  const booth = boothForProduct(pid);
+  if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return; }
+  G.money -= cost;
+  G.orders.push({ productId: pid, boothId: booth.id, at: G.time + 12 });
   audio.pop();
-  toast(`<b>${p.short}</b> ${p.qty}개입 상자 발주 — 12초 뒤 입고존 도착`);
+  toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
+  markSave();
 }
-function spawnDeliveryBox(pid) {
-  const p = BY_ID[pid];
+function makeBoxMesh(p) {
   const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.4, 0.42), W.M.cardboard || W.M.walnut);
-  m.position.y = 0.2; m.castShadow = true; g.add(m);
-  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.41, 0.43), new THREE.MeshStandardMaterial({ color: 0xd9c9a4, roughness: 0.8, transparent: true, opacity: 0.8 }));
-  tape.position.y = 0.2; g.add(tape);
-  const pad = L.deliveryPad;
-  const idx = G.boxes.length;
-  g.position.set(pad.x - 0.5 + (idx % 2) * 0.55, 0, pad.z - 0.4 + Math.floor(idx / 2) % 2 * 0.55);
-  g.rotation.y = (idx % 4) * 0.15;
-  scene.add(g);
-  const box = { group: g, mesh: m, productId: pid, units: p.qty, label: p.name };
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.cardboard || W.M.walnut);
+  m.position.y = 0.15; m.castShadow = true; g.add(m);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.31, 0.35), new THREE.MeshStandardMaterial({ color: 0xd9c9a4, roughness: 0.8, transparent: true, opacity: 0.85 }));
+  tape.position.y = 0.15; g.add(tape);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(p.color || '#f7f1e4') }));
+  label.position.set(0, 0.16, 0.176);
+  g.add(label);
+  return { g, m };
+}
+function addBoxToBooth(b, pid, units = null) {
+  const p = BY_ID[pid];
+  const rack = b.rack;
+  const used = new Set(rack.boxes.map((x) => x.slot));
+  let slot = -1;
+  for (let i = 0; i < rack.slots.length; i++) if (!used.has(i)) { slot = i; break; }
+  const { g, m } = makeBoxMesh(p);
+  if (slot < 0) {
+    // 자리가 없으면 랙 아래 바닥에 쌓는다
+    const base = rack.slots[rack.boxes.length % rack.slots.length].local;
+    g.position.set(base.x + 0.3, 0.02, base.z + 0.44);
+    slot = rack.boxes.length % rack.slots.length;
+  } else {
+    const at = rack.slots[slot].local;
+    g.position.set(at.x, at.y, at.z);
+  }
+  g.rotation.y = (Math.random() - 0.5) * 0.16;
+  b.group.add(g);
+  const mod = b.mod;
+  const sp = localToWorldPublic(b, mod.rackLocal.x, b.d / 2 + 0.95);
+  const box = { group: g, mesh: m, productId: pid, units: units == null ? p.qty : units, label: p.name, booth: b, slot, stand: sp };
   m.userData = { kind: 'box', box };
   W.interactables.push(m);
+  rack.boxes.push(box);
   G.boxes.push(box);
+  return box;
+}
+function localToWorldPublic(cfg, lx, lz) {
+  const yaw = { S: 0, N: Math.PI, W: -Math.PI / 2, E: Math.PI / 2 }[cfg.face] || 0;
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  return { x: cfg.x + lx * c + lz * sn, z: cfg.z - lx * sn + lz * c };
+}
+function deliverBox(boothId, pid) {
+  const p = BY_ID[pid];
+  const b = W.booths.find((x) => x.id === boothId) || boothForProduct(pid);
+  if (!b) return null;
+  const box = addBoxToBooth(b, pid);
   audio.delivery();
-  toast(`<b>${p.short}</b> 상자 도착 — 입고존에서 들어보세요`);
+  toast(`<b>${p.short}</b> 입고 — ${brandName(b.brand)} 부스 창고`);
+  return box;
 }
 function pickupBox(box) {
   if (!box) return;
   if (G.holding) { toast('이미 상자를 들고 있습니다 (Q로 내려놓기)', 'warn'); audio.error(); return; }
   G.holding = { productId: box.productId, units: box.units };
-  scene.remove(box.group);
+  if (box.booth) {
+    box.booth.group.remove(box.group);
+    box.booth.rack.boxes = box.booth.rack.boxes.filter((x) => x !== box);
+  } else {
+    scene.remove(box.group);
+  }
   W.interactables = W.interactables.filter((o) => o !== box.mesh);
   G.boxes = G.boxes.filter((b) => b !== box);
   audio.pick();
   heldBox.visible = true;
   updateCarry();
+  toast(`<b>${BY_ID[box.productId].short}</b> 상자 ${box.units}개 — 진열대에 채우세요`);
 }
 function dropHeld() {
   if (!G.holding) return;
   const { productId, units } = G.holding;
   G.holding = null; heldBox.visible = false; audio.thud();
+  // 가까운 부스 창고에 넣는다
+  let best = null, bd = 5.0;
+  for (const b of W.booths) {
+    if (!b.group.visible) continue;
+    if (!b.shelves.some((sh) => sh.productId === productId)) continue;
+    const d = Math.hypot(player.pos.x - b.x, player.pos.z - b.z);
+    if (d < bd) { bd = d; best = b; }
+  }
+  if (best) {
+    addBoxToBooth(best, productId, units);
+    toast(`<b>${brandName(best.brand)}</b> 부스 창고에 상자를 넣었습니다`);
+    updateCarry();
+    return;
+  }
   const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.4, 0.42), W.M.walnut);
-  m.position.y = 0.2; m.castShadow = true; g.add(m);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
+  m.position.y = 0.15; m.castShadow = true; g.add(m);
   g.position.set(player.pos.x, 0, player.pos.z);
   scene.add(g);
-  const box = { group: g, mesh: m, productId, units, label: BY_ID[productId].name };
+  const box = { group: g, mesh: m, productId, units, label: BY_ID[productId].name, booth: null, stand: { x: player.pos.x + 0.6, z: player.pos.z } };
   m.userData = { kind: 'box', box };
   W.interactables.push(m);
   G.boxes.push(box);
   updateCarry();
 }
-function fillShelf(shelf) {
+function fillShelf(shelf, point) {
   if (!shelf) return;
   if (!shelf.active) return;
-  if (!G.holding) { toast(`빈 진열대입니다 — ${BY_ID[shelf.productId].short} 상자를 가져오세요`, 'warn'); audio.error(); return; }
-  if (G.holding.productId !== shelf.productId) { toast(`여기는 <b>${BY_ID[shelf.productId].short}</b> 자리입니다`, 'warn'); audio.error(); return; }
-  if (shelf.free() <= 0) { toast('이미 가득 찼습니다', 'warn'); return; }
-  const n = Math.min(shelf.free(), G.holding.units);
-  for (let i = 0; i < n; i++) G.fillTasks = G.fillTasks || [], G.fillTasks.push({ shelf, at: G.time + i * 0.1 });
+  if (!G.holding) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
+  const pid = G.holding.productId;
+  const empties = shelf.emptySlots();
+  if (!empties.length) {
+    const same = shelf.slotPid.filter((x) => x === pid).length;
+    if (!same) { toast('이 선반은 이미 다른 상품으로 가득 찼습니다 — 다 팔리면 다시 배치할 수 있습니다', 'warn'); audio.error(); return; }
+    toast('이 선반은 가득 찼습니다', 'warn'); return;
+  }
+  // 조준한 지점과 가장 가까운 빈 칸부터 채운다
+  let first = empties[0];
+  if (point) {
+    let bd = 1e9;
+    for (const i of empties) {
+      const sp = shelf.slots[i];
+      const d = Math.hypot(sp.x - point.x, sp.z - point.z);
+      if (d < bd) { bd = d; first = i; }
+    }
+  }
+  const order = [first, ...empties.filter((i) => i !== first)];
+  const n = Math.min(order.length, G.holding.units);
+  for (let i = 0; i < n; i++) {
+    (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time + i * 0.09, pid, slot: order[i] });
+  }
+  audio.fill();
+  popupText(`${BY_ID[pid].short} 진열`, 'info');
 }
 function processFill() {
   if (!G.fillTasks) return;
@@ -507,9 +708,8 @@ function processFill() {
     const t = G.fillTasks[i];
     if (G.time < t.at) continue;
     G.fillTasks.splice(i, 1);
-    if (!G.holding || G.holding.productId !== t.shelf.productId) continue;
-    if (t.shelf.free() <= 0) continue;
-    if (t.shelf.addItem(true)) {
+    if (!G.holding || G.holding.productId !== t.pid) continue;
+    if (t.shelf.addItem(true, t.pid, t.slot)) {
       G.holding.units -= 1;
       audio.fill();
       if (G.holding.units <= 0) { G.holding = null; heldBox.visible = false; audio.thud(); }
@@ -520,14 +720,19 @@ function processFill() {
 
 /* ================= 계산대 ================= */
 function initRegisters() {
-  G.registers = W.registers.map((r) => ({
-    def: r.def, world: r, active: r.def.id === 'r1', customer: null, q: [], items: [], wrap: false,
-    cashier: null, autoT: 0, activeId: r.def.id,
-  }));
+  G.registers = W.registers.map((r) => {
+    const o = {
+      def: r.def, world: r, customer: null, q: [], items: [], wrap: false,
+      staff: null, autoT: 0, autoMode: null, activeId: r.def.id,
+    };
+    Object.defineProperty(o, 'active', { get: () => r.active, enumerable: true });
+    return o;
+  });
+  syncBoothStaff();
 }
 function regActive(reg) { return reg.active; }
 function currentRegister() {
-  let best = null, bd = 3.2;
+  let best = null, bd = 3.4;
   for (const reg of G.registers) {
     if (!reg.active) continue;
     const d = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
@@ -536,7 +741,7 @@ function currentRegister() {
   return best;
 }
 function nearestRegisterAny() {
-  let best = null, bd = 3.0;
+  let best = null, bd = 3.2;
   for (const reg of G.registers) {
     if (!reg.active) continue;
     const d = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
@@ -565,11 +770,11 @@ function joinQueue(c, reg) {
   layoutQueue(reg);
 }
 function chooseRegister(c) {
-  const cands = G.registers.filter((r) => r.active && (c.wantsGift ? r.def.kind === 'staff' : true));
+  const cands = G.registers.filter((r) => r.active);
   if (!cands.length) return null;
   let best = cands[0], bs = 1e9;
   for (const r of cands) {
-    const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.cashier ? 0 : 0.6) + Math.random() * 0.4;
+    const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.staff ? 0 : 0.8) + Math.random() * 0.4;
     if (score < bs) { bs = score; best = r; }
   }
   return best;
@@ -594,9 +799,9 @@ function atRegister(c, reg) {
   reg.wrap = false;
   reg.items = [];
   c.state = 'atRegister';
-  c.patience = c.vip ? 120 : 85;
+  c.patience = (c.vip ? 120 : 85) * diff().patience;
   c.queueWait = 0;
-  c.group.rotation.y = Math.PI;
+  c.group.rotation.y = reg.def.faceYaw ?? Math.PI;
   reg.customer.faceX = reg.def.customer.x;
   // 벨트에 상품
   c.basket.forEach((it, i) => addBeltItem(reg, it, i));
@@ -605,8 +810,7 @@ function atRegister(c, reg) {
   audio.door();
   const shady = c.shady;
   if (shady) { later(0.9, () => resolveTheft(c, reg)); }
-  if (reg.def.kind === 'self') { reg.autoT = 0; reg.autoMode = 'self'; }
-  else if (reg.cashier) { reg.autoT = 0; reg.autoMode = 'cashier'; }
+  if (reg.staff) { reg.autoT = 0; reg.autoMode = 'cashier'; }
   else reg.autoMode = 'player';
 }
 function addBeltItem(reg, it, slot) {
@@ -718,7 +922,8 @@ function spawnGiftBox(reg) {
   }
   const bow = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.014, 6, 12), new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.4 }));
   bow.rotation.x = Math.PI / 2; bow.position.y = 0.23; g.add(bow);
-  g.position.set(reg.def.cx, reg.world.beltY, reg.def.beltZ + 0.45);
+  const yaw = reg.def.yaw || 0;
+  g.position.set(reg.def.cx + Math.sin(yaw) * 0.55, reg.world.beltY - 0.9, reg.def.cz + Math.cos(yaw) * 0.55);
   scene.add(g);
   g.scale.setScalar(0.2);
   W.addAnim(0.35, (k) => g.scale.setScalar(0.2 + k * 0.8));
@@ -823,7 +1028,7 @@ function updateCars(dt) {
         later(0.8, () => {
           const n = 1 + (Math.random() > 0.55 ? 1 : 0);
           for (let i = 0; i < n; i++) {
-            const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < 0.055 });
+            const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < diff().theft });
             c.group.position.set(car.bay.x + (car.bay.dir > 0 ? 1.35 : -1.35), 0, car.bay.z + 0.2);
             c.layer = 0;
             c.car = car;
@@ -846,7 +1051,19 @@ function parkCar(car) {
   car.group.position.set(car.bay.x, 0, car.bay.z);
   car.group.rotation.y = car.bay.dir > 0 ? 0 : Math.PI;
   car.state = 'parked';
-  car.collider = W.addCollider(car.bay.x - 0.92, car.bay.x + 0.92, car.bay.z - 2.15, car.bay.z + 2.15, { floor: 0, tag: 'car' });
+  car.collider = W.addCollider(car.bay.x - 0.8, car.bay.x + 0.8, car.bay.z - 1.9, car.bay.z + 1.9, { floor: 0, tag: 'car' });
+  // 차 밑에 손님이 있으면 밖으로 비켜 세운다
+  for (const c of G.customers) {
+    if (Math.hypot(c.pos.x - car.bay.x, c.pos.z - car.bay.z) < 5) c.trail = [];
+    if (!nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.05)) continue;
+    const side = c.pos.x >= car.bay.x ? 1.6 : -1.6;
+    const nx = car.bay.x + side;
+    if (nav.pointFree(c.layer, nx, c.pos.z, 0.3)) c.pos.x = nx;
+    else c.pos.z = car.bay.z + (c.pos.z >= car.bay.z ? 2.7 : -2.7);
+    c.trail = [];
+    if (c.repath) c.repath();
+    else if (c.path) c.path = [];
+  }
   rebuildNav();
 }
 function vipChance() {
@@ -882,7 +1099,27 @@ function planShopping(c) {
     shopRounds(c, n);
   }
 }
+function visitRestroom(c, cb) {
+  if (!c.alive || !W.restroom) { cb && cb(); return; }
+  c.state = 'restroom';
+  c.bubble('화장실 다녀올게요', 2.0);
+  const ok = c.goTo(W.restroom.x, W.restroom.z, 0, () => {
+    later(2.2 + Math.random() * 1.2, () => {
+      G.rep = Math.min(5, G.rep + 0.03);
+      G.stats.restroom = (G.stats.restroom || 0) + 1;
+      G.pt += 0.5;
+      c.bubble('깔끔하네요 👍', 1.8);
+      cb && cb();
+    });
+  });
+  if (!ok) { c.state = 'walk'; cb && cb(); }
+}
 function afterFood(c) {
+  if (!c.alive) return;
+  if (Math.random() < 0.3) { visitRestroom(c, () => afterFoodShop(c)); return; }
+  afterFoodShop(c);
+}
+function afterFoodShop(c) {
   if (!c.alive) return;
   // 식음료 후 1층 잡화/패션 한 번 더 (시너지)
   const pool = unlockedShelfPool({ notFood: true });
@@ -896,7 +1133,10 @@ function afterFood(c) {
 }
 function shopRounds(c, n) {
   if (!c.alive) return;
-  if (n <= 0) return goCheckout(c);
+  if (n <= 0) {
+    if (Math.random() < 0.12 && W.restroom) { visitRestroom(c, () => goCheckout(c)); return; }
+    return goCheckout(c);
+  }
   const prefer2F = G.zones.floor2 && (c.vip ? Math.random() < 0.55 : Math.random() < 0.3 + (G.transport.elevator ? 0.08 : 0));
   const pool2 = unlockedShelfPool({ zone: 'floor2' });
   const pool1 = unlockedShelfPool({ notFood: true });
@@ -951,11 +1191,13 @@ function takeFromShelf(c, shelf, cb) {
     G.rep = Math.max(0, G.rep - 0.03);
     return cb && cb();
   }
-  const baseP = BY_ID[shelf.productId];
+  const pid0 = shelf.pickPid();
+  if (!pid0) { c.bubble('재고가 없네…', 2.0); return cb && cb(); }
+  const baseP = BY_ID[pid0];
   const ratio = priceOf(baseP.id) / baseP.price;
   // 가격 탄력성: 권장가보다 비싸면 구매 포기 확률
   if (ratio > 1.05) {
-    const skip = Math.min(0.92, (ratio - 1.05) * 1.65);
+    const skip = Math.min(0.95, (ratio - 1.05) * 1.65 * diff().sens);
     if (Math.random() < skip) {
       c.bubble('너무 비싸네…', 2.2);
       G.priceRejects += 1;
@@ -967,7 +1209,7 @@ function takeFromShelf(c, shelf, cb) {
   const want = c.vip ? Math.min(2 + (cheap ? 1 : 0), shelf.items.length) : Math.min(1 + (Math.random() > (cheap ? 0.35 : 0.7) ? 1 : 0), shelf.items.length);
   const mult = G.sale.active ? 0.75 : 1;
   for (let i = 0; i < want; i++) {
-    const pid = shelf.takeItem();
+    const pid = shelf.takeItem(pid0);
     if (!pid) break;
     c.basket.push({ pid, price: Math.round(priceOf(pid) * mult / 100) * 100 });
   }
@@ -1029,17 +1271,16 @@ function updateCustomers(dt, t) {
     }
   }
 }
-/* 자동 계산 (직원/셀프) */
+/* 자동 계산 (부스 캐셔) */
 function updateRegisters(dt) {
   for (const reg of G.registers) {
     if (!reg.active || !reg.customer) continue;
     if (!reg.autoMode || reg.autoMode === 'player') {
-      if (reg.def.kind === 'self') { reg.autoMode = 'self'; reg.autoT = 0; }
-      else if (reg.cashier && reg.cashier.grade) { reg.autoMode = 'cashier'; reg.autoT = 0; }
+      if (reg.staff) { reg.autoMode = 'cashier'; reg.autoT = 0; }
       else continue;
     }
-    const speed = reg.autoMode === 'self' ? 1.25 : (reg.cashier ? STAFF_SPEC.cashier[reg.cashier.grade - 1].speed : 1);
-    const wrapAuto = reg.autoMode === 'cashier' && reg.customer.wantsGift && reg.cashier && reg.cashier.grade >= 2;
+    const speed = reg.staff ? BOOTH_STAFF[reg.staff.grade - 1].speed : 1;
+    const wrapAuto = reg.autoMode === 'cashier' && reg.customer.wantsGift && reg.staff && reg.staff.grade >= 2;
     if (wrapAuto) reg.wrap = true;
     reg.autoT += dt;
     const next = reg.items.find((b) => !b.scanned);
@@ -1073,7 +1314,82 @@ function queueWatchdog(dt) {
 }
 
 /* ================= 직원 ================= */
+function boothStaffCost(boothId, grade) {
+  const cur = G.boothStaff[boothId];
+  const target = BOOTH_STAFF[grade - 1].cost;
+  return cur ? Math.max(0, target - BOOTH_STAFF[cur.grade - 1].cost) : target;
+}
+function hireBoothStaff(boothId, grade = 1, silent = false) {
+  const b = W.booths.find((x) => x.id === boothId);
+  const reg = G.registers.find((r) => r.def.boothId === boothId);
+  if (!b || !reg) return false;
+  if (!reg.active) { toast('먼저 브랜드를 입점시키세요', 'warn'); return false; }
+  const cur = G.boothStaff[boothId];
+  if (cur && cur.grade >= grade) return false;
+  const spec = BOOTH_STAFF[grade - 1];
+  const price = boothStaffCost(boothId, grade);
+  if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return false; }
+  G.money -= price;
+  if (!cur) {
+    const st = new Staff(GAME, 'cashier', grade);
+    st.boothId = boothId;
+    st.layer = b.floorY ? 1 : 0;
+    st.group.position.set(b.mod.cashier.x, b.floorY, b.mod.cashier.z);
+    st.home = { x: b.mod.cashier.x, z: b.mod.cashier.z };
+    st.group.rotation.y = b.mod.cashier.yawFix ?? (b.mod.floor === 1 ? Math.PI : Math.PI);
+    G.boothStaff[boothId] = { grade, actor: st };
+    if (!silent) toast(`<b>${brandName(b.brand)}</b> 전용 캐셔 ${spec.name} 고용 — 일급 ${fmt(spec.wage)}`);
+  } else {
+    cur.grade = grade;
+    cur.actor.grade = grade;
+    if (!silent) toast(`<b>${brandName(b.brand)}</b> 캐셔 ${spec.name}(으)로 승급`);
+  }
+  syncBoothStaff();
+  audio.register();
+  updateHUD(true);
+  markSave();
+  return true;
+}
+function syncBoothStaff() {
+  for (const reg of G.registers) {
+    reg.staff = G.boothStaff[reg.def.boothId] || null;
+    if (reg.staff && reg.customer && (!reg.autoMode || reg.autoMode === 'player')) {
+      reg.autoMode = 'cashier'; reg.autoT = 0;
+    }
+  }
+}
+function boothWages() {
+  let sum = 0;
+  for (const k of Object.keys(G.boothStaff)) {
+    const st = G.boothStaff[k];
+    if (st) sum += BOOTH_STAFF[st.grade - 1].wage;
+  }
+  return sum;
+}
+function updateBoothStaff(dt) {
+  for (const reg of G.registers) {
+    const st = G.boothStaff[reg.def.boothId];
+    if (!st || !st.actor) continue;
+    const a = st.actor;
+    const c = reg.world.booth.mod.cashier;
+    a.state = reg.customer ? 'work' : 'idle';
+    a.fatigue = Math.min(1, a.fatigue + dt * 0.0012);
+    if (!a.moving && Math.hypot(a.pos.x - c.x, a.pos.z - c.z) > 0.45) a.goTo(c.x, c.z, reg.def.floor);
+    if (!a.moving) a.faceTo(reg.def.customer.x, reg.def.customer.z);
+  }
+}
 function hireStaff(role, grade) {
+  if (role === 'cashier') {
+    // 구역/전체 일괄 고용 (QA·편의용)
+    let n = 0;
+    for (const reg of G.registers) {
+      if (!reg.active) continue;
+      if (G.boothStaff[reg.def.boothId] && G.boothStaff[reg.def.boothId].grade >= grade) continue;
+      if (hireBoothStaff(reg.def.boothId, grade, true)) n += 1;
+    }
+    if (n) toast(`캐셔 ${n}개 부스 배치 완료`);
+    return n;
+  }
   const spec = STAFF_SPEC[role][grade - 1];
   const cur = G.staff[role];
   if (cur) return upgradeStaff(role, grade);
@@ -1082,19 +1398,12 @@ function hireStaff(role, grade) {
   const s = new Staff(GAME, role, grade);
   s.hiredAt = G.day;
   G.staff[role] = s;
-  if (role === 'cashier') {
-    const reg = G.registers.find((r) => r.def.id === 'r1');
-    s.group.position.set(reg.def.player.x, 0, reg.def.player.z + 0.55);
-    s.goTo(reg.def.player.x, reg.def.player.z + 0.55, 0);
-    reg.cashier = s;
-    reg.autoMode = reg.customer ? 'cashier' : null;
-  } else {
-    s.group.position.set(-9.3, 0, 8.7);
-    s.home = { x: -9.3, z: 8.7 };
-  }
+  s.group.position.set(-9.3, 0, 8.7);
+  s.home = { x: -9.3, z: 8.7 };
   audio.register();
-  toast(`${role === 'cashier' ? '캐셔' : '진열'} 직원 ${spec.name} 고용 완료 — 일급 ${fmt(spec.wage)}`);
+  toast(`진열 직원 ${spec.name} 고용 완료 — 일급 ${fmt(spec.wage)}`);
   updateHUD(true);
+  markSave();
 }
 function upgradeStaff(role, grade) {
   const cur = G.staff[role];
@@ -1105,15 +1414,15 @@ function upgradeStaff(role, grade) {
   G.money -= diff;
   cur.grade = grade;
   cur.group.userData.grade = grade;
-  // 유니폼 색 갱신은 간단히 틴트
   cur.group.traverse((o) => {
     if (o.isMesh && o.material && o.material.color && (o.userData.isUniform)) o.material = W.M.ivory;
   });
-  if (role === 'cashier') cur.game.reg = cur.game.reg;
   audio.register();
-  toast(`${role === 'cashier' ? '캐셔' : '진열'} 직원 ${STAFF_SPEC[role][grade - 1].name}(으)로 승급`);
+  toast(`진열 직원 ${STAFF_SPEC[role][grade - 1].name}(으)로 승급`);
   updateHUD(true);
+  markSave();
 }
+
 function updateStocker(dt) {
   const s = G.staff.stocker;
   if (!s) return;
@@ -1128,7 +1437,10 @@ function updateStocker(dt) {
       const box = s.targetBox;
       if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; return; }
       G.holding = null;
-      scene.remove(box.group);
+      if (box.booth) {
+        box.booth.group.remove(box.group);
+        box.booth.rack.boxes = box.booth.rack.boxes.filter((x) => x !== box);
+      } else scene.remove(box.group);
       W.interactables = W.interactables.filter((o) => o !== box.mesh);
       G.boxes = G.boxes.filter((b) => b !== box);
       const p = BY_ID[box.productId];
@@ -1137,7 +1449,8 @@ function updateStocker(dt) {
       carry.add(m);
       s.setCarry(carry);
       s.boxPid = box.productId; s.units = box.units;
-      const shelf = W.shelves.find((sh) => sh.active && sh.productId === box.productId && sh.free() > 0);
+      const shelf = W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0 && (!box.booth || sh.boothId === box.booth.id))
+        || W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0);
       if (!shelf) { s.setCarry(null); s.state = 'idle'; return; }
       s.targetShelf = shelf;
       s.state = 'toShelf';
@@ -1167,7 +1480,7 @@ function updateStocker(dt) {
         s.targetShelf = null;
         return;
       }
-      if (sh.addItem(true)) {
+      if (sh.addItem(true, s.boxPid)) {
         s.units -= 1;
         audio.fill();
         if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; }
@@ -1182,29 +1495,18 @@ function updateStocker(dt) {
     s.goTo(W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
     return;
   }
-  const box = G.boxes.find((b) => W.shelves.some((sh) => sh.active && sh.productId === b.productId && sh.free() > 0));
+  const box = G.boxes.find((b) => W.shelves.some((sh) => sh.active && sh.accepts(b.productId) && sh.free() > 0));
   if (box) {
     s.targetBox = box;
     s.state = 'toBox';
-    const bp = { x: box.group.position.x, z: box.group.position.z };
-    s.goTo(bp.x + 0.6, bp.z, 0);
+    const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
+    s.goTo(bp.x, bp.z, box.booth ? box.booth.floorY ? 1 : 0 : 0);
     return;
   }
   if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
     s.goTo(s.home.x, s.home.z, 0);
   }
 }
-function updateCashier(dt) {
-  const s = G.staff.cashier;
-  if (!s) return;
-  const reg = G.registers.find((r) => r.def.id === 'r1');
-  s.fatigue = Math.min(1, s.fatigue + dt * 0.002);
-  s.state = reg && reg.customer ? 'work' : 'idle';
-  const tx = reg.def.player.x, tz = reg.def.player.z + 0.55;
-  if (Math.hypot(s.pos.x - tx, s.pos.z - tz) > 1.2 && !s.moving) s.goTo(tx, tz, 0);
-  if (!s.moving) s.faceTo(reg.def.customer.x, reg.def.customer.z);
-}
-
 /* ================= 팝업 / 세일 / 꾸미기 ================= */
 function contractPopup(id) {
   const p = POPUPS.find((x) => x.id === id);
@@ -1274,7 +1576,6 @@ function hasExpansion(id) {
   if (id === 'food') return G.zones.food;
   if (id === 'floor2') return G.zones.floor2;
   if (id === 'parking2') return G.parkingCap >= 8;
-  if (id === 'kiosk1') return G.registers.find((r) => r.def.id === 'k1').active;
   if (id === 'lounge2') return G.loungeLevel >= 2;
   return false;
 }
@@ -1334,7 +1635,7 @@ function admitBrand(bid) {
   W.activateBooths(bid);
   rebuildNav();
   // 신규 진열대 초기 재고
-  for (const s of W.shelves) if (s.brand === bid) for (let i = 0; i < 3; i++) s.addItem(true);
+  for (const s of W.shelves) if (s.brand === bid) for (let i = 0; i < 3; i++) s.addItem(true, s.tier);
   audio.register();
   toast(`<b>${b.name}</b> 입점 완료 — ${b.products.length}개 상품 해금`);
   updateHUD(true);
@@ -1400,12 +1701,25 @@ function renderTablet() {
 }
 function viewOrder() {
   const items = PRODUCTS.filter((p) => G.brands.has(p.brand));
+  const stockLine = (p) => {
+    const b = boothForProduct(p.id);
+    if (!b) return '';
+    const st = boothStock(b.id);
+    const n = st.items[p.id] || 0;
+    return `<span class="stock-line ${n <= 0 ? 'empty' : ''}">창고 ${n}개 · ${brandName(b.brand)}</span>`;
+  };
+  const boothStocks = W.booths.filter((b) => b.group.visible).map((b) => {
+    const st = boothStock(b.id);
+    const list = Object.keys(st.items).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
+    return `<div class="wh-row"><b>${brandName(b.brand)}</b><span>${list}</span><em>상자 ${st.boxes}/${b.rack.slots.length}</em></div>`;
+  }).join('') || '<div class="empty">입점한 부스가 없습니다</div>';
   return `
   <div class="sec-title">발주 <span>입점 브랜드 ${G.brands.size}개 · ${items.length}개 상품</span></div>
   <div class="order-list">${items.map((p) => `
     <div class="order-row">
       <img src="${productThumb(p)}" alt="${p.name}" />
       <div class="order-info"><b>${p.name}</b><span>${p.brandName} · ${p.qty}개입 · 권장 ${fmt(p.price)}</span>
+        ${stockLine(p)}
         <div class="price-edit"><span>판매가</span>
           <button data-pminus="${p.id}" class="step">−</button>
           <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" />
@@ -1413,10 +1727,12 @@ function viewOrder() {
           <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${Math.round(priceOf(p.id) / p.price * 100)}%</em>
         </div>
       </div>
-      <div class="order-buy"><span class="price">${fmt(p.boxPrice)}</span>
-        <button data-order="${p.id}" ${G.money < p.boxPrice ? 'disabled' : ''}>발주</button></div>
+      <div class="order-buy">${wholesaleOf(p.id) ? `<span class="deal">오늘의 특가 -${Math.round(wholesaleOf(p.id) * 100)}%</span>` : ''}<span class="price">${fmt(boxPriceOf(p.id))}</span>
+        <button data-order="${p.id}" ${G.money < boxPriceOf(p.id) ? 'disabled' : ''}>발주</button></div>
     </div>`).join('') || '<div class="empty">입점한 브랜드가 없습니다</div>'}</div>
-  <div class="note">발주한 상자는 12초 뒤 스타터 코너 입고존에 도착합니다. 진열 직원을 고용하면 자동으로 채워집니다.</div>
+  <div class="sec-title">부스별 창고 <span>발주한 상자는 해당 브랜드 부스 창고로 입고됩니다</span></div>
+  <div class="warehouse">${boothStocks}</div>
+  <div class="note">발주한 상자는 12초 뒤 <b>그 상품을 파는 부스의 전용 창고 랙</b>에 도착합니다. 부스 창고에서 상자를 집어 진열대에 채우세요.</div>
   <div class="note">가격을 권장가보다 <b>20% 이상</b> 올리면 손님이 "너무 비싸다"며 구매를 포기합니다. <b>10% 이상</b> 낮추면 더 많이 사서 빨리 완판됩니다.</div>`;
 }
 function viewExpand() {
@@ -1438,12 +1754,6 @@ function viewExpand() {
     <p>${EXPANSIONS.escalator.desc}</p>${G.transport.escalator ? '' : `<button data-exp="escalator" ${G.money < 60000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(60000)} · 설치</button>`}</div>`);
   rows.push(`<div class="card ${G.transport.elevator ? 'done' : ''}"><div class="card-top"><b>엘리베이터</b><span class="badge ${G.transport.elevator ? 'ok' : ''}">${G.transport.elevator ? '설치' : '미설치'}</span></div>
     <p>${EXPANSIONS.elevator.desc}</p>${G.transport.elevator ? '' : `<button data-exp="elevator" ${G.money < 120000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(120000)} · 설치</button>`}</div>`);
-  for (const rid of ['r2', 'k1', 'k2']) {
-    const ex = EXPANSIONS[rid === 'r2' ? 'register2' : rid === 'k1' ? 'kiosk1' : 'kiosk2'];
-    const reg = G.registers.find((r) => r.def.id === rid);
-    rows.push(`<div class="card ${reg.active ? 'done' : ''}"><div class="card-top"><b>${reg.def.label}</b><span class="badge ${reg.active ? 'ok' : ''}">${reg.active ? '운영' : '미설치'}</span></div>
-      <p>${ex.desc}</p>${reg.active ? '' : `<button data-exp="${rid === 'r2' ? 'register2' : rid === 'k1' ? 'kiosk1' : 'kiosk2'}" ${G.money < ex.price ? 'disabled' : ''}>${fmt(ex.price)} · 구매</button>`}</div>`);
-  }
   return `<div class="sec-title">구역 · 층 확장 <span>돈으로 면적을 넓힙니다</span></div>
     <div class="plan-hint">도면에서 잠긴 구역을 클릭해 바로 계약할 수 있습니다 · 1F/2F 전환</div>
     <div class="cards">${rows.join('')}</div>
@@ -1465,33 +1775,54 @@ function viewBrands() {
     <div class="cards">${cards}</div>`;
 }
 function viewStaff() {
+  const ZL = { starter: '1F 스타터 뷰티', fashion: '1F 패션·잡화관', food: '1F 푸드코트', floor2: '2F 리빙·가전관' };
+  const regs = G.registers.filter((r) => r.active);
+  const byZone = {};
+  for (const r of regs) (byZone[r.def.zone] = byZone[r.def.zone] || []).push(r);
+  const boothRow = (r) => {
+    const st = G.boothStaff[r.def.boothId];
+    const btns = BOOTH_STAFF.map((sp) => {
+      const owned = st && st.grade >= sp.grade;
+      const price = boothStaffCost(r.def.boothId, sp.grade);
+      const can = !owned && (!st || st.grade === sp.grade - 1);
+      return `<button class="mini-btn" data-booth="${r.def.boothId}:${sp.grade}" ${!can || G.money < price ? 'disabled' : ''}>${owned ? '★'.repeat(sp.grade) : `${'★'.repeat(sp.grade)} ${fmt(price)}`}</button>`;
+    }).join('');
+    return `<div class="booth-row">
+      <div class="booth-name"><b>${brandName(r.def.brand)}</b><span>${r.def.label.replace(brandName(r.def.brand) + ' ', '')} · ${st ? BOOTH_STAFF[st.grade - 1].name + ' (' + '★'.repeat(st.grade) + ')' : '미고용'}</span></div>
+      <div class="booth-btns">${btns}</div></div>`;
+  };
+  const zoneBlocks = Object.keys(byZone).map((z) => `
+    <div class="staff-block">
+      <div class="staff-head"><b>${ZL[z] || z}</b><span>${byZone[z].length}개 부스</span></div>
+      ${byZone[z].map(boothRow).join('')}
+      <div class="note">부스마다 전용 캐셔를 배치하면 그 카운터에서 자동 결제합니다. 2등급부터 선물 포장까지 처리합니다.</div>
+    </div>`).join('') || '<div class="empty">입점한 브랜드가 없습니다 — 브랜드 탭에서 계약하세요</div>';
   const roleCard = (role, title) => {
     const cur = G.staff[role];
     return `<div class="staff-block"><div class="staff-head"><b>${title}</b><span>${cur ? '현재 ' + STAFF_SPEC[role][cur.grade - 1].name + ' (' + '★'.repeat(cur.grade) + ')' : '미고용'}</span></div>
-    <div class="grade-table">${STAFF_SPEC[role].map((s) => {
-      const owned = cur && cur.grade >= s.grade;
-      const canUp = cur && cur.grade === s.grade - 1;
-      const canHire = !cur && s.grade === 1;
-      const price = canUp ? s.cost - STAFF_SPEC[role][cur.grade - 1].cost : s.cost;
+    <div class="grade-table">${STAFF_SPEC[role].map((sp) => {
+      const owned = cur && cur.grade >= sp.grade;
+      const canUp = cur && cur.grade === sp.grade - 1;
+      const canHire = !cur && sp.grade === 1;
+      const price = canUp ? sp.cost - STAFF_SPEC[role][cur.grade - 1].cost : sp.cost;
       return `<div class="grade-row ${owned ? 'owned' : ''}">
-        <span class="g-badge g${s.grade}">${'★'.repeat(s.grade)}</span>
-        <div class="g-info"><b>${s.grade}등급 · ${s.name}</b><span>${s.desc}</span>
-          <em>일급 ${fmt(s.wage)} · 처리 ${s.speed.toFixed(2)}초/개</em></div>
-        ${owned ? '<span class="owned-tag">보유</span>' : (canHire || canUp ? `<button data-staff="${role}:${s.grade}" ${G.money < price ? 'disabled' : ''}>${canHire ? '고용' : '승급'} ${fmt(price)}</button>` : '<span class="locked-tag">이전 등급 필요</span>')}
+        <span class="g-badge g${sp.grade}">${'★'.repeat(sp.grade)}</span>
+        <div class="g-info"><b>${sp.grade}등급 · ${sp.name}</b><span>${sp.desc}</span>
+          <em>일급 ${fmt(sp.wage)} · 처리 ${sp.speed.toFixed(2)}초/개</em></div>
+        ${owned ? '<span class="owned-tag">보유</span>' : (canHire || canUp ? `<button data-staff="${role}:${sp.grade}" ${G.money < price ? 'disabled' : ''}>${canHire ? '고용' : '승급'} ${fmt(price)}</button>` : '<span class="locked-tag">이전 등급 필요</span>')}
       </div>`;
     }).join('')}</div></div>`;
   };
   const lv = G.loungeLevel;
-  return `<div class="sec-title">직원 <span>등급이 높을수록 빠르고 비쌉니다</span></div>
-    ${roleCard('cashier', '캐셔 (계산대)')}
-    ${roleCard('stocker', '진열·재고 직원')}
+  return `<div class="sec-title">직원 <span>부스 전용 캐셔 · 진열 직원</span></div>
+    ${zoneBlocks}
+    ${roleCard('stocker', '진열·재고 직원 (전 부스 창고 담당)')}
     <div class="staff-block"><div class="staff-head"><b>직원휴게실</b><span>Lv.${lv} · 효율 +${(lv - 1) * 8}%</span></div>
       <div class="grade-row"><span class="g-badge g${Math.min(3, lv)}">${'★'.repeat(lv)}</span>
       <div class="g-info"><b>휴게실 Lv.${lv}</b><span>소파 · 커피머신 · 마사지 체어</span><em>직원 피로 회복 · 진열/계산 속도 향상</em></div>
       ${lv < 3 ? `<button data-exp="lounge${lv + 1}" ${G.money < EXPANSIONS['lounge' + (lv + 1)].price ? 'disabled' : ''}>업그레이드 ${fmt(EXPANSIONS['lounge' + (lv + 1)].price)}</button>` : '<span class="owned-tag">최고 등급</span>'}</div>
-      <div class="note">휴게실은 로비 왼쪽에 있습니다. 진열 직원은 피로가 쌓이면 자동으로 쉬러 갑니다.</div>
-    </div>
-    <div class="note">일급은 하루 영업이 끝날 때 정산됩니다. 캐셔는 1번 계산대에서 자동 응대하며, 2등급부터 선물 포장도 처리합니다.</div>`;
+      <div class="note">일급은 하루 영업이 끝날 때 정산됩니다. 부스 캐셔는 고용한 부스 카운터에 상주하며 자동 결제합니다.</div>
+    </div>`;
 }
 function viewDecor() {
   const decor = DECOR.map((d) => `<div class="card ${G.decor.has(d.id) ? 'done' : ''}">
@@ -1508,7 +1839,10 @@ function viewDecor() {
     <p>${p.desc} · ${p.days}일 · 일 수수료 ${fmt(p.daily)} · 매출 +${Math.round(p.bonus * 100)}%</p>
     ${G.popup ? (G.popup.id === p.id ? '<span class="owned-tag">운영 중</span>' : '') : `<button data-popup="${p.id}" ${G.money < p.deposit ? 'disabled' : ''}>계약</button>`}
   </div>`).join('')}</div>`;
-  return `<div class="sec-title">인테리어 <span>고급도 ${prestigeLevel()} · PT 획득/VIP 확률 상승</span></div>
+  const themeBtn = (id, name, desc) => `<button class="theme-btn ${G.theme === id ? 'on' : ''}" data-theme="${id}"><b>${name}</b><span>${desc}</span></button>`;
+  return `<div class="sec-title">매장 테마 <span>바닥·벽·조명 분위기</span></div>
+    <div class="themes">${themeBtn('cream', '크림 화이트 대리석', '신세계풍 밝은 톤')}${themeBtn('wood', '웜 우드 & 아이보리', '따뜻한 우드 톤')}${themeBtn('luxe', '블랙 & 골드 럭셔리', '어두운 럭셔리 톤')}</div>
+    <div class="sec-title">인테리어 <span>고급도 ${prestigeLevel()} · PT 획득/VIP 확률 상승</span></div>
     <div class="cards">${decor}</div>
     <div class="sec-title">CCTV 보안 <span>커버리지 ${securityPct()}%</span></div>
     <div class="cards">${cctv}</div>
@@ -1677,6 +2011,17 @@ function bindTabBody() {
     hireStaff(role, Number(g));
     renderTablet();
   }));
+  body.querySelectorAll('button[data-booth]').forEach((b) => b.addEventListener('click', () => {
+    const [bid, g] = b.dataset.booth.split(':');
+    hireBoothStaff(bid, Number(g));
+    renderTablet();
+  }));
+  body.querySelectorAll('button[data-theme]').forEach((b) => b.addEventListener('click', () => {
+    applyTheme(b.dataset.theme);
+    renderTablet();
+    toast('매장 테마를 바꿨습니다');
+    markSave();
+  }));
   body.querySelectorAll('button[data-decor]').forEach((b) => b.addEventListener('click', () => { buyDecor(b.dataset.decor); renderTablet(); }));
   body.querySelectorAll('button[data-cctv]').forEach((b) => b.addEventListener('click', () => { buyCCTV(b.dataset.cctv); renderTablet(); }));
   body.querySelectorAll('button[data-popup]').forEach((b) => b.addEventListener('click', () => { contractPopup(b.dataset.popup); renderTablet(); }));
@@ -1699,21 +2044,33 @@ let planHits = [];
 let planMeta = null;
 
 /* ================= 시작 / 하루 ================= */
-function startGame() {
+function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
   G.phase = 'play';
   player.yaw = 0; player.pitch = -0.02;
-  setStoreName($('storeNameInput').value);
+  if (resume) {
+    const d = readSave();
+    if (d && applySave(d)) {
+      $('startScreen').classList.add('hidden');
+      $('hud').classList.remove('hidden');
+      requestLock();
+      updateHUD(true);
+      toast(`저장된 매장을 불러왔습니다 — DAY ${G.day} · <b>O</b>로 영업 오픈`);
+      return;
+    }
+  }
+  G.saveName = ($('storeNameInput').value || '1호점 플레이').slice(0, 18);
+  setStoreName('메종 루미에르');
   $('startScreen').classList.add('hidden');
   $('hud').classList.remove('hidden');
   requestLock();
   updateHUD(true);
-  toast('매장 오픈! <b>Tab</b>으로 태블릿을 열어 첫 발주를 해보세요');
+  G.open = false;
+  toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
 }
 function endDay() {
-  const wages = (G.staff.cashier ? STAFF_SPEC.cashier[G.staff.cashier.grade - 1].wage : 0)
-    + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0);
+  const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   G.money = Math.max(0, G.money - wages);
   if (G.popup) { G.money += popFee; G.pt += 1; }
@@ -1741,7 +2098,11 @@ function endDay() {
   $('mComment').textContent = comment;
   $('dayModal').classList.remove('hidden');
   audio.register();
+  G.open = false;
+  G.closing = false;
+  clearFloor();
   G.lastDaySummary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages };
+  saveGame(false);
 }
 function nextDay() {
   G.day += 1;
@@ -1749,11 +2110,385 @@ function nextDay() {
   G.sale.active = false;
   G.sale.usedDay = 0;
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
+  rollWholesale(G.day);
   G.phase = 'play';
   $('dayModal').classList.add('hidden');
+  G.open = false;
+  G.closing = false;
+  G.nextCarAt = G.time + 2;
   updateHUD(true);
   requestLock();
-  toast(`DAY ${G.day} 영업 시작 — <b>Tab</b> 태블릿`);
+  toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
+}
+
+/* ================= 영업 오픈 / 마감 ================= */
+function clearFloor() {
+  for (const c of [...G.customers]) { c.alive = false; scene.remove(c.group); }
+  G.customers = [];
+  for (const reg of G.registers) {
+    for (const b of reg.items) {
+      scene.remove(b.group);
+      beltMeshes = beltMeshes.filter((x) => x !== b.group);
+    }
+    reg.items = []; reg.customer = null; reg.q = []; reg.wrap = false; reg.autoMode = null;
+    refreshPOS(reg);
+  }
+  for (const car of [...G.cars]) {
+    if (car.collider) car.collider.active = false;
+    scene.remove(car.group);
+  }
+  G.cars = [];
+  rebuildNav();
+  G.nextCarAt = G.time + 2;
+}
+function openStore() {
+  if (G.phase !== 'play' && G.phase !== 'tablet') return;
+  if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
+  G.open = true; G.closing = false;
+  G.nextCarAt = G.time + 1.4;
+  audio.door();
+  toast('영업 오픈 — 손님이 입장합니다');
+  updateHUD(true);
+  markSave();
+}
+function closeStore() {
+  if (G.phase !== 'play' && G.phase !== 'tablet') return;
+  if (!G.open && !G.closing) { toast('이미 마감했습니다 — O로 영업을 시작하세요', 'info'); return; }
+  if (G.closing) { endDay(); return; }
+  G.open = false;
+  if (!G.customers.length) { endDay(); return; }
+  G.closing = true;
+  G.closeDeadline = G.time + 20;
+  toast('영업 마감 — 남은 손님 계산을 마치고 정산합니다');
+  updateHUD(true);
+  markSave();
+}
+
+/* ================= 저장 / 이어하기 ================= */
+const SAVE_KEY = 'grand-dept-save-v1';
+let saveThrottle = 0;
+function readSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return d && d.v ? d : null;
+  } catch (e) { return null; }
+}
+function saveGame(manual) {
+  if (G.phase === 'title') return false;
+  const data = {
+    v: 1, at: Date.now(),
+    saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
+    open: G.open,
+    zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
+    transport: { ...G.transport }, loungeLevel: G.loungeLevel,
+    decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
+    staff: {
+      stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
+      booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
+    },
+    prices: { ...G.prices },
+    theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty,
+    shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
+    booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
+    stats: { ...G.stats },
+    sale: { ...G.sale },
+  };
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    G.lastSaveAt = Date.now();
+    G.saveNote = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+    updateSaveLabel();
+    if (manual) toast('저장 완료 — 시작 화면의 <b>이어하기</b>로 불러올 수 있습니다');
+    return true;
+  } catch (e) {
+    if (manual) toast('저장할 수 없습니다 (브라우저 저장소 차단)', 'warn');
+    return false;
+  }
+}
+function markSave() {
+  const now = performance.now();
+  if (now - saveThrottle < 8000) return;
+  saveThrottle = now;
+  saveGame(false);
+}
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  refreshStartScreen();
+}
+function refreshStartScreen() {
+  const d = readSave();
+  const resume = $('resumeBtn'), info = $('saveInfo'), start = $('startBtn');
+  if (!resume) return;
+  if (d) {
+    resume.classList.remove('hidden');
+    const when = new Date(d.at || Date.now());
+    info.innerHTML = `<b>${d.saveName || '1호점 플레이'}</b> · DAY ${d.day} · 잔고 ${fmt(d.money)} · ${(d.brands || [1]).length}개 브랜드 · ${DIFFICULTY[d.difficulty] ? DIFFICULTY[d.difficulty].label : '보통'}<br><span>${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 저장</span>`;
+    if (d.difficulty) { diffChoice = d.difficulty; pickDiff(d.difficulty); }
+  } else {
+    resume.classList.add('hidden');
+  }
+  if (start) start.innerHTML = '솔로로 시작 <small>Enter</small>';
+}
+function createBoothStaff(boothId, grade) {
+  const b = W.booths.find((x) => x.id === boothId);
+  if (!b) return null;
+  const st = new Staff(GAME, 'cashier', grade);
+  st.boothId = boothId;
+  st.layer = b.floorY ? 1 : 0;
+  st.group.position.set(b.mod.cashier.x, b.floorY, b.mod.cashier.z);
+  st.home = { x: b.mod.cashier.x, z: b.mod.cashier.z };
+  G.boothStaff[boothId] = { grade, actor: st };
+  return st;
+}
+function createStocker(grade) {
+  const st = new Staff(GAME, 'stocker', grade);
+  st.group.position.set(-9.3, 0, 8.7);
+  st.home = { x: -9.3, z: 8.7 };
+  G.staff.stocker = st;
+  return st;
+}
+function applySave(d) {
+  G.saveName = d.saveName || '1호점 플레이';
+  G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
+  G.zones = { starter: true, fashion: !!d.zones?.fashion, food: !!d.zones?.food, floor2: !!d.zones?.floor2 };
+  if (G.zones.fashion) { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
+  if (G.zones.food) W.openPartition('foodS');
+  if (G.zones.floor2) { W.openPartition('stairs'); W.setFloor2Lights(true); }
+  for (const z of ['starter', 'fashion', 'food', 'floor2']) W.setZoneLights(z, !!G.zones[z]);
+  G.parkingCap = d.parkingCap || 4;
+  G.transport = { escalator: !!(d.transport && d.transport.escalator), elevator: !!(d.transport && d.transport.elevator) };
+  G.loungeLevel = d.loungeLevel || 1;
+  if (G.loungeLevel > 1) W.setLoungeLevel(G.loungeLevel);
+  if (G.transport.escalator) W.installEscalator();
+  if (G.transport.elevator) W.installElevator();
+  G.decor = new Set(d.decor || []);
+  for (const id of G.decor) W.installDecor(id);
+  G.cctv = new Set(d.cctv || []);
+  for (const id of G.cctv) W.installCCTV(id);
+  if (d.popup) {
+    G.popup = d.popup;
+    W.setPopupBrand(d.popup.name, d.popup.kor, d.popup.color);
+    W.setPopupOpen(true);
+  }
+  G.brands = new Set(d.brands && d.brands.length ? d.brands : ['lumiere']);
+  for (const bid of G.brands) W.activateBooths(bid);
+  G.prices = { ...(d.prices || {}) };
+  G.wholesale = d.wholesale || { day: 0, map: {} };
+  G.difficulty = d.difficulty || 'normal';
+  applyTheme(d.theme || 'cream');
+  // 진열 재고 복원
+  for (const sh of W.shelves) sh.clearItems();
+  for (const rec of d.shelves || []) {
+    const sh = W.shelves.find((x) => x.id === rec.id);
+    if (!sh) continue;
+    (rec.slots || []).forEach((pid, i) => { if (pid) sh.addItem(false, pid, i); });
+  }
+  // 부스 창고 복원
+  for (const b of W.booths) {
+    for (const box of [...b.rack.boxes]) {
+      b.group.remove(box.group);
+      W.interactables = W.interactables.filter((o) => o !== box.mesh);
+    }
+    b.rack.boxes = [];
+  }
+  G.boxes = [];
+  for (const rec of d.booths || []) {
+    const b = W.booths.find((x) => x.id === rec.id);
+    if (!b) continue;
+    for (const it of rec.stock || []) addBoxToBooth(b, it.pid, it.units);
+  }
+  // 직원
+  if (d.staff && d.staff.stocker) createStocker(d.staff.stocker);
+  for (const [bid, grade] of Object.entries((d.staff && d.staff.booths) || {})) {
+    if (W.booths.some((b) => b.id === bid && b.group.visible)) createBoothStaff(bid, grade);
+  }
+  syncBoothStaff();
+  G.stats = { ...G.stats, ...(d.stats || {}) };
+  G.sale = { active: false, until: 0, usedDay: 0, ...(d.sale || {}) };
+  G.phase = 'play';
+  setStoreName(d.name || '메종 루미에르');
+  $('storeNameInput').value = G.storeName;
+  rebuildNav();
+  for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
+  return true;
+}
+
+/* ================= 거리 풍경 (차량·행인) ================= */
+function initStreet() {
+  G.traffic = [];
+  G.walkers = [];
+  const P = L.parking;
+  const lanes = [
+    { z: P.roadZ + 1.5, dir: 1 }, { z: P.roadZ + 2.6, dir: 1 },
+    { z: P.roadZ + 4.4, dir: -1 }, { z: P.roadZ + 5.5, dir: -1 },
+  ];
+  const colors = ['#2c3a4a', '#8a2a2a', '#e8e8e4', '#3a3a40', '#5a6a7a', '#c9b18c', '#1f2a34', '#6a2f2f'];
+  for (let i = 0; i < 9; i++) {
+    const lane = lanes[i % lanes.length];
+    const g = makeCar(colors[i % colors.length]);
+    const isTaxi = i % 7 === 3;
+    if (isTaxi) {
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.26), new THREE.MeshStandardMaterial({ color: 0xffcf4a, emissive: 0xffb020, emissiveIntensity: 0.5, roughness: 0.5 }));
+      sign.position.set(0, 1.36, 0.2);
+      g.add(sign);
+    }
+    g.rotation.y = lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    g.position.set(-60 + Math.random() * 120, 0, lane.z);
+    scene.add(g);
+    G.traffic.push({ group: g, x: g.position.x, z: lane.z, dir: lane.dir, speed: 6 + Math.random() * 5 });
+  }
+  // 보도·광장 행인
+  for (let i = 0; i < 12; i++) {
+    const sidewalk = i < 8;
+    const w = new Walker(GAME, {
+      x: -30 + Math.random() * 60,
+      z: sidewalk ? P.roadZ - 3.2 : 15.9 + Math.random() * 1.6,
+      dir: Math.random() < 0.5 ? 1 : -1,
+      min: sidewalk ? -44 : -13.5,
+      max: sidewalk ? 44 : 13.5,
+    });
+    G.walkers.push(w);
+  }
+}
+function updateStreet(dt) {
+  if (!G.traffic) return;
+  for (const v of G.traffic) {
+    v.x += v.dir * v.speed * dt;
+    if (v.dir > 0 && v.x > 62) { v.x = -62; v.group.position.z = v.z; }
+    if (v.dir < 0 && v.x < -62) { v.x = 62; }
+    v.group.position.x = v.x;
+  }
+  for (const w of G.walkers) {
+    w.update(dt, G.time * 0.5);
+    // 오픈 중에는 가끔 매장으로 들어온다
+    if (G.open && !G.closing && w.state === 'walk' && Math.abs(w.pos.x) < 7 && w.pos.z < 20 && Math.random() < dt * 0.10) {
+      if (G.customers.length < 11) {
+        w.dispose();
+        G.walkers = G.walkers.filter((x) => x !== w);
+        const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < diff().theft });
+        c.group.position.set(w.pos.x * 0.6, 0, 14.4);
+        c.layer = 0;
+        G.customers.push(c);
+        enterStore(c);
+      }
+    }
+  }
+  // 행인이 줄면 새로 보충
+  if (G.walkers.length < 8) {
+    const P = L.parking;
+    const sidewalk = Math.random() < 0.7;
+    const w = new Walker(GAME, {
+      x: -34 + Math.random() * 12, z: sidewalk ? P.roadZ - 3.2 : 15.9 + Math.random() * 1.6,
+      dir: 1, min: sidewalk ? -44 : -13.5, max: sidewalk ? 44 : 13.5,
+    });
+    G.walkers.push(w);
+  }
+}
+
+/* ================= 환경설정 · 메뉴 ================= */
+function applySettings() {
+  setQuality(settings.quality || 'mid');
+  audio.setVolume(settings.volume);
+  audio.setEnabled(!settings.muted);
+  const qs = document.querySelectorAll('#qualitySeg button');
+  qs.forEach((b) => b.classList.toggle('on', b.dataset.q === (settings.quality || 'mid')));
+  const sr = $('sensRange'), vr = $('volRange'), mt = $('muteToggle');
+  if (sr) { sr.value = settings.sens; $('sensVal').textContent = Number(settings.sens).toFixed(1) + '×'; }
+  if (vr) { vr.value = settings.volume; $('volVal').textContent = Math.round(settings.volume * 100) + '%'; }
+  if (mt) mt.checked = !!settings.muted;
+}
+function syncSettingsUI() { applySettings(); }
+function openSettings(pause) {
+  if (pause && G.phase === 'play') {
+    G.phase = 'paused';
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  $('settingsPanel').classList.remove('hidden');
+  $('pauseActions').classList.toggle('hidden', !pause);
+  applySettings();
+}
+function closeSettings() {
+  $('settingsPanel').classList.add('hidden');
+  if (G.phase === 'paused') { G.phase = 'play'; requestLock(); }
+  if (G.phase === 'title') refreshStartScreen();
+}
+function returnToTitle() {
+  saveGame(false);
+  clearFloor();
+  G.phase = 'title';
+  G.started = false;
+  $('hud').classList.add('hidden');
+  $('dayModal').classList.add('hidden');
+  $('tablet').classList.add('hidden');
+  $('settingsPanel').classList.add('hidden');
+  $('startScreen').classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+  refreshStartScreen();
+  toast('저장하고 타이틀로 나왔습니다');
+}
+function quitGame() {
+  saveGame(false);
+  toast('저장 완료 — 창을 닫아도 됩니다');
+  setTimeout(() => { try { window.close(); } catch (e) {} }, 250);
+}
+function startNewGame(name) {
+  if (readSave() && !confirm('저장된 매장이 있습니다. 새 게임을 시작하면 저장을 덮어씁니다. 계속할까요?')) return;
+  clearSave();
+  if (G.started) {
+    try { localStorage.setItem('grand-dept-pending-name', name || ''); } catch (e) {}
+    location.reload();
+    return;
+  }
+  if (name) { $('storeNameInput').value = name; G.saveName = name; }
+  startGame(false);
+}
+let modeChoice = 'solo';
+let diffChoice = 'normal';
+function pickDiff(d) {
+  diffChoice = d;
+  document.querySelectorAll('.mode-card[data-diff]').forEach((b) => b.classList.toggle('on', b.dataset.diff === d));
+}
+let roomCodeValue = '';
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  roomCodeValue = out;
+  for (const id of ['roomCode', 'roomCode2']) { const el = $(id); if (el) el.textContent = out; }
+  try { localStorage.setItem('grand-dept-room', out); } catch (e) {}
+  toast(`초대 코드 <b>${out}</b> 발급 — 복사해서 친구에게 보내세요`);
+  return out;
+}
+function copyRoomCode() {
+  const code = roomCodeValue || ($('roomCode') ? $('roomCode').textContent : '');
+  if (!code || code === '------') { toast('먼저 코드를 발급하세요', 'warn'); return; }
+  try { navigator.clipboard.writeText(code); toast(`초대 코드 <b>${code}</b> 복사 완료`); }
+  catch (e) { toast(`초대 코드 ${code} — 길게 눌러 복사하세요`); }
+}
+function tryJoinCode(v) {
+  const code = (v || '').trim().toUpperCase();
+  if (code.length !== 6) { toast('방 코드 6자리를 입력하세요', 'warn'); return; }
+  toast(`코드 <b>${code}</b> 확인 — 정적 웹 데모라 실시간 멀티 동기화는 서버 연동 후 지원됩니다`, 'info');
+}
+function pickMode(mode) {
+  modeChoice = mode;
+  document.querySelectorAll('.mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  const note = $('modeNote');
+  const btn = $('startBtn');
+  const inv = $('inviteBox');
+  if (inv) inv.classList.toggle('hidden', mode === 'solo');
+  if (mode !== 'solo' && !roomCodeValue) makeRoomCode();
+  if (mode === 'solo') {
+    note.classList.remove('warn');
+    note.innerHTML = '현재 정적 웹 데모에서는 <b>솔로</b> 모드만 실동작합니다. 멀티·오픈 서버는 전용 서버와 Unity/Steamworks 연동이 준비되면 열립니다.';
+    btn.innerHTML = '솔로로 시작 <small>Enter</small>';
+  } else {
+    note.classList.add('warn');
+    note.innerHTML = `<b>${mode === 'multi' ? '멀티 (친구 초대)' : '오픈 서버'}</b>는 아직 열려 있지 않습니다. 전용 서버와 Unity/Steamworks 연동이 필요해 이 데모에서는 <b>솔로</b>로 플레이합니다.`;
+    btn.innerHTML = '솔로로 체험하기 <small>Enter</small>';
+  }
 }
 
 /* ================= 루프 ================= */
@@ -1762,21 +2497,22 @@ let hudTick = 0;
 let frameNo = 0;
 function stepSim(dt) {
   G.time += dt;
-  G.dayElapsed += dt;
-  if (G.dayElapsed >= G.dayLength && G.phase === 'play') endDay();
+  if (G.open) G.dayElapsed += dt;
+  if (G.open && G.dayElapsed >= G.dayLength && G.phase === 'play') endDay();
+  if (G.closing && G.phase === 'play' && (G.customers.length === 0 || G.time > G.closeDeadline)) { G.closing = false; endDay(); }
   // 예약 작업
   for (let i = G.timers.length - 1; i >= 0; i--) {
     if (G.time >= G.timers[i].at) { const t = G.timers.splice(i, 1)[0]; try { t.fn(); } catch (e) { console.warn(e); } }
   }
   // 발주 → 배송
   for (let i = G.orders.length - 1; i >= 0; i--) {
-    if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; spawnDeliveryBox(o.productId); }
+    if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; deliverBox(o.boothId, o.productId); }
   }
   processFill();
   if (G.sale.active && G.time > G.sale.until) { G.sale.active = false; toast('타임세일 종료'); updateHUD(true); }
   // 차량 · 손님 스폰
   const now = G.time;
-  if (G.phase === 'play' && now >= G.nextCarAt && G.customers.length < 10) {
+  if (G.phase === 'play' && G.open && !G.closing && now >= G.nextCarAt && G.customers.length < 10) {
     if (spawnCarGroup()) {
       const traffic = 1 + (G.popup ? G.popup.traffic : 0) + (G.sale.active ? 1.1 : 0) + (G.parkingCap - 4) * 0.1;
       G.nextCarAt = now + Math.max(2.6, (9.5 / traffic) * (0.75 + Math.random() * 0.6));
@@ -1786,24 +2522,35 @@ function stepSim(dt) {
   updateCustomers(dt, G.time);
   updateRegisters(dt);
   updateStocker(dt);
-  updateCashier(dt);
+  updateBoothStaff(dt);
   advanceQueues();
   for (const reg of G.registers) if (reg.active) layoutQueue(reg);
   queueWatchdog(dt);
 }
 function animate() {
   const dt = Math.min(0.1, clock.getDelta());
-  if (G.phase === 'play' || G.phase === 'tablet' || G.phase === 'modal') {
-    if (G.phase !== 'modal') stepSim(dt);
+  if (G.phase === 'play' || G.phase === 'tablet' || G.phase === 'modal' || G.phase === 'paused') {
+    if (G.phase === 'play' || G.phase === 'tablet') stepSim(dt);
   }
   if (G.phase === 'play') updatePlayer(dt);
   for (const c of G.customers) if (!c.moving) c.update(0.0001, G.time * 0.001);
   // 카메라
+  if (G.phase === 'title') {
+    // 타이틀 라이브 배경 — 아트리움 주변을 천천히 유영
+    const a = G.time * 0.09;
+    const cx = -0.7, cz = -5.4;
+    camera.position.set(cx + Math.cos(a) * 8.6, 2.35 + Math.sin(a * 0.7) * 0.35, cz + Math.sin(a) * 8.6);
+    camera.rotation.y = Math.atan2(-(cx - camera.position.x), -(cz - camera.position.z));
+    camera.rotation.x = -0.03 + Math.sin(a * 0.5) * 0.03;
+    camera.rotation.z = 0;
+    if (G.phase === 'title') G.time += 0; 
+  } else {
   const eyeY = playerY() + player.eye + player.bob;
   camera.position.set(player.pos.x, eyeY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
   camera.rotation.z = Math.sin(player.walkPhase) * 0.004 * (player.moving ? 1 : 0.2);
+  }
   // 손에 든 상자
   if (heldBox.visible) {
     const sway = Math.sin(player.walkPhase * 0.9) * 0.012;
@@ -1825,6 +2572,7 @@ function animate() {
     s.hlMat.opacity += (target - s.hlMat.opacity) * Math.min(1, dt * 8);
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
   }
+  if (G.phase !== 'title') updateStreet(dt);
   // 문 근처
   const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);
   W.update(dt, G.time, player.pos, doorNear);
@@ -1875,8 +2623,19 @@ const scannerVM = new THREE.Group();
   vm.add(scannerVM);
 }
 
+/* 버튼 클릭 사운드 */
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'startBtn' || b.id === 'resumeBtn') audio.door();
+  else audio.click ? audio.click() : audio.pop();
+}, true);
+
 /* ================= 초기화 ================= */
 initRegisters();
+initStreet();
+rollWholesale(G.day);
+applyTheme('cream');
 W.activateBooths('lumiere');
 rebuildNav();
 W.texModule = { drawPOS: (ctx, w, h, info) => {
@@ -1901,19 +2660,64 @@ setStoreName('메종 루미에르');
 // 초기 재고
 for (const s of W.shelves) {
   if (!s.active) continue;
-  for (let i = 0; i < 3; i++) s.addItem(false);
+  for (let i = 0; i < 2; i++) s.addItem(false, s.tier);
 }
 // 시작 상자 1개
-spawnDeliveryBox('handcream');
+deliverBox('bo_lum', 'handcream');
 $('loadNote').textContent = '백화점 준비 완료 — 매장 열기를 눌러 시작하세요';
-$('startBtn').addEventListener('click', (e) => { e.stopPropagation(); startGame(); });
-$('btnTablet').addEventListener('click', () => { if (G.phase === 'play') openTablet('order'); });
-$('btnSale').addEventListener('click', () => { if (G.phase === 'play') startSale(); });
-$('btnHelp').addEventListener('click', toggleHelp);
-$('closeHelp').addEventListener('click', toggleHelp);
-$('closeTablet').addEventListener('click', closeTablet);
-$('tabletClose2').addEventListener('click', closeTablet);
-$('nextDayBtn').addEventListener('click', nextDay);
+refreshStartScreen();
+$('startBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  G.difficulty = diffChoice;
+  startNewGame($('storeNameInput').value);
+});
+$('menuNew').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('modePicker').classList.toggle('hidden');
+  if (!$('modePicker').classList.contains('hidden')) pickMode(modeChoice);
+});
+$('modeClose').addEventListener('click', (e) => { e.stopPropagation(); $('modePicker').classList.add('hidden'); });
+document.querySelectorAll('.mode-card[data-mode]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); pickMode(b.dataset.mode); }));
+document.querySelectorAll('.mode-card[data-diff]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); pickDiff(b.dataset.diff); }));
+$('resumeBtn').addEventListener('click', (e) => { e.stopPropagation(); startGame(true); });
+$('menuSettings').addEventListener('click', (e) => { e.stopPropagation(); openSettings(false); });
+$('menuQuit').addEventListener('click', (e) => { e.stopPropagation(); quitGame(); });
+$('closeSettings').addEventListener('click', (e) => { e.stopPropagation(); closeSettings(); });
+$('qualitySeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-q]');
+  if (!b) return;
+  settings.quality = b.dataset.q;
+  applySettings();
+  saveSettings();
+});
+$('sensRange').addEventListener('input', (e) => {
+  settings.sens = Number(e.target.value);
+  $('sensVal').textContent = settings.sens.toFixed(1) + '×';
+  saveSettings();
+});
+$('volRange').addEventListener('input', (e) => {
+  settings.volume = Number(e.target.value);
+  $('volVal').textContent = Math.round(settings.volume * 100) + '%';
+  audio.setVolume(settings.volume);
+  saveSettings();
+});
+$('muteToggle').addEventListener('change', (e) => {
+  settings.muted = e.target.checked;
+  audio.setEnabled(!settings.muted);
+  saveSettings();
+});
+$('pauseSave').addEventListener('click', () => saveGame(true));
+$('pauseResume').addEventListener('click', () => closeSettings());
+$('pauseTitle').addEventListener('click', () => {
+  if (!confirm('저장하고 타이틀로 나갈까요?')) return;
+  returnToTitle();
+});
+$('newCode').addEventListener('click', () => makeRoomCode());
+$('copyCode').addEventListener('click', () => copyRoomCode());
+$('joinBtn').addEventListener('click', () => tryJoinCode($('joinCode').value));
+$('newCode2').addEventListener('click', () => makeRoomCode());
+$('copyCode2').addEventListener('click', () => copyRoomCode());
+$('joinBtn2').addEventListener('click', () => tryJoinCode($('joinCode2').value));
 $('nameSave').addEventListener('click', () => { setStoreName($('nameInput').value); toast('상호를 변경했습니다'); });
 document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.tab; renderTablet(); }));
 window.addEventListener('resize', () => {
@@ -1932,8 +2736,18 @@ window.__DEPT__ = {
       phase: G.phase, money: G.money, pt: G.pt, day: G.day, clock: $('clockLabel').textContent,
       storeName: G.storeName,
       zones: { ...G.zones }, brands: [...G.brands], popup: G.popup ? G.popup.id : null,
-      parkingCap: G.parkingCap, staff: { cashier: G.staff.cashier ? G.staff.cashier.grade : 0, stocker: G.staff.stocker ? G.staff.stocker.grade : 0 },
+      parkingCap: G.parkingCap, open: G.open, closing: G.closing,
+      staff: {
+        cashier: Object.values(G.boothStaff).filter(Boolean).length,
+        stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
+        booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
+      },
       registers: G.registers.filter((r) => r.active).map((r) => r.def.id),
+      counters: G.registers.filter((r) => r.active).map((r) => ({
+        id: r.def.id, booth: r.def.boothId, brand: r.def.brand, zone: r.def.zone,
+        customer: !!r.customer, queue: r.q.length, staff: r.staff ? r.staff.grade : 0,
+        spot: r.def.customer, box: r.world.colliders[0],
+      })),
       customers: G.customers.length, cars: G.cars.length, boxes: G.boxes.length, orders: G.orders.length,
       held: G.holding ? { ...G.holding } : null,
       shelves: W.shelves.filter((s) => s.active).length,
@@ -1946,15 +2760,11 @@ window.__DEPT__ = {
     };
   },
   startGame, openTablet, closeTablet, toggleTablet,
-  setQuality(q) {
-    quality = q;
-    renderer.setPixelRatio(q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO);
-    renderer.shadowMap.enabled = q !== 'low';
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    return quality;
-  },
+  setQuality(q) { return setQuality(q); },
+  settings() { return { ...settings }; },
+  setSetting(k, v) { settings[k] = v; applySettings(); saveSettings(); return { ...settings }; },
   frames() { return frameNo; },
-  restockAll() { for (const sh of W.shelves) if (sh.active) { let guard = 0; while (sh.items.length < sh.max && guard++ < 20) if (!sh.addItem(false)) break; } return true; },
+  restockAll() { for (const sh of W.shelves) if (sh.active) { let guard = 0; while (sh.items.length < sh.max && guard++ < 20) if (!sh.addItem(false, sh.slotPid.find((x) => x) || sh.tier)) break; } return true; },
   setMoney(n) { G.money = n; updateHUD(true); },
   addMoney(n) { G.money += n; updateHUD(true); },
   setPt(n) { G.pt = n; updateHUD(true); },
@@ -1967,6 +2777,18 @@ window.__DEPT__ = {
   buy(id) { buyExpansion(id); renderTablet(); },
   admit(id) { admitBrand(id); renderTablet(); },
   hire(role, g) { hireStaff(role, g); renderTablet(); },
+  hireBooth(id, g = 1) { const ok = hireBoothStaff(id, g); renderTablet(); return ok; },
+  open() { openStore(); return G.open; },
+  theme(id) { applyTheme(id); return G.theme; },
+  wholesale() { return { ...G.wholesale }; },
+  rollWholesale() { rollWholesale(G.day); return G.wholesale; },
+  close() { closeStore(); return G.phase; },
+  save() { return saveGame(true); },
+  load() { const d = readSave(); if (!d) return false; applySave(d); G.phase = 'play'; updateHUD(true); return true; },
+  saved() { const d = readSave(); return d ? { day: d.day, money: d.money, brands: d.brands.length, at: d.at } : null; },
+  clearSave() { clearSave(); },
+  boothStock() { return W.booths.filter((b) => b.group.visible).map((b) => ({ id: b.id, brand: b.brand, boxes: b.rack.boxes.length, ...boothStock(b.id) })); },
+  boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, stand: b.stand })); },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },
   popup(id) { contractPopup(id); renderTablet(); },
@@ -2049,14 +2871,15 @@ window.__DEPT__ = {
     return { c: c.toArray(), stand: [sx, sz] };
   },
   aimShelf(pid, nth = 0) {
-    const cands = W.interactables.filter((o) => o.userData.kind === 'shelf' && o.userData.shelf.active && o.userData.shelf.productId === pid && o.userData.shelf.free() > 0);
+    let cands = W.interactables.filter((o) => o.userData.kind === 'shelf' && o.userData.shelf.active && o.userData.shelf.slotPid.includes(pid) && o.userData.shelf.free() > 0);
+    if (!cands.length) cands = W.interactables.filter((o) => o.userData.kind === 'shelf' && o.userData.shelf.active && o.userData.shelf.free() > 0 && (!pid || o.userData.shelf.brand === BY_ID[pid].brand));
     if (!cands[nth]) return null;
     const s = cands[nth].userData.shelf;
     player.pos.set(s.stand.x, 0, s.stand.z); player.floor = s.zone === 'floor2' ? 1 : 0;
     camera.position.set(s.stand.x, playerY() + player.eye, s.stand.z);
     const c = cands[nth].getWorldPosition(new THREE.Vector3());
     this.lookAt(c.x, c.y, c.z);
-    return { id: s.id, pid: s.productId, free: s.free(), stand: s.stand };
+    return { id: s.id, pid: pid, free: s.free(), slots: s.slotPid.slice(), stand: s.stand };
   },
   giveBox(pid = 'handcream') {
     if (G.holding) return false;
@@ -2067,7 +2890,7 @@ window.__DEPT__ = {
     return true;
   },
   stageCheckout(pids = ['handcream'], opts = {}) {
-    const reg = G.registers.find((r) => r.def.id === 'r1');
+    const reg = G.registers.find((r) => r.active && (!opts.booth || r.def.boothId === opts.booth)) || G.registers.find((r) => r.active);
     if (reg.customer) {
       reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
       reg.items = []; reg.customer = null; reg.wrap = false; reg.autoMode = null;
@@ -2094,7 +2917,7 @@ window.__DEPT__ = {
   pay(method = 'card') { const reg = G.registers.find((r) => r.customer); if (reg) payRegister(reg, method); },
   toggleWrap() { toggleWrap(); },
   register(id) { return G.registers.find((r) => r.def.id === id); },
-  shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
+  shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
   nav: {
     version: () => nav.version,
     path: (x0, z0, l0, x1, z1, l1) => nav.findPath(x0, z0, l0, x1, z1, l1),
@@ -2147,6 +2970,9 @@ window.__DEPT__ = {
       secondfloor: { x: 2.0, z: -3.0, yaw: 186, pitch: -6, floor: 1 },
       checkout: { x: -8.0, z: 4.7, yaw: 182, pitch: -10 },
       park: { x: -6.0, z: 22.5, yaw: 8, pitch: -3 },
+      atrium: { x: -0.6, z: 2.2, yaw: 182, pitch: 6 },
+      atrium2: { x: -0.4, z: -11.5, yaw: 4, pitch: 10, floor: 1 },
+      street: { x: 0, z: 20.0, yaw: 180, pitch: 2 },
     };
     const p = poses[name] || poses.start;
     this.teleport(p.x, p.z, p.yaw, p.pitch, p.floor || 0);

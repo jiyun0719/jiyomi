@@ -36,6 +36,9 @@
     </div>
 
     <div class="hud-right">
+      <button id="btnOpen" class="ghost-btn biz-btn"><span>영업 오픈</span><kbd>O</kbd></button>
+      <button id="btnClose" class="ghost-btn"><span id="closeLabel">영업 마감</span><kbd>C</kbd></button>
+      <button id="btnSave" class="ghost-btn"><span id="saveLabel">저장</span><kbd>K</kbd></button>
       <button id="btnTablet" class="ghost-btn"><span>태블릿</span><kbd>Tab</kbd></button>
       <button id="btnSale" class="ghost-btn sale-btn"><span>타임세일</span><kbd>T</kbd></button>
       <button id="btnHelp" class="ghost-btn"><span>도움말</span><kbd>F1</kbd></button>
@@ -92,34 +95,93 @@
     <div id="tabBody" class="tab-body"></div>
     <div class="panel-foot">
       <label class="name-edit">백화점 상호 <input id="nameInput" maxlength="18" value="메종 루미에르" /><button id="nameSave" class="mini-btn">변경</button></label>
+      <button id="tabSaveBtn" class="mini-btn">저장</button>
       <button id="tabletClose2" class="ghost-btn">닫기 <kbd>Esc</kbd></button>
     </div>
   </div>
 
-  <!-- ================= 시작 화면 ================= -->
+  <!-- ================= 시작 화면 (메인 메뉴) ================= -->
   <div id="startScreen">
     <div class="start-bg"></div>
-    <div class="start-inner">
+    <div class="start-inner menu-inner">
       <div class="start-kicker"><i></i>1인칭 3D 백화점 경영 · MY GRAND DEPARTMENT</div>
       <h1>My Grand<span>Department</span></h1>
       <p class="start-kr">마이 그랜드 디파트먼트</p>
-      <p class="start-desc">5만 원과 작은 뷰티 코너에서 시작합니다.<br>발주하고, 진열하고, 계산하고 — 브랜드를 입점시키고 2층까지 넓혀가세요.</p>
-      <div class="name-field">
-        <label for="storeNameInput">우리 백화점 이름</label>
-        <input id="storeNameInput" maxlength="18" value="메종 루미에르" placeholder="예: 메종 루미에르" />
-        <span class="name-hint">시작 후 태블릿에서 언제든 바꿀 수 있어요 · 건물 간판과 HUD에 바로 반영</span>
+
+      <div class="menu-panel">
+        <button id="menuNew" class="menu-item"><b>새 게임</b><span>백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
+        <button id="resumeBtn" class="menu-item hidden"><b>이어하기</b><span id="saveInfo">저장된 매장 불러오기</span></button>
+        <button id="menuSettings" class="menu-item"><b>환경설정</b><span>화질 · 마우스 감도 · 소리</span></button>
+        <button id="menuQuit" class="menu-item"><b>나가기</b><span>저장하고 게임을 종료합니다</span></button>
       </div>
-      <div class="start-keys">
-        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>이동</span></div>
-        <div><kbd>Shift</kbd><span>달리기</span></div>
-        <div><kbd>E</kbd><span>집기 · 진열</span></div>
-        <div><kbd>Tab</kbd><span>태블릿</span></div>
-        <div><kbd>T</kbd><span>타임세일</span></div>
-        <div><kbd>F1</kbd><span>도움말</span></div>
+
+      <div id="modePicker" class="mode-picker hidden">
+        <div class="mp-head"><b>새 게임</b><button id="modeClose" class="close-btn">✕</button></div>
+        <label class="mp-name">세이브(플레이) 이름 <input id="storeNameInput" maxlength="18" value="1호점 플레이" /></label>
+        <div class="note" style="margin:-4px 0 10px">이 이름은 저장 목록에 표시됩니다. 백화점 간판 이름은 게임에 들어가 <b>Tab → 상호 변경</b>으로 언제든 바꿀 수 있습니다.</div>
+        <div class="mp-title">난이도</div>
+        <div class="mp-row diff-row">
+          <button data-diff="easy" class="mode-card"><b>쉬움</b><span>인내심 높음 · 도매 10% 할인 · 도난 적음</span></button>
+          <button data-diff="normal" class="mode-card on"><b>보통</b><span>기본 밸런스 · 50,000원 시작</span></button>
+          <button data-diff="hard" class="mode-card"><b>어려움</b><span>도매 상승 · 까다로운 손님 · 도난 증가</span></button>
+        </div>
+        <div class="mp-title">플레이 모드</div>
+        <div class="mp-row">
+          <button data-mode="solo" class="mode-card on"><b>솔로</b><span>혼자 백화점을 운영합니다 · 바로 플레이</span></button>
+          <button data-mode="multi" class="mode-card"><b>멀티 (친구 초대)</b><span>같이 운영 · 준비 중</span></button>
+          <button data-mode="open" class="mode-card"><b>오픈 서버</b><span>공개 서버 · 준비 중</span></button>
+        </div>
+        <div id="inviteBox" class="invite hidden">
+          <div class="inv-row"><b>친구 초대 코드</b><code id="roomCode">------</code>
+            <button id="newCode" class="mini-btn">코드 발급</button>
+            <button id="copyCode" class="mini-btn">복사</button></div>
+          <div class="inv-row"><input id="joinCode" maxlength="6" placeholder="방 코드 6자리" /><button id="joinBtn" class="mini-btn">코드로 참가</button></div>
+        </div>
+        <div id="modeNote" class="mode-note">현재 정적 웹 데모에서는 <b>솔로</b> 모드만 실동작합니다. 멀티·오픈 서버는 전용 서버와 Unity/Steamworks 연동이 준비되면 열립니다.</div>
+        <button id="startBtn" class="cta small">솔로로 시작 <small>Enter</small></button>
       </div>
-      <button id="startBtn" class="cta">매장 열기 <small>Enter</small></button>
+
       <div id="loadNote" class="load-note">백화점을 짓는 중…</div>
-      <div class="start-foot">마우스 클릭으로 시점 고정 · ESC로 해제 · 드래그 회전 지원</div>
+      <div class="start-foot">마우스 클릭으로 시점 고정 · ESC 설정/일시정지 · 드래그 회전 지원</div>
+    </div>
+  </div>
+
+  <!-- ================= 환경설정 · 일시정지 ================= -->
+  <div id="settingsPanel" class="panel hidden">
+    <div class="panel-head">
+      <div><div class="p-kicker">SETTINGS</div><h2>환경설정</h2></div>
+      <button id="closeSettings" class="close-btn" aria-label="닫기">✕</button>
+    </div>
+    <div class="settings-body">
+      <div class="set-row"><b>그래픽 화질</b>
+        <div class="seg" id="qualitySeg">
+          <button data-q="low">저</button><button data-q="mid">중</button><button data-q="high">고</button>
+        </div>
+      </div>
+      <div class="set-row"><b>마우스 감도</b>
+        <input id="sensRange" type="range" min="0.3" max="2.4" step="0.1" value="1" />
+        <span id="sensVal">1.0×</span>
+      </div>
+      <div class="set-row"><b>효과음 볼륨</b>
+        <input id="volRange" type="range" min="0" max="1" step="0.05" value="0.75" />
+        <span id="volVal">75%</span>
+      </div>
+      <div class="set-row"><b>음소거</b>
+        <label class="switch"><input id="muteToggle" type="checkbox" /><span></span></label>
+      </div>
+      <div class="set-actions" id="pauseActions">
+        <button id="pauseSave" class="mini-btn">저장</button>
+        <button id="pauseTitle" class="mini-btn">저장하고 타이틀로</button>
+        <button id="pauseResume" class="mini-btn">계속하기 <kbd>Esc</kbd></button>
+      </div>
+      <div class="invite hidden" id="pauseInvite">
+        <div class="inv-row"><b>친구 초대</b><code id="roomCode2">------</code>
+          <button id="newCode2" class="mini-btn">코드 발급</button>
+          <button id="copyCode2" class="mini-btn">복사</button></div>
+        <div class="inv-row"><input id="joinCode2" maxlength="6" placeholder="방 코드 6자리" /><button id="joinBtn2" class="mini-btn">참가</button></div>
+        <div class="note">정적 웹 데모라 실시간 멀티 동기화는 서버 연동 후 지원됩니다.</div>
+      </div>
+      <div class="note">설정은 이 브라우저에 자동 저장됩니다. 게임 중 <b>Esc</b>로 언제든 열 수 있습니다.</div>
     </div>
   </div>
 
@@ -132,7 +194,9 @@
     <div class="help-body">
       <div class="help-row"><kbd>W A S D</kbd><span>매장 안을 걷습니다. <b>Shift</b>로 빠르게.</span></div>
       <div class="help-row"><kbd>마우스</kbd><span>시점 회전. 클릭하면 고정, ESC로 해제.</span></div>
-      <div class="help-row"><kbd>E / 좌클릭</kbd><span>상자 집기 · 진열 · 벨트 상품 스캔 · POS/카드 단말기.</span></div>
+      <div class="help-row"><kbd>O / C</kbd><span>영업 오픈 / 영업 마감 — 마감하면 하루 정산 후 준비 모드로 돌아갑니다.</span></div>
+      <div class="help-row"><kbd>K</kbd><span>저장 — 브라우저에 자동 저장됩니다. 시작 화면에서 이어하기.</span></div>
+      <div class="help-row"><kbd>E / 좌클릭</kbd><span>상자 집기 · 진열 · 부스 카운터 스캔 · POS · 엘리베이터.</span></div>
       <div class="help-row"><kbd>Tab</kbd><span>태블릿 — 발주 · 구역/층 확장 · 브랜드 입점 · 직원 · 꾸미기/보안.</span></div>
       <div class="help-row"><kbd>G</kbd><span>계산대에서 선물 포장 켜기/끄기. 요청 손님에게 해주면 팁+평판.</span></div>
       <div class="help-row"><kbd>F2 / F3</kbd><span>현금 / 카드 결제.</span></div>
