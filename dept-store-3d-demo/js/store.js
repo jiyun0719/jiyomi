@@ -787,7 +787,9 @@ function buildPartitions(scene, W, M) {
   addBox(scene, -3.4 - (-12.6), L.floor.h1, 0.18, M.wallWarm, (-12.6 - 3.4) / 2, L.floor.h1 / 2, 1.6);
   W.addCollider(-12.6, -3.4, 1.5, 1.7, { floor: 0, tag: 'wall' });
   // 부티크 사인
-  const bs = plane(3.0, 0.62, signMat(TEX.signTex('BEAUTY CORNER', '스타터 코너 · 1F', { bg: '#211f1b', fg: '#f4e8cd', accent: '#c9a45c' }), 0.5), { receive: false });
+  const bsMat = signMat(TEX.signTex('BEAUTY CORNER', '스타터 코너 · 1F', { bg: '#211f1b', fg: '#f4e8cd', accent: '#c9a45c' }), 0.5);
+  bsMat.side = THREE.DoubleSide;
+  const bs = plane(3.0, 0.62, bsMat, { receive: false });
   bs.position.set(-8.0, 3.0, 1.71);
   scene.add(bs);
 }
