@@ -27,21 +27,21 @@
         </div>
       </div>
       <div class="stat-row">
-        <div class="stat money"><span class="k">잔고</span><b id="money">₩50,000</b></div>
-        <div class="stat pt"><span class="k">평판 PT</span><b id="pt">0 PT</b></div>
-        <div class="stat small"><span class="k">고급도</span><b id="prestige">★ 1</b></div>
-        <div class="stat small"><span class="k">보안</span><b id="security">0%</b></div>
+        <div class="stat money"><span class="k" data-i18n="money">잔고</span><b id="money">₩50,000</b></div>
+        <div class="stat pt"><span class="k" data-i18n="pt">평판 PT</span><b id="pt">0 PT</b></div>
+        <div class="stat small"><span class="k" data-i18n="prestige">고급도</span><b id="prestige">★ 1</b></div>
+        <div class="stat small"><span class="k" data-i18n="security">보안</span><b id="security">0%</b></div>
       </div>
       <div class="zone-chips" id="zoneChips"></div>
     </div>
 
     <div class="hud-right">
-      <button id="btnOpen" class="ghost-btn biz-btn"><span>영업 오픈</span><kbd>O</kbd></button>
-      <button id="btnClose" class="ghost-btn"><span id="closeLabel">영업 마감</span><kbd>C</kbd></button>
-      <button id="btnSave" class="ghost-btn"><span id="saveLabel">저장</span><kbd>K</kbd></button>
-      <button id="btnTablet" class="ghost-btn"><span>태블릿</span><kbd>Tab</kbd></button>
-      <button id="btnSale" class="ghost-btn sale-btn"><span>타임세일</span><kbd>T</kbd></button>
-      <button id="btnHelp" class="ghost-btn"><span>도움말</span><kbd>F1</kbd></button>
+      <button id="btnOpen" class="ghost-btn biz-btn"><span data-i18n="bizOpen">영업 오픈</span><kbd>O</kbd></button>
+      <button id="btnClose" class="ghost-btn"><span id="closeLabel" data-i18n="bizClose">영업 마감</span><kbd>C</kbd></button>
+      <button id="btnSave" class="ghost-btn"><span id="saveLabel" data-i18n="save">저장</span><kbd>K</kbd></button>
+      <button id="btnTablet" class="ghost-btn"><span data-i18n="tablet">태블릿</span><kbd>Tab</kbd></button>
+      <button id="btnSale" class="ghost-btn sale-btn"><span data-i18n="sale">타임세일</span><kbd>T</kbd></button>
+      <button id="btnHelp" class="ghost-btn"><span data-i18n="help">도움말</span><kbd>F1</kbd></button>
       <button id="btnSound" class="ghost-btn"><span id="soundLabel">소리 ON</span><kbd>M</kbd></button>
     </div>
 
@@ -80,10 +80,10 @@
       <button id="closeTablet" class="close-btn" aria-label="닫기">✕</button>
     </div>
     <div class="panel-money">
-      <span>잔고</span><b id="tabMoney">₩50,000</b>
+      <span data-i18n="money">잔고</span><b id="tabMoney">₩50,000</b>
       <span>평판</span><b id="tabPt">0 PT</b>
-      <span>고급도</span><b id="tabPrestige">★ 1</b>
-      <span>보안</span><b id="tabSecurity">0%</b>
+      <span data-i18n="prestige">고급도</span><b id="tabPrestige">★ 1</b>
+      <span data-i18n="security">보안</span><b id="tabSecurity">0%</b>
     </div>
     <div id="tabletTabs" class="tabs">
       <button data-tab="order" class="active">발주</button>
@@ -109,29 +109,29 @@
       <p class="start-kr">마이 그랜드 디파트먼트</p>
 
       <div class="menu-panel">
-        <button id="menuNew" class="menu-item"><b>새 게임</b><span>백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
-        <button id="resumeBtn" class="menu-item hidden"><b>이어하기</b><span id="saveInfo">저장된 매장 불러오기</span></button>
-        <button id="menuSettings" class="menu-item"><b>환경설정</b><span>화질 · 마우스 감도 · 소리</span></button>
-        <button id="menuQuit" class="menu-item"><b>나가기</b><span>저장하고 게임을 종료합니다</span></button>
+        <button id="menuNew" class="menu-item"><b data-i18n="newGame">새 게임</b><span data-i18n="newGameSub">백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
+        <button id="resumeBtn" class="menu-item hidden"><b data-i18n="resume">이어하기</b><span id="saveInfo">저장된 매장 불러오기</span></button>
+        <button id="menuSettings" class="menu-item"><b data-i18n="settings">환경설정</b><span data-i18n="settingsSub">화질 · 마우스 감도 · 소리</span></button>
+        <button id="menuQuit" class="menu-item"><b data-i18n="quit">나가기</b><span data-i18n="quitSub">저장하고 게임을 종료합니다</span></button>
       </div>
 
       <div id="modePicker" class="mode-picker hidden">
         <div class="mp-head"><b>새 게임</b><button id="modeClose" class="close-btn">✕</button></div>
         <label class="mp-name">세이브(플레이) 이름 <input id="storeNameInput" maxlength="18" value="1호점 플레이" /></label>
         <div class="note" style="margin:-4px 0 10px">이 이름은 저장 목록에 표시됩니다. 백화점 간판 이름은 게임에 들어가 <b>Tab → 상호 변경</b>으로 언제든 바꿀 수 있습니다.</div>
-        <div class="mp-title">지역 선택</div>
+        <div class="mp-title" data-i18n="region">지역 선택</div>
         <div class="mp-row region-row">
           <button data-region="city" class="mode-card on"><b>도심 기본 지구</b><span>빌딩 스카이라인 · 차량·행인 기본</span></button>
           <button data-region="town" class="mode-card"><b>지방 소도시</b><span>한적한 산·들·낮은 집 · 단골 상승</span></button>
           <button data-region="plaza" class="mode-card"><b>분수 광장 (프리미엄)</b><span>넓은 앞마당 · 대형 분수대</span></button>
         </div>
-        <div class="mp-title">난이도</div>
+        <div class="mp-title" data-i18n="difficulty">난이도</div>
         <div class="mp-row diff-row">
           <button data-diff="easy" class="mode-card"><b>쉬움</b><span>인내심 높음 · 도매 10% 할인 · 도난 적음</span></button>
           <button data-diff="normal" class="mode-card on"><b>보통</b><span>기본 밸런스 · 50,000원 시작</span></button>
           <button data-diff="hard" class="mode-card"><b>어려움</b><span>도매 상승 · 까다로운 손님 · 도난 증가</span></button>
         </div>
-        <div class="mp-title">플레이 모드</div>
+        <div class="mp-title" data-i18n="mode">플레이 모드</div>
         <div class="mp-row">
           <button data-mode="solo" class="mode-card on"><b>솔로</b><span>혼자 백화점을 운영합니다 · 바로 플레이</span></button>
           <button data-mode="multi" class="mode-card"><b>멀티 (친구 초대)</b><span>같이 운영 · 준비 중</span></button>
@@ -148,6 +148,7 @@
       </div>
 
       <div id="loadNote" class="load-note">백화점을 짓는 중…</div>
+      <div class="lang-fab"><span>🌐</span><select id="langSel"></select></div>
       <div class="start-foot">마우스 클릭으로 시점 고정 · ESC 설정/일시정지 · 드래그 회전 지원</div>
     </div>
   </div>
@@ -155,30 +156,33 @@
   <!-- ================= 환경설정 · 일시정지 ================= -->
   <div id="settingsPanel" class="panel hidden">
     <div class="panel-head">
-      <div><div class="p-kicker">SETTINGS</div><h2>환경설정</h2></div>
+      <div><div class="p-kicker">SETTINGS</div><h2 data-i18n="settings">환경설정</h2></div>
       <button id="closeSettings" class="close-btn" aria-label="닫기">✕</button>
     </div>
     <div class="settings-body">
-      <div class="set-row"><b>그래픽 화질</b>
+      <div class="set-row"><b data-i18n="quality">그래픽 화질</b>
         <div class="seg" id="qualitySeg">
           <button data-q="low">저</button><button data-q="mid">중</button><button data-q="high">고</button>
         </div>
       </div>
-      <div class="set-row"><b>마우스 감도</b>
+      <div class="set-row"><b data-i18n="sens">마우스 감도</b>
         <input id="sensRange" type="range" min="0.3" max="2.4" step="0.1" value="1" />
         <span id="sensVal">1.0×</span>
       </div>
-      <div class="set-row"><b>효과음 볼륨</b>
+      <div class="set-row"><b data-i18n="volume">효과음 볼륨</b>
         <input id="volRange" type="range" min="0" max="1" step="0.05" value="0.75" />
         <span id="volVal">75%</span>
       </div>
-      <div class="set-row"><b>음소거</b>
+      <div class="set-row"><b data-i18n="mute">음소거</b>
         <label class="switch"><input id="muteToggle" type="checkbox" /><span></span></label>
       </div>
+      <div class="set-row"><b data-i18n="language">언어</b>
+        <select id="langSel2" class="lang-select"></select>
+      </div>
       <div class="set-actions" id="pauseActions">
-        <button id="pauseSave" class="mini-btn">저장</button>
-        <button id="pauseTitle" class="mini-btn">저장하고 타이틀로</button>
-        <button id="pauseResume" class="mini-btn">계속하기 <kbd>Esc</kbd></button>
+        <button id="pauseSave" class="mini-btn" data-i18n="save">저장</button>
+        <button id="pauseTitle" class="mini-btn" data-i18n="saveToTitle">저장하고 타이틀로</button>
+        <button id="pauseResume" class="mini-btn"><span data-i18n="continue">계속하기</span> <kbd>Esc</kbd></button>
       </div>
       <div class="invite hidden" id="pauseInvite">
         <div class="inv-row"><b>친구 초대</b><code id="roomCode2">------</code>
@@ -216,17 +220,17 @@
   <div id="dayModal" class="modal hidden">
     <div class="modal-card">
       <div class="m-kicker">DAY <b id="mDay">1</b> 마감</div>
-      <h2>오늘의 백화점</h2>
+      <h2 data-i18n="dayResult">오늘의 백화점</h2>
       <div class="m-grid">
         <div><span>매출</span><b id="mSales">₩0</b></div>
         <div><span>응대 손님</span><b id="mServed">0명</b></div>
         <div><span>선물 포장</span><b id="mGift">0건</b></div>
-        <div><span>평판 PT</span><b id="mPt">+0</b></div>
+        <div><span data-i18n="pt">평판 PT</span><b id="mPt">+0</b></div>
         <div><span>직원 일급</span><b id="mWages">₩0</b></div>
         <div><span>도난/적발</span><b id="mSecurity">0 / 0</b></div>
       </div>
       <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
-      <button id="nextDayBtn" class="cta small">다음 날 열기 <small>Enter</small></button>
+      <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>
     </div>
   </div>
 </div>

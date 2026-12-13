@@ -13,13 +13,76 @@ const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
 const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.4);
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : 'high', sens: 1, volume: 0.75, muted: false };
+const settings = { quality: AUTOMATED ? 'low' : 'high', sens: 1, volume: 0.75, muted: false, lang: 'en' };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
 } catch (e) {}
 let quality = AUTOMATED ? 'low' : 'high';
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+
+/* ================= 다국어 (i18n) ================= */
+const LANGS = [
+  ['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'],
+  ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'],
+  ['pt-BR', 'Português-Brasil'], ['ru', 'Русский'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['th', 'ไทย'],
+  ['id', 'Bahasa Indonesia'], ['vi', 'Tiếng Việt'], ['nl', 'Nederlands'], ['sv', 'Svenska'], ['no', 'Norsk'],
+  ['da', 'Dansk'], ['fi', 'Suomi'], ['cs', 'Čeština'], ['hu', 'Magyar'], ['ro', 'Română'],
+  ['uk', 'Українська'], ['el', 'Ελληνικά'], ['ar', 'العربية'],
+];
+const T = {
+  ko: { newGame: '새 게임', newGameSub: '이름을 정하고 5만 원으로 시작합니다', resume: '이어하기', settings: '환경설정', settingsSub: '화질 · 마우스 감도 · 소리', quit: '나가기', quitSub: '저장하고 게임을 종료합니다',
+        money: '잔고', pt: '평판 PT', prestige: '고급도', security: '보안', bizOpen: '영업 오픈', bizClose: '영업 마감', save: '저장', tablet: '태블릿', sale: '타임세일', help: '도움말',
+        region: '지역 선택', difficulty: '난이도', mode: '플레이 모드', quality: '그래픽 화질', sens: '마우스 감도', volume: '효과음 볼륨', mute: '음소거', language: '언어',
+        saveToTitle: '저장하고 타이틀로', continue: '계속하기', dayResults: '오늘의 백화점', dayResult: '오늘의 백화점', nextDay: '다음 날 열기',
+        ready: '준비중', openNow: '영업중', closing: '마감 중', closing2: '마감' },
+  en: { newGame: 'New Game', newGameSub: 'Name your play and start with ₩50,000', resume: 'Continue', settings: 'Settings', settingsSub: 'Graphics · Mouse · Sound', quit: 'Quit', quitSub: 'Save and leave the game',
+        money: 'Cash', pt: 'Reputation', prestige: 'Prestige', security: 'Security', bizOpen: 'Open Store', bizClose: 'Close Store', save: 'Save', tablet: 'Tablet', sale: 'Flash Sale', help: 'Help',
+        region: 'Region', difficulty: 'Difficulty', mode: 'Play Mode', quality: 'Graphics', sens: 'Mouse Sensitivity', volume: 'Sound Volume', mute: 'Mute', language: 'Language',
+        saveToTitle: 'Save & Title', continue: 'Resume', dayResult: 'Today\u2019s Store', nextDay: 'Next Day',
+        ready: 'Preparing', openNow: 'Open', closing: 'Closing', closing2: 'Closed' },
+  ja: { newGame: '新しいゲーム', newGameSub: '名前を決めて5万ウォンで開始', resume: '続きから', settings: '設定', settingsSub: '画質・マウス・サウンド', quit: '終了', quitSub: '保存してゲームを終了',
+        money: '残高', pt: '評判', prestige: '高級度', security: 'セキュリティ', bizOpen: '開店', bizClose: '閉店', save: '保存', tablet: 'タブレット', sale: 'タイムセール', help: 'ヘルプ',
+        region: '地域', difficulty: '難易度', mode: 'プレイモード', quality: '画質', sens: 'マウス感度', volume: '音量', mute: 'ミュート', language: '言語',
+        saveToTitle: '保存してタイトルへ', continue: '再開', dayResult: '本日の百貨店', nextDay: '翌日へ',
+        ready: '準備中', openNow: '営業中', closing: '閉店中', closing2: '閉店' },
+  'zh-Hans': { newGame: '新游戏', newGameSub: '命名并以5万韩元开始', resume: '继续游戏', settings: '设置', settingsSub: '画质·鼠标·声音', quit: '退出', quitSub: '保存并退出游戏',
+        money: '余额', pt: '声誉', prestige: '高级度', security: '安保', bizOpen: '开始营业', bizClose: '结束营业', save: '保存', tablet: '平板', sale: '限时特卖', help: '帮助',
+        region: '地区', difficulty: '难度', mode: '游戏模式', quality: '画质', sens: '鼠标灵敏度', volume: '音量', mute: '静音', language: '语言',
+        saveToTitle: '保存并回到标题', continue: '继续', dayResult: '今日百货', nextDay: '下一天',
+        ready: '准备中', openNow: '营业中', closing: '打烊中', closing2: '打烊' },
+};
+let LANG = settings.lang || 'en';
+function langTable() { return T[LANG] || T.en; }
+function applyLang() {
+  const t = langTable();
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const k = el.dataset.i18n;
+    if (k === 'settingsSub' || k === 'newGameSub' || k === 'quitSub') { if (t[k]) el.textContent = t[k]; return; }
+    if (t[k]) el.textContent = t[k];
+  });
+  document.documentElement.lang = LANG;
+  for (const id of ['langSel', 'langSel2']) { const el = $(id); if (el) el.value = LANG; }
+  if (G && G.phase !== 'title') updateHUD(true);
+}
+function setLang(code) {
+  LANG = T[code] ? code : 'en';
+  settings.lang = LANG;
+  saveSettings();
+  applyLang();
+  if (T[code]) {
+    toast(LANG === 'ko' ? `언어: ${(LANGS.find((l) => l[0] === LANG) || ['', ''])[1]}` : `Language: ${(LANGS.find((l) => l[0] === LANG) || ['', ''])[1]}`);
+  } else {
+    toast('Translation for this language is not ready yet — showing English.', 'info');
+  }
+}
+function initLang() {
+  const opts = LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+  for (const id of ['langSel', 'langSel2']) { const el = $(id); if (el) { el.innerHTML = opts; el.value = LANG; el.addEventListener('change', () => setLang(el.value)); } }
+  applyLang();
+}
+
+
 function setQuality(q) {
   quality = q;
   settings.quality = q;
@@ -380,7 +443,8 @@ function updateHUD(force) {
   const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 11 * 60;
   const hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   setText('clockLabel', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
-  setText('phaseTag', G.sale.active ? '타임세일' : G.phase === 'modal' ? '마감' : G.closing ? '마감 중' : G.open ? '영업중' : '준비중');
+  const _t = langTable();
+  setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.open ? _t.openNow : _t.ready);
   updateBizButtons();
   const chips = [
     ['스타터', true], ['패션관', G.zones.fashion], ['푸드코트', G.zones.food], ['2F 리빙관', G.zones.floor2],
@@ -478,9 +542,10 @@ function updateBizButtons() {
   close.classList.toggle('on-air', !!G.open);
   close.classList.toggle('biz-btn', !!G.open);
   const lbl = $('closeLabel');
-  if (lbl) lbl.textContent = G.closing ? '마감 중…' : '영업 마감';
+  const _lt = langTable();
+  if (lbl) lbl.textContent = G.closing ? _lt.closing : _lt.bizClose;
   const saveLbl = $('saveLabel');
-  if (saveLbl) saveLbl.textContent = G.saveNote ? `저장 ${G.saveNote}` : '저장';
+  if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
 }
 function updateSaveLabel() { updateBizButtons(); }
 
@@ -2231,7 +2296,7 @@ function refreshStartScreen() {
   } else {
     resume.classList.add('hidden');
   }
-  if (start) start.innerHTML = '솔로로 시작 <small>Enter</small>';
+  if (start) start.innerHTML = `${LANG === 'ko' ? '솔로로 시작' : LANG === 'ja' ? 'ソロで開始' : LANG === 'zh-Hans' ? '单人开始' : 'Start Solo'} <small>Enter</small>`;
 }
 function createBoothStaff(boothId, grade) {
   const b = W.booths.find((x) => x.id === boothId);
@@ -2552,13 +2617,11 @@ function animate() {
   // 카메라
   if (G.phase === 'title') {
     // 타이틀 라이브 배경 — 아트리움 주변을 천천히 유영
-    const a = G.time * 0.09;
-    const cx = -0.7, cz = -5.4;
-    camera.position.set(cx + Math.cos(a) * 8.6, 2.35 + Math.sin(a * 0.7) * 0.35, cz + Math.sin(a) * 8.6);
-    camera.rotation.y = Math.atan2(-(cx - camera.position.x), -(cz - camera.position.z));
-    camera.rotation.x = -0.03 + Math.sin(a * 0.5) * 0.03;
+    const a = G.time;
+    camera.position.set(0.7 + Math.sin(a * 0.07) * 1.6, 1.82 + Math.sin(a * 0.11) * 0.04, 12.5 + Math.cos(a * 0.07) * 0.5);
+    camera.rotation.y = Math.sin(a * 0.06) * 0.26;
+    camera.rotation.x = -0.075 + Math.sin(a * 0.09) * 0.02;
     camera.rotation.z = 0;
-    if (G.phase === 'title') G.time += 0; 
   } else {
   const eyeY = playerY() + player.eye + player.bob;
   camera.position.set(player.pos.x, eyeY, player.pos.z);
@@ -2680,6 +2743,7 @@ for (const s of W.shelves) {
 // 시작 상자 1개
 deliverBox('bo_lum', 'handcream');
 $('loadNote').textContent = '백화점 준비 완료 — 매장 열기를 눌러 시작하세요';
+initLang();
 refreshStartScreen();
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
