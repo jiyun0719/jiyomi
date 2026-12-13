@@ -1,0 +1,243 @@
+// 격자 기반 A* 길찾기 — 1F(0) / 2F(1) / 에스컬레이터 램프(2) 3개 레이어를 하나의 그래프로 연결한다.
+import { L, surfaceY, inRamp } from './layout.js';
+
+const DIRS = [
+  [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+  [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142],
+];
+
+export class NavWorld {
+  constructor(bounds, cell = 0.5) {
+    this.b = bounds;
+    this.cell = cell;
+    this.nx = Math.round((bounds.x2 - bounds.x1) / cell);
+    this.nz = Math.round((bounds.z2 - bounds.z1) / cell);
+    this.layers = [0, 1, 2];
+    this.blocked = {};
+    for (const ly of this.layers) this.blocked[ly] = new Uint8Array(this.nx * this.nz);
+    this.colliders = [];
+    this.radius = 0.26;
+    this.version = 0;
+  }
+
+  /* ---------- 좌표 ---------- */
+  cx(i) { return this.b.x1 + (i + 0.5) * this.cell; }
+  cz(j) { return this.b.z1 + (j + 0.5) * this.cell; }
+  ix(x) { return Math.floor((x - this.b.x1) / this.cell); }
+  iz(z) { return Math.floor((z - this.b.z1) / this.cell); }
+  inGrid(i, j) { return i >= 0 && j >= 0 && i < this.nx && j < this.nz; }
+  idx(i, j) { return j * this.nx + i; }
+
+  region(ly) {
+    if (ly === 1) return { x1: L.floor.x1 + 0.4, x2: L.floor.x2 - 0.4, z1: L.floor.z1 + 0.4, z2: L.floor.slabZMax - 0.05 };
+    if (ly === 2) return { x1: L.stair.x1, x2: L.stair.x2, z1: L.stair.z1, z2: L.stair.z2 };
+    return null;
+  }
+
+  inRegion(ly, x, z) {
+    if (ly === 1) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02;
+    if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
+    // 1F: 실내 + 실외 주차장
+    if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
+    const p = L.parking;
+    if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < p.z2) return true;
+    return false;
+  }
+
+  rebuild(colliders) {
+    this.colliders = colliders.filter((c) => c.active !== false);
+    for (const ly of this.layers) {
+      const arr = this.blocked[ly];
+      for (let j = 0; j < this.nz; j++) {
+        for (let i = 0; i < this.nx; i++) {
+          const x = this.cx(i), z = this.cz(j);
+          let bad = !this.inRegion(ly, x, z);
+          if (!bad) {
+            for (const c of this.colliders) {
+              if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
+              if (x > c.x1 - this.radius && x < c.x2 + this.radius && z > c.z1 - this.radius && z < c.z2 + this.radius) { bad = true; break; }
+            }
+          }
+          arr[this.idx(i, j)] = bad ? 1 : 0;
+        }
+      }
+    }
+    this.version++;
+  }
+
+  isBlocked(ly, x, z) {
+    const i = this.ix(x), j = this.iz(z);
+    if (!this.inGrid(i, j)) return true;
+    return this.blocked[ly][this.idx(i, j)] === 1;
+  }
+
+  /* ---------- 직접 좌표 검사 (원형 반경) ---------- */
+  pointFree(ly, x, z, r = 0.26) {
+    if (!this.inRegion(ly, x, z)) return false;
+    for (const c of this.colliders) {
+      if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
+      if (x > c.x1 - r && x < c.x2 + r && z > c.z1 - r && z < c.z2 + r) return false;
+    }
+    return true;
+  }
+
+  insideCollider(ly, x, z, shrink = 0.0) {
+    for (const c of this.colliders) {
+      if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
+      if (x > c.x1 + shrink && x < c.x2 - shrink && z > c.z1 + shrink && z < c.z2 - shrink) return c.tag || 'collider';
+    }
+    return null;
+  }
+
+  lineFree(ly, x0, z0, x1, z1, r = 0.24) {
+    const d = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(2, Math.ceil(d / 0.14));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      if (!this.pointFree(ly, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, r)) return false;
+    }
+    return true;
+  }
+
+  nearestFree(ly, x, z) {
+    let i = this.ix(x), j = this.iz(z);
+    if (this.inGrid(i, j) && !this.blocked[ly][this.idx(i, j)]) return { i, j };
+    for (let rad = 1; rad < 14; rad++) {
+      for (let di = -rad; di <= rad; di++) {
+        for (let dj = -rad; dj <= rad; dj++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== rad) continue;
+          const a = i + di, b = j + dj;
+          if (this.inGrid(a, b) && !this.blocked[ly][this.idx(a, b)]) return { i: a, j: b };
+        }
+      }
+    }
+    return null;
+  }
+
+  /* ---------- A* ---------- */
+  findPath(ax, az, aly, bx, bz, bly) {
+    const s = this.nearestFree(aly, ax, az);
+    const g = this.nearestFree(bly, bx, bz);
+    if (!s || !g) return null;
+    const n = this.nx * this.nz;
+    const key = (ly, i, j) => ly * n + this.idx(i, j);
+    const start = key(aly, s.i, s.j), goal = key(bly, g.i, g.j);
+    if (start === goal) return [{ x: bx, z: bz, layer: bly }];
+
+    const open = new MinHeap();
+    const gScore = new Map();
+    const came = new Map();
+    const gi = g.i, gj = g.j, gly = bly, gcx = this.cx(gi), gcz = this.cz(gj);
+    const h = (ly, i, j) => {
+      const dx = Math.abs(this.cx(i) - gcx), dz = Math.abs(this.cz(j) - gcz);
+      return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz) + (ly !== gly ? 1.2 : 0);
+    };
+    gScore.set(start, 0);
+    open.push(start, h(aly, s.i, s.j));
+
+    let guard = 0;
+    while (open.size && guard++ < 60000) {
+      const cur = open.pop();
+      if (cur === goal) break;
+      const ly = Math.floor(cur / n);
+      const rest = cur - ly * n;
+      const j = Math.floor(rest / this.nx), i = rest % this.nx;
+      const curG = gScore.get(cur);
+      const neigh = [];
+      for (const [di, dj, cost] of DIRS) {
+        const a = i + di, b = j + dj;
+        if (!this.inGrid(a, b)) continue;
+        if (this.blocked[ly][this.idx(a, b)]) continue;
+        if (di && dj) {
+          if (this.blocked[ly][this.idx(i + di, j)] || this.blocked[ly][this.idx(i, j + dj)]) continue;
+        }
+        neigh.push([ly, a, b, cost]);
+      }
+      // 층 전환 (램프를 통해서만): 인접 셀의 다른 레이어
+      for (const ly2 of this.layers) {
+        if (ly2 === ly) continue;
+        if (!((ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly === 1) && ly2 === 2))) continue;
+        for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, b = j + dj;
+          if (!this.inGrid(a, b)) continue;
+          if (this.blocked[ly2][this.idx(a, b)]) continue;
+          neigh.push([ly2, a, b, 0.45]);
+        }
+      }
+      for (const [ly2, a, b, cost] of neigh) {
+        const nk = key(ly2, a, b);
+        const ng = curG + cost;
+        if (ng < (gScore.get(nk) ?? Infinity)) {
+          gScore.set(nk, ng);
+          came.set(nk, cur);
+          open.push(nk, ng + h(ly2, a, b));
+        }
+      }
+    }
+    if (!came.has(goal) && start !== goal) return null;
+
+    const cells = [];
+    let cur = goal;
+    while (cur !== undefined && cur !== start) {
+      const ly = Math.floor(cur / n);
+      const rest = cur - ly * n;
+      const j = Math.floor(rest / this.nx), i = rest % this.nx;
+      cells.push({ x: this.cx(i), z: this.cz(j), layer: ly, i, j });
+      cur = came.get(cur);
+      if (cur === undefined) break;
+    }
+    const sLy = Math.floor(start / n), sRest = start - sLy * n;
+    cells.push({ x: this.cx(sRest % this.nx), z: this.cz(Math.floor(sRest / this.nx)), layer: sLy });
+    cells.reverse();
+    // 마지막 목표를 정확한 좌표로 (막힌 지점이면 스냅 셀 유지)
+    if (this.pointFree(bly, bx, bz, 0.2)) cells[cells.length - 1] = { ...cells[cells.length - 1], x: bx, z: bz };
+    // 스무딩 (같은 레이어 안에서만)
+    const out = [];
+    let k = 0;
+    while (k < cells.length) {
+      let m = cells.length - 1;
+      while (m > k) {
+        if (cells[m].layer === cells[k].layer && this.lineFree(cells[k].layer, cells[k].x, cells[k].z, cells[m].x, cells[m].z)) break;
+        m--;
+      }
+      out.push(cells[m]);
+      if (m === k) k++; else k = m;
+    }
+    return out;
+  }
+}
+
+class MinHeap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, pri) {
+    this.k.push(key); this.v.push(pri);
+    let i = this.k.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.v[p] <= this.v[i]) break;
+      this.swap(i, p); i = p;
+    }
+  }
+  pop() {
+    const top = this.k[0];
+    const lk = this.k.pop(), lv = this.v.pop();
+    if (this.k.length) {
+      this.k[0] = lk; this.v[0] = lv;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1;
+        let m = i;
+        if (l < this.k.length && this.v[l] < this.v[m]) m = l;
+        if (r < this.k.length && this.v[r] < this.v[m]) m = r;
+        if (m === i) break;
+        this.swap(i, m); i = m;
+      }
+    }
+    return top;
+  }
+  swap(a, b) {
+    const k = this.k[a]; this.k[a] = this.k[b]; this.k[b] = k;
+    const v = this.v[a]; this.v[a] = this.v[b]; this.v[b] = v;
+  }
+}
