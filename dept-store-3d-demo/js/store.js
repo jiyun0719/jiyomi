@@ -287,7 +287,7 @@ export function buildStore(scene, renderer) {
     }
     // 모터 하우징 · 사인
     addBox(g, S.width, 0.35, 0.5, M.charcoal, (S.x1 + S.x2) / 2, 0.2, S.z2 - 0.1, { receive: false });
-    const sign = signPlane(2.4, 0.5, 'ESCALATOR ↑', '2F LIVING', { tone: 'light', plate: true, glow: 0.6 });
+    const sign = signPlane(2.4, 0.5, 'ESCALATOR ↑', '2F FASHION', { tone: 'light', plate: true, glow: 0.6 });
     sign.position.set((S.x1 + S.x2) / 2, 2.9, S.z2 - 0.2);
     sign.rotation.y = Math.PI;
     scene.add(sign);
@@ -760,7 +760,7 @@ function buildLuxuryFillers(scene, W, M) {
   art(-12.92, 2.15, -6.0, Math.PI / 2, 5);
   art(-12.92, 2.15, 12.2, Math.PI / 2, 7);
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
-  const guide = signPlane(2.6, 0.62, 'FLOOR GUIDE', '1F BEAUTY · FASHION  2F LIVING  3F CULTURE', { tone: 'dark', bar: true, glow: 0.2, px: 1024 });
+  const guide = signPlane(2.6, 0.62, 'FLOOR GUIDE', '1F BEAUTY · FASHION  2F FASHION  3F LIVING', { tone: 'dark', bar: true, glow: 0.2, px: 1024 });
   guide.position.set(-12.9, 3.05, 12.4);
   guide.rotation.y = Math.PI / 2;
   scene.add(guide);
@@ -926,13 +926,20 @@ function buildShaft(scene, W, M) {
   const c2 = plane(F.x2 - F.x1, F.slabZMax - F.z1, M.ceiling2, { rx: Math.PI / 2, receive: false });
   c2.position.set(0, F.h2, (F.z1 + F.slabZMax) / 2);
   scene.add(c2);
+  // 2F 남쪽 천장 (계단·에스컬레이터 위) — 이 띠가 빠져 있어서 2F에서 위를 올려다보면 하늘이 뚫려 보였다
+  const c2s = plane(F.x2 - F.x1, F.z2 - F.slabZMax, M.ceiling2, { rx: Math.PI / 2, receive: false });
+  c2s.position.set(0, F.h2, (F.slabZMax + F.z2) / 2);
+  scene.add(c2s);
+  W.ceil2F = (W.ceil2F || []).concat([c2, c2s]);
+  for (const x of [-9, -3.5, 3.5, 9]) addBox(scene, 0.1, 0.06, F.z2 - F.slabZMax - 1.4, M.cove, x, F.h2 - 0.16, (F.slabZMax + F.z2) / 2, { cast: false, receive: false });
   // 2F 사인 — 2F 벽면 레터링(대리석 벽)
-  const s2 = signPlane(4.0, 0.8, '2F LIVING', '리빙 · 라이프스타일관', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
+  const s2 = signPlane(4.0, 0.8, '2F FASHION', '패션 · 패션관', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
   s2.position.set(-9.0, 6.4, F.slabZMax - 0.12);
   scene.add(s2);
-  // 2F 램프 안내
-  const up = signPlane(2.4, 0.7, '2F ↑', 'LIVING HALL', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
-  up.position.set((S.x1 + S.x2) / 2, 2.6, S.z2 - 0.3);
+  // 2F 램프 안내 — ESCALATOR 사인과 겹치지 않게 계단실 안쪽 벽에 붙인다
+  const up = signPlane(2.2, 0.62, '2F FASHION ↑', '에스컬레이터', { tone: 'light', glow: 0.25, mesh: { ry: Math.PI } });
+  up.position.set(S.x1 + 0.14, 2.25, S.z2 - 2.6);
+  up.rotation.y = Math.PI / 2;
   scene.add(up);
 }
 
@@ -1289,10 +1296,9 @@ function buildBooths(scene, W, M) {
         addBox(group, w - 0.2, 0.02, d * 0.74, M.brass, 0, lv.y - 0.012, 0.02, { receive: false });
         addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y - 0.09, d * 0.34, { cast: false, receive: false });
       }
-      // 마네킹 디스플레이 (부스 안)
-      const manne = makeMannequin(M);
-      manne.position.set(w * 0.28, 0.1, -0.1); manne.scale.setScalar(0.82);
-      group.add(manne);
+      // 마네킹은 다단 진열판 안에 세우면 판을 관통한다 — 부스 안 마네킹을 빼고
+      //   진열판 위에는 소품 트레이만 놓는다 (마네킹은 꾸미기 소품으로 바닥에 따로 배치)
+      addBox(group, w * 0.5, 0.05, d * 0.4, M.brass, w * 0.2, cfg.levels[0].y - 0.02, 0.02, { receive: false });
       for (const s of [-1, 1]) addBox(group, 0.05, h - 0.3, 0.05, M.brassDim, s * (w / 2 - 0.12), h / 2, d / 2 - 0.05, { receive: false });
     } else if (cfg.kind === 'food') {
       addBox(group, w - 0.1, 1.0, d - 0.1, M.walnut, 0, 0.5, 0);
@@ -1648,7 +1654,7 @@ function buildFloor2(scene, W, M) {
     W.addCollider(x - 0.42, x + 0.42, z - 0.42, z + 0.42, { floor: 1, tag: 'plant' });
   }
   // 2F 안내판
-  const s2 = signPlane(3.2, 0.7, 'LIVING HALL', '2F · 리빙 오브제', { tone: 'dark', glow: 0.3 });
+  const s2 = signPlane(3.2, 0.7, 'FASHION HALL', '2F · 패션 오브제', { tone: 'dark', glow: 0.3 });
   s2.position.set(8.6, 6.4, -12.5);
   scene.add(s2);
 }
@@ -1799,7 +1805,7 @@ function buildDecorSlots(scene, W, M) {
       // 안내 토템 — 대리석 기둥에 진한 브론즈 레터링 (검정 판 대신)
       addBox(g, 0.9, 1.6, 0.08, M.stoneTop, 0, 0.8, 0);
       addBox(g, 0.94, 0.05, 0.1, M.brass, 0, 1.61, 0, { receive: false });
-      const p = signPlane(0.8, 1.4, '안내', '1F BEAUTY · FASHION\n2F LIVING', { tone: 'dark', px: 1024, glow: 0.2, align: 'left', mesh: { } });
+      const p = signPlane(0.8, 1.4, '안내', '1F BEAUTY\n2F FASHION\n3F LIVING', { tone: 'dark', px: 1024, glow: 0.2, align: 'left', mesh: { } });
       p.position.set(0, 0.85, 0.05); g.add(p);
       const p2 = p.clone(); p2.rotation.y = Math.PI; p2.position.z = -0.05; g.add(p2);
       collider = W.addCollider(d.x - 0.5, d.x + 0.5, d.z - 0.14, d.z + 0.14, { floor: 0, tag: 'decor', active: false });

@@ -139,6 +139,41 @@ if (!FONTS_READY && document.fonts && document.fonts.ready) {
 
 preloadPeople();
 const W = buildStore(scene, renderer);
+
+/* 그림자 캐스터 정리 — addBox 기본값이 castShadow=true 라서 손톱만한 장식·트림·진열 소품까지
+   수천 개가 그림자 맵에 매번 다시 그려졌다(실측 3,984개). 화면에 보이는 그림자에 영향이 없는
+   작은 메시(월드 바운딩 반경 < 0.5m)는 캐스터에서 뺀다. 사람·스킨드 메시는 유지. */
+function pruneShadowCasters(root) {
+  let cut = 0;
+  const s = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.isInstancedMesh) return;
+    const g = o.geometry;
+    if (!g) return;
+    if (!g.boundingSphere) { try { g.computeBoundingSphere(); } catch (e) { return; } }
+    if (!g.boundingSphere) return;
+    o.getWorldScale(s);
+    const r = g.boundingSphere.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (r < 0.5) { o.castShadow = false; cut++; }
+  });
+  return cut;
+}
+const SHADOW_CASTERS_CUT = pruneShadowCasters(scene);
+
+/* 셰이더 워밍업 — 처음 그 층에 올라갈 때 새 재질 셰이더를 그 자리에서 컴파일하며
+   화면이 1~2초 멈추던 문제. 플레이 중에 층별로 하나씩 미리 컴파일해 둔다. */
+const WARMUP = { i: 0, done: false };
+function warmupShadersStep() {
+  if (WARMUP.done) return;
+  const ids = FLOORS.map((f) => f.id);
+  if (WARMUP.i >= ids.length) { WARMUP.done = true; return; }
+  const g = W.floorGroups[ids[WARMUP.i++]];
+  if (!g) return;
+  const prev = g.visible;
+  g.visible = true;
+  try { renderer.compile(scene, camera); } catch (e) {}
+  g.visible = prev;
+}
 const weatherFX = new WeatherFX(scene);
 const audio = new GameAudio();
 const nav = new NavWorld({ x1: -20.5, x2: 20.5, z1: -15.5, z2: 28.0 }, 0.5);
@@ -153,7 +188,18 @@ const GAME = {
 
 function rebuildNav() {
   nav.rebuild(W.colliders);
-  if (typeof G !== 'undefined' && G.customers) for (const c of G.customers) c.repath && c.repath();
+  // 경로 재탐색은 A* 라 손님 수만큼 비싸다 — 여기서 전부 돌리지 않고 프레임에 나눠 처리한다
+  if (typeof G !== 'undefined' && G.customers) for (const c of G.customers) if (c && c.repath && c.moving) queueRepath(c);
+}
+const repathQueue = [];
+function queueRepath(c) { if (c && repathQueue.indexOf(c) < 0) repathQueue.push(c); }
+function drainRepath(budget = 2) {
+  let n = 0;
+  while (repathQueue.length && n < budget) {
+    const c = repathQueue.shift();
+    if (!c || !c.alive || !c.moving || !c.repath) continue;
+    c.repath(); n++;
+  }
 }
 
 /* ================= 상태 ================= */
@@ -710,15 +756,15 @@ function updatePlayer(dt) {
   if (player.floor === 0 || player.floor === 1 || player.floor === 2) {
     const open2 = floor2Open();
     const onRamp = inRamp(player.pos.x, player.pos.z);
-    const inShaft = player.pos.x > L.stair.x1 && player.pos.x < L.stair.x2;
     if (!open2) {
       if (player.floor !== 0 || onRamp) { ejectFromStair(); floor2LockedNotice(); }
     } else if (onRamp) {
-      player.floor = 2;
-    } else if (inShaft && player.pos.z < L.stair.z1 + 0.05) {
-      player.floor = 1;
+      player.floor = 2;                       // 램프 위 — 높이는 rampY(z) 를 따른다
     } else if (player.floor === 2) {
-      player.floor = 0;
+      // 램프를 벗어났다: 위쪽(계단 꼭대기)으로 나왔으면 2F, 아래쪽이면 1F
+      //   (예전엔 '계단 x범위 안에서 z<1.55' 만 보고 2F로 올려버려서
+      //    1F 오른쪽 복도(x 8.6~12.6)를 걷다가 2층으로 순간이동했다)
+      player.floor = player.pos.z < L.stair.z1 + 1.2 ? 1 : 0;
     }
   }
   // 잠긴 2F 계단 입구에 다가가면 안내
@@ -4738,7 +4784,8 @@ function updateAmbient(dt) {
       if (Math.abs(dx) < 0.1) { a.dir *= -1; }
       else {
         a.group.position.x += Math.sign(dx) * Math.min(Math.abs(dx), a.speed * dt);
-        a.group.rotation.y = dx > 0 ? -Math.PI / 2 : Math.PI / 2;
+        // 모델 정면은 +Z — dx>0(동쪽)으로 걸으려면 yaw = +π/2
+        a.group.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
       poseHuman(ud, t, 'walk', dt);
     } else {
@@ -4774,7 +4821,8 @@ function updateStreet(dt) {
         G.walkers = G.walkers.filter((x) => x !== w);
         const child = Math.random() < 0.2;
         const c = new Customer(GAME, { child, vip: !child && Math.random() < vipChance(), shady: !child && Math.random() < diff().theft });
-        c.group.position.set(w.pos.x * 0.6, 0, 14.4);
+        // 문 앞에서 갑자기 나타나지 않게 — 분수 광장 쪽 먼 곳에서 걸어 들어온다
+        c.group.position.set(Math.max(-7, Math.min(7, w.pos.x * 0.5)), 0, 21.5 + Math.random() * 5);
         c.layer = 0;
         G.customers.push(c);
         enterStore(c);
@@ -4954,7 +5002,7 @@ function stepSim(dt) {
 function animate() {
   const dt = Math.min(0.1, clock.getDelta());
   if (G.phase === 'play' || G.phase === 'tablet' || G.phase === 'modal' || G.phase === 'paused') {
-    if (G.phase === 'play' || G.phase === 'tablet') stepSim(dt);
+  if (G.phase === 'play' || G.phase === 'tablet') { drainRepath(2); stepSim(dt); }
   }
   if (G.phase === 'play') updatePlayer(dt);
   for (const c of G.customers) if (!c.moving) c.update(0.0001, G.time * 0.001);
@@ -4985,7 +5033,7 @@ function animate() {
   camera.rotation.x = player.pitch;
   camera.rotation.z = Math.sin(player.walkPhase) * 0.004 * (player.moving ? 1 : 0.2);
   }
-  // 손에 든 상자
+  // 손에 든 상자 (1인칭 뷰모델) — 3인칭에서는 아바타 가슴 앞 소품으로 따로 보여 준다
   if (heldBox.visible) {
     const sway = Math.sin(player.walkPhase * 0.9) * 0.012;
     heldBox.position.set(0.33 + sway, -0.42 - player.bob * 0.5, -0.6);
@@ -4994,6 +5042,7 @@ function animate() {
   const regNear = currentRegister();
   scannerVM.visible = !!regNear && G.phase === 'play' && !player.third;
   vm.visible = !player.third;
+  heldBox.visible = !!G.holding && !player.third;   // 3인칭에서는 뷰모델 상자를 끄고 아바타 손에 든 상자를 쓴다
   if (scannerVM.visible) scannerVM.position.set(0.40, -0.34 - player.bob * 0.4, -0.58);
   if (PF.active) { updateFreePlace(); updateHoverUI(); }
   else if (G.phase === 'play') { pickHover(); updateHoverUI(); }
@@ -5015,8 +5064,13 @@ function animate() {
   W.update(dt, G.time, player.pos, doorNear);
   hudTick += dt;
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
+  if (G.phase === 'play' && !WARMUP.done && frameNo % 30 === 0) warmupShadersStep();
   updatePlayerAvatar(dt);
-  if (renderer.shadowMap.enabled && frameNo % 6 === 0) renderer.shadowMap.needsUpdate = true;
+  if (renderer.shadowMap.enabled && frameNo % 6 === 0) {
+    // 움직이는 것이 없으면 그림자 맵을 3배 간격으로만 갱신 (정지 상태 스터터 제거)
+    const busy = (G.phase === 'play' && player.moving) || (G.customers && G.customers.some((c) => c.moving));
+    if (busy || frameNo % 18 === 0) renderer.shadowMap.needsUpdate = true;
+  }
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
   requestAnimationFrame(animate);
@@ -5247,6 +5301,10 @@ function toggleThird() {
 function updatePlayerAvatar(dt) {
   const show = player.third && G.phase !== 'title' && G.phase !== 'modal';
   playerAvatar.visible = show;
+  // 3인칭 들고 있는 상자 — 아바타 가슴·양손 앞(몸통을 통과하지 않는 위치)에 붙인다
+  if (carryAvatar.parent !== playerAvatar) playerAvatar.add(carryAvatar);
+  carryAvatar.visible = show && !!G.holding;
+  if (carryAvatar.visible) carryAvatar.position.set(0, 1.01 + Math.sin(player.walkPhase * 2) * 0.008, 0.36);
   if (!show || !playerAvatar.userData.skinned) return;
   playerAvatar.position.set(player.pos.x, playerY() + player.jumpY, player.pos.z);
   playerAvatar.rotation.y = player.yaw + Math.PI;
@@ -5256,6 +5314,17 @@ function updatePlayerAvatar(dt) {
 }
 
 /* ================= 뷰모델 ================= */
+/* 3인칭에서 아바타가 드는 상자 (가슴 앞 양손 위치) */
+const carryAvatar = new THREE.Group();
+{
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.26, 0.3), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
+  m.castShadow = false; m.receiveShadow = false;
+  carryAvatar.add(m);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.05, 0.02), new THREE.MeshStandardMaterial({ color: 0xb08f5e, roughness: 0.8 }));
+  tape.position.set(0, 0.03, 0.152); carryAvatar.add(tape);
+  carryAvatar.position.set(0, 1.01, 0.36);
+  carryAvatar.visible = false;
+}
 const vm = new THREE.Group();
 camera.add(vm);
 const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0b48f, roughness: 0.72 });
@@ -5436,6 +5505,51 @@ animate();
 /* ================= QA 훅 ================= */
 window.__DEPT__ = {
   get ready() { return true; },
+  /* 성능 계측 — draw call/삼각형/그림자 캐스터/층별 메시 수와 프레임당 JS 비용 */
+  perf() {
+    const r = renderer.info;
+    let meshes = 0, skinned = 0, inst = 0, casters = 0, visCasters = 0, tris = 0, visTris = 0, sprites = 0;
+    const mats = new Set();
+    scene.traverse((o) => {
+      if (o.isMesh) {
+        meshes++;
+        const t = (o.geometry && o.geometry.index ? o.geometry.index.count : (o.geometry && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0)) / 3;
+        tris += t;
+        if (o.isSkinnedMesh) skinned++;
+        if (o.isInstancedMesh) inst++;
+        if (o.castShadow) { casters++; if (o.visible) visCasters++; }
+        if (o.visible) visTris += t;
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => mats.add(m.uuid));
+      }
+      if (o.isSprite) sprites++;
+    });
+    const perFloor = {};
+    for (const [fid, g] of Object.entries(W.floorGroups || {})) {
+      if (!g) continue;
+      let c = 0, t = 0, cs = 0;
+      g.traverse((o) => { if (o.isMesh) { c++; if (o.castShadow) cs++; t += (o.geometry && o.geometry.index ? o.geometry.index.count : (o.geometry.attributes.position ? o.geometry.attributes.position.count : 0)) / 3; } });
+      perFloor[fid] = { visible: g.visible, meshes: c, casters: cs, tris: Math.round(t) };
+    }
+    const t0 = performance.now();
+    for (let i = 0; i < 20; i++) pickHover();
+    const hoverMs = +((performance.now() - t0) / 20).toFixed(2);
+    const t1 = performance.now();
+    nav.rebuild(W.colliders);
+    const navMs = +(performance.now() - t1).toFixed(1);
+    const t2 = performance.now();
+    updateHUD(true);
+    const hudMs = +(performance.now() - t2).toFixed(1);
+    return {
+      calls: r.render.calls, tris: r.render.triangles, programs: r.programs.length,
+      geometries: r.memory.geometries, textures: r.memory.textures,
+      meshes, skinned, inst, casters, visCasters, sprites, materials: mats.size,
+      sceneMeshes: Math.round(tris), visibleTris: Math.round(visTris),
+      interactables: W.interactables.length, shelves: W.shelves.length, booths: W.booths.length,
+      customers: G.customers.length, walkers: (G.walkers || []).length, ambient: AMBIENT.length, staff: (G.staff || []).length,
+      perFloor, hoverMs, navMs, hudMs,
+      shadow: !!renderer.shadowMap.enabled, pixelRatio: renderer.getPixelRatio(), post: !!usePost,
+    };
+  },
   floors() { return FLOORS.map((f) => ({ ...f, unlocked: floorUnlocked(f.id), restroom: { ...restState(f.id) } })); },
   floorView() {
     return {
@@ -5556,6 +5670,8 @@ window.__DEPT__ = {
   },
   startGame, openTablet, closeTablet, toggleTablet,
   setQuality(q) { return setQuality(q); },
+  navFree(x, z, floor = 0) { return nav.pointFree(floor, x, z, 0.29); },
+  navInfo() { return { bounds: nav.b, colliders: W.colliders.filter(c => c.active !== false).length }; },
   settings() { return { ...settings }; },
   setSetting(k, v) { settings[k] = v; applySettings(); saveSettings(); return { ...settings }; },
   frames() { return frameNo; },
@@ -5776,7 +5892,8 @@ window.__DEPT__ = {
     const out = [];
     for (let i = 0; i < n; i++) {
       const c = new Customer(GAME, { vip: !!opts.vip, shady: !!opts.shady });
-      c.group.position.set(-4 + Math.random() * 8, 0, 14.2);
+      // 분수 광장(문 밖 먼 곳)에서 스폰 — 정문까지 직접 걸어 들어온다
+      c.group.position.set(-4 + Math.random() * 8, 0, 22 + Math.random() * 4.5);
       c.layer = 0;
       G.customers.push(c);
       enterStore(c);

@@ -35,13 +35,22 @@ export class NavWorld {
   }
 
   inRegion(ly, x, z) {
-    if (ly === 1) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02;
+    if (ly === 1) {
+      if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02) return true;
+      // 2F에서 계단 입구로 내려가는 목 — 이 띠가 없으면 2F에선 램프로 진입 자체가 막혔다
+      const S = L.stair;
+      if (x > S.x1 + 0.05 && x < S.x2 - 0.05 && z >= L.floor.slabZMax - 0.02 && z < S.z1 + 0.9) return true;
+      return false;
+    }
     if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
-    // 1F: 실내 + 정문 앞 보도까지만 (주차 칸 사이로 손님이 지나가지 않게 주차장은 길찾기 제외)
+    // 1F: 실내 + 정문 앞 보도·분수 광장까지 (주차 칸 사이로는 지나가지 않게 주차 베이 자체는 제외)
     if (ly === 0) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
       const p = L.parking;
+      // 정문 앞 보도 띠 — 실내와 광장을 잇는다
       if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.15) return true;
+      // 분수 광장 — 손님이 멀리서 걸어오고, 사장님도 문 밖으로 나가 쉴 수 있다
+      if (x > -8.4 && x < 8.4 && z >= L.floor.z2 && z < 27.4) return true;
       return false;
     }
     // 3F~5F · B1 · B2: 같은 건물 평면 안쪽
@@ -49,21 +58,38 @@ export class NavWorld {
     return false;
   }
 
+  /* 격자 재계산 — 예전에는 셀(7층 × 7천 칸)마다 콜라이더 150여 개를 전부 훑어
+     30~50ms씩 메인 스레드를 막았다(차가 들어오고 나갈 때마다 화면이 멈춤).
+     지금은 ① 영역 밖 칸을 채우고 ② 콜라이더 사각형이 덮는 칸만 직접 찍는다. */
   rebuild(colliders) {
     this.colliders = colliders.filter((c) => c.active !== false);
     for (const ly of this.layers) {
       const arr = this.blocked[ly];
       for (let j = 0; j < this.nz; j++) {
         for (let i = 0; i < this.nx; i++) {
-          const x = this.cx(i), z = this.cz(j);
-          let bad = !this.inRegion(ly, x, z);
-          if (!bad) {
-            for (const c of this.colliders) {
-              if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
-              if (x > c.x1 - this.radius && x < c.x2 + this.radius && z > c.z1 - this.radius && z < c.z2 + this.radius) { bad = true; break; }
-            }
+          arr[this.idx(i, j)] = this.inRegion(ly, this.cx(i), this.cz(j)) ? 0 : 1;
+        }
+      }
+    }
+    const r = this.radius;
+    for (const c of this.colliders) {
+      // 콜라이더가 적용되는 레이어 목록 (floor 미지정 = 모든 레이어)
+      const lys = (c.floor === null || c.floor === undefined) ? this.layers : [c.floor];
+      // 콜라이더 AABB가 덮는 셀 범위 (반경 r만큼 확장)
+      const i0 = Math.max(0, this.ix(c.x1 - r) - 1), i1 = Math.min(this.nx - 1, this.ix(c.x2 + r) + 1);
+      const j0 = Math.max(0, this.iz(c.z1 - r) - 1), j1 = Math.min(this.nz - 1, this.iz(c.z2 + r) + 1);
+      if (i1 < i0 || j1 < j0) continue;
+      for (const ly of lys) {
+        const arr = this.blocked[ly];
+        if (!arr) continue;
+        for (let j = j0; j <= j1; j++) {
+          const z = this.cz(j);
+          if (!(z > c.z1 - r && z < c.z2 + r)) continue;
+          const row = j * this.nx;
+          for (let i = i0; i <= i1; i++) {
+            const x = this.cx(i);
+            if (x > c.x1 - r && x < c.x2 + r) arr[row + i] = 1;
           }
-          arr[this.idx(i, j)] = bad ? 1 : 0;
         }
       }
     }

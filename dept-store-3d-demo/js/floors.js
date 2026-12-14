@@ -99,6 +99,7 @@ export function buildFloors(scene, W) {
   const M = W.M;
   W.floorGroups = {};
   W.floorCeils = {};
+  if (W.ceil2F) W.floorCeils['2F'] = W.ceil2F.slice();
   W.floorLights = {};
   W.floorDefs = FLOOR_BY_ID;
   W.restrooms = {};
@@ -117,8 +118,10 @@ export function buildFloors(scene, W) {
 
   // 1F 화장실(기존 NE 코너 자리) + 나머지 층 화장실
   // 1F 화장실(기존 NE 코너 자리) — 수유실·미화실은 입구 쪽 남벽에 따로
-  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 9.0, x2: 12.5, z1: 10.75, z2: 14.15, id: '1F', label: '1F',
-    nursingRect: { x1: 4.95, x2: 6.5, z1: 13.2, z2: 14.55 }, janitorRect: { x1: 6.7, x2: 8.2, z1: 13.2, z2: 14.55 } });
+  // 1F 화장실 — 계단·에스컬레이터 입구를 막지 않게 동쪽 뒤편(2F 화장실 바로 아래)으로 옮기고 넓혔다.
+  // (예전 위치 x 9.0~12.5 · z 10.75~14.15 는 계단 입구 z=10 바로 앞을 통째로 가로막았다)
+  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 8.9, x2: 12.6, z1: -8.8, z2: -2.4, id: '1F', label: '1F',
+    nursingRect: { x1: 8.95, x2: 10.6, z1: -2.2, z2: -0.9 }, janitorRect: { x1: 10.8, x2: 12.4, z1: -2.2, z2: -0.9 } });
   W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 9.0, x2: 12.5, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
     nursingRect: { x1: 9.1, x2: 10.6, z1: -2.35, z2: -1.05 }, janitorRect: { x1: 10.85, x2: 12.4, z1: -2.35, z2: -1.05 } });
   for (const [id, z1] of [['3F', 4.0], ['4F', 4.0]]) {
@@ -128,7 +131,7 @@ export function buildFloors(scene, W) {
   W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 9.0, x2: 12.5, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
 
   // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표)
-  W.restroom = { x: 8.3, z: 12.4, door: { x: 8.3, z: 12.4 }, floor: 0 };
+  W.restroom = { x: 8.3, z: -5.6, door: { x: 8.3, z: -5.6 }, floor: 0 };
 
   W.floorByName = (code) => FLOORS.find((f) => f.code === code) || FLOORS[2];
 
@@ -260,24 +263,38 @@ function buildElevatorCore(scene, W, def, g, M) {
   const x1 = -12.05, x2 = -10.45, z1 = -3.3, z2 = -1.7;
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const H = 3.55;
-  // 샤프트 벽
-  addBox(g, 0.12, H, z2 - z1 + 0.2, M.charcoal, x1 - 0.06, H / 2, cz, { receive: false });
-  addBox(g, 0.12, H, z2 - z1 + 0.2, M.charcoal, x2 + 0.06, H / 2, cz, { receive: false });
-  addBox(g, x2 - x1 + 0.24, H, 0.12, M.charcoal, cx, H / 2, z1 - 0.06, { receive: false });
-  addBox(g, x2 - x1 + 0.24, H, 0.12, M.charcoal, cx, H / 2, z2 + 0.06, { receive: false });
-  // 문 (동쪽 면)
-  const doorTex = TEX.signTexAspect(def.id, 'ELEVATOR', 0.74 / 2.05, { tone: 'light', plate: true, px: 512 });
-  const doorMat = signMat(doorTex, 0.5);
+  // ── 백화점 엘리베이터 — 까만 상자가 아니라 브러시드 스틸 + 황동 프레임 양문
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc3c7cd, metalness: 0.88, roughness: 0.26 });
+  const steelDark = new THREE.MeshStandardMaterial({ color: 0x767c85, metalness: 0.8, roughness: 0.38 });
+  // 샤프트 외벽 (스틸 패널)
+  addBox(g, 0.14, H, z2 - z1 + 0.22, steelDark, x1 - 0.07, H / 2, cz, { receive: false });
+  addBox(g, 0.14, H, z2 - z1 + 0.22, steel, x2 + 0.07, H / 2, cz, { receive: false });
+  addBox(g, x2 - x1 + 0.28, H, 0.14, steel, cx, H / 2, z1 - 0.07, { receive: false });
+  addBox(g, x2 - x1 + 0.28, H, 0.14, steel, cx, H / 2, z2 + 0.07, { receive: false });
+  // 문틀 — 황동
+  const dw = 1.52, dh = 2.16;
+  addBox(g, 0.12, 0.1, dw + 0.2, M.brass, x2 + 0.14, dh + 0.05, cz, { receive: false });
+  for (const s of [-1, 1]) addBox(g, 0.12, dh, 0.1, M.brass, x2 + 0.14, dh / 2, cz + s * (dw / 2 + 0.05), { receive: false });
+  // 양문 — 스틸 패널 + 가운데 세로 유리창 + 황동 손잡이
   for (const s of [-1, 1]) {
-    const d = plane(0.74, 2.05, doorMat, { ry: Math.PI / 2, receive: false });
-    d.position.set(x2 + 0.02, 1.05, cz + s * 0.39);
-    g.add(d);
+    addBox(g, 0.08, dh - 0.08, dw / 2 - 0.03, steel, x2 + 0.06, dh / 2, cz + s * (dw / 4 + 0.01), { receive: false });
+    const win = plane(0.3, 1.0, M.mirror, { ry: Math.PI / 2, receive: false });
+    win.position.set(x2 + 0.11, 1.38, cz + s * (dw / 4 + 0.01));
+    g.add(win);
   }
-  addBox(g, 0.06, 0.16, 0.5, M.brass, x2 + 0.09, 1.12, cz + 0.95, { receive: false });
-  // 층 표시등
-  const ind = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20), new THREE.MeshBasicMaterial({ color: 0xffc35a }));
-  ind.rotation.y = Math.PI / 2; ind.position.set(x2 + 0.04, 2.35, cz);
+  addBox(g, 0.1, dh - 0.08, 0.03, M.brass, x2 + 0.07, dh / 2, cz, { receive: false });
+  // 층 표시등 — 검정 유리 판에 층수 점등
+  const indTex = TEX.signTexAspect(def.id, 'ELEVATOR', 0.96 / 0.36, { tone: 'dark', px: 512, glow: 0.85 });
+  const ind = plane(0.96, 0.36, signMat(indTex, 0.9), { ry: Math.PI / 2, receive: false });
+  ind.position.set(x2 + 0.12, 2.56, cz);
   g.add(ind);
+  // 호출 버튼 — 황동 판 + 점등 링
+  addBox(g, 0.06, 0.44, 0.2, M.brass, x2 + 0.13, 1.22, cz + 1.1, { receive: false });
+  const btn = new THREE.Mesh(new THREE.CircleGeometry(0.055, 16), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+  btn.rotation.y = Math.PI / 2; btn.position.set(x2 + 0.17, 1.3, cz + 1.1);
+  g.add(btn);
+  // 상단 캐노피 조명
+  addBox(g, 0.34, 0.06, dw + 0.3, M.brass, x2 + 0.2, dh + 0.24, cz, { cast: false, receive: false });
   // 층 선택 패널 (상호작용)
   const panel = plane(0.5, 1.05, new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.16, side: THREE.DoubleSide }), { ry: Math.PI / 2, receive: false });
   panel.position.set(x2 + 0.05, 1.25, cz + 1.25);
