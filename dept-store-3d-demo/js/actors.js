@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { bubbleTex, blobShadowTex, vipBadgeTex, textureFrom } from './textures.js';
 import { surfaceY } from './layout.js';
 import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } from './people.js';
+import { buildCarModel } from './carmodel.js';
 
 const bubbleCache = new Map();
 function getBubble(text) {
@@ -495,7 +496,8 @@ export class Customer {
     this.scene = game.scene;
     this.vip = !!opts.vip;
     this.shady = !!opts.shady;
-    this.group = makePerson({ role: this.vip ? 'vip' : 'customer', sex: opts.sex });
+    this.child = !!opts.child;
+    this.group = makePerson({ role: this.vip ? 'vip' : 'customer', sex: opts.sex, child: this.child });
     this.scene.add(this.group);
     this.group.position.set(opts.x ?? 0, 0, opts.z ?? 26);
     this.group.rotation.y = opts.yaw ?? Math.PI;
@@ -506,7 +508,8 @@ export class Customer {
     this.moving = false;
     this.state = 'enter';
     this.basket = [];
-    this.wants = this.vip ? 3 + Math.floor(Math.random() * 3) : 1 + (Math.random() > 0.55 ? 1 : 0);
+    this.wants = this.child ? 1 : this.vip ? 3 + Math.floor(Math.random() * 3) : 1 + (Math.random() > 0.55 ? 1 : 0);
+    if (this.child) this.speed *= 1.06;
     const promo = game && game.G && game.G.promo;
     if (promo && promo.active) this.wants = Math.max(this.wants, Math.ceil(this.wants * 1.4) + 1);
     this.wantsGift = this.vip ? true : Math.random() < 0.34;
@@ -654,12 +657,14 @@ export class Walker {
     this.dir = opts.dir || 1;
     this.group.rotation.y = this.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     this.speed = rnd(0.75, 1.15);
-    this.min = opts.min ?? -30;
-    this.max = opts.max ?? 30;
+    // 한 방향으로만 걷는다 — 끝까지 지나가면 반대편 끝에서 새 행인처럼 다시 등장
+    this.min = -46;
+    this.max = 46;
     this.state = 'walk';
     this.wait = 0;
     this.alive = true;
     this.entering = false;
+    this.lane = opts.lane || null;
     // 그림자
     const shadowMat = new THREE.MeshBasicMaterial({ map: blobShadowTex(), transparent: true, opacity: 0.28, depthWrite: false });
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), shadowMat);
@@ -671,9 +676,17 @@ export class Walker {
   update(dt, t) {
     if (this.state === 'walk') {
       this.pos.x += this.dir * this.speed * dt;
-      if (this.pos.x > this.max) { this.pos.x = this.max; this.dir = -1; this.group.rotation.y = -Math.PI / 2; }
-      if (this.pos.x < this.min) { this.pos.x = this.min; this.dir = 1; this.group.rotation.y = Math.PI / 2; }
-      if (Math.random() < dt * 0.06) { this.state = 'idle'; this.wait = 0.8 + Math.random() * 2.2; }
+      // 유턴하지 않고 끝까지 지나간 뒤 화면 밖 반대편에서 이어서 걷는다
+      if (this.dir > 0 && this.pos.x > this.max) {
+        this.dir = -1;
+        this.group.rotation.y = -Math.PI / 2;
+        this.pos.x = this.min - Math.random() * 6;
+      } else if (this.dir < 0 && this.pos.x < this.min) {
+        this.dir = 1;
+        this.group.rotation.y = Math.PI / 2;
+        this.pos.x = this.max + Math.random() * 6;
+      }
+      if (Math.random() < dt * 0.05) { this.state = 'idle'; this.wait = 0.6 + Math.random() * 1.8; }
     } else if (this.state === 'idle') {
       this.wait -= dt;
       if (this.wait <= 0) this.state = 'walk';
@@ -783,36 +796,6 @@ export class Staff {
 }
 
 /* ============ 자동차 ============ */
-export function makeCar(color) {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.28, metalness: 0.6, envMapIntensity: 1.2 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.85 });
-  const body = mesh(geo('carbody', () => new THREE.BoxGeometry(1.72, 0.52, 4.1)), bodyMat, 0, 0.56, 0);
-  body.castShadow = true; g.add(body);
-  const lower = mesh(geo('carlower', () => new THREE.BoxGeometry(1.78, 0.2, 4.0)), mat('#1b1b1e', 0.6), 0, 0.33, 0);
-  g.add(lower);
-  const cabin = mesh(geo('carcabin', () => new THREE.BoxGeometry(1.56, 0.46, 2.1)), glassMat, 0, 1.02, -0.1);
-  cabin.castShadow = true; g.add(cabin);
-  const roof = mesh(geo('carroof', () => new THREE.BoxGeometry(1.58, 0.06, 2.0)), bodyMat, 0, 1.26, -0.1);
-  g.add(roof);
-  for (const [dx, dz] of [[-0.84, 1.34], [0.84, 1.34], [-0.84, -1.34], [0.84, -1.34]]) {
-    const wheel = mesh(geo('wheel', () => new THREE.CylinderGeometry(0.32, 0.32, 0.2, 16)), mat('#141416', 0.85), dx, 0.32, dz);
-    wheel.rotation.z = Math.PI / 2;
-    g.add(wheel);
-    const hub = mesh(geo('hub', () => new THREE.CylinderGeometry(0.12, 0.12, 0.21, 12)), mat('#b9bcc0', 0.3, 0.8), dx, 0.32, dz);
-    hub.rotation.z = Math.PI / 2;
-    g.add(hub);
-  }
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff2cf });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xd23a2a });
-  for (const dx of [-0.58, 0.58]) {
-    const hl = mesh(geo('headlight', () => new THREE.BoxGeometry(0.32, 0.12, 0.05)), headMat, dx, 0.62, 2.06);
-    g.add(hl);
-    const tl = mesh(geo('taillight', () => new THREE.BoxGeometry(0.3, 0.1, 0.04)), tailMat, dx, 0.64, -2.06);
-    g.add(tl);
-  }
-  const plate = mesh(geo('plate', () => new THREE.PlaneGeometry(0.36, 0.12)), mat('#f4f4f0', 0.6), 0, 0.42, 2.07);
-  g.add(plate);
-  g.userData.wheels = [];
-  return g;
+export function makeCar(color, opts = {}) {
+  return buildCarModel(color, opts);
 }

@@ -5,9 +5,20 @@ import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
 
 const PREFIX = /^mixamorig:?/;
+// 손님·직원·사장님이 모두 같은 얼굴이 되지 않도록 여러 모델을 쓴다
 const MODELS = {
-  rpm: './assets/models/rpm.glb',
+  rpm: './assets/models/rpm.glb',        // 수염 남성 (기본)
+  male: './assets/models/male.glb',      // 정장 남성
+  male2: './assets/models/male2.glb',    // 캐주얼 남성
+  old: './assets/models/old.glb',        // 중년 신사
+  female: './assets/models/female.glb',  // 정장 여성
+  female2: './assets/models/female2.glb',// 캐주얼 여성
+  michelle: './assets/models/michelle.glb', // 여성 (Mixamo)
+  doctor: './assets/models/doctor.glb',  // 젊은 여성 (캐주얼)
 };
+const SEX_OF = { rpm: 'm', male: 'm', male2: 'm', old: 'm', female: 'f', female2: 'f', michelle: 'f', doctor: 'f' };
+const KID_TOP = ['#e8574a', '#f2b21c', '#3aa0d8', '#6ec46a', '#e0699f', '#f7f1e2'];
+const KID_BOTTOM = ['#2b3a52', '#8a4a2a', '#3f6a3a', '#4a4f8a', '#b03a4a'];
 const ANIM_SRC = './assets/models/HVGirl.glb';
 
 let lib = null;            // { models: {rpm, michelle}, clips: {idle, walk} }
@@ -22,50 +33,74 @@ export const BOTTOM = ['#1c1e24', '#2e2a26', '#3f4652', '#6b6255', '#232733', '#
 export const SHOES = ['#16161a', '#2b211a', '#4a4540', '#6e5b48'];
 
 export const PRESETS = {
-  casual_f: { label: '캐주얼 여성', model: 'rpm', sex: 'f', skin: '#f0d2b6', hair: '#241a14', top: '#f2ede2', bottom: '#2b3a52', shoes: '#16161a', height: 1.63, build: 0.98 },
-  casual_m: { label: '캐주얼 남성', model: 'rpm', sex: 'm', skin: '#e7c2a2', hair: '#241a14', top: '#20222a', bottom: '#3f4652', shoes: '#16161a', height: 1.74, build: 1.0 },
-  suit_f: { label: '정장 여성', model: 'rpm', sex: 'f', skin: '#f6e0cd', hair: '#141010', top: '#20222a', bottom: '#1c1e24', shoes: '#16161a', height: 1.65, build: 0.98 },
-  suit_m: { label: '정장 남성', model: 'rpm', sex: 'm', skin: '#e7c2a2', hair: '#241a14', top: '#2b3a52', bottom: '#1c1e24', shoes: '#16161a', height: 1.76, build: 1.0 },
-  trendy_f: { label: '트렌디 여성', model: 'rpm', sex: 'f', skin: '#f0d2b6', hair: '#4d3826', top: '#c9bda6', bottom: '#6b6255', shoes: '#2b211a', height: 1.62, build: 0.97 },
+  casual_f: { label: '캐주얼 여성', model: 'female2', sex: 'f', skin: '#f0d2b6', hair: '#241a14', top: '#f2ede2', bottom: '#2b3a52', shoes: '#16161a', height: 1.63, build: 0.98 },
+  casual_m: { label: '캐주얼 남성', model: 'male2', sex: 'm', skin: '#e7c2a2', hair: '#241a14', top: '#20222a', bottom: '#3f4652', shoes: '#16161a', height: 1.74, build: 1.0 },
+  suit_f: { label: '정장 여성', model: 'female', sex: 'f', skin: '#f6e0cd', hair: '#141010', top: '#20222a', bottom: '#1c1e24', shoes: '#16161a', height: 1.65, build: 0.98 },
+  suit_m: { label: '정장 남성', model: 'male', sex: 'm', skin: '#e7c2a2', hair: '#241a14', top: '#2b3a52', bottom: '#1c1e24', shoes: '#16161a', height: 1.76, build: 1.0 },
+  trendy_f: { label: '트렌디 여성', model: 'female2', sex: 'f', skin: '#f0d2b6', hair: '#4d3826', top: '#c9bda6', bottom: '#6b6255', shoes: '#2b211a', height: 1.62, build: 0.97 },
   ceo_m: { label: '사장님 · 남성', model: 'rpm', sex: 'm', skin: '#e7c2a2', hair: '#141010', top: '#0f1116', bottom: '#16161a', shoes: '#16161a', height: 1.77, build: 1.01 },
-  ceo_f: { label: '사장님 · 여성', model: 'rpm', sex: 'f', skin: '#f6e0cd', hair: '#141010', top: '#0f1116', bottom: '#16111a', shoes: '#16161a', height: 1.66, build: 0.99 },
+  ceo_f: { label: '사장님 · 여성', model: 'female', sex: 'f', skin: '#f6e0cd', hair: '#141010', top: '#0f1116', bottom: '#16111a', shoes: '#16161a', height: 1.66, build: 0.99 },
 };
+
+/* 지금 로드된 모델 중에서 성별에 맞는 것을 고른다 (아직 없으면 rpm) */
+export function pickModel(sex) {
+  const avail = lib ? Object.keys(lib.models) : [];
+  const want = avail.filter((k) => SEX_OF[k] === sex);
+  const pool = want.length ? want : (avail.length ? avail : ['rpm']);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export function peopleReady() { return !!lib; }
 export function peopleFailed() { return failed; }
 export const PLAYER_PRESET_IDS = Object.keys(PRESETS).filter((k) => k.startsWith('ceo'));
 
+function makeEntry(gltf, idleSrc, walkSrc, srcScene) {
+  const scene = gltf.scene;
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const h = box.max.y - box.min.y;
+  const entry = { scene, height: isFinite(h) && h > 0.5 ? h : 1.75, minY: box.min.y };
+  const clips = {
+    idle: retargetClip(idleSrc, srcScene, scene),
+    walk: retargetClip(walkSrc, srcScene, scene),
+  };
+  return { entry, clips };
+}
+
 export function preloadPeople() {
   if (loading) return loading;
   const loader = new GLTFLoader();
-  loading = Promise.all([
-    loader.loadAsync(MODELS.rpm),
-    loader.loadAsync(ANIM_SRC),
-  ]).then(([rpm, src]) => {
-    const idleSrc = src.animations.find((a) => a.name === 'Idle') || src.animations[0];
-    const walkSrc = src.animations.find((a) => a.name === 'Walking') || src.animations[0];
-    const out = { models: {}, clips: {} };
-    for (const [key, gltf] of [['rpm', rpm]]) {
-      const scene = gltf.scene;
-      scene.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(scene);
-      const h = box.max.y - box.min.y;
-      out.models[key] = { scene, height: isFinite(h) && h > 0.5 ? h : 1.75, minY: box.min.y };
-      out.clips[key] = {
-        idle: retargetClip(idleSrc, src.scene, scene),
-        walk: retargetClip(walkSrc, src.scene, scene),
-      };
-    }
-    lib = out;
-    for (const it of pending) attach(it);
-    pending.clear();
-    return lib;
-  }).catch((err) => {
-    console.warn('[people] 모델 로드 실패', err);
-        failed = true;
-    pending.clear();
-    return null;
-  });
+  // 1) 기본 모델(rpm) + 애니메이션 먼저 — 게임이 바로 시작할 수 있게
+  loading = Promise.all([loader.loadAsync(MODELS.rpm), loader.loadAsync(ANIM_SRC)])
+    .then(([rpm, src]) => {
+      const idleSrc = src.animations.find((a) => a.name === 'Idle') || src.animations[0];
+      const walkSrc = src.animations.find((a) => a.name === 'Walking') || src.animations[0];
+      lib = { models: {}, clips: {} };
+      const { entry, clips } = makeEntry(rpm, idleSrc, walkSrc, src.scene);
+      lib.models.rpm = entry; lib.clips.rpm = clips;
+      for (const it of [...pending]) attach(it);
+      pending.clear();
+      // 2) 나머지 모델은 뒤에서 차례로 — 로드되는 대로 새 인물에 쓰인다
+      (async () => {
+        for (const [key, url] of Object.entries(MODELS)) {
+          if (key === 'rpm') continue;
+          try {
+            const g = await loader.loadAsync(url);
+            const { entry, clips: c2 } = makeEntry(g, idleSrc, walkSrc, src.scene);
+            lib.models[key] = entry; lib.clips[key] = c2;
+          } catch (e) {
+            console.warn('[people] 모델 로드 실패', key, e);
+          }
+        }
+      })();
+      return lib;
+    })
+    .catch((err) => {
+      console.warn('[people] 모델 로드 실패', err);
+      failed = true;
+      pending.clear();
+      return null;
+    });
   return loading;
 }
 
@@ -110,14 +145,23 @@ export function personLook(cfg = {}) {
   const sex = cfg.sex || (Math.random() > 0.5 ? 'f' : 'm');
   const look = {
     role, sex,
-    model: 'rpm',
+    model: pickModel(sex),
     skin: pick(SKIN), hair: pick(HAIR), top: pick(TOP), bottom: pick(BOTTOM), shoes: pick(SHOES),
     height: sex === 'm' ? rnd(1.66, 1.79) : rnd(1.55, 1.69),
     build: sex === 'm' ? rnd(1.0, 1.08) : rnd(0.94, 1.02),
   };
+  // 어린이 손님 — 키 1.1m 안팎, 통통한 비율, 발랄한 원색 옷
+  if (cfg.child) {
+    look.child = true;
+    look.height = rnd(1.06, 1.20);
+    look.build = rnd(1.12, 1.20);
+    look.top = pick(KID_TOP);
+    look.bottom = pick(KID_BOTTOM);
+    look.hair = pick(['#141010', '#241a14', '#3a2a1d', '#4d3826']);
+    look.shoes = pick(['#e8574a', '#f2b21c', '#3aa0d8', '#f2ede2']);
+  }
   if (isStaff) {
     const g = cfg.grade || 1;
-    look.model = 'rpm';
     look.top = g >= 3 ? '#1b1d24' : g === 2 ? '#26313f' : '#4a4741';
     look.bottom = g >= 3 ? '#16181e' : '#2a2f38';
     look.shoes = '#141416';
@@ -125,7 +169,6 @@ export function personLook(cfg = {}) {
     look.height = sex === 'm' ? rnd(1.68, 1.78) : rnd(1.56, 1.66);
     look.build = 1.0;
   } else if (isVip) {
-    look.model = 'rpm';
     look.top = pick(['#0f1116', '#2b2118', '#3f2a33', '#1f2a33']);
     look.bottom = pick(['#141416', '#231d19']);
     look.shoes = '#101013';
@@ -192,8 +235,9 @@ function styleMaterial(mat, look) {
 
 function attach(it) {
   const { group, look } = it;
-  if (!lib) return;
+  if (!lib) { pending.add(it); return; }
   const model = lib.models[look.model] || lib.models.rpm;
+  if (!model) { pending.add(it); return; }
   const clips = lib.clips[look.model] || lib.clips.rpm;
   const obj = SkeletonUtils.clone(model.scene);
   const s = look.height / model.height;
@@ -215,8 +259,10 @@ function attach(it) {
   if (idleAct) { idleAct.play(); idleAct.setEffectiveWeight(1); idleAct.time = Math.random() * idleAct.getClip().duration; }
   const bones = {};
   obj.traverse((o) => { if (o.isBone) bones[o.name.replace(PREFIX, '')] = o; });
+  const rest = {};
+  for (const k of ['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm']) if (bones[k]) rest[k] = bones[k].quaternion.clone();
   Object.assign(group.userData, {
-    skinned: true, model: obj, mixer, walkAct, idleAct, bones, look,
+    skinned: true, model: obj, mixer, walkAct, idleAct, bones, look, armRest: rest,
     baseY: obj.position.y,
     legL: bones.LeftUpLeg, legR: bones.RightUpLeg, shinL: bones.LeftLeg, shinR: bones.RightLeg,
     armL: bones.LeftArm, armR: bones.RightArm, armLa: bones.LeftForeArm, armRa: bones.RightForeArm,
@@ -234,6 +280,9 @@ export function attachPerson(group, look) {
 // A-포즈(양팔 35~40° 벌어짐)를 몸 옆으로 내리는 보정값 — 걷기 클립 위에 매 프레임 더한다
 let ARM_DROP = 0.62;
 export function setArmDrop(v) { ARM_DROP = v; }
+// 걷기 팔 스윙 감쇠 계수 (0.55 = 스윙 폭 55% 감소)
+let ARM_SWING = 0.55;
+export function setArmSwing(v) { ARM_SWING = v; }
 const ARM_FOREARM_DROP = 0.10;
 
 export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
@@ -249,6 +298,16 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   ud.mixer.update(dt);
 
   const k = (b, ax, v) => { if (b) b.rotation[ax] += v; };
+  // ── 팔 스윙 감쇠: 걷기 클립의 큰 팔 휘젓기를 레스트 자세 쪽으로 55% 당겨
+  //    백화점 쇼핑객처럼 차분하게 살랑이게 만든다
+  const rs = ud.armRest;
+  if (rs && blend > 0.01) {
+    const k2 = ARM_SWING * blend;
+    if (ud.armL && rs.LeftArm) ud.armL.quaternion.slerp(rs.LeftArm, k2);
+    if (ud.armR && rs.RightArm) ud.armR.quaternion.slerp(rs.RightArm, k2);
+    if (ud.armLa && rs.LeftForeArm) ud.armLa.quaternion.slerp(rs.LeftForeArm, k2 * 0.7);
+    if (ud.armRa && rs.RightForeArm) ud.armRa.quaternion.slerp(rs.RightForeArm, k2 * 0.7);
+  }
   // ── 기본 자세 보정: 팔을 몸 옆에 자연스럽게 붙인다 (건달/좀비 걸음 방지)
   if (ud.armL) ud.armL.rotation.z += ARM_DROP;
   if (ud.armR) ud.armR.rotation.z -= ARM_DROP;

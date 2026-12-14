@@ -7,7 +7,7 @@ import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewMo
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
-import { warnTex, KFONT, SFONT, skyTex } from './textures.js';
+import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
@@ -86,7 +86,7 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 /* ================= 후처리 (은은한 블룸) ================= */
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.34, 0.62, 0.86);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.2, 0.55, 0.92);
 composer.addPass(bloom);
 let usePost = settings.quality === 'high';
 composer.setSize(window.innerWidth, window.innerHeight);
@@ -157,7 +157,7 @@ const G = {
   rep: 4.0,
   storeName: '메종 루미에르',
   saveName: '1호점 플레이',
-  zones: { starter: true, fashion: false, food: false, floor2: false, floor3: false, floor4: false, floor5: false, b1: false },
+  zones: { starter: true, fashion: false, food: true, floor2: false, floor3: false, floor4: false, floor5: false, b1: false },
   floors: { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false },
   restrooms: {},
   season: 'spring',
@@ -233,12 +233,11 @@ const BOOTH_STAFF = [
 
 const EXPANSIONS = {
   fashion: { label: '1F 명품관 오픈', price: 35000, type: 'zone', zone: 'fashion', desc: '유리 가벽이 열리고 매장 면적이 넓어집니다.' },
-  food: { label: '1F 델리·카페 오픈', price: 95000, type: 'zone', zone: 'food', requires: ['fashion'], desc: '식음료 카운터 · 테이블 24석이 열립니다.' },
   floor2: { label: '2F 패션관 오픈', price: 120000, type: 'zone', zone: 'floor2', floor: '2F', requires: ['fashion'], desc: '계단이 열리고 2F 패션관이 열립니다.' },
   floor3: { label: '3F 리빙·가전관 오픈', price: 160000, type: 'zone', zone: 'floor3', floor: '3F', requires: ['floor2'], desc: '엘리베이터로 3F 리빙·가전관이 열립니다.' },
   floor4: { label: '4F 컬처·키즈관 오픈', price: 210000, type: 'zone', zone: 'floor4', floor: '4F', requires: ['floor3'], desc: '도서·토이·문구·키즈 매장이 열립니다.' },
   floor5: { label: '5F 영화관·VIP 라운지 오픈', price: 280000, type: 'zone', zone: 'floor5', floor: '5F', requires: ['floor4'], desc: '매표소·팝콘·상영관 입구·VIP 라운지가 열립니다.' },
-  b1: { label: 'B1 푸드코트·식품관 오픈', price: 140000, type: 'zone', zone: 'b1', floor: 'B1', requires: ['food'], desc: '베이커리·델리·그로서·스시와 식당가가 열립니다.' },
+  b1: { label: 'B1 푸드코트·식품관 오픈', price: 140000, type: 'zone', zone: 'b1', floor: 'B1', requires: ['fashion'], desc: '베이커리·델리·그로서·스시와 식당가가 열립니다.' },
   b2: { label: 'B2 지하 주차장 오픈', price: 60000, type: 'zone', zone: 'b2', floor: 'B2', desc: '지하 주차 16면 · 손님 유입이 늘어납니다.' },
   parking2: { label: '주차장 확장 (4 → 8면)', price: 25000, type: 'parking', cap: 8, desc: '주차 대수가 늘어 손님이 더 자주 옵니다.' },
   parking3: { label: '주차장 확장 (8 → 12면)', price: 60000, type: 'parking', cap: 12, requires: ['parking2'], desc: 'VIP 방문 확률이 함께 올라갑니다.' },
@@ -294,13 +293,18 @@ function applySkyTime(force) {
   if (W.sun) { W.sun.color.setHex(sunC); W.sun.intensity = sunI; }
   if (W.hemi) W.hemi.intensity = h >= 19.6 ? 0.05 : h >= 18.2 ? 0.12 : 0.2;
   if (W.outdoorAmb) W.outdoorAmb.intensity = h >= 19.6 ? 0.05 : h >= 18.2 ? 0.25 : 0.55;
+  // 도심 빌딩 창문은 밤에만 켜진다 (낮에는 반사만)
+  if (W.cityMats) {
+    const em = h >= 19.2 ? 0.62 : h >= 17.8 ? 0.3 : 0.04;
+    for (const m of W.cityMats) if (m.emissiveIntensity !== em) m.emissiveIntensity = em;
+  }
 }
 
 /* ================= 리뷰 · 별점 ================= */
 function zoneLabelOf(x, z) {
   if (z < 0.6) return '델리·카페';
-  if (x < -3.4) return '뷰티 코너';
-  if (x > 0.5 && x < 8.4 && z > 1.5 && z < 10) return '패션관';
+  if (x < -4.9) return '뷰티 코너';
+  if (x > 3.85 && x < 8.4 && z > 1.5 && z < 7.7) return '패션관';
   if (Math.abs(x) < 3.4 && z > 10) return '로비';
   return '매장';
 }
@@ -590,9 +594,47 @@ window.addEventListener('mouseup', (e) => {
 });
 
 /* ================= 이동 ================= */
+// 차체 충돌 — 주차·주행·도로 차량을 뚫고 지나가지 못하게
+function carBlocks(x, z) {
+  const pad = 0.34;
+  const hit = (cx, cz, hx, hz) => Math.abs(x - cx) < hx + pad && Math.abs(z - cz) < hz + pad;
+  for (const car of G.cars) {
+    if (!car.group || car.state === 'leave') continue;
+    const p = car.group.position;
+    const hl = ((car.group.userData && car.group.userData.length) || 4.3) / 2;
+    const hw = ((car.group.userData && car.group.userData.width) || 1.8) / 2;
+    if (hit(p.x, p.z, hw, hl)) return true;
+  }
+  for (const v of (G.traffic || [])) if (hit(v.x, v.z, 2.3, 1.1)) return true;
+  return false;
+}
 function playerBlocked(x, z) {
   const f = player.floor;
-  return !nav.pointFree(f, x, z, 0.29);
+  if (!nav.pointFree(f, x, z, 0.29)) return true;
+  if (f === 0 && carBlocks(x, z)) return true;
+  return false;
+}
+
+/* ================= 2F 잠금 게이트 ================= */
+function floor2Open() { return !!(G.floors['2F'] && G.zones.floor2); }
+let lastF2Notice = -99;
+function floor2LockedNotice() {
+  if (G.time - lastF2Notice < 5) return;
+  lastF2Notice = G.time;
+  toast('<b>2F 패션관</b> 오픈 후 이용 가능합니다 — 태블릿 &gt; 확장에서 계약하세요', 'warn');
+  if (audio.error) audio.error();
+}
+function ejectFromStair() {
+  const z = L.stair.z2 + 0.6;
+  const cx = Math.min(Math.max(player.pos.x, L.stair.x1), L.stair.x2);
+  if (nav.pointFree(0, cx, z, 0.3)) { player.pos.x = cx; player.pos.z = z; }
+  else { player.pos.x = 0; player.pos.z = 11.5; }
+  player.floor = 0;
+}
+function syncFloor2Gate() {
+  const open = floor2Open();
+  if (W.floor2Gate) for (const c of W.floor2Gate) c.active = !open;
+  rebuildNav();
 }
 function updatePlayer(dt) {
   let ix = 0, iz = 0;
@@ -620,16 +662,25 @@ function updatePlayer(dt) {
     player.stepAcc += dt * speed;
     if (player.stepAcc > (sprint ? 0.95 : 0.75)) { player.stepAcc = 0; audio.step(); }
   } else player.walkPhase += dt * 1.4;
-  // 층 판정 (1F↔2F 계단 램프만) — 3F 이상·지하는 엘리베이터로만 이동한다
+  // 층 판정 (1F↔2F 계단 램프만) — 3F 이상·지하는 엘리베이터로만 이동한다.
+  // 2F가 잠겨 있으면 램프·2F 레이어로는 절대 올라가지 않는다 (예전엔 계단 뒤 틈에서 2F로 튕겼다)
   if (player.floor === 0 || player.floor === 1 || player.floor === 2) {
-    if (inRamp(player.pos.x, player.pos.z)) {
+    const open2 = floor2Open();
+    const onRamp = inRamp(player.pos.x, player.pos.z);
+    const inShaft = player.pos.x > L.stair.x1 && player.pos.x < L.stair.x2;
+    if (!open2) {
+      if (player.floor !== 0 || onRamp) { ejectFromStair(); floor2LockedNotice(); }
+    } else if (onRamp) {
       player.floor = 2;
-    } else if (player.pos.z < L.stair.z1 + 0.05 && player.pos.x > L.stair.x1 && player.pos.x < L.stair.x2) {
+    } else if (inShaft && player.pos.z < L.stair.z1 + 0.05) {
       player.floor = 1;
     } else if (player.floor === 2) {
       player.floor = 0;
     }
   }
+  // 잠긴 2F 계단 입구에 다가가면 안내
+  if (!floor2Open() && player.pos.z > L.stair.z2 - 0.2 && player.pos.z < 12.4
+      && player.pos.x > L.stair.x1 - 1.0 && player.pos.x < L.stair.x2 + 1.0) floor2LockedNotice();
   // 점프 — 수직 속도 + 중력 + 바닥 착지
   if (!player.grounded || player.vy !== 0) {
     player.vy -= 13.5 * dt;
@@ -687,6 +738,16 @@ function pickHover() {
 }
 function interact() {
   if (PF.active) { commitFreePlace(); return; }
+  // 좀도둑 제지
+  if (G.secEvent && !G.secEvent.done && G.secEvent.state === 'alert') {
+    const c = G.secEvent.c;
+    if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 2.9) { catchShoplifter('player'); return; }
+  }
+  // VIP 퍼스널 쇼퍼 응대
+  if (G.vipShopper && !G.vipShopper.done) {
+    const c = G.vipShopper.c;
+    if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 3.2) { deliverToVipShopper(); return; }
+  }
   // 진상 손님 제지
   if (G.trouble && !G.trouble.resolved) {
     const c = G.trouble.customer;
@@ -702,6 +763,11 @@ function interact() {
   if (h.kind === 'cash') return payRegister(h.reg, 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
+  if (h.kind === 'lost') {
+    const rec = G.lostItems.find((r) => r.target === h.object);
+    if (rec) pickupLostItem(rec);
+    return;
+  }
   if (h.kind === 'freeitem') {
     const rec = h.ud.rec;
     const kind = rec.kind;
@@ -777,7 +843,7 @@ function updateHUD(force) {
   setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.open ? _t.openNow : _t.ready);
   updateBizButtons();
   const chips = [
-    ['1F 뷰티', true], ['명품관', G.zones.fashion], ['델리·카페', G.zones.food], ['2F 패션', G.zones.floor2],
+    ['1F 뷰티', true], ['명품관', G.zones.fashion], ['2F 패션', G.zones.floor2],
     ['3F 리빙', G.zones.floor3], ['4F 컬처', G.zones.floor4], ['5F 영화관', G.zones.floor5], ['B1 푸드', G.zones.b1], ['B2 주차', G.floors.B2],
   ];
   const key = chips.map((c) => c[1] ? 1 : 0).join('') + (G.popup ? 'P' : '');
@@ -875,13 +941,19 @@ function updateHint(h) {
 function updateBizButtons() {
   const open = $('btnOpen'), close = $('btnClose');
   if (!open || !close) return;
-  open.classList.toggle('hidden', G.open || G.closing);
-  close.classList.toggle('hidden', !G.open && !G.closing);
+  // 오픈·마감 두 버튼 모두 항상 보이게 두고, 지금 누를 수 있는 쪽을 골드로 강조한다
+  open.classList.remove('hidden');
+  close.classList.remove('hidden');
+  const canOpen = !G.open && !G.closing;
+  open.classList.toggle('ready-open', canOpen);
+  open.classList.toggle('off', !canOpen);
+  close.classList.toggle('off', !G.open && !G.closing);
+  close.disabled = !G.open && !G.closing;
   close.classList.toggle('on-air', !!G.open);
   close.classList.toggle('biz-btn', !!G.open);
   const lbl = $('closeLabel');
   const _lt = langTable();
-  if (lbl) lbl.textContent = G.closing ? _lt.closing : _lt.bizClose;
+  if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : '■ 영업 마감';
   const saveLbl = $('saveLabel');
   if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
 }
@@ -973,6 +1045,7 @@ function orderBox(pid) {
   const booth = boothForProduct(pid);
   if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return; }
   G.money -= cost;
+  G.stats.daySpend = (G.stats.daySpend || 0) + cost;
   G.orders.push({ productId: pid, boothId: booth.id, at: G.time + 12 });
   audio.pop();
   toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
@@ -1281,6 +1354,9 @@ function payRegister(reg, method) {
   const popBonus = G.popup ? Math.round(total * G.popup.bonus) : 0;
   G.money += total + tip + popBonus;
   G.stats.daySales += total + tip + popBonus;
+  G.stats.brandSales = G.stats.brandSales || {};
+  const _bd = (reg.def && reg.def.brand) || 'lumiere';
+  G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + total + tip + popBonus;
   G.stats.sales += 1;
   try { if (c && c.total) applyPromoOnSale(c, c.total); } catch (e) {}
   G.stats.served += 1; G.stats.dayServed += 1;
@@ -1440,6 +1516,16 @@ function updateCars(dt) {
             car.customers.push(c);
             G.customers.push(c);
             enterStore(c);
+          }
+          // 부모 손님과 함께 온 어린이 (4F 키즈관·장난감 구경)
+          if (Math.random() < 0.3 && G.customers.length < 11) {
+            const kid = new Customer(GAME, { child: true });
+            kid.group.position.set(car.bay.x + (car.bay.dir > 0 ? 1.9 : -1.9), 0, car.bay.z + 0.6);
+            kid.layer = 0;
+            kid.car = car;
+            car.customers.push(kid);
+            G.customers.push(kid);
+            enterStore(kid);
           }
         });
       }
@@ -1923,6 +2009,7 @@ function contractPopup(id) {
   G.popup = { ...p, untilDay: G.day + p.days, startedDay: G.day };
   W.setPopupBrand(p.name, p.kor, p.color);
   W.setPopupOpen(true);
+  syncPopupZone();
   rebuildNav();
   audio.register();
   toast(`<b>${p.kor}</b> 계약 완료 — ${p.days}일간 운영, 일 수수료 ${fmt(p.daily)}`);
@@ -2213,7 +2300,6 @@ function buyExpansion(id) {
       if (ex.floor === '3F' || ex.floor === '4F' || ex.floor === '5F') { /* 새 층 전용 공간은 이미 지어져 있다 */ }
     }
     if (id === 'fashion') { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
-    if (id === 'food') W.openPartition('foodS');
     if (id === 'floor2') { W.openPartition('stairs'); W.setFloor2Lights(true); }
     W.setZoneLights(ex.zone, true);
     rebuildNav();
@@ -2294,9 +2380,11 @@ function gotoFloor(id, opts = {}) {
   }
   if (G.placing) cancelPlacement();
   player.floor = def.code;
-  const lx = def.code === 0 ? -8.4 : -9.2;
-  player.pos.set(lx, 0, -2.5);
-  player.yaw = -Math.PI / 2; player.pitch = -0.02;
+  // 1F는 정문 로비 앞 탁 트인 자리로 — 예전 좌표(-8.4, -2.5)는 잠긴 푸드코트 안이라 갇혔다
+  const lx = def.code === 0 ? 0 : -9.2;
+  const lz = def.code === 0 ? 11.5 : -2.5;
+  player.pos.set(lx, 0, lz);
+  player.yaw = def.code === 0 ? Math.PI : -Math.PI / 2; player.pitch = -0.02;
   W.setFloorView(def.code);
   const flash = $('flash');
   flash.classList.add('on');
@@ -2807,7 +2895,6 @@ function viewExpand() {
       ${on ? '' : `<button data-exp="${id}" ${G.money < EXPANSIONS[id].price ? 'disabled' : ''}>${fmt(EXPANSIONS[id].price)} · 계약</button>`}
     </div>`;
   rows.push(zoneRow('fashion', '1F 명품관', G.zones.fashion, EXPANSIONS.fashion.desc));
-  rows.push(zoneRow('food', '1F 델리·카페', G.zones.food, EXPANSIONS.food.desc));
   rows.push(zoneRow('floor2', '2F 패션관', G.zones.floor2, EXPANSIONS.floor2.desc));
   rows.push(zoneRow('floor3', '3F 리빙·가전관', G.zones.floor3, EXPANSIONS.floor3.desc));
   rows.push(zoneRow('floor4', '4F 컬처·키즈관', G.zones.floor4, EXPANSIONS.floor4.desc));
@@ -3055,8 +3142,7 @@ function drawPlan(mode) {
   if (floor === 1) {
     rect(0.55, 8.3, 1.6, 10, G.zones.fashion ? 'rgba(201,164,92,0.22)' : 'rgba(120,60,60,0.28)', G.zones.fashion ? 'rgba(201,164,92,0.5)' : 'rgba(200,90,90,0.6)', '패션·잡화관', G.zones.fashion ? '오픈' : '클릭해 확장');
     if (!G.zones.fashion) planHits.push({ x1: 0.55, x2: 8.3, z1: 1.6, z2: 10, action: 'exp:fashion', tip: '패션관 확장 ' + fmt(35000) });
-    rect(-12.6, 12.6, -14, 0, G.zones.food ? 'rgba(201,164,92,0.22)' : 'rgba(120,60,60,0.28)', G.zones.food ? 'rgba(201,164,92,0.5)' : 'rgba(200,90,90,0.6)', '푸드코트', G.zones.food ? '오픈' : '클릭해 확장');
-    if (!G.zones.food) planHits.push({ x1: -12.6, x2: 12.6, z1: -14, z2: 0, action: 'exp:food', tip: '푸드코트 확장 ' + fmt(95000) });
+    rect(-12.6, 12.6, -14, 0, 'rgba(201,164,92,0.18)', 'rgba(201,164,92,0.4)', '아트리움 라운지', '오픈');
     rect(-7.1, -4.1, 12.9, 14.8, G.popup ? 'rgba(200,140,180,0.35)' : 'rgba(110,70,90,0.3)', 'rgba(220,160,200,0.6)', '팝업존', G.popup ? G.popup.kor : '계약 가능');
     planHits.push({ x1: -7.1, x2: -4.1, z1: 12.9, z2: 14.8, action: 'tab:decor', tip: '팝업존 계약' });
     // 주차장
@@ -3287,6 +3373,7 @@ function startGame(resume) {
       $('startScreen').classList.add('hidden');
       $('hud').classList.remove('hidden');
       requestLock();
+      syncFloor2Gate();
       updateHUD(true);
       toast(`저장된 매장을 불러왔습니다 — DAY ${G.day} · <b>O</b>로 영업 오픈`);
       return;
@@ -3308,13 +3395,18 @@ function startGame(resume) {
   $('startScreen').classList.add('hidden');
   $('hud').classList.remove('hidden');
   requestLock();
-  updateHUD(true);
+  // 시계는 10:00에 멈춰 있고(O를 눌러야 흐른다) 손님도 그때부터 입장한다
   G.open = false;
+  G.closing = false;
+  G.dayElapsed = 0;
+  syncFloor2Gate();
+  updateHUD(true);
   toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
 }
 function endDay() {
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
+  const orderSpend = G.stats.daySpend || 0;
   G.money = Math.max(0, G.money - wages);
   if (G.popup) { G.money += popFee; G.pt += 1; }
   G.stats.dayPt += G.popup ? 1 : 0;
@@ -3323,28 +3415,49 @@ function endDay() {
     toast(`<b>${G.popup.kor}</b> 계약 종료`);
     G.popup = null;
     W.setPopupOpen(false);
+    syncPopupZone();
     rebuildNav();
   }
   G.phase = 'modal';
   if (document.pointerLockElement) document.exitPointerLock();
+  // ── 지역 백화점 순위
+  const ranked = regionRanking();
+  const myRank = ranked.findIndex((r) => r.me) + 1;
+  const prevRank = G.lastRank || myRank;
+  let bonus = null;
+  if (myRank < prevRank) {
+    const ups = prevRank - myRank;
+    const money = ups * 15000;
+    G.money += money;
+    G.pt += ups * 2;
+    G.stats.dayPt += ups * 2;
+    bonus = { ups, money };
+  }
+  G.lastRank = myRank;
+  // ── 리뷰 요약 (오늘 것)
+  const todayReviews = G.reviews.filter((r) => r.day === G.day);
+  const best = todayReviews.slice().sort((a, b) => b.stars - a.stars)[0];
+  const worst = todayReviews.slice().sort((a, b) => a.stars - b.stars)[0];
+  const praise = best && best.stars >= 4 ? `“${best.text}”` : '';
+  const complain = worst && worst.stars <= 3 ? `“${worst.text}”` : '';
+  const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain };
   $('mDay').textContent = G.day;
-  $('mSales').textContent = fmt(G.stats.daySales);
-  $('mServed').textContent = G.stats.dayServed + '명';
-  $('mGift').textContent = G.stats.dayGift + '건';
-  $('mPt').textContent = '+' + G.stats.dayPt;
-  $('mWages').textContent = fmt(wages);
-  $('mSecurity').textContent = G.stats.dayStolen + ' / ' + G.stats.dayCaught;
+  const rc = $('mReceipt');
+  if (rc) rc.innerHTML = dayReceiptHtml(summary);
+  const rk = $('mRank');
+  if (rk) rk.innerHTML = rankRowsHtml(ranked, myRank, bonus);
   let comment = '차분한 하루였습니다.';
   if (G.stats.daySales > 400000) comment = '매출이 크게 올랐습니다. 브랜드 구성이 좋습니다.';
   else if (G.stats.daySales > 120000) comment = '안정적인 하루. 빈 진열대를 채우면 더 팔립니다.';
   else if (G.stats.dayStolen > 0) comment = '도난이 있었습니다. CCTV로 사각지대를 줄여보세요.';
-  $('mComment').textContent = comment;
+  const cEl = $('mComment');
+  if (cEl) cEl.textContent = bonus ? `${comment} · 순위 ${prevRank}위 → ${myRank}위 (보너스 ${fmt(bonus.money)})` : `${comment} · 지역 ${myRank}위`;
   $('dayModal').classList.remove('hidden');
   audio.register();
   G.open = false;
   G.closing = false;
   clearFloor();
-  G.lastDaySummary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages };
+  G.lastDaySummary = summary;
   saveGame(false);
 }
 function nextDay() {
@@ -3353,6 +3466,8 @@ function nextDay() {
   G.sale.active = false;
   G.sale.usedDay = 0;
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
+  G.stats.dayVipPay = 0; G.stats.daySpend = 0; G.stats.dayShoplift = 0; G.stats.brandSales = {};
+  G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
   const beforeSeason = G.season;
   applySeason(true);
@@ -3372,6 +3487,10 @@ function nextDay() {
 function clearFloor() {
   for (const c of [...G.customers]) { c.alive = false; scene.remove(c.group); }
   G.customers = [];
+  if (G.secEvent) { G.secEvent.done = true; G.secEvent = null; }
+  if (G.vipShopper) { G.vipShopper.done = true; G.vipShopper = null; renderVipCard(); }
+  for (const rec of [...G.lostItems]) { scene.remove(rec.group); scene.remove(rec.target); W.interactables = W.interactables.filter((o) => o !== rec.target); }
+  G.lostItems = [];
   for (const reg of G.registers) {
     for (const b of reg.items) {
       scene.remove(b.group);
@@ -3409,6 +3528,499 @@ function closeStore() {
   toast('영업 마감 — 남은 손님 계산을 마치고 정산합니다');
   updateHUD(true);
   markSave();
+}
+
+/* ================= 🕵️ CCTV 사각지대 좀도둑 · 분실물 ================= */
+G.secEvent = null;
+G.secCool = 42;
+G.lostItems = [];
+G.lostCool = 55;
+G.stats.dayShoplift = 0;
+
+function cctvCovers(x, z, floor) {
+  const f = floor === undefined ? 0 : floor;
+  for (const u of (G.cctvUnits || [])) {
+    if ((u.floor === undefined ? 0 : u.floor) !== f) continue;
+    if (Math.hypot(u.x - x, u.z - z) <= 9.5) return true;
+  }
+  return false;
+}
+function zoneCctvCovers(zone) { return !!(zone && cctvZones().has(zone)); }
+function theftShelves() {
+  return W.shelves.filter((s) => s.active && s.items.length >= 2 && (s.floor === undefined ? 0 : s.floor) === 0 && s.group && s.group.visible);
+}
+function spawnShoplifter() {
+  if (G.secEvent) return null;
+  const pool = theftShelves();
+  if (!pool.length) return null;
+  const shelf = pool[Math.floor(Math.random() * pool.length)];
+  const c = new Customer(GAME, { shady: true });
+  c.group.position.set(-2.2 + Math.random() * 4.4, 0, 14.2);
+  c.layer = 0;
+  c.state = 'walk';
+  c.speed = 0.92;
+  c.shady = true;
+  G.customers.push(c);
+  enterStore(c);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: warnTex(), transparent: true, depthWrite: false, color: 0xffb4a0 }));
+  spr.scale.set(0.5, 0.5, 1);
+  spr.position.set(0, 2.1, 0);
+  c.group.add(spr);
+  c.warnSprite2 = spr;
+  const covered = cctvCovers(shelf.stand.x, shelf.stand.z, 0) || zoneCctvCovers(shelf.zone);
+  const ev = { c, shelf, covered, state: 'approach', t: 0, done: false, value: 0, taken: [] };
+  G.secEvent = ev;
+  c.goTo(shelf.stand.x, shelf.stand.z, 0, () => {
+    if (!ev.done) { ev.state = covered ? 'auto' : 'alert'; ev.t = 0; }
+  });
+  pushAlert('trouble', '수상한 손님 — 매대에서 물건을 살피고 있어요', 10);
+  return ev;
+}
+function finishShopliftEvent(msg, kind) {
+  const ev = G.secEvent;
+  if (!ev) return;
+  ev.done = true;
+  const c = ev.c;
+  if (c && c.alive) {
+    if (c.warnSprite2) { c.group.remove(c.warnSprite2); c.warnSprite2 = null; }
+    c.state = 'leave';
+    later(1.0, () => leaveStore(c));
+  }
+  later(2.5, () => { if (G.secEvent === ev) G.secEvent = null; });
+  if (msg) pushAlert(kind || 'ok', msg, 10);
+}
+function catchShoplifter(by) {
+  const ev = G.secEvent;
+  if (!ev || ev.done) return;
+  const bonus = by === 'cctv' ? 4000 : 2500;
+  G.money += bonus;
+  G.pt += by === 'cctv' ? 2 : 3;
+  G.stats.dayPt += by === 'cctv' ? 2 : 3;
+  G.stats.caught += 1; G.stats.dayCaught += 1;
+  G.stats.dayShoplift = (G.stats.dayShoplift || 0) + 1;
+  G.rep = Math.min(10, G.rep + (by === 'cctv' ? 0.12 : 0.25));
+  G.rating = Math.min(5, G.rating + 0.04);
+  G.secEvent && (G.secEvent.value = 0);
+  const label = by === 'cctv' ? 'CCTV 자동 적발' : by === 'security' ? '보안요원 제지' : '직접 제지';
+  popupText('보안 포상 +' + fmt(bonus), 'money');
+  if (ev.c && ev.c.alive) ev.c.bubble(by === 'cctv' ? '카메라가…!' : '죄송합니다…', 2.4);
+  audio.error && audio.error();
+  finishShopliftEvent(`${label} — 좀도둑을 막았습니다 (포상 ${fmt(bonus)} · +${by === 'cctv' ? 2 : 3} PT)`, 'ok');
+  toast(`<b>${label}</b> — 도난 방지 성공! 포상 ${fmt(bonus)}`, 'ok');
+}
+function shopliftSucceed() {
+  const ev = G.secEvent;
+  if (!ev || ev.done) return;
+  const val = ev.value || 0;
+  G.money = Math.max(0, G.money - val);
+  G.stats.stolen += 1; G.stats.dayStolen += 1;
+  G.rep = Math.max(0, G.rep - 0.2);
+  G.rating = Math.max(1, G.rating - 0.06);
+  finishShopliftEvent(`사각지대 도난 — ${fmt(val)} 손실 (CCTV를 설치해 막으세요)`, 'bad');
+  toast(`사각지대에서 도난 — <b>${fmt(val)}</b> 손실`, 'warn');
+}
+function updateSecurityEvents(dt) {
+  const ev = G.secEvent;
+  if (ev && !ev.done) {
+    ev.t += dt;
+    if (ev.state === 'approach' && ev.t > 22) shopliftSucceed();
+    if (ev.state === 'auto') {
+      // CCTV 커버리지 — 진열대에 손대는 순간 자동 경보
+      if (ev.t > 0.9) {
+        ev.value = ev.shelf.items.length ? Math.round(priceOf(ev.shelf.items[0].userData.pid) * 2) : 0;
+        catchShoplifter('cctv');
+      }
+    } else if (ev.state === 'alert') {
+      // 사각지대 — 알림이 뜨고 12초 안에 제지해야 한다
+      const c = ev.c;
+      if (ev.t < 0.2) {
+        pushAlert('bad', 'CCTV 사각지대에서 도난 시도 — E로 제지하세요', 12);
+        toast('<b>도난 시도</b> — 사각지대! 가까이 가서 <b>E</b>로 제지하세요', 'warn');
+        audio.error && audio.error();
+      }
+      if (c && c.alive && ev.t > 8 && G.security > 0) catchShoplifter('security');
+      if (ev.t > 9 && !ev.taken.length) {
+        // 실제로 상품이 사라진다
+        for (let i = 0; i < 2; i++) {
+          const pid = ev.shelf.pickPid();
+          if (pid) { ev.shelf.takeItem(pid); ev.taken.push(pid); }
+        }
+        ev.value = ev.taken.reduce((s2, pid) => s2 + priceOf(pid), 0);
+      }
+      if (ev.t > 13) shopliftSucceed();
+    }
+  }
+  if (!G.secEvent && G.open && G.phase === 'play') {
+    G.secCool -= dt;
+    if (G.secCool <= 0) {
+      G.secCool = 65 + Math.random() * 70;
+      if (Math.random() < 0.55) spawnShoplifter();
+    }
+  }
+  updateLostItems(dt);
+}
+/* ── 분실물 (지갑·가방) — E로 주워 돌려주면 명성도 상승 ── */
+const LOST_SPOTS = [
+  { x: 0.4, z: 11.4 }, { x: -6.0, z: 11.2 }, { x: 6.6, z: 9.2 }, { x: -10.4, z: 8.6 },
+  { x: 2.4, z: 3.4 }, { x: -7.0, z: 5.6 }, { x: 10.9, z: 6.0 }, { x: -1.8, z: -3.2 },
+];
+function spawnLostItem() {
+  if (G.lostItems.length >= 2) return null;
+  const spot = LOST_SPOTS[Math.floor(Math.random() * LOST_SPOTS.length)];
+  const kind = Math.random() < 0.55 ? 'wallet' : 'bag';
+  const g = new THREE.Group();
+  g.position.set(spot.x, 0.03, spot.z);
+  const c1 = kind === 'wallet' ? 0x6b4a30 : 0x2b2430;
+  if (kind === 'wallet') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.045, 0.15), new THREE.MeshStandardMaterial({ color: c1, roughness: 0.55, metalness: 0.15 }));
+    b.position.y = 0.025; b.castShadow = true; g.add(b);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, 0.03), new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.4, metalness: 0.5 }));
+    strap.position.set(0, 0.05, 0.04); g.add(strap);
+  } else {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.14), new THREE.MeshStandardMaterial({ color: c1, roughness: 0.6 }));
+    b.position.y = 0.13; b.castShadow = true; g.add(b);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.014, 6, 16), new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.4, metalness: 0.5 }));
+    handle.position.y = 0.28; handle.rotation.x = Math.PI / 2; g.add(handle);
+  }
+  // 바닥에 살짝 떠서 반짝이는 표식
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: warnTex(), color: 0xffe1a0, transparent: true, opacity: 0.85, depthWrite: false }));
+  sprite.scale.set(0.36, 0.36, 1);
+  sprite.position.y = 0.62;
+  g.add(sprite);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffd78a, transparent: true, opacity: 0.5 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; g.add(ring);
+  scene.add(g);
+  const target = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.6, 0.55), W.M.invisible);
+  target.position.copy(g.position).setY(0.3);
+  target.userData = { kind: 'lost' };
+  W.interactables.push(target);
+  scene.add(target);
+  const rec = { kind, x: spot.x, z: spot.z, group: g, target, t: 0 };
+  G.lostItems.push(rec);
+  pushAlert('ok', '분실물 발견 — 지갑/가방이 복도에 떨어져 있어요', 8);
+  return rec;
+}
+function pickupLostItem(rec) {
+  const idx = G.lostItems.indexOf(rec);
+  if (idx < 0) return;
+  G.lostItems.splice(idx, 1);
+  scene.remove(rec.group);
+  scene.remove(rec.target);
+  W.interactables = W.interactables.filter((o) => o !== rec.target);
+  G.rep = Math.min(10, G.rep + 0.2);
+  G.pt += 1; G.stats.dayPt += 1;
+  G.rating = Math.min(5, G.rating + 0.03);
+  G.stats.lostReturned = (G.stats.lostReturned || 0) + 1;
+  popupText('분실물 전달 +1 PT', 'gift');
+  toast(`<b>${rec.kind === 'wallet' ? '지갑' : '가방'}</b>을 주워 안내데스크에 전달했습니다 · 평판 +0.2`, 'ok');
+  audio.beep && audio.beep();
+  updateHUD(true);
+}
+function updateLostItems(dt) {
+  for (const rec of G.lostItems) {
+    rec.t += dt;
+    rec.group.rotation.y += dt * 0.6;
+    const s = 1 + Math.sin(rec.t * 2.4) * 0.08;
+    rec.group.scale.setScalar(s);
+  }
+  if (G.open && G.phase === 'play') {
+    G.lostCool -= dt;
+    if (G.lostCool <= 0) {
+      G.lostCool = 70 + Math.random() * 80;
+      if (Math.random() < 0.6) spawnLostItem();
+    }
+  }
+}
+
+/* ================= 👑 VIP 퍼스널 쇼퍼 ================= */
+G.vipShopper = null;
+G.vipCool = 70;
+function shopperPool() {
+  const pids = [];
+  for (const s of W.shelves) {
+    if (!s.active || !s.group || !s.group.visible) continue;
+    for (const pid of s.items.map((m) => m.userData.pid)) if (!pids.includes(pid)) pids.push(pid);
+  }
+  return pids;
+}
+function spawnVipShopper() {
+  if (G.vipShopper) return null;
+  const pool = shopperPool();
+  if (pool.length < 2) return null;
+  const want = [];
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  for (const pid of shuffled) { if (want.length >= (Math.random() < 0.5 ? 2 : 3)) break; want.push(pid); }
+  const c = new Customer(GAME, { vip: true });
+  c.group.position.set(0, 0, 14.4);
+  c.layer = 0;
+  c.state = 'walk';
+  c.personalShopper = true;
+  c.vipWants = want.map((pid) => ({ pid, price: priceOf(pid), delivered: false }));
+  G.customers.push(c);
+  enterStore(c);
+  // 머리 위 골드 왕관
+  const crown = new THREE.Group();
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }));
+  crown.add(band);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 4), new THREE.MeshStandardMaterial({ color: 0xf0d488, metalness: 0.95, roughness: 0.2 }));
+    spike.position.set(Math.cos(a) * 0.11, 0.07, Math.sin(a) * 0.11);
+    crown.add(spike);
+  }
+  crown.position.set(0, 2.06, 0);
+  c.group.add(crown);
+  c.crown = crown;
+  G.vipShopper = { c, t: 0, done: false };
+  c.goTo(1.4, 11.0, 0, () => { if (c.alive && !c.done) c.bubble('퍼스널 쇼퍼 불러 주세요', 3, true); });
+  c.bubble('퍼스널 쇼핑 부탁드려요', 4, true);
+  pushAlert('ok', 'VIP 퍼스널 쇼퍼 방문 — 요청 상품 2~3종을 준비하세요', 14);
+  toast('<b>VIP 퍼스널 쇼퍼</b>가 도착했습니다 — 우측 카드의 요청 상품을 매장에서 찾아 <b>E</b>로 전달하세요', 'ok');
+  audio.door && audio.door();
+  renderVipCard();
+  return G.vipShopper;
+}
+function renderVipCard() {
+  const card = $('vipCard');
+  if (!card) return;
+  const sh = G.vipShopper;
+  if (!sh || sh.done) { card.classList.add('hidden'); return; }
+  const all = sh.c.vipWants || [];
+  const doneN = all.filter((w) => w.delivered).length;
+  card.classList.remove('hidden');
+  $('vipTitle').textContent = `VIP 퍼스널 쇼퍼 · ${doneN}/${all.length}`;
+  $('vipList').innerHTML = all.map((w) => {
+    const p = BY_ID[w.pid];
+    return `<li class="${w.delivered ? 'done' : ''}"><b>${w.delivered ? '✓' : '○'}</b> ${p.short}<em>${fmt(w.price)}</em></li>`;
+  }).join('');
+  const total = all.reduce((s2, w) => s2 + (w.delivered ? w.price : 0), 0);
+  $('vipNote').innerHTML = doneN === all.length
+    ? '모두 준비 완료 — <b>E</b>로 전달하면 결제됩니다'
+    : `전달 완료 <b>${fmt(total)}</b> · 남은 ${all.length - doneN}종`;
+}
+function deliverToVipShopper() {
+  const sh = G.vipShopper;
+  if (!sh || sh.done) return;
+  const c = sh.c;
+  const wants = c.vipWants || [];
+  const pending = wants.filter((w) => !w.delivered);
+  if (!pending.length) return;
+  // 매장 재고에서 요청 상품을 하나씩 챙긴다
+  const got = [];
+  const missing = [];
+  for (const w of pending) {
+    const shelf = W.shelves.find((s) => s.active && s.items.some((m) => m.userData.pid === w.pid));
+    if (shelf) { shelf.takeItem(w.pid); w.delivered = true; got.push(w); }
+    else missing.push(BY_ID[w.pid].short);
+  }
+  if (!got.length) {
+    toast(`요청 상품 재고가 없습니다 — ${missing.join(', ')} 발주 후 다시 오세요`, 'warn');
+    c.bubble('아직 준비가 안 됐네요', 2.4, true);
+    return;
+  }
+  if (missing.length) toast(`${missing.join(', ')} 재고가 부족합니다 — 나머지는 발주 후 전달하세요`, 'info');
+  const goods = got.reduce((s2, w) => s2 + w.price, 0);
+  // 5배 대박 매출 — 퍼스널 쇼핑 서비스 프리미엄
+  const pay = Math.round(goods * 5 / 100) * 100;
+  G.money += pay;
+  G.stats.daySales += pay;
+  const brand = BY_ID[got[0].pid].brand;
+  G.stats.brandSales = G.stats.brandSales || {};
+  G.stats.brandSales[brand] = (G.stats.brandSales[brand] || 0) + pay;
+  G.stats.vip = (G.stats.vip || 0) + 1;
+  G.stats.dayVipPay = (G.stats.dayVipPay || 0) + pay;
+  G.pt += 8; G.stats.dayPt += 8;
+  G.rep = Math.min(10, G.rep + 0.35);
+  G.rating = Math.min(5, G.rating + 0.08);
+  popupText('VIP 결제 +' + fmt(pay), 'money');
+  audio.cash && audio.cash();
+  renderVipCard();
+  if (wants.every((w) => w.delivered)) {
+    sh.done = true;
+    c.bubble('완벽해요. 최고의 서비스였습니다!', 3.5, true);
+    toast(`<b>VIP 퍼스널 쇼핑 완료</b> — ${fmt(pay)} 결제 (일반가의 5배) · 평판 상승`, 'ok');
+    pushAlert('ok', `VIP 퍼스널 쇼핑 완료 — ${fmt(pay)}`, 10);
+    later(2.2, () => { if (G.vipShopper === sh) { G.vipShopper = null; renderVipCard(); } });
+    later(2.6, () => leaveStore(c));
+    audio.register && audio.register();
+  } else {
+    c.bubble('좋아요, 나머지도 부탁해요', 2.6, true);
+    toast(`요청 상품 ${got.length}종 전달 — ${fmt(pay)} 결제`, 'ok');
+  }
+  updateHUD(true);
+}
+function updateVipShopper(dt) {
+  const sh = G.vipShopper;
+  if (sh && !sh.done) {
+    sh.t += dt;
+    const c = sh.c;
+    if (c && c.alive && sh.t > 6 && Math.random() < dt * 0.25 && !c.moving) {
+      c.bubble(['준비되면 알려 주세요', '이번 시즌 신상으로 부탁해요', '선물용이라 포장도 부탁드려요'][Math.floor(Math.random() * 3)], 2.6, true);
+    }
+    if (c && !c.alive) { G.vipShopper = null; renderVipCard(); return; }
+    if (sh.t > 150) {
+      sh.done = true;
+      toast('VIP 퍼스널 쇼퍼가 기다리다 돌아갔습니다', 'warn');
+      G.rep = Math.max(0, G.rep - 0.15);
+      if (c && c.alive) leaveStore(c);
+      G.vipShopper = null;
+      renderVipCard();
+    }
+  }
+  if (!G.vipShopper && G.open && G.phase === 'play') {
+    G.vipCool -= dt;
+    if (G.vipCool <= 0) {
+      G.vipCool = 110 + Math.random() * 90;
+      if (Math.random() < 0.5) spawnVipShopper();
+    }
+  }
+}
+
+/* ================= 🎪 로비 팝업스토어 · 포토존 ================= */
+function buildPhotoZone() {
+  if (W.photoZone) W.photoZone.visible = true;
+}
+function syncPopupZone() {
+  // 팝업이 열려 있으면 로비 포토존 조형물이 함께 세워진다
+  if (!W.photoZone) {
+    const g = new THREE.Group();
+    const SP = { x: 4.6, z: 12.2 };
+    g.position.set(SP.x, 0, SP.z);
+    scene.add(g);
+    // 금장 아치 프레임 + 조명
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.055, 8, 40, Math.PI), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.92, roughness: 0.22 }));
+    frame.position.y = 1.35; frame.castShadow = true; g.add(frame);
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.35, 10), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.92, roughness: 0.22 }));
+      leg.position.set(sx * 1.25, 0.67, 0); g.add(leg);
+    }
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.2), new THREE.MeshStandardMaterial({ map: TEX_PHOTO_BACK(), roughness: 0.9 }));
+    back.position.set(0, 1.2, -0.12); g.add(back);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe6b8 });
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * (i / 10);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), bulbMat);
+      b.position.set(Math.cos(a) * 1.28, 1.35 + Math.sin(a) * 1.28, 0.02);
+      g.add(b);
+    }
+    const pl = new THREE.PointLight(0xffdcae, 6, 6, 2); pl.position.set(0, 1.9, 0.5); g.add(pl);
+    // 포토존 매트 · 사인
+    const mat = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), new THREE.MeshStandardMaterial({ color: 0xf1e6d0, roughness: 0.9 }));
+    mat.rotation.x = -Math.PI / 2; mat.position.y = 0.02; g.add(mat);
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX_PHOTO_SIGN(), transparent: true, depthWrite: false }));
+    sign.scale.set(1.5, 0.5, 1); sign.position.set(0, 2.5, 0.1); g.add(sign);
+    g.visible = false;
+    W.photoZone = g;
+    W.addCollider(SP.x - 1.4, SP.x + 1.4, SP.z - 0.3, SP.z + 0.25, { floor: 0, tag: 'photo-zone', active: false });
+    W.photoZoneCols = [W.colliders[W.colliders.length - 1]];
+  }
+  const on = !!G.popup;
+  if (W.photoZone) W.photoZone.visible = on;
+  if (W.photoZoneCols) for (const c of W.photoZoneCols) c.active = on;
+  rebuildNav();
+}
+function TEX_PHOTO_BACK() {
+  return signTexAspect('PHOTO ZONE', '오늘의 한 컷', 2.4 / 2.2, { tone: 'light', glow: 0.15 });
+}
+function TEX_PHOTO_SIGN() {
+  return signTexAspect('PHOTO SPOT', '포토존 · 자유 촬영', 3, { tone: 'dark', glow: 0.35 });
+}
+/* 팝업 손님: 포토존 앞에서 사진을 찍는다 */
+G.photoCool = 30;
+function updatePopupZone(dt) {
+  if (!G.popup || G.phase !== 'play' || !G.open) return;
+  G.photoCool -= dt;
+  if (G.photoCool > 0) return;
+  G.photoCool = 26 + Math.random() * 30;
+  // 포토존 앞에 잠깐 서서 사진 찍는 손님
+  G.customers; // noop
+  const pos = { x: 4.6 + (Math.random() - 0.5) * 0.8, z: 13.3 };
+  if (G.phase === 'play' && G.customers.length < 12) {
+    const c = new Customer(GAME, {});
+    c.group.position.set(4.6, 0, 14.2);
+    c.layer = 0;
+    c.state = 'walk';
+    c.photoVisit = true;
+    G.customers.push(c);
+    enterStore(c);
+    c.goTo(pos.x, pos.z, 0, () => {
+      c.group.rotation.y = Math.PI;
+      c.state = 'idle';
+      c.bubble('여기서 한 장!', 2.6);
+      audio.beep && audio.beep();
+      G.rep = Math.min(10, G.rep + 0.03);
+      G.rating = Math.min(5, G.rating + 0.02);
+      later(2.4, () => { c.done = true; leaveStore(c); });
+    });
+  }
+}
+
+/* ================= 📊 일일 영수증 결산 · 지역 순위 ================= */
+const RIVALS = [
+  '메종 루미에르',
+  '그랑 갤러리아 백화점',
+  '라 클레르 드 서울',
+  '노블 포레 디파트먼트',
+  '세인트 모리스 백화점',
+  '아르데코 플라자',
+  '벨라루체 센트럴',
+  '로운 스퀘어',
+  '마세라티 타워몰',
+  '코너스톤 백화점',
+];
+function rankingScore() {
+  const zonesOpen = ['starter', 'fashion', 'food', 'floor2', 'floor3', 'floor4', 'floor5', 'b1'].filter((z) => G.zones[z]).length;
+  const sales = G.stats.daySales || 0;
+  return +(sales / 9000 + G.rep * 4 + G.rating * 6 + zonesOpen * 4 + prestigeLevel() * 3 + W.shelves.filter((s) => s.active && s.items.length).length * 0.35).toFixed(1);
+}
+function rivalScore(i) {
+  const seed = Math.abs(Math.sin(G.day * 12.9898 + i * 78.233) * 43758.5453) % 1;
+  const base = 22 + i * 3.1;
+  return +(base + seed * 16 + G.day * 0.55).toFixed(1);
+}
+function regionRanking() {
+  const list = [];
+  for (let i = 1; i < 10; i++) list.push({ name: RIVALS[i], score: rivalScore(i), me: false });
+  list.push({ name: RIVALS[0], score: rankingScore(), me: true });
+  list.sort((a, b) => b.score - a.score);
+  return list;
+}
+function dayReceiptHtml(s) {
+  const wages = s.wages || 0;
+  const popFee = s.popFee || 0;
+  const order = s.orderSpend || 0;
+  const net = (s.sales || 0) - wages - popFee - order;
+  const top = G.stats.brandSales ? Object.entries(G.stats.brandSales).sort((a, b) => b[1] - a[1])[0] : null;
+  const row = (k, v, cls = '') => `<div class="rc-row ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  const goods = Object.entries(G.stats.brandSales || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `<div class="receipt">
+    <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || '21:00'}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
+    <div class="rc-sep"></div>
+    ${row('총 매출', fmt(s.sales || 0), 'big')}
+    ${row('응대 손님', (s.served || 0) + '명')}
+    ${row('VIP 대박 매출', fmt(G.stats.dayVipPay || 0))}
+    <div class="rc-sep"></div>
+    ${row('인건비', '-' + fmt(wages))}
+    ${row('팝업 수수료', '-' + fmt(popFee))}
+    ${row('상품 발주', '-' + fmt(order))}
+    ${row('순이익', fmt(net), net >= 0 ? 'good' : 'bad')}
+    <div class="rc-sep"></div>
+    ${row('판매 1위 브랜드', top ? brandName(top[0]) + ' · ' + fmt(top[1]) : '—')}
+    ${goods.length > 1 ? `<div class="rc-mini">${goods.slice(1).map(([b, v]) => `${brandName(b)} ${fmt(v)}`).join(' · ')}</div>` : ''}
+    ${row('도난 / 적발', `${G.stats.dayStolen || 0} / ${G.stats.dayCaught || 0}`)}
+    ${row('평판 PT', '+' + (G.stats.dayPt || 0))}
+    <div class="rc-sep"></div>
+    <div class="rc-review"><b>오늘의 리뷰</b><br>👍 ${s.praise || '특이사항 없음'}<br>👎 ${s.complain || '특이사항 없음'}</div>
+  </div>`;
+}
+function rankRowsHtml(ranked, rank, bonus) {
+  return `<div class="rank-box">
+    <div class="rank-head"><b>지역 백화점 순위</b><em>${ranked.length}곳 중 <b class="rk-now">${rank}위</b>${bonus ? ` <span class="rk-up">▲${bonus.ups} 순위 상승 보너스 ${fmt(bonus.money)}</span>` : ''}</em></div>
+    <div class="rank-list">${ranked.map((r, i) => `<div class="rank-row ${r.me ? 'me' : ''}">
+      <span class="rk-no">${i + 1}</span><span class="rk-name">${r.name}</span><span class="rk-score">${r.score.toFixed(1)}</span>
+    </div>`).join('')}</div>
+    <div class="rank-foot">점수 = 매출 · 평판 · 별점 · 층 확장 종합</div>
+  </div>`;
 }
 
 /* ================= 저장 / 이어하기 ================= */
@@ -3507,13 +4119,12 @@ function applySave(d) {
   if (d.character) { playerLook = { ...PRESETS.ceo_m, ...d.character, role: 'player' }; buildPlayerAvatar(); }
   G.saveName = d.saveName || '1호점 플레이';
   G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
-  G.zones = { starter: true, fashion: !!d.zones?.fashion, food: !!d.zones?.food, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
+  G.zones = { starter: true, fashion: !!d.zones?.fashion, food: true, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
   if (d.floors) G.floors = { '1F': true, '2F': !!d.floors['2F'], '3F': !!d.floors['3F'], '4F': !!d.floors['4F'], '5F': !!d.floors['5F'], 'B1': !!d.floors['B1'], 'B2': !!d.floors['B2'] };
   G.restrooms = {};
   for (const [fid, v] of Object.entries(d.restrooms || {})) G.restrooms[fid] = { ...v };
   for (const def of FLOORS) { restState(def.id); syncRestroom(def.id); }
   if (G.zones.fashion) { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
-  if (G.zones.food) W.openPartition('foodS');
   if (G.zones.floor2) { W.openPartition('stairs'); W.setFloor2Lights(true); }
   for (const z of ['starter', 'fashion', 'food', 'floor2']) W.setZoneLights(z, !!G.zones[z]);
   G.parkingCap = d.parkingCap || 4;
@@ -3537,6 +4148,8 @@ function applySave(d) {
     W.setPopupBrand(d.popup.name, d.popup.kor, d.popup.color);
     W.setPopupOpen(true);
   }
+  try { syncPopupZone(); } catch (e) {}
+  syncFloor2Gate();
   G.brands = new Set(d.brands && d.brands.length ? d.brands : ['lumiere']);
   for (const bid of G.brands) W.activateBooths(bid);
   G.prices = { ...(d.prices || {}) };
@@ -3638,7 +4251,8 @@ function updateStreet(dt) {
       if (G.customers.length < 11) {
         w.dispose();
         G.walkers = G.walkers.filter((x) => x !== w);
-        const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < diff().theft });
+        const child = Math.random() < 0.2;
+        const c = new Customer(GAME, { child, vip: !child && Math.random() < vipChance(), shady: !child && Math.random() < diff().theft });
         c.group.position.set(w.pos.x * 0.6, 0, 14.4);
         c.layer = 0;
         G.customers.push(c);
@@ -3806,6 +4420,9 @@ function stepSim(dt) {
   updateBoothStaff(dt);
   updateFloorSales();
   updateTrouble(dt);
+  updateSecurityEvents(dt);
+  updateVipShopper(dt);
+  updatePopupZone(dt);
   advanceQueues();
   if (G.time % 1 < dt) renderAlertBar();
   for (const reg of G.registers) if (reg.active) layoutQueue(reg);
@@ -4238,6 +4855,7 @@ document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListene
 // HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
 const HUD_BINDS = {
   btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true),
+  quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
   btnTablet: () => toggleTablet(), btnSale: () => startSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
   tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), closeSettingsBtn: () => closeSettings(),
@@ -4422,6 +5040,66 @@ window.__DEPT__ = {
   freeItems() { return { props: G.props.map((p) => p.kind), cctv: G.cctvUnits.length, cctvStock: G.cctvStock || 0, security: securityPct() }; },
   styleBrand(id, panel, base, tint) { G.brandStyle[id] = { panel, base, tint }; W.applyBrandStyle(id, { panel, base, tint }); markSave(); return true; },
   jump() { jump(); return { y: +player.jumpY.toFixed(3), grounded: player.grounded }; },
+  // ── 신규 시스템 QA
+  floor2Open() { return floor2Open(); },
+  spawnThief() { const ev = spawnShoplifter(); return ev ? { state: ev.state, covered: ev.covered, shelf: ev.shelf.id } : null; },
+  thiefInfo() { const e = G.secEvent; return e ? { state: e.state, covered: e.covered, t: +e.t.toFixed(1), done: e.done, x: e.c ? +e.c.pos.x.toFixed(2) : null, z: e.c ? +e.c.pos.z.toFixed(2) : null } : null; },
+  catchThief() { catchShoplifter('player'); return true; },
+  lostItem() { const r = spawnLostItem(); return r ? { kind: r.kind, x: r.x, z: r.z } : null; },
+  lostList() { return G.lostItems.map((r) => ({ kind: r.kind, x: r.x, z: r.z })); },
+  pickupLost(i = 0) { const r = G.lostItems[i]; if (!r) return false; pickupLostItem(r); return true; },
+  vipSpawn() { const v = spawnVipShopper(); return v ? v.c.vipWants.map((w) => w.pid) : null; },
+  vipInfo() { const v = G.vipShopper; if (!v) return null; return { done: v.done, x: +v.c.pos.x.toFixed(2), z: +v.c.pos.z.toFixed(2), wants: v.c.vipWants.map((w) => ({ pid: w.pid, delivered: w.delivered })) }; },
+  vipDeliver() { deliverToVipShopper(); return this.vipInfo(); },
+  photoZone() { return { on: !!(W.photoZone && W.photoZone.visible), popup: !!G.popup }; },
+  openPopup(id) { contractPopup(id || 'dessert'); return { popup: G.popup ? G.popup.id : null, photo: !!(W.photoZone && W.photoZone.visible) }; },
+  ranking() { return regionRanking(); },
+  myRank() { return regionRanking().findIndex((r) => r.me) + 1; },
+  dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) } }; },
+  endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
+  carHit(x, z) { return carBlocks(x, z); },
+  models() { return W ? undefined : undefined; },
+  playerFloor() { return player.floor; },
+  playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },
+  tick(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { stepSim(dt); if (G.phase === 'play') updatePlayer(dt); } return this.playerPos(); },
+  staffCount() { return { kids: G.customers.filter((c) => c.child).length, total: G.customers.length }; },
+  preset(id) { const p = PRESETS[id]; if (!p) return null; playerLook = { ...PRESETS.ceo_m, ...p, role: 'player' }; buildPlayerAvatar(); return { model: playerLook.model, height: playerLook.height }; },
+  freeLook(id) {
+    const pres = PRESETS[id] || PRESETS.ceo_m;
+    playerLook = { ...pres, role: 'player' };
+    if (CHAR.open) { CHAR.look = { ...playerLook }; renderCharControls(); refreshCharPreview(); }
+    buildPlayerAvatar();
+    return { model: playerLook.model };
+  },
+  charPanel(on) { if (on) openCustomizer(); else closeCustomizer(); return !!CHAR.open; },
+  third(on) { if (player.third !== !!on) toggleThird(); return player.third; },
+  cameraAt(x, y, z, lx, ly, lz) { player.third = true; camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); },
+  spawnCrowd(n = 6) {
+    for (let i = 0; i < n; i++) {
+      const c = new Customer(GAME, { child: i === n - 1, vip: i === n - 2 });
+      c.group.position.set(-2.4 + i * 0.9, 0, 13.2 - (i % 2) * 0.7);
+      c.layer = 0; c.state = 'idle';
+      G.customers.push(c);
+    }
+    return G.customers.length;
+  },
+  lookAtPos(x, y, z) { this.lookAt(x, y, z); return true; },
+  lightInfo() {
+    const out = {};
+    for (const [k, v] of Object.entries(W.lights)) {
+      if (!Array.isArray(v)) continue;
+      out[k] = v.map((l) => ({ i: l.intensity, max: l.userData.max }));
+    }
+    return { lights: out, groups: Object.fromEntries(Object.entries(W.floorGroups || {}).map(([k, g]) => [k, g.visible])) };
+  },
+  colliderAt(x, z, floor = 0) {
+    const tags = [];
+    for (const c of nav.colliders) {
+      if (c.floor !== null && c.floor !== undefined && c.floor !== floor) continue;
+      if (x > c.x1 - 0.29 && x < c.x2 + 0.29 && z > c.z1 - 0.29 && z < c.z2 + 0.29) tags.push(c.tag + (c.active === false ? '(off)' : '') + ` [${c.x1.toFixed(2)},${c.x2.toFixed(2)},${c.z1.toFixed(2)},${c.z2.toFixed(2)}]`);
+    }
+    return tags;
+  },
   jumpState() { return { jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(3), grounded: player.grounded }; },
   hour() { return +hourNow().toFixed(2); },
   armDrop(v) { setArmDrop(v); return v; },

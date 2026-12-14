@@ -12,13 +12,13 @@ export const L = {
   },
   // 부스 부속 집기 규격 (부스 로컬 좌표 기준, +z가 매장 앞)
   module: {
-    counter: { w: 0.95, d: 0.5, offX: 0.55, offZ: 0.72 },
+    counter: { w: 0.95, d: 0.5, offX: 0.55, offZ: 1.32 },
     rack: { w: 1.15, d: 0.42, inX: 0.62, inZ: 0.46, h: 2.02 },
     shelfInset: 1.28,      // 진열 벽이 랙 쪽에서 비워 두는 폭
     shelfEndPad: 0.16,     // 진열 벽 오른쪽 여백
     standZ: 0.92,          // 손님이 진열대를 보는 위치
     customerZ: 1.35,       // 카운เตอร์ 앞 손님 위치 (부스 앞면 기준)
-    cashierZ: 0.20,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준)
+    cashierZ: 0.60,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준)
     queueGap: 0.8,
     queueMax: 2,
   },
@@ -26,9 +26,10 @@ export const L = {
   parking: {
     x1: -19.5, x2: 19.5, z1: 15.3, z2: 27.2,
     laneZ: 26.2, roadZ: 31.5, walkZ: 15.9,
+    // 정문 앞 분수 광장에는 주차 칸을 두지 않는다 — 분수대와 겹침 방지
     bays: (() => {
       const out = [];
-      const xs = [-17.1, -14.2, -11.3, -8.4, -5.5, -2.6, 2.6, 5.5, 8.4, 11.3, 14.2, 17.1];
+      const xs = [-17.1, -14.2, -11.3, -8.6, 8.6, 11.3, 14.2, 17.1];
       xs.forEach((x, i) => {
         out.push({ x, z: 18.0, dir: 1, idx: i });
         out.push({ x, z: 23.6, dir: -1, idx: i + 100 });
@@ -105,7 +106,7 @@ export function boothModule(cfg) {
     counter,
     customer: localToWorld(cfg, customerLocal.x, customerLocal.z),
     cashier: localToWorld(cfg, cashierLocal.x, cashierLocal.z),
-    player: localToWorld(cfg, counterLocal.x, counterLocal.z - 0.45),
+    player: localToWorld(cfg, counterLocal.x, counterLocal.z - 0.72),
     stand: localToWorld(cfg, standLocal.x, standLocal.z),
     queue,
     // 월드 AABB 크기 (회전 90° 단위)

@@ -47,8 +47,8 @@
     </div>
 
     <div class="hud-right">
-      <button id="btnOpen" class="ghost-btn biz-btn"><span data-i18n="bizOpen">영업 오픈</span><kbd>O</kbd></button>
-      <button id="btnClose" class="ghost-btn"><span id="closeLabel" data-i18n="bizClose">영업 마감</span><kbd>C</kbd></button>
+      <button id="btnOpen" class="ghost-btn biz-btn"><span>▶ 영업 오픈</span><kbd>O</kbd></button>
+      <button id="btnClose" class="ghost-btn"><span id="closeLabel">■ 영업 마감</span><kbd>C</kbd></button>
       <button id="btnSave" class="ghost-btn"><span id="saveLabel" data-i18n="save">저장</span><kbd>K</kbd></button>
       <button id="btnTablet" class="ghost-btn"><span data-i18n="tablet">태블릿</span><kbd>Tab</kbd></button>
       <button id="btnView" class="ghost-btn"><span>1인칭</span><kbd>V</kbd></button>
@@ -74,6 +74,12 @@
         <span class="co-total">₩<b id="coTotal">0</b></span>
         <span class="co-keys"><kbd>G</kbd> 포장 <kbd>F2</kbd> 현금 <kbd>F3</kbd> 카드</span>
       </div>
+    </div>
+
+    <div id="vipCard" class="vip-card hidden">
+      <div class="vc-head"><span class="vc-crown">👑</span><b id="vipTitle">VIP 퍼스널 쇼퍼</b></div>
+      <ul id="vipList" class="vc-list"></ul>
+      <div class="vc-foot" id="vipNote">요청 상품을 찾아 E로 전달하세요</div>
     </div>
 
     <div id="saleBanner" class="hidden"><b>TIME SALE</b><span>25% OFF · 마감 타임세일 진행 중</span></div>
@@ -126,7 +132,8 @@
       <p class="start-kr">마이 그랜드 디파트먼트</p>
 
       <div class="menu-panel">
-        <button id="menuNew" class="menu-item"><b data-i18n="newGame">새 게임</b><span data-i18n="newGameSub">백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
+        <button id="quickStart" class="quick-start"><b>▶ 바로 게임 시작</b><span>기본 설정으로 바로 매장을 엽니다</span></button>
+        <button id="menuNew" class="menu-item"><b data-i18n="newGame">새 게임 (지역·난이도 선택)</b><span data-i18n="newGameSub">백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
         <button id="resumeBtn" class="menu-item hidden"><b data-i18n="resume">이어하기</b><span id="saveInfo">저장된 매장 불러오기</span></button>
         <button id="menuChar" class="menu-item"><b>사장님 캐릭터</b><span>피부 · 머리 · 의상 색과 체형 프리셋을 고릅니다</span></button>
         <button id="menuSettings" class="menu-item"><b data-i18n="settings">환경설정</b><span data-i18n="settingsSub">화질 · 마우스 감도 · 소리</span></button>
@@ -240,16 +247,10 @@
   <!-- ================= 마감 ================= -->
   <div id="dayModal" class="modal hidden">
     <div class="modal-card">
-      <div class="m-kicker">DAY <b id="mDay">1</b> 마감</div>
-      <h2 data-i18n="dayResult">오늘의 백화점</h2>
-      <div class="m-grid">
-        <div><span>매출</span><b id="mSales">₩0</b></div>
-        <div><span>응대 손님</span><b id="mServed">0명</b></div>
-        <div><span>선물 포장</span><b id="mGift">0건</b></div>
-        <div><span data-i18n="pt">평판 PT</span><b id="mPt">+0</b></div>
-        <div><span>직원 일급</span><b id="mWages">₩0</b></div>
-        <div><span>도난/적발</span><b id="mSecurity">0 / 0</b></div>
-      </div>
+      <div class="m-kicker">DAY <b id="mDay">1</b> · 영업 마감</div>
+      <h2>일일 영수증 결산</h2>
+      <div id="mReceipt" class="receipt-wrap"></div>
+      <div id="mRank" class="rank-wrap"></div>
       <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
       <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>
     </div>
