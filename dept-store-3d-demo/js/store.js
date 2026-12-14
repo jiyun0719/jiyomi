@@ -360,7 +360,7 @@ export function buildStore(scene, renderer) {
 
   W.setFloor2Lights(false);
   W.setZoneLights('fashion', false);
-  W.setZoneLights('food', false);
+  W.setZoneLights('food', true);   // 1F 뒤쪽은 이제 상시 오픈 라운지
   W.setLoungeLevel(1);
 
   // ── B2~5F 7개 층 + 화장실 시스템
