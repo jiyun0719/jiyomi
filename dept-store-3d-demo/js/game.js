@@ -4228,7 +4228,7 @@ function initStreet() {
     const sidewalk = i < Math.round(walkerN * 0.66);
     const w = new Walker(GAME, {
       x: -30 + Math.random() * 60,
-      z: sidewalk ? P.roadZ - 3.2 : 15.9 + Math.random() * 1.6,
+      z: sidewalk ? P.roadZ - 3.2 : 15.35 + Math.random() * 0.45,   // 보도 띠(15.2~17.4) 앞쪽 — 주차 차량(15.85~) 앞을 비켜 걷는다
       dir: Math.random() < 0.5 ? 1 : -1,
       min: sidewalk ? -44 : -13.5,
       max: sidewalk ? 44 : 13.5,
@@ -4244,8 +4244,18 @@ function updateStreet(dt) {
     if (v.dir < 0 && v.x < -62) { v.x = 62; }
     v.group.position.x = v.x;
   }
+  // 주차 차량 콜라이더 — 행인이 차 사이에 끼지 않게 밀어낸다
+  const carBoxes = G.walkers.length ? W.colliders.filter((c) => c.tag === 'parked-car') : [];
+  const pushOutOfCars = (p) => {
+    for (const b of carBoxes) {
+      if (p.x > b.x1 - 0.4 && p.x < b.x2 + 0.4 && p.z > b.z1 - 0.4 && p.z < b.z2 + 0.4) {
+        p.z = Math.min(p.z, b.z1 - 0.42);   // 차 앞(보도) 쪽으로
+      }
+    }
+  };
   for (const w of G.walkers) {
     w.update(dt, G.time * 0.5);
+    pushOutOfCars(w.pos);
     // 오픈 중에는 가끔 매장으로 들어온다
     if (G.open && !G.closing && w.state === 'walk' && Math.abs(w.pos.x) < 7 && w.pos.z < 20 && Math.random() < dt * 0.10) {
       if (G.customers.length < 11) {
@@ -4265,7 +4275,7 @@ function updateStreet(dt) {
     const P = L.parking;
     const sidewalk = Math.random() < 0.7;
     const w = new Walker(GAME, {
-      x: -34 + Math.random() * 12, z: sidewalk ? P.roadZ - 3.2 : 15.9 + Math.random() * 1.6,
+      x: -34 + Math.random() * 12, z: sidewalk ? P.roadZ - 3.2 : 15.35 + Math.random() * 0.45,
       dir: 1, min: sidewalk ? -44 : -13.5, max: sidewalk ? 44 : 13.5,
     });
     G.walkers.push(w);

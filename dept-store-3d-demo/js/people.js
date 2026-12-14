@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
 
-const PREFIX = /^mixamorig:?/;
+// Mixamo 프리픽스 변형(mixamorig:·mixamorig1:·mixamorig_ 등)을 모두 걷어낸다
+const PREFIX = /^mixamorig[:_]?\d*[:_]?/i;
+const cleanName = (n) => String(n || '').replace(PREFIX, '');
 // 손님·직원·사장님이 모두 같은 얼굴이 되지 않도록 여러 모델을 쓴다
 const MODELS = {
   rpm: './assets/models/rpm.glb',        // 수염 남성 (기본)
@@ -51,8 +53,24 @@ export function pickModel(sex) {
 }
 
 export function peopleReady() { return !!lib; }
+// 지금까지 로드된 모델 수 — 로딩 대기·검수용
+export function peopleModelCount() { return lib ? Object.keys(lib.models).length : 0; }
 export function peopleFailed() { return failed; }
 export const PLAYER_PRESET_IDS = Object.keys(PRESETS).filter((k) => k.startsWith('ceo'));
+
+/* 클립 이름 찾기 — Idle / Walk(Walking·Run) */
+function findClip(list, keys) {
+  const arr = list || [];
+  for (const k of keys) {
+    const hit = arr.find((a) => String(a.name || '').toLowerCase() === k);
+    if (hit) return hit;
+  }
+  for (const k of keys) {
+    const hit = arr.find((a) => String(a.name || '').toLowerCase().includes(k));
+    if (hit) return hit;
+  }
+  return null;
+}
 
 function makeEntry(gltf, idleSrc, walkSrc, srcScene) {
   const scene = gltf.scene;
@@ -60,9 +78,17 @@ function makeEntry(gltf, idleSrc, walkSrc, srcScene) {
   const box = new THREE.Box3().setFromObject(scene);
   const h = box.max.y - box.min.y;
   const entry = { scene, height: isFinite(h) && h > 0.5 ? h : 1.75, minY: box.min.y };
+  // 모델에 자기 Idle·Walk 클립이 있으면 그것을 그대로 쓴다 (리타겟 왜곡 없음)
+  const ownIdle = findClip(gltf.animations, ['idle']);
+  const ownWalk = findClip(gltf.animations, ['walk', 'walking', 'run']);
+  if (ownIdle && ownWalk) {
+    return { entry, clips: { idle: ownIdle, walk: ownWalk, own: true, src: 'own' } };
+  }
+  // 없으면 HVGirl(Mixamo) 클립을 월드 공간 리타겟으로 옮긴다
   const clips = {
-    idle: retargetClip(idleSrc, srcScene, scene),
-    walk: retargetClip(walkSrc, srcScene, scene),
+    idle: retargetWorld(idleSrc, srcScene, scene),
+    walk: retargetWorld(walkSrc, srcScene, scene),
+    own: false, src: 'HVGirl',
   };
   return { entry, clips };
 }
@@ -104,32 +130,166 @@ export function preloadPeople() {
   return loading;
 }
 
-// 레스트 포즈 차이를 보정한 회전 전용 리타겟 (위치 트랙은 단위가 달라 제외)
-function retargetClip(clip, srcRoot, dstRoot) {
+/* ================= 월드 공간 리타겟 =================
+   본의 로컬 쿼터니언만 옮기면 부모 본의 축이 다른 모델에서 팔이 앞으로 뻗거나(좀비)
+   허리가 꺾인다. 그래서 '월드 회전의 변화량'을 옮긴다:
+     deltaWorld(t) = qWorldSrc(t) · inv(qWorldSrcRest)
+     qWorldDst(t) = deltaWorld(t) · qWorldDstRest
+     qLocalDst(t) = inv(qWorldDstParent(t)) · qWorldDst(t)
+   트랙 이름은 대상 본의 실제 이름을 쓴다(프리픽스가 달라도 바인딩되도록). */
+function boneHierarchy(root) {
+  const list = [];
+  const rootQ = new THREE.Quaternion();
+  root.updateMatrixWorld(true);
+  root.getWorldQuaternion(rootQ);
+  root.traverse((o) => {
+    if (!o.isBone) return;
+    let p = o.parent;
+    while (p && !p.isBone) p = p.parent;
+    const parent = p ? list.findIndex((x) => x.bone === p) : -1;
+    const wq = new THREE.Quaternion();
+    o.getWorldQuaternion(wq);
+    // 본 위에 붙은 비-본 노드(Armature·Character·Idle 등)의 월드 회전 —
+    // 이걸 빼고 계산하면 Z-up(+90°X) 모델이 통째로 눕는다
+    const pw = new THREE.Quaternion();
+    ((parent >= 0 ? list[parent].bone : o.parent) || root).getWorldQuaternion(pw);
+    list.push({ bone: o, key: cleanName(o.name), parent, parentWorld: pw, local: o.quaternion.clone(), world: wq });
+  });
+  return { list, rootQ };
+}
+
+function sampleQuat(track, t, out) {
+  const times = track.times, vals = track.values;
+  const n = times.length;
+  if (n === 0) return out.identity();
+  if (t <= times[0]) return out.fromArray(vals, 0);
+  if (t >= times[n - 1]) return out.fromArray(vals, (n - 1) * 4);
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) lo = mid; else hi = mid;
+  }
+  const span = times[hi] - times[lo] || 1;
+  const k = (t - times[lo]) / span;
+  const a = new THREE.Quaternion().fromArray(vals, lo * 4);
+  const b = new THREE.Quaternion().fromArray(vals, hi * 4);
+  return out.copy(a).slerp(b, k);
+}
+
+function retargetWorld(clip, srcRoot, dstRoot, fps = 30) {
   if (!clip) return null;
-  const srcRest = new Map(), dstRest = new Map();
-  srcRoot.traverse((o) => { if (o.isBone) srcRest.set(o.name.replace(PREFIX, ''), o.quaternion.clone()); });
-  dstRoot.traverse((o) => { if (o.isBone) dstRest.set(o.name.replace(PREFIX, ''), o.quaternion.clone()); });
-  const tracks = [];
+  const S = boneHierarchy(srcRoot), D = boneHierarchy(dstRoot);
+  const tracks = new Map();
   for (const tr of clip.tracks) {
     const [node, prop] = tr.name.split('.');
     if (prop !== 'quaternion') continue;
-    const clean = node.replace(PREFIX, '');
-    const sr = srcRest.get(clean), dr = dstRest.get(clean);
-    if (!sr || !dr) continue;
-    const vals = tr.values, out = new Float32Array(vals.length);
-    const q = new THREE.Quaternion(), qs = sr.clone().invert(), qd = dr.clone();
-    for (let i = 0; i < vals.length; i += 4) {
-      q.fromArray(vals, i);
-      q.premultiply(qs);
-      q.premultiply(qd);
-      q.toArray(out, i);
-    }
-    tracks.push(new THREE.QuaternionKeyframeTrack(`${clean}.quaternion`, Array.from(tr.times), out));
+    const key = cleanName(node);
+    if (!tracks.has(key)) tracks.set(key, tr);
   }
-  return new THREE.AnimationClip(cleanName(clip.name), clip.duration, tracks);
+  const srcIdx = new Map(S.list.map((x, i) => [x.key, i]));
+  const dstIdx = new Map(D.list.map((x, i) => [x.key, i]));
+  const sKids = new Map(), dKids = new Map();
+  for (let i = 0; i < S.list.length; i++) {
+    const p = S.list[i].parent;
+    if (p >= 0) { if (!sKids.has(p)) sKids.set(p, []); sKids.get(p).push(i); }
+  }
+  for (let i = 0; i < D.list.length; i++) {
+    const p = D.list[i].parent;
+    if (p >= 0) { if (!dKids.has(p)) dKids.set(p, []); dKids.get(p).push(i); }
+  }
+  const restLocalS = S.list.map((x) => x.local.clone());
+  const restLocalD = D.list.map((x) => x.local.clone());
+
+  // 대상 본마다 '방향을 맞출 기준 자식 본'을 정한다 (이름이 양쪽에 있는 자식)
+  const aimChild = new Map();  // dst index -> dst child index
+  for (let di = 0; di < D.list.length; di++) {
+    const si = srcIdx.get(D.list[di].key);
+    if (si === undefined) continue;
+    const sChildren = sKids.get(si) || [];
+    const dChildren = dKids.get(di) || [];
+    for (const sc of sChildren) {
+      const scName = S.list[sc].key;
+      const match = dChildren.find((dc) => D.list[dc].key === scName);
+      if (match !== undefined) { aimChild.set(di, match); break; }
+    }
+  }
+
+  const dur = Math.max(0.01, clip.duration || 0.5);
+  const steps = Math.max(2, Math.round(dur * fps));
+  const times = new Array(steps);
+  const vals = new Map();   // dst index -> Float32Array
+  for (const di of aimChild.keys()) vals.set(di, new Float32Array(steps * 4));
+  // 대상 본 중 소스에 있는데 자식이 없는 말단(발·손끝)은 로컬 회전을 그대로 옮긴다
+  const leafCopy = new Set();
+  for (let di = 0; di < D.list.length; di++) {
+    if (aimChild.has(di)) continue;
+    const si = srcIdx.get(D.list[di].key);
+    if (si === undefined) continue;
+    if ((dKids.get(di) || []).length === 0) leafCopy.add(di);
+  }
+
+  const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3(), vD = new THREE.Vector3();
+  const dS = new THREE.Vector3(), dD = new THREE.Vector3();
+  const qAim = new THREE.Quaternion(), qWorld = new THREE.Quaternion(), qParent = new THREE.Quaternion(), qLocal = new THREE.Quaternion();
+  const srcLocal = S.list.map(() => new THREE.Quaternion());
+
+  for (let f = 0; f < steps; f++) {
+    const t = steps === 1 ? 0 : (f / (steps - 1)) * dur;
+    times[f] = t;
+    // 1) 소스 스켈레톤을 클립 자세로
+    for (let i = 0; i < S.list.length; i++) {
+      const tr = tracks.get(S.list[i].key);
+      if (tr) sampleQuat(tr, t, srcLocal[i]); else srcLocal[i].copy(restLocalS[i]);
+      S.list[i].bone.quaternion.copy(srcLocal[i]);
+    }
+    srcRoot.updateMatrixWorld(true);
+    // 2) 대상 스켈레톤을 레스트로 되돌린다
+    for (let i = 0; i < D.list.length; i++) D.list[i].bone.quaternion.copy(restLocalD[i]);
+    dstRoot.updateMatrixWorld(true);
+    // 3) 위에서 아래로, 본이 가리키는 방향을 소스와 맞춘다
+    for (let di = 0; di < D.list.length; di++) {
+      const ci = aimChild.get(di);
+      if (ci === undefined) continue;
+      const si = srcIdx.get(D.list[di].key);
+      if (si === undefined) continue;
+      const sc = (sKids.get(si) || []).find((k) => S.list[k].key === D.list[ci].key);
+      if (sc === undefined) continue;
+      S.list[si].bone.getWorldPosition(vA); S.list[sc].bone.getWorldPosition(vB);
+      D.list[di].bone.getWorldPosition(vC); D.list[ci].bone.getWorldPosition(vD);
+      dS.copy(vB).sub(vA); dD.copy(vD).sub(vC);
+      if (dS.lengthSq() < 1e-8 || dD.lengthSq() < 1e-8) continue;
+      dS.normalize(); dD.normalize();
+      qAim.setFromUnitVectors(dD, dS);
+      D.list[di].bone.getWorldQuaternion(qWorld);
+      D.list[di].bone.parent.getWorldQuaternion(qParent);
+      qLocal.copy(qAim).multiply(qWorld);              // 새 월드 회전
+      qLocal.premultiply(qParent.invert());            // 로컬로
+      D.list[di].bone.quaternion.copy(qLocal);   // 자식 월드행렬은 다음 getWorldPosition 때 갱신된다
+    }
+    // 4) 결과 로컬 회전 저장
+    for (const di of aimChild.keys()) {
+      D.list[di].bone.quaternion.toArray(vals.get(di), f * 4);
+    }
+  }
+
+  const out = [];
+  for (const [di, arr] of vals) {
+    out.push(new THREE.QuaternionKeyframeTrack(`${D.list[di].bone.name}.quaternion`, times.slice(), Array.from(arr)));
+  }
+  for (const di of leafCopy) {
+    const si = srcIdx.get(D.list[di].key);
+    const tr = tracks.get(S.list[si].key);
+    if (!tr) continue;
+    const arr = new Float32Array(steps * 4);
+    for (let f = 0; f < steps; f++) {
+      const t = times[f];
+      sampleQuat(tr, t, qLocal);
+      qLocal.toArray(arr, f * 4);
+    }
+    out.push(new THREE.QuaternionKeyframeTrack(`${D.list[di].bone.name}.quaternion`, times.slice(), Array.from(arr)));
+  }
+  return new THREE.AnimationClip(String(clip.name || 'clip'), dur, out);
 }
-function cleanName(n) { return String(n || 'clip'); }
 
 let playerLook = null;
 export function setPlayerLook(look) { playerLook = look ? { ...look } : null; }
@@ -196,38 +356,54 @@ function tint(base, hex, k = 1) {
   return new THREE.Color(base.r * c.r * k, base.g * c.g * k, base.b * c.b * k);
 }
 
+// 색은 '곱하기(<=1)'로만 만진다 — 나눗셈으로 1.0을 넘기면 형광 하얗게 타 버린다
+const clamp01 = (c) => new THREE.Color(Math.min(1, Math.max(0, c.r)), Math.min(1, Math.max(0, c.g)), Math.min(1, Math.max(0, c.b)));
+function toneOf(hex, k = 1) { const c = new THREE.Color(hex); return new THREE.Color(c.r * k, c.g * k, c.b * k); }
+
 function styleMaterial(mat, look) {
   const name = (mat.name || '').toLowerCase();
   const m = mat.clone();
-  if (name.includes('outfit_top')) {
+  const single = (hex, rough) => {
     m.map = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null; m.alphaMap = null;
-    m.color = new THREE.Color(look.top);
-    m.roughness = 0.78; m.metalness = 0.02;
-  } else if (name.includes('outfit_bottom')) {
-    m.map = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null;
-    m.color = new THREE.Color(look.bottom);
-    m.roughness = 0.82; m.metalness = 0.02;
-  } else if (name.includes('outfit_footwear') || name.includes('shoe')) {
-    m.map = null; m.normalMap = null; m.roughnessMap = null;
-    m.color = new THREE.Color(look.shoes);
-    m.roughness = 0.5; m.metalness = 0.05;
-  } else if (name.includes('hair')) {
-    const hairBase = new THREE.Color('#6b4a30');
-    const hair = new THREE.Color(look.hair);
-    const hr = Math.min(hair.r / hairBase.r, 2.2), hg = Math.min(hair.g / hairBase.g, 2.2), hb = Math.min(hair.b / hairBase.b, 2.2);
-    m.color = new THREE.Color(hr, hg, hb);
-    m.roughness = 0.7;
-  } else if (name.includes('skin') || name.includes('body')) {
-    const base = new THREE.Color('#d9b79a');
-    const skin = new THREE.Color(look.skin);
-    m.color = new THREE.Color(skin.r / base.r, skin.g / base.g, skin.b / base.b);
+    m.color = toneOf(hex); m.roughness = rough; m.metalness = 0.02;
+  };
+  const isTop = /outfit_top|shirt|torso|jacket|hoodie|main|cloth/.test(name);
+  const isBottom = /outfit_bottom|pants|trouser|bottom|skirt|jeans/.test(name);
+  const isShoe = /outfit_footwear|shoe|boot/.test(name);
+  const isHair = /hair|hat|cap/.test(name);
+  const isSkin = /skin|body|face|head/.test(name);
+  const isAtlas = !!m.map && /body|atlas|ch0/.test(name);
+  if (isAtlas) {
+    // 단일 아틀라스(미셸 등) — 텍스처는 살리고 옷 톤만 아주 옅게
+    m.color = new THREE.Color(0xffffff).lerp(new THREE.Color(look.top), 0.16);
+    m.roughness = 0.78;
+  } else if (isTop) {
+    single(look.top, 0.78);
+  } else if (isBottom) {
+    single(look.bottom, 0.82);
+  } else if (isShoe) {
+    single(look.shoes, 0.5);
+  } else if (isSkin) {
+    // 피부: 텍스처가 있으면 밝기만 곱해서 살리고(<=1), 단색 모델은 톤을 그대로 준다
+    if (m.map) {
+      const base = new THREE.Color('#d9b79a');
+      const want = new THREE.Color(look.skin);
+      m.color = clamp01(new THREE.Color(want.r / base.r, want.g / base.g, want.b / base.b));
+    } else {
+      m.color = toneOf(look.skin);
+    }
     m.roughness = 0.62;
+  } else if (isHair) {
+    if (m.map) {
+      const base = new THREE.Color('#6b4a30');
+      const hair = new THREE.Color(look.hair);
+      m.color = clamp01(new THREE.Color(hair.r / base.r, hair.g / base.g, hair.b / base.b));
+    } else {
+      m.color = toneOf(look.hair);
+    }
+    m.roughness = 0.7;
   } else if (name.includes('eye') || name.includes('teeth')) {
     m.roughness = 0.25;
-  } else if (look.model === 'michelle') {
-    // 단일 아틀라스 텍스처 — 옷 색만 살짝 변주
-    m.color = new THREE.Color(0xffffff).lerp(new THREE.Color(look.top), 0.18);
-    m.roughness = 0.78;
   }
   m.envMapIntensity = 0.5;
   return m;
@@ -257,8 +433,18 @@ function attach(it) {
   const idleAct = clips.idle ? mixer.clipAction(clips.idle) : null;
   if (walkAct) { walkAct.play(); walkAct.setEffectiveWeight(0); }
   if (idleAct) { idleAct.play(); idleAct.setEffectiveWeight(1); idleAct.time = Math.random() * idleAct.getClip().duration; }
+  // 본 이름 별칭 — Mixamo(rpm·michelle)와 Quaternius(male·old·…) 리그를 함께 지원한다
   const bones = {};
-  obj.traverse((o) => { if (o.isBone) bones[o.name.replace(PREFIX, '')] = o; });
+  obj.traverse((o) => { if (o.isBone) bones[cleanName(o.name)] = o; });
+  const alias = {
+    LeftArm: 'UpperArm.L', RightArm: 'UpperArm.R',
+    LeftForeArm: 'LowerArm.L', RightForeArm: 'LowerArm.R',
+    LeftUpLeg: 'UpperLeg.L', RightUpLeg: 'UpperLeg.R',
+    LeftLeg: 'LowerLeg.L', RightLeg: 'LowerLeg.R',
+    Spine: 'Torso', Head: 'Head',
+    LeftHand: 'Fist.L', RightHand: 'Fist.R',
+  };
+  for (const [k, alt] of Object.entries(alias)) if (!bones[k] && bones[alt]) bones[k] = bones[alt];
   const rest = {};
   for (const k of ['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm']) if (bones[k]) rest[k] = bones[k].quaternion.clone();
   Object.assign(group.userData, {
@@ -277,13 +463,9 @@ export function attachPerson(group, look) {
   return it;
 }
 
-// A-포즈(양팔 35~40° 벌어짐)를 몸 옆으로 내리는 보정값 — 걷기 클립 위에 매 프레임 더한다
-let ARM_DROP = 0.62;
-export function setArmDrop(v) { ARM_DROP = v; }
-// 걷기 팔 스윙 감쇠 계수 (0.55 = 스윙 폭 55% 감소)
-let ARM_SWING = 0.55;
-export function setArmSwing(v) { ARM_SWING = v; }
-const ARM_FOREARM_DROP = 0.10;
+// (레거시) 예전 팔 내림/스윙 보정 훅 — 자세는 이제 클립·리타겟이 결정하므로 값만 보관한다
+export function setArmDrop(v) { return v; }
+export function setArmSwing(v) { return v; }
 
 export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   if (!ud.skinned) return false;
@@ -298,24 +480,11 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   ud.mixer.update(dt);
 
   const k = (b, ax, v) => { if (b) b.rotation[ax] += v; };
-  // ── 팔 스윙 감쇠: 걷기 클립의 큰 팔 휘젓기를 레스트 자세 쪽으로 55% 당겨
-  //    백화점 쇼핑객처럼 차분하게 살랑이게 만든다
-  const rs = ud.armRest;
-  if (rs && blend > 0.01) {
-    const k2 = ARM_SWING * blend;
-    if (ud.armL && rs.LeftArm) ud.armL.quaternion.slerp(rs.LeftArm, k2);
-    if (ud.armR && rs.RightArm) ud.armR.quaternion.slerp(rs.RightArm, k2);
-    if (ud.armLa && rs.LeftForeArm) ud.armLa.quaternion.slerp(rs.LeftForeArm, k2 * 0.7);
-    if (ud.armRa && rs.RightForeArm) ud.armRa.quaternion.slerp(rs.RightForeArm, k2 * 0.7);
-  }
-  // ── 기본 자세 보정: 팔을 몸 옆에 자연스럽게 붙인다 (건달/좀비 걸음 방지)
-  if (ud.armL) ud.armL.rotation.z += ARM_DROP;
-  if (ud.armR) ud.armR.rotation.z -= ARM_DROP;
-  if (ud.armLa) ud.armLa.rotation.z += ARM_FOREARM_DROP;
-  if (ud.armRa) ud.armRa.rotation.z -= ARM_FOREARM_DROP;
-  // 상체 좌우 뒤뚱거림 완화
-  if (ud.spine) { ud.spine.rotation.z *= 0.35; ud.spine.rotation.y *= 0.6; }
-  if (ud.headB) ud.headB.rotation.z *= 0.3;
+  // 자세는 클립(자체 클립 또는 월드 리타겟)이 그대로 결정한다.
+  // 예전의 ARM_DROP(rotation.z 가산) · 레스트 A-포즈로 되돌리는 slerp는 오히려
+  // 팔을 벌리고 손목을 꺾어 없앴다 — 리타겟이 정확해진 지금은 쓰지 않는다.
+  // 상체 좌우 뒤뚱거림만 살짝 눌러 준다.
+  if (ud.spine) { ud.spine.rotation.z *= 0.6; ud.spine.rotation.y *= 0.8; }
   const sit = mode === 'sit';
   ud.sitBlend = (ud.sitBlend ?? 0) + ((sit ? 1 : 0) - (ud.sitBlend ?? 0)) * Math.min(1, dt * 5);
   const sb = ud.sitBlend;

@@ -12,13 +12,17 @@ export const L = {
   },
   // 부스 부속 집기 규격 (부스 로컬 좌표 기준, +z가 매장 앞)
   module: {
-    counter: { w: 0.95, d: 0.5, offX: 0.55, offZ: 1.32 },
+    // 카운터는 부스 폭 안쪽 모서리에 두고 부스 앞면에 붙여 세운다.
+    //   sideGap = 카운터 바깥면과 부스 옆면 사이 여백 (부스 폭을 절대 넘지 않는다)
+    //   gap     = 카운터 뒷면과 부스 앞면 사이 — 캐셔·플레이어가 실제로 서는 통로
+    counter: { w: 0.95, d: 0.5, sideGap: 0.10, gap: 0.86 },
     rack: { w: 1.15, d: 0.42, inX: 0.62, inZ: 0.46, h: 2.02 },
     shelfInset: 1.28,      // 진열 벽이 랙 쪽에서 비워 두는 폭
     shelfEndPad: 0.16,     // 진열 벽 오른쪽 여백
+    shelfMinSpan: 1.15,    // 카운터 쪽을 비울 때도 남겨 두는 최소 진열 폭
     standZ: 0.92,          // 손님이 진열대를 보는 위치
-    customerZ: 1.35,       // 카운เตอร์ 앞 손님 위치 (부스 앞면 기준)
-    cashierZ: 0.60,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준)
+    customerZ: 1.76,       // 카운터 앞 손님 위치 (부스 앞면 기준) = gap + counter.d + 0.40
+    cashierZ: 0.44,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준) — gap 안쪽
     queueGap: 0.8,
     queueMax: 2,
   },
@@ -76,6 +80,26 @@ export function surfaceY(x, z, floor) {
   return floorY(c);
 }
 
+// 진열 벽이 실제로 쓰는 x 범위 (부스 로컬). 카운터가 서는 쪽 끝은 카운터 폭만큼 비켜 준다.
+//   cs        = 창고(랙)가 붙는 쪽의 반대쪽 … 랙은 -cs 쪽에 붙는다
+//   counterSide = 카운터가 붙는 쪽 (기본 = cs). 옆에 식탁·가벽이 있으면 반대쪽으로 돌린다
+export function shelfSpanLocal(cfg) {
+  const M = L.module;
+  const cs = cfg.cs === -1 ? -1 : 1;
+  const cc = cfg.counterSide === undefined ? cs : (cfg.counterSide === -1 ? -1 : 1);
+  const w = cfg.w;
+  const inset = M.shelfInset, endPad = M.shelfEndPad;
+  const base = w - inset - endPad;
+  const reserve = Math.max(0, Math.min(M.counter.w + 0.30, base - M.shelfMinSpan));
+  const rackLeft = cs < 0, counterLeft = cc < 0;
+  const margin = (sideLeft) => {
+    const isRack = rackLeft === sideLeft, isCounter = counterLeft === sideLeft;
+    return (isRack ? inset : 0) + (isCounter ? reserve : 0) + (!isRack && !isCounter ? endPad : 0);
+  };
+  const left = margin(true), right = margin(false);
+  return { x1: -w / 2 + left, x2: w / 2 - right, left, right, reserve, span: w - left - right };
+}
+
 // 부스 로컬 좌표 → 월드 좌표 (회전은 90° 단위)
 export function localToWorld(cfg, lx, lz) {
   const yaw = FACE_YAW[cfg.face] || 0;
@@ -88,11 +112,15 @@ export function boothModule(cfg) {
   const M = L.module;
   const cs = cfg.cs === -1 ? -1 : 1;
   const w = cfg.w, d = cfg.d;
-  const counterLocal = { x: cs * (w / 2 + M.counter.offX), z: d / 2 + M.counter.offZ };
+  // 카운터는 부스 폭 안쪽 모서리 — 유리벽·파티션·복도로 절대 나가지 않는다.
+  const cc = cfg.counterSide === undefined ? cs : (cfg.counterSide === -1 ? -1 : 1);
+  const counterX = cc * (w / 2 - M.counter.w / 2 - M.counter.sideGap);
+  const counterLocal = { x: counterX, z: d / 2 + M.counter.gap + M.counter.d / 2 };
   const rackLocal = { x: -cs * (w / 2 - M.rack.inX), z: -d / 2 + M.rack.inZ };
-  const cashierLocal = { x: cs * (w / 2 + M.counter.offX), z: d / 2 + M.cashierZ };
-  const customerLocal = { x: cs * (w / 2 + M.counter.offX), z: d / 2 + M.customerZ };
-  const standLocal = { x: cs * 0.15, z: d / 2 + M.standZ };
+  const cashierLocal = { x: counterX, z: d / 2 + M.cashierZ };
+  const customerLocal = { x: counterX, z: d / 2 + M.customerZ };
+  const shelf = shelfSpanLocal(cfg);
+  const standLocal = { x: (shelf.x1 + shelf.x2) / 2, z: d / 2 + M.standZ };
   const queue = [];
   for (let i = 0; i < M.queueMax; i++) {
     queue.push(localToWorld(cfg, customerLocal.x, customerLocal.z + (i + 1) * M.queueGap));
@@ -106,9 +134,10 @@ export function boothModule(cfg) {
     counter,
     customer: localToWorld(cfg, customerLocal.x, customerLocal.z),
     cashier: localToWorld(cfg, cashierLocal.x, cashierLocal.z),
-    player: localToWorld(cfg, counterLocal.x, counterLocal.z - 0.72),
+    player: localToWorld(cfg, counterX, d / 2 + M.cashierZ),
     stand: localToWorld(cfg, standLocal.x, standLocal.z),
     queue,
+    shelf,
     // 월드 AABB 크기 (회전 90° 단위)
     cw: isVertical ? M.counter.d : M.counter.w,
     cd: isVertical ? M.counter.w : M.counter.d,

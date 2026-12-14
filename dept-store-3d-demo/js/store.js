@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, floorY, floorOf, FLOORS } from './layout.js';
+import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
 import { buildFloors, applyRestroomState } from './floors.js';
 import { buildCarModel } from './carmodel.js';
@@ -1322,9 +1322,8 @@ function buildBooths(scene, W, M) {
 
     // shelves + slots (스톡 랙 반대쪽에 진열)
     const shelves = [];
-    const inset = L.module.shelfInset, endPad = L.module.shelfEndPad;
-    const sx1 = mod.cs > 0 ? -w / 2 + inset : -w / 2 + endPad;
-    const sx2 = mod.cs > 0 ? w / 2 - endPad : w / 2 - inset;
+    const spanInfo = shelfSpanLocal(cfg);
+    const sx1 = spanInfo.x1, sx2 = spanInfo.x2;
     const span = sx2 - sx1, midX = (sx1 + sx2) / 2;
     cfg.levels.forEach((lv, li) => {
       const prod = BY_ID[lv.pid];

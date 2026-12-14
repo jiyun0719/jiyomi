@@ -435,7 +435,9 @@ export function makePerson(cfg = {}) {
 
 /* ============ 걷기 · 대기 · 업무 · 좌식 포즈 ============ */
 export function poseHuman(ud, t, mode, dt, phase) {
+  if (!ud) return;
   if (ud.skinned) { poseSkinned(ud, t, mode, dt, ud.speed || 1.2); return; }
+  if (!ud.legs || !ud.knees || !ud.shoulders) return;   // 리그가 아직 없는(로딩 중) 인물
   const p = ud.phase;
   const walk = mode === 'walk' ? 1 : 0;
   ud.walkBlend = (ud.walkBlend ?? 0) + (walk - (ud.walkBlend ?? 0)) * Math.min(1, dt * 9);
@@ -676,14 +678,12 @@ export class Walker {
   update(dt, t) {
     if (this.state === 'walk') {
       this.pos.x += this.dir * this.speed * dt;
-      // 유턴하지 않고 끝까지 지나간 뒤 화면 밖 반대편에서 이어서 걷는다
+      // 유턴하지 않고 끝까지 지나간 뒤 화면 밖 반대편에서 이어서 걷는다.
+      // 방향(dir)은 그대로 두고 위치만 옮긴다 — dir까지 뒤집으면 다음 프레임에
+      // 반대쪽 조건이 바로 걸려 min↔max를 매 프레임 순간이동(지진 진동)한다.
       if (this.dir > 0 && this.pos.x > this.max) {
-        this.dir = -1;
-        this.group.rotation.y = -Math.PI / 2;
         this.pos.x = this.min - Math.random() * 6;
       } else if (this.dir < 0 && this.pos.x < this.min) {
-        this.dir = 1;
-        this.group.rotation.y = Math.PI / 2;
         this.pos.x = this.max + Math.random() * 6;
       }
       if (Math.random() < dt * 0.05) { this.state = 'idle'; this.wait = 0.6 + Math.random() * 1.8; }
