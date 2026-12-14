@@ -2362,8 +2362,9 @@ function buildExterior(scene, W, M) {
   // 맞은편 상가 — 유리 쇼윈도 · 창문 불빛으로 밤에도 통짜 박스로 보이지 않게
   for (let i = 0; i < 4; i++) {
     const sx = -36 + i * 24;
-    const facadeTex = TEX.buildingTex(70 + i, 0.55);
-    const facadeMat = new THREE.MeshStandardMaterial({ map: facadeTex, emissive: 0xffffff, emissiveMap: facadeTex, emissiveIntensity: 0.06, roughness: 0.8 });
+    const facadeTex = TEX.dayFacadeTex(70 + i);
+    const litTex2 = TEX.buildingTex(70 + i, 0.55);
+    const facadeMat = new THREE.MeshStandardMaterial({ map: facadeTex, emissive: 0xffffff, emissiveMap: litTex2, emissiveIntensity: 0.0, roughness: 0.85 });
     W.cityMats.push(facadeMat);
     const b = new THREE.Mesh(new THREE.BoxGeometry(16, 9, 10), facadeMat);
     b.position.set(sx, 4.5, P.roadZ + 14);
