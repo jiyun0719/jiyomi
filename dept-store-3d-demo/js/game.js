@@ -24,7 +24,7 @@ const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.2);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, lang: 'en' };
+const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
@@ -147,6 +147,7 @@ const GAME = {
   scene, G: null, nav,
   get customers() { return G.customers; },
   get time() { return G.time; },
+  get player() { return player; },
   speedScale: 1,
 };
 
@@ -2587,9 +2588,21 @@ function gotoFloor(id, opts = {}) {
   return true;
 }
 
+/* 층 레일을 상단 버튼 줄(.hud-right) 아래로 내려 겹치지 않게 한다 */
+function placeFloorRail() {
+  const rail = $('floorRail');
+  if (!rail) return;
+  if (window.innerWidth <= 900) { rail.style.top = ''; return; }
+  const hr = document.querySelector('#hud .hud-right');
+  if (!hr) return;
+  const b = hr.getBoundingClientRect();
+  rail.style.top = Math.round(b.bottom + 10) + 'px';
+}
+
 function renderFloorRail() {
   const rail = $('floorRail');
   if (!rail) return;
+  placeFloorRail();
   const cur = currentFloorId();
   const key = FLOORS.map((f) => `${f.id}${floorUnlocked(f.id) ? 1 : 0}${cur === f.id ? '*' : ''}`).join('|');
   if (rail.dataset.key === key) return;
@@ -5411,6 +5424,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   sizePost();
+  placeFloorRail();
 });
 $('menuChar')?.addEventListener('click', openCustomizer);
 // 상단 HUD '캐릭터' 버튼은 태블릿 '사장님' 탭으로 이동했다 (타이틀 메뉴의 사장님 캐릭터는 유지)
@@ -5656,6 +5670,12 @@ window.__DEPT__ = {
   playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },
   tick(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { stepSim(dt); if (G.phase === 'play') updatePlayer(dt); } return this.playerPos(); },
   staffCount() { return { kids: G.customers.filter((c) => c.child).length, total: G.customers.length }; },
+  // 플레이어와 손님 사이 거리 — 몸속 침범(카메라 가림) 검수용
+  crowd() {
+    const pp = player.pos;
+    return G.customers.map((c) => ({ d: +Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z).toFixed(2), layer: c.layer, state: c.state }))
+      .sort((a, b) => a.d - b.d).slice(0, 8);
+  },
   preset(id) { const p = PRESETS[id]; if (!p) return null; playerLook = { ...PRESETS.ceo_m, ...p, role: 'player' }; buildPlayerAvatar(); return { model: playerLook.model, height: playerLook.height }; },
   freeLook(id) {
     const pres = PRESETS[id] || PRESETS.ceo_m;

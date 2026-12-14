@@ -555,6 +555,13 @@ export class Customer {
     if (this.path.length) this.dest = { ...this.path[this.path.length - 1] };
   }
 
+  /* 사장님(플레이어) 몸을 통과하지 못하게 */
+  blockedByPlayer(x, z, ly) {
+    const pl = this.game.player;
+    if (!pl || pl.floor !== ly) return false;
+    return Math.hypot(x - pl.pos.x, z - pl.pos.z) < 0.7;
+  }
+
   repath() {
     if (!this.dest || !this.moving) return;
     const p = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, this.dest.x, this.dest.z, this.dest.layer);
@@ -575,6 +582,9 @@ export class Customer {
         if (o === this || !o.alive || o.layer !== ly) continue;
         if (Math.hypot(o.pos.x - aheadX, o.pos.z - aheadZ) < 0.55) { blocked = true; break; }
       }
+      // 사장님(플레이어) 몸도 장애물로 본다 — 예전엔 그대로 통과해 카메라를 덮었다
+      const pl = this.game.player;
+      if (!blocked && pl && pl.floor === ly && Math.hypot(pl.pos.x - aheadX, pl.pos.z - aheadZ) < 0.9) blocked = true;
     }
     if (!blocked) return null;
     const px = -uz, pz = ux;             // 진행 방향의 수직
@@ -597,6 +607,17 @@ export class Customer {
       if (d > R || d < 0.0001) continue;
       const w = (R - d) / R;
       ax += (dx / d) * w; az += (dz / d) * w; n++;
+    }
+    // 플레이어와도 떨어진다 — 손님이 사장님 몸속에 서서 시야를 가리지 않도록
+    const pl = this.game.player;
+    if (pl && pl.floor === this.layer) {
+      const dx = this.pos.x - pl.pos.x, dz = this.pos.z - pl.pos.z;
+      const d = Math.hypot(dx, dz);
+      const Rp = 0.95;
+      if (d < Rp && d > 0.0001) {
+        const w = (Rp - d) / Rp;
+        ax += (dx / d) * w * 1.7; az += (dz / d) * w * 1.7; n++;
+      }
     }
     if (!n) return;
     const k = Math.min(1, dt * 6) * 0.9;
@@ -651,8 +672,8 @@ export class Customer {
         const av = this.avoid(nx, nz, ly);
         if (av) { nx = av.x; nz = av.z; }
         // 축 분리 이동 + 로컬 회피
-        if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.24)) this.pos.x = nx;
-        if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.24)) this.pos.z = nz;
+        if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.24) && !this.blockedByPlayer(nx, this.pos.z, ly)) this.pos.x = nx;
+        if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.24) && !this.blockedByPlayer(this.pos.x, nz, ly)) this.pos.z = nz;
         const wantYaw = Math.atan2(dx, dz);
         let diff = wantYaw - this.group.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;

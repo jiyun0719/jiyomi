@@ -35,9 +35,9 @@ button { font-family: inherit; cursor: pointer; }
 #hud button, #hud #tablet, #hud .panel { pointer-events: auto; }
 .hud-top { position: absolute; top: 18px; left: 20px; display: flex; flex-direction: column; gap: 8px; width: min(520px, 40vw); }
 .brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 10px 16px; backdrop-filter: blur(8px); }
-.brand-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-.brand-line span { font-weight: 600; }
-.brand-line em { font-style: normal; font-size: 11px; color: var(--ink-dim); letter-spacing: 0.18em; margin-left: 4px; }
+.brand-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; min-width: 0; }
+.brand-line span { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-line em { font-style: normal; font-size: 11px; color: var(--ink-dim); letter-spacing: 0.18em; margin-left: 4px; white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .brand-line em b { color: var(--gold-bright); font-weight: 600; }
 .brand-line .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .day-line { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-dim); margin-top: 5px; letter-spacing: 0.06em; }
@@ -82,7 +82,7 @@ button { font-family: inherit; cursor: pointer; }
 .co-keys kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margin-left: 4px; color: var(--gold-bright); }
 .co-gift { color: #f2c7a0; border: 1px solid rgba(232,201,138,0.5); padding: 3px 8px; border-radius: 12px; }
 .co-wrap { color: #241d12; background: var(--gold-bright); padding: 3px 9px; border-radius: 12px; font-weight: 600; }
-#saleBanner { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg, #6d1a17, #a8281f 40%, #6d1a17); border: 1px solid var(--gold-bright); padding: 11px 26px; border-radius: 4px; display: flex; gap: 14px; align-items: baseline; box-shadow: 0 0 20px rgba(232,201,138,0.18); animation: pulse 1.6s infinite; }
+#saleBanner { position: absolute; top: 106px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg, #6d1a17, #a8281f 40%, #6d1a17); border: 1px solid var(--gold-bright); padding: 11px 26px; border-radius: 4px; display: flex; gap: 14px; align-items: baseline; box-shadow: 0 0 20px rgba(232,201,138,0.18); animation: pulse 1.6s infinite; }
 #saleBanner b { font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.16em; color: #ffe9b8; font-size: 16px; }
 #saleBanner span { font-size: 11px; color: #f7d9c0; }
 #popupBadge { position: absolute; top: 78px; left: 50%; transform: translateX(-50%); background: rgba(58, 30, 44, 0.9); border: 1px solid rgba(220,140,180,0.5); padding: 6px 14px; border-radius: 20px; font-size: 11px; }
@@ -112,7 +112,9 @@ button { font-family: inherit; cursor: pointer; }
 .close-btn:hover { color: var(--ink); border-color: var(--gold); }
 .panel-money { display: flex; gap: 20px; align-items: baseline; padding: 12px 24px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--ink-dim); flex-wrap: wrap; }
 .panel-money b { font-size: 17px; color: var(--gold-bright); font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 6px; }
-.tabs { display: flex; gap: 2px; padding: 10px 18px 0; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 2px; padding: 10px 18px 0; border-bottom: 1px solid var(--line); flex: 0 0 auto; min-height: 42px; align-items: flex-end; }
+/* 패널 머리·머니줄·탭·발끝은 찌그러지지 않게 (탭 이름이 사라지던 문제) */
+.panel-head, .panel-money, .panel-foot { flex: 0 0 auto; }
 .tabs button { background: none; border: none; border-bottom: 2px solid transparent; color: var(--ink-dim); padding: 10px 16px; font-size: 13px; letter-spacing: 0.02em; }
 .tabs button.active { color: var(--gold-bright); border-bottom-color: var(--gold); }
 .tabs button:hover { color: var(--ink); }
@@ -351,7 +353,8 @@ button { font-family: inherit; cursor: pointer; }
 .lang-select { background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; color: var(--ink); flex: 1; }
 
 /* ===== 7개 층 레일 · 시즌 칩 ===== */
-.floor-rail { position: absolute; right: 20px; top: 78px; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }
+.floor-rail { position: absolute; right: 20px; top: 104px; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }
+/* 상단 HUD 버튼 줄(.hud-right)과 겹치지 않게 — 실제 위치는 renderFloorRail() 이 측정해 맞춘다 */
 .floor-btn { width: 58px; padding: 6px 4px 5px; border-radius: 5px; border: 1px solid var(--line); background: rgba(18,16,12,0.85); color: var(--ink-dim); display: flex; flex-direction: column; align-items: center; gap: 1px; backdrop-filter: blur(8px); transition: .15s; }
 .floor-btn b { font-family: var(--font-ui); font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12px; letter-spacing: .02em; color: var(--ink); }
 .floor-btn span { font-size: 12px; line-height: 1.1; }
@@ -594,10 +597,12 @@ button { font-family: inherit; cursor: pointer; }
 
 /* 마감 모달 — 영수증·순위만 각자 스크롤, 내일 목표와 버튼은 항상 보이게 */
 .modal-card { width: min(560px, 92vw); }
-.modal-card .receipt-wrap { max-height: 33vh; overflow-y: auto; }
-.modal-card .rank-wrap { max-height: 19vh; overflow-y: auto; }
+.modal-card .receipt-wrap { max-height: 26vh; overflow-y: auto; }
+.modal-card .rank-wrap { max-height: 14vh; overflow-y: auto; }
 .modal-card::-webkit-scrollbar, .receipt-wrap::-webkit-scrollbar, .rank-wrap::-webkit-scrollbar { width: 6px; }
 .modal-card::-webkit-scrollbar-thumb, .receipt-wrap::-webkit-scrollbar-thumb, .rank-wrap::-webkit-scrollbar-thumb { background: rgba(201,164,92,0.35); border-radius: 3px; }
+/* 다음 날 버튼은 스크롤해도 항상 보이게 */
+#nextDayBtn { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -14px 18px rgba(20,18,14,0.9); }
 
 /* 마감 모달 — 내일 목표 블록 위쪽 여백 */
 .quest-pick { margin-top: 12px; }
@@ -624,4 +629,13 @@ button { font-family: inherit; cursor: pointer; }
   .zone-chips { display: none; }
   .brand-line { font-size: 16px; }
   .day-line { font-size: 11px; }
+  .floor-rail { top: 78px; }
+  /* 타임세일 배너는 상단 HUD를 가리지 않게 하단 버튼 위로 */
+  #saleBanner { top: auto; bottom: 100px; padding: 8px 16px; gap: 8px; }
+  #saleBanner b { font-size: 13px; }
+  #saleBanner span { display: none; }
+}
+@media (max-width: 520px) {
+  .brand-line { font-size: 15px; gap: 6px; }
+  .brand-line em { font-size: 9px; letter-spacing: 0.08em; margin-left: 2px; }
 }
