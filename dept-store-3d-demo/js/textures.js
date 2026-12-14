@@ -647,17 +647,27 @@ export function signTex(main, sub, { bg = '#211f1b', fg = '#f4e8cd', accent = '#
   x.strokeStyle = 'rgba(201,164,92,0.30)'; x.lineWidth = 1.2; x.strokeRect(17, 17, w - 34, h - 34);
   // 좌측 골드 룰 + 모노그램
   x.fillStyle = accent; x.fillRect(34, h * 0.26, 3, h * 0.48);
-  const size = Math.round(h * (serif ? 0.3 : 0.31));
-  x.fillStyle = fg; x.textBaseline = 'middle';
-  x.font = `600 ${size}px ${serif ? SFONT : KFONT}`;
-  // 자간을 넣어 고급스럽게
+  const size0 = Math.round(h * (serif ? 0.3 : 0.31));
+  // 우측 모노그램 원(지름 96 @ w-92) 자리를 침범하지 않는 최대 폭 — 넘치면 글자를 줄여 잘림 방지
+  const maxW = Math.max(24, w - 62 - 152);
+  const fitSize = (text, size, weight, family) => {
+    x.font = `${weight} ${size}px ${family}`;
+    const wide = x.measureText(text).width;
+    if (!wide || wide <= maxW) return size;
+    const fit = Math.max(9, Math.floor(size * maxW / wide));
+    x.font = `${weight} ${fit}px ${family}`;
+    return fit;
+  };
   const spaced = main.split('').join('\u2009');
+  x.fillStyle = fg; x.textBaseline = 'middle';
+  // 자간을 넣어 고급스럽게 — 폭 초과 시 자동 축소
+  fitSize(spaced, size0, 600, serif ? SFONT : KFONT);
   x.fillText(spaced, 62, sub ? h * 0.42 : h * 0.5);
   if (sub) {
     x.fillStyle = 'rgba(201,164,92,0.9)';
     x.fillRect(64, h * 0.63, Math.min(120, w * 0.16), 1.6);
     x.fillStyle = fg; x.globalAlpha = 0.72;
-    x.font = `500 ${Math.round(h * 0.115)}px ${KFONT}`;
+    fitSize(sub, Math.round(h * 0.115), 500, KFONT);
     x.fillText(sub, 64, h * 0.78); x.globalAlpha = 1;
   }
   x.strokeStyle = accent; x.lineWidth = 1.6;
