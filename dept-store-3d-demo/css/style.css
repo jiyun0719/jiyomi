@@ -467,7 +467,7 @@ button { font-family: inherit; cursor: pointer; }
 .pal.on { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 
 /* ================= 신규 시스템 UI (VIP 카드 · 영수증 결산 · 순위) ================= */
-.vip-card { position: absolute; right: 20px; top: 74px; width: 250px; padding: 12px 14px; border: 1px solid rgba(201,164,92,0.55); border-radius: 8px; background: linear-gradient(180deg, rgba(30,24,16,0.94), rgba(18,15,11,0.94)); box-shadow: 0 10px 30px rgba(0,0,0,0.45); }
+.vip-card { position: absolute; right: 20px; bottom: 24px; width: 250px; padding: 12px 14px; border: 1px solid rgba(201,164,92,0.55); border-radius: 8px; background: linear-gradient(180deg, rgba(30,24,16,0.94), rgba(18,15,11,0.94)); box-shadow: 0 10px 30px rgba(0,0,0,0.45); }
 .vip-card.hidden { display: none; }
 .vip-card .vc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .vip-card .vc-crown { font-size: 15px; }
@@ -630,6 +630,8 @@ button { font-family: inherit; cursor: pointer; }
   .brand-line { font-size: 16px; }
   .day-line { font-size: 11px; }
   .floor-rail { top: 78px; }
+  /* VIP 케이스는 하단 버튼 줄 위로 */
+  .vip-card { right: 12px; bottom: 150px; width: 224px; }
   /* 타임세일 배너는 상단 HUD를 가리지 않게 하단 버튼 위로 */
   #saleBanner { top: auto; bottom: 100px; padding: 8px 16px; gap: 8px; }
   #saleBanner b { font-size: 13px; }
