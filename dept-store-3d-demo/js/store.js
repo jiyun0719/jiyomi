@@ -81,6 +81,7 @@ export function buildStore(scene, renderer) {
   buildPopup(scene, W, M);
   buildCCTVSpots(scene, W, M);
   buildEntrance(scene, W, M);
+  buildLuxuryFillers(scene, W, M);
   buildParking(scene, W, M);
   buildExterior(scene, W, M);
 
@@ -343,6 +344,7 @@ export function buildStore(scene, renderer) {
   }
   if (W.elevator) W.floorGroups['1F'].add(W.elevator);
 
+  tameEnvironment(scene);
   return W;
 }
 
@@ -353,74 +355,80 @@ function makeMaterials() {
   const steel = TEX.steelTex();
   const wall = TEX.wallTex();
   const ceil = TEX.ceilingTex();
+  const walnut = TEX.woodTex('#3f2b1d', [1.6, 1.6], 31);
+  const oak = TEX.woodTex('#7b5b3c', [2, 2], 47);
+  const fluted = TEX.flutedTex('#efe7d8', 12);
+  const stone = TEX.stoneTex('#2b2b30');
+  const terrazzo = TEX.terrazzoTex();
   const M = {};
+  // 바닥 — 크림 대리석 (광택 + 은은한 결)
   M.floor = new THREE.MeshPhysicalMaterial({
-    map: fm.map, color: 0xf1ebdf, roughnessMap: fm.roughnessMap, roughness: 0.92, metalness: 0.03,
-    clearcoat: 0.55, clearcoatRoughness: 0.18, envMapIntensity: 0.95,
+    map: fm.map, color: 0xc3b8a4, roughnessMap: fm.roughnessMap, roughness: 1.0, metalness: 0.02,
+    clearcoat: 0.7, clearcoatRoughness: 0.10, envMapIntensity: 1.15,
   });
   M.floor2 = new THREE.MeshPhysicalMaterial({
-    map: TEX.parquetTex(), roughness: 0.55, metalness: 0.03, clearcoat: 0.2, clearcoatRoughness: 0.4, envMapIntensity: 0.5,
+    map: TEX.parquetTex(), roughness: 0.62, metalness: 0.02, clearcoat: 0.25, clearcoatRoughness: 0.35, envMapIntensity: 0.55,
   });
-  M.brass = new THREE.MeshStandardMaterial({ map: brass, roughness: 0.3, metalness: 0.85, envMapIntensity: 1.2 });
-  M.brassDim = new THREE.MeshStandardMaterial({ color: 0xa8842f, roughness: 0.42, metalness: 0.8 });
-  M.steel = new THREE.MeshStandardMaterial({ map: steel, roughness: 0.3, metalness: 0.85, envMapIntensity: 1.15 });
-  M.darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2a2e, roughness: 0.4, metalness: 0.7 });
-  M.black = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.55, metalness: 0.3 });
-  M.wall = new THREE.MeshStandardMaterial({ map: wall, color: 0xf2ece0, roughness: 0.9, metalness: 0.0 });
-  M.wallWarm = new THREE.MeshStandardMaterial({ color: 0xefe8da, roughness: 0.82 });
-  M.ceiling = new THREE.MeshStandardMaterial({ map: ceil, color: 0xefe9dd, roughness: 0.96 });
-  M.ceiling2 = new THREE.MeshStandardMaterial({ color: 0xdcd4c4, roughness: 0.95 });
-  M.cream = new THREE.MeshStandardMaterial({ color: 0xf1eade, roughness: 0.72 });
-  M.ivory = new THREE.MeshStandardMaterial({ color: 0xf7f2e9, roughness: 0.58 });
-  M.marble = new THREE.MeshPhysicalMaterial({ color: 0xf8f4ed, roughness: 0.16, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.12, envMapIntensity: 1.15 });
-  M.marbleDark = new THREE.MeshPhysicalMaterial({ color: 0x2b2b30, roughness: 0.2, metalness: 0.15, clearcoat: 0.6, envMapIntensity: 1.0 });
-  M.charcoal = new THREE.MeshStandardMaterial({ color: 0x24221f, roughness: 0.7 });
-  M.walnut = new THREE.MeshStandardMaterial({ color: 0x5a3f2a, roughness: 0.55 });
-  M.walnutLight = new THREE.MeshStandardMaterial({ color: 0x8a6844, roughness: 0.5 });
+  M.brass = new THREE.MeshStandardMaterial({ map: brass, color: 0xf3dcae, roughness: 0.26, metalness: 0.95, envMapIntensity: 1.35 });
+  M.brassDim = new THREE.MeshStandardMaterial({ map: brass, color: 0xbb9a5c, roughness: 0.42, metalness: 0.85, envMapIntensity: 1.0 });
+  M.steel = new THREE.MeshStandardMaterial({ map: steel, roughness: 0.28, metalness: 0.9, envMapIntensity: 1.2 });
+  M.darkMetal = new THREE.MeshStandardMaterial({ color: 0x24232a, roughness: 0.38, metalness: 0.75 });
+  M.black = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.35 });
+  M.wall = new THREE.MeshStandardMaterial({ map: wall, color: 0xcdc3af, roughness: 0.94, metalness: 0.0 });
+  M.wallWarm = new THREE.MeshStandardMaterial({ color: 0xe8dfcd, roughness: 0.86 });
+  M.wallPanel = new THREE.MeshStandardMaterial({ map: fluted, color: 0xf6efe1, roughness: 0.66, metalness: 0.02, envMapIntensity: 0.7 });
+  M.ceiling = new THREE.MeshStandardMaterial({ map: ceil, color: 0xcfc6b3, roughness: 0.96 });
+  M.ceilingCoffer = new THREE.MeshStandardMaterial({ map: ceil, color: 0xe4ddcd, roughness: 0.96 });
+  M.ceiling2 = new THREE.MeshStandardMaterial({ color: 0xd6cdbb, roughness: 0.95 });
+  M.cream = new THREE.MeshStandardMaterial({ color: 0xefe7d8, roughness: 0.74 });
+  M.ivory = new THREE.MeshStandardMaterial({ color: 0xf6f0e4, roughness: 0.6 });
+  M.marble = new THREE.MeshPhysicalMaterial({ map: fluted, color: 0xf7f1e5, roughness: 0.24, metalness: 0.02, clearcoat: 0.6, clearcoatRoughness: 0.12, envMapIntensity: 1.1 });
+  M.marblePlain = new THREE.MeshPhysicalMaterial({ map: fm.map, color: 0xf8f3e9, roughness: 0.2, metalness: 0.02, clearcoat: 0.65, clearcoatRoughness: 0.1, envMapIntensity: 1.15 });
+  M.marbleDark = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x4a4a52, roughness: 0.22, metalness: 0.1, clearcoat: 0.6, envMapIntensity: 1.0 });
+  M.stoneTop = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x3c3c42, roughness: 0.18, metalness: 0.12, clearcoat: 0.7, clearcoatRoughness: 0.1, envMapIntensity: 1.1 });
+  M.terrazzo = new THREE.MeshStandardMaterial({ map: terrazzo, color: 0xf3ece0, roughness: 0.4, metalness: 0.02, envMapIntensity: 0.7 });
+  M.charcoal = new THREE.MeshStandardMaterial({ color: 0x221f1c, roughness: 0.72 });
+  M.walnut = new THREE.MeshStandardMaterial({ map: walnut, color: 0x6f5136, roughness: 0.55, metalness: 0.02, envMapIntensity: 0.6 });
+  M.walnutLight = new THREE.MeshStandardMaterial({ map: oak, color: 0x8f6b46, roughness: 0.5, metalness: 0.02, envMapIntensity: 0.6 });
   M.glass = new THREE.MeshPhysicalMaterial({
-    color: 0xd8e6ea, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.16,
-    side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.0, clearcoat: 1, clearcoatRoughness: 0.02,
+    color: 0xe4eef0, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.13,
+    side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.4, clearcoat: 1, clearcoatRoughness: 0.02,
   });
   M.glassCase = new THREE.MeshPhysicalMaterial({
-    color: 0xdceef2, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.1,
-    side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.2,
+    color: 0xe6f2f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.09,
+    side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.6,
   });
-  M.lightPanel = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffefd2, emissiveIntensity: 1.35, roughness: 0.4 });
-  M.lightStrip = new THREE.MeshStandardMaterial({ color: 0xfff6e4, emissive: 0xffe0ac, emissiveIntensity: 1.15, roughness: 0.5 });
-  M.mirror = new THREE.MeshStandardMaterial({ color: 0xdfe8ea, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.6 });
-  M.cloth = new THREE.MeshStandardMaterial({ color: 0x7a3b45, roughness: 0.85 });
-  M.leaf = new THREE.MeshStandardMaterial({ color: 0x2f6a3c, roughness: 0.75 });
+  M.lightPanel = new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff0d8, emissiveIntensity: 1.5, roughness: 0.4 });
+  M.lightStrip = new THREE.MeshStandardMaterial({ color: 0xfff8ea, emissive: 0xffe2b8, emissiveIntensity: 1.9, roughness: 0.5 });
+  M.mirror = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.04, metalness: 0.96, envMapIntensity: 2.0 });
+  M.cloth = new THREE.MeshStandardMaterial({ color: 0x6f5548, roughness: 0.9 });
+  M.leaf = new THREE.MeshStandardMaterial({ color: 0x35563a, roughness: 0.8 });
   M.soil = new THREE.MeshStandardMaterial({ color: 0x2a1f16, roughness: 0.95 });
   M.paper = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.9 });
   M.screen = new THREE.MeshBasicMaterial({ color: 0x9fffc4 });
   M.red = new THREE.MeshBasicMaterial({ color: 0xff3020 });
-  M.gold = new THREE.MeshStandardMaterial({ color: 0xd9b45e, roughness: 0.25, metalness: 0.9, envMapIntensity: 1.3 });
-  M.carpet = new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), roughness: 0.98 });
+  M.gold = new THREE.MeshStandardMaterial({ color: 0xd9b45e, roughness: 0.2, metalness: 0.95, envMapIntensity: 1.4 });
+  M.carpet = new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0x9a9a9a, roughness: 0.98 });
   M.cardboard = new THREE.MeshStandardMaterial({ map: TEX.cardboardTex ? TEX.cardboardTex() : null, color: 0xcba879, roughness: 0.9 });
-  M.hoarding = new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(), roughness: 0.9 });
+  M.hoarding = new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(), color: 0xffffff, roughness: 0.55, metalness: 0.2, envMapIntensity: 0.9, emissive: 0x120f0c, emissiveIntensity: 0.5 });
   M.invisible = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
-  M.cove = new THREE.MeshStandardMaterial({ color: 0xfff4e0, emissive: 0xffe2b4, emissiveIntensity: 1.6, roughness: 0.5 });
+  M.cove = new THREE.MeshStandardMaterial({ color: 0xfff6e6, emissive: 0xffdcae, emissiveIntensity: 2.4, roughness: 0.5 });
+  M.coveCool = new THREE.MeshStandardMaterial({ color: 0xf2f7ff, emissive: 0xdfeaff, emissiveIntensity: 1.2, roughness: 0.5 });
   return M;
 }
 
 /* ================= 환경맵 ================= */
 function buildEnvironment(scene, W) {
-  const env = new THREE.Scene();
-  env.background = new THREE.Color(0x1a1712);
-  const room = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 40), new THREE.MeshStandardMaterial({ color: 0x3a342a, roughness: 1, side: THREE.BackSide }));
-  env.add(room);
-  const warm = new THREE.MeshBasicMaterial({ color: 0xfff2d8 });
-  for (let i = -2; i <= 2; i++) for (const z of [-12, 2, 16]) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.2), warm);
-    p.position.set(i * 5, 6.6, z); p.rotation.x = Math.PI / 2;
-    env.add(p);
-  }
-  const floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(26, 38), new THREE.MeshBasicMaterial({ color: 0x6c5a44 }));
-  floorGlow.rotation.x = -Math.PI / 2; floorGlow.position.y = -6.9; env.add(floorGlow);
+  const canvas = TEX.envCanvas();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
   const pmrem = new THREE.PMREMGenerator(W.renderer);
-  const rt = pmrem.fromScene(env, 0.04);
+  const rt = pmrem.fromEquirectangular(tex);
   pmrem.dispose();
+  tex.dispose();
   scene.environment = rt.texture;
+  W.envRT = rt;
 }
 
 /* ================= 외곽 ================= */
@@ -481,33 +489,33 @@ function buildShell(scene, W, M) {
   }
   W.lightStripMat = M.lightStrip;
 
-  // 천장 패널 조명
-  for (const x of [-6.2, 0.6, 6.2]) for (const z of [-11, -6, -1, 5, 9]) {
-    if (x > L.stair.x1 - 1 && z > L.stair.z1 && z < L.stair.z2) continue;
-    addBox(scene, 2.2, 0.08, 0.8, M.ivory, x, gy - 0.06, z, { cast: false, receive: false });
-    const lamp = plane(2.1, 0.7, M.lightPanel, { rx: Math.PI / 2, receive: false });
-    lamp.position.set(x, gy - 0.11, z);
-    scene.add(lamp);
-  }
+  // 천장 코퍼 · 다운라이트
+  buildCeilingDetail(scene, M, F, gy);
 
   // 로비 매트
   const mat = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 2.2), new THREE.MeshStandardMaterial({ map: TEX.matTex(), roughness: 0.95 }));
   mat.rotation.x = -Math.PI / 2; mat.position.set(0, 0.014, 13.4); mat.receiveShadow = true;
   scene.add(mat);
 
-  // 기둥 (대리석 + 황동 밴드)
+  // 기둥 — 플루티드 대리석 + 황동 베이스·캐피털 + 업라이트
   const colSpots = [[-4.4, 12.2], [4.4, 12.2], [-1.6, 1.9], [8.0, 0.9]];
   for (const [x, z] of colSpots) {
     const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-    addBox(g, 0.52, 0.35, 0.52, M.walnut, 0, 0.17, 0);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, gy - 0.7, 16), M.cream);
-    col.position.y = (gy - 0.7) / 2 + 0.35; col.castShadow = true; col.receiveShadow = true; g.add(col);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.12, 16), M.brass);
+    addBox(g, 0.66, 0.16, 0.66, M.charcoal, 0, 0.08, 0);
+    addBox(g, 0.58, 0.24, 0.58, M.stoneTop, 0, 0.28, 0, { receive: false });
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, gy - 1.0, 20), M.marble);
+    col.position.y = (gy - 1.0) / 2 + 0.4; col.castShadow = true; col.receiveShadow = true; g.add(col);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.05, 20), M.brass);
     band.position.y = 0.42; g.add(band);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.14, 16), M.brassDim);
-    cap.position.y = gy - 0.32; g.add(cap);
-    W.addCollider(x - 0.3, x + 0.3, z - 0.3, z + 0.3, { tag: 'pillar' });
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.26, 0.16, 20), M.brassDim);
+    cap.position.y = gy - 0.42; g.add(cap);
+    // 기둥 상단 업라이트 링 — 천장에 빛이 번진다
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.02, 6, 28), M.cove);
+    ring.rotation.x = Math.PI / 2; ring.position.y = gy - 0.5; g.add(ring);
+    W.addCollider(x - 0.35, x + 0.35, z - 0.35, z + 0.35, { tag: 'pillar' });
   }
+  // 벽면 마감 (우드 웨인스코트 · 황동 리빌 · 플루티드 필라스터 · 크라운)
+  buildWallTrim(scene, M, F, gy);
 
   // 벽 포스터
   const posters = [[-12.86, 6.4, Math.PI / 2, 1], [12.86, -4.4, -Math.PI / 2, 2], [-8.2, 14.86, 0, 3]];
@@ -519,53 +527,267 @@ function buildShell(scene, W, M) {
   }
 }
 
+
+/* ================= 벽 마감 ================= */
+function buildWallTrim(scene, M, F, gy) {
+  const H = F.h2;
+  const panelH = 0.95;
+  const walls = [
+    { axis: 'x', at: F.z1, from: F.x1, to: F.x2, n: 1 },              // 북
+    { axis: 'x', at: F.z2, from: F.x1, to: L.door.x1, n: -1 },        // 남(좌)
+    { axis: 'x', at: F.z2, from: L.door.x2, to: F.x2, n: -1 },        // 남(우)
+    { axis: 'z', at: F.x1, from: F.z1, to: F.z2, n: 1 },              // 서
+    { axis: 'z', at: F.x2, from: F.z1, to: F.z2, n: -1 },             // 동
+  ];
+  for (const w of walls) {
+    const len = Math.abs(w.to - w.from);
+    if (len < 0.4) continue;
+    const c = (w.from + w.to) / 2;
+    const off = 0.055 * w.n;
+    const place = (thick, y, h, mat, extra = 0) => {
+      if (w.axis === 'x') addBox(scene, len, h, thick, mat, c, y, w.at + off + extra * w.n, { receive: false });
+      else addBox(scene, thick, h, len, mat, w.at + off + extra * w.n, y, c, { receive: false });
+    };
+    // 우드 웨인스코트
+    place(0.07, panelH / 2, panelH, M.walnut);
+    // 황동 리빌
+    place(0.085, panelH + 0.03, 0.035, M.brass);
+    // 상단 몰딩
+    place(0.12, H - 0.42, 0.14, M.cream);
+    place(0.14, H - 0.5, 0.03, M.brassDim);
+    // 웨인스코트 세로 황동 조인트
+    const step = 2.6;
+    const n = Math.max(1, Math.round(len / step));
+    for (let i = 0; i <= n; i++) {
+      const t = w.from + ((w.to - w.from) * i) / n;
+      if (w.axis === 'x') addBox(scene, 0.035, panelH, 0.09, M.brass, t, panelH / 2, w.at + off, { receive: false });
+      else addBox(scene, 0.09, panelH, 0.035, M.brass, w.at + off, panelH / 2, t, { receive: false });
+    }
+    // 플루티드 필라스터 (벽면 리듬)
+    const pn = Math.max(1, Math.round(len / 6.2));
+    for (let i = 1; i < pn; i++) {
+      const t = w.from + ((w.to - w.from) * i) / pn;
+      if (w.axis === 'x') {
+        addBox(scene, 0.62, H - 0.6, 0.1, M.wallPanel, t, (H - 0.6) / 2, w.at + off + 0.03 * w.n, { receive: false });
+        addBox(scene, 0.7, 0.1, 0.14, M.brassDim, t, 0.06, w.at + off, { receive: false });
+      } else {
+        addBox(scene, 0.1, H - 0.6, 0.62, M.wallPanel, w.at + off + 0.03 * w.n, (H - 0.6) / 2, t, { receive: false });
+        addBox(scene, 0.14, 0.1, 0.7, M.brassDim, w.at + off, 0.06, t, { receive: false });
+      }
+    }
+  }
+}
+
+/* ================= 천장 코퍼 · 다운라이트 ================= */
+function buildCeilingDetail(scene, M, F, gy) {
+  const sx1 = F.x1 + 1.0, sx2 = F.x2 - 1.0;
+  const sz1 = F.z1 + 1.0, sz2 = F.z2 - 1.0;
+  const A = L.atrium, S = L.stair;
+  const blocked = (x, z) =>
+    (x > A.x1 - 0.6 && x < A.x2 + 0.6 && z > A.z1 - 0.6 && z < A.z2 + 0.6) ||
+    (x > S.x1 - 0.4 && x < S.x2 + 0.4 && z > S.z1 - 0.4 && z < S.z2 + 0.4);
+  // 다운라이트 (작은 원형 발광 + 주변 링)
+  const discGeo = new THREE.CircleGeometry(0.085, 14);
+  const ringGeo = new THREE.RingGeometry(0.10, 0.135, 18);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xcbb287, roughness: 0.35, metalness: 0.9, side: THREE.DoubleSide });
+  const stepX = 2.55, stepZ = 2.55;
+  for (let x = sx1; x <= sx2 + 0.001; x += stepX) {
+    for (let z = sz1; z <= sz2 + 0.001; z += stepZ) {
+      if (blocked(x, z)) continue;
+      const d = new THREE.Mesh(discGeo, M.lightPanel);
+      d.rotation.x = Math.PI / 2; d.position.set(x, gy - 0.035, z);
+      scene.add(d);
+      const r = new THREE.Mesh(ringGeo, ringMat);
+      r.rotation.x = Math.PI / 2; r.position.set(x, gy - 0.030, z);
+      scene.add(r);
+    }
+  }
+  // 코퍼 프레임 (천장 격자 라인)
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b5a42, roughness: 0.45, metalness: 0.6 });
+  for (let x = sx1; x <= sx2 + 0.001; x += stepX) {
+    addBox(scene, 0.05, 0.03, sz2 - sz1, frameMat, x, gy - 0.03, (sz1 + sz2) / 2, { cast: false, receive: false });
+  }
+  for (let z = sz1; z <= sz2 + 0.001; z += stepZ) {
+    addBox(scene, sx2 - sx1, 0.03, 0.05, frameMat, (sx1 + sx2) / 2, gy - 0.03, z, { cast: false, receive: false });
+  }
+}
+
+/* ================= 바닥 라이트 풀 ================= */
+function buildLightPools(scene) {
+  const tex = TEX.glowTex();
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe6c0 });
+  const geo = new THREE.PlaneGeometry(5.2, 5.2);
+  const spots = [
+    [0, 12.2], [-6.4, 12.2], [6.4, 12.2],
+    [-8.0, 6.2], [-8.0, 9.4], [4.4, 5.8], [4.4, 9.2],
+    [-3.0, -5.4], [-3.0, -11.0],
+  ];
+  for (const [x, z] of spots) {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.02, z);
+    m.renderOrder = 1;
+    scene.add(m);
+  }
+}
+
+/* ================= 환경광 세기 조절 ================= */
+// 환경맵(IBL)이 모든 확산 재질을 밝히면 장면이 밋밋해진다.
+// 금속만 반사를 온전히 받고, 천·대리석·목재는 은은하게만 받도록 낮춘다.
+function tameEnvironment(scene) {
+  const seen = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) {
+        const metal = m.metalness ?? 0;
+        if (metal < 0.5) m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.18);
+        else m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 1.25);
+      }
+    }
+  });
+}
+
+
+/* ================= 고급 집기 · 그린 · 아트 ================= */
+function buildLuxuryFillers(scene, W, M) {
+  // 대형 화분 + 관엽식물
+  const plantSpots = [
+    [-12.05, 10.9, 1.15], [12.05, 10.9, 1.05], [-12.0, 0.85, 0.95], [11.9, 0.8, 0.95],
+    [-3.15, 0.95, 0.85], [-0.9, 11.9, 0.8], [10.4, 11.9, 0.85],
+  ];
+  for (const [x, z, sc] of plantSpots) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    scene.add(g);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.30 * sc, 0.24 * sc, 0.52 * sc, 18), M.stoneTop);
+    pot.position.y = 0.26 * sc; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.30 * sc, 0.022 * sc, 6, 22), M.brassDim);
+    lip.rotation.x = Math.PI / 2; lip.position.y = 0.52 * sc; g.add(lip);
+    const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.27 * sc, 0.27 * sc, 0.03, 16), M.soil);
+    soil.position.y = 0.52 * sc; g.add(soil);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * sc, 0.055 * sc, 0.85 * sc, 8), new THREE.MeshStandardMaterial({ color: 0x4a3624, roughness: 0.9 }));
+    trunk.position.y = 0.95 * sc; trunk.castShadow = true; g.add(trunk);
+    const rnd2 = (a, b) => a + Math.random() * (b - a);
+    for (let i = 0; i < 9; i++) {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(rnd2(0.20, 0.32) * sc, 8, 6), M.leaf);
+      const a = (i / 9) * Math.PI * 2 + Math.random();
+      leaf.position.set(Math.cos(a) * rnd2(0.06, 0.30) * sc, 1.5 * sc + rnd2(-0.12, 0.34) * sc, Math.sin(a) * rnd2(0.06, 0.30) * sc);
+      leaf.scale.set(1, rnd2(0.7, 1.1), 1);
+      leaf.castShadow = true;
+      g.add(leaf);
+    }
+    W.addCollider(x - 0.34 * sc, x + 0.34 * sc, z - 0.34 * sc, z + 0.34 * sc, { floor: 0, tag: 'planter' });
+  }
+
+  // 벤치 (월넛 + 크림 쿠션) + 러그
+  const bench = (x, z, ry) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    addBox(g, 1.85, 0.12, 0.62, M.walnut, 0, 0.40, 0);
+    addBox(g, 1.75, 0.10, 0.55, M.ivory, 0, 0.50, 0, { receive: false });
+    for (const s2 of [-1, 1]) addBox(g, 0.10, 0.34, 0.52, M.brassDim, s2 * 0.80, 0.18, 0, { receive: false });
+    addBox(g, 1.85, 0.04, 0.05, M.brass, 0, 0.34, 0.30, { receive: false });
+    W.addCollider(x - 0.95, x + 0.95, z - 0.36, z + 0.36, { floor: 0, tag: 'bench' });
+  };
+  bench(-2.4, 12.85, 0);
+  bench(9.3, 12.85, 0);
+
+  // 월 아트 (골드 프레임 + 추상 캔버스)
+  const art = (x, y, z, ry, seed) => {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
+    addBox(g, 1.55, 2.05, 0.09, M.gold, 0, 0, 0, { receive: false });
+    const tex = TEX.posterTex(seed);
+    const canvas = plane(1.36, 1.86, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82 }), { receive: false });
+    canvas.position.z = 0.055;
+    g.add(canvas);
+    addBox(g, 1.62, 0.05, 0.16, M.brassDim, 0, -1.06, 0.02, { receive: false });
+  };
+  art(12.92, 2.15, 11.6, -Math.PI / 2, 2);
+  art(-12.92, 2.15, 3.2, Math.PI / 2, 5);
+  art(-12.92, 2.15, 9.4, Math.PI / 2, 7);
+
+  // 스탠치온 + 벨벳 로프 (닫힌 구역 앞)
+  const post = (x, z) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.05, 16), M.brassDim);
+    base.position.y = 0.025; g.add(base);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.92, 10), M.brass);
+    pole.position.y = 0.5; pole.castShadow = true; g.add(pole);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), M.brass);
+    top.position.y = 0.98; g.add(top);
+    W.addCollider(x - 0.2, x + 0.2, z - 0.2, z + 0.2, { floor: 0, tag: 'stanchion' });
+  };
+  const rope = (x1, z1, x2, z2) => {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x1, 0.9, z1),
+      new THREE.Vector3((x1 + x2) / 2, 0.72, (z1 + z2) / 2),
+      new THREE.Vector3(x2, 0.9, z2),
+    ]);
+    const geo = new THREE.TubeGeometry(curve, 12, 0.022, 6, false);
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6b2a32, roughness: 0.92 }));
+    scene.add(m);
+  };
+  const ropePts = [[1.1, 10.45], [3.2, 10.45], [5.3, 10.45], [7.4, 10.45]];
+  for (const [x, z] of ropePts) post(x, z);
+  for (let i = 0; i < ropePts.length - 1; i++) rope(ropePts[i][0], ropePts[i][1], ropePts[i + 1][0], ropePts[i + 1][1]);
+}
+
 /* ================= 조명 ================= */
 function buildLighting(scene, W, M) {
-  scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x6a5744, 0.55));
-  scene.add(new THREE.AmbientLight(0xfff2e0, 0.24));
+  // 얕고 따뜻한 실내광 — 밝기보다 대비와 깊이를 살린다
+  const hemi = new THREE.HemisphereLight(0xb9cddc, 0x2e2418, 0.10);
+  scene.add(hemi);
+  scene.add(new THREE.AmbientLight(0xffeed6, 0.035));
 
-  const sun = new THREE.DirectionalLight(0xffd2a0, 1.95);
-  sun.position.set(10, 20, 26);
-  sun.target.position.set(0, 0, 4);
+  const sun = new THREE.DirectionalLight(0xffdfb4, 0.75);
+  sun.position.set(9, 16, 24);
+  sun.target.position.set(0, 0, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
-  sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -20;
-  sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.03;
-  sun.shadow.radius = 3;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -20;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.028;
+  sun.shadow.radius = 4;
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun); scene.add(sun.target);
   W.sun = sun;
 
-  const mk = (x, y, z, color, intensity, dist, zone) => {
+  // 로비 다운라이트 풀
+  const down = (x, z, color = 0xffe7c2, intensity = 12, dist = 11) => {
     const l = new THREE.PointLight(color, intensity, dist, 2);
-    l.position.set(x, y, z);
-    l.userData.max = intensity;
-    l.userData.zone = zone;
+    l.position.set(x, 3.55, z);
     scene.add(l);
-    if (!W.lights[zone]) W.lights[zone] = [];
-    W.lights[zone].push(l);
     return l;
   };
-  mk(0, 3.3, 12.2, 0xffe9c6, 26, 16, 'lobby');
-  mk(-7.8, 3.1, 6.0, 0xffe6c0, 24, 14, 'starter');
-  mk(4.2, 3.2, 5.6, 0xffe4bd, 22, 14, 'fashion');
-  mk(-3.0, 3.3, -6.6, 0xffe6c2, 28, 18, 'food');
+  const add = (zone, l) => { (W.lights[zone] = W.lights[zone] || []).push(l); return l; };
+  add('lobby', down(0, 12.2, 0xffe9c6, 5.5, 13));
+  add('lobby', down(-6.4, 12.2, 0xffe6bd, 4, 10));
+  add('lobby', down(6.4, 12.2, 0xffe6bd, 4, 10));
+  add('starter', down(-8.0, 6.2, 0xffe4bb, 5, 11));
+  add('starter', down(-8.0, 9.4, 0xffe4bb, 3.5, 9));
+  add('fashion', down(4.4, 5.8, 0xffe2b8, 5, 11));
+  add('fashion', down(4.4, 9.2, 0xffe2b8, 3.5, 9));
+  add('food', down(-3.0, -5.4, 0xffe6c2, 5.5, 13));
+  add('food', down(-3.0, -11.0, 0xffe6c2, 4.5, 12));
 
-  const spot = new THREE.SpotLight(0xfff2da, 34, 24, Math.PI * 0.32, 0.65, 1.4);
-  spot.position.set(0, 3.8, 12.4);
-  spot.target.position.set(0, 0, 8.5);
-  spot.castShadow = false;
-  scene.add(spot); scene.add(spot.target);
+  // 상단 코브에서 떨어지는 부드러운 확산광
+  const wash = new THREE.SpotLight(0xfff0d4, 9, 26, Math.PI * 0.42, 0.9, 1.6);
+  wash.position.set(0, 3.9, 11.0);
+  wash.target.position.set(0, 0, 6.0);
+  scene.add(wash); scene.add(wash.target);
 
-  // 2F 조명 (해금 시 켜짐)
+  // 2F 조명 (해금 시 점등)
   const f2 = [];
   for (const [x, z] of [[-7, -6], [6, -6], [-7, -12], [6, -12]]) {
-    const l = new THREE.PointLight(0xffe8c8, 24, 15, 2);
+    const l = new THREE.PointLight(0xffe8c8, 4, 12, 2);
     l.position.set(x, 7.0, z);
-    l.userData.max = 24;
+    l.userData.max = 10;
     scene.add(l);
     f2.push(l);
   }
@@ -574,8 +796,9 @@ function buildLighting(scene, W, M) {
   W.lights.floor2Cove = cove2;
   for (const x of [-9, -3, 3, 9]) addBox(scene, 0.1, 0.06, 14, cove2, x, 7.55, -6.4, { cast: false, receive: false });
 
-  // 2F·존 코브 매트릭스
   W.zoneCove = {};
+  // 바닥 라이트 풀 (다운라이트가 대리석에 떨어지는 느낌)
+  buildLightPools(scene);
 }
 
 /* ================= 계단 · 2F ================= */
@@ -749,25 +972,32 @@ function buildPartitions(scene, W, M) {
     const glass = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? len : 0.06, h - 0.3, axis === 'x' ? 0.06 : len), M.glass);
     glass.position.set(cx, h / 2, cz);
     g.add(glass);
-    addBox(g, axis === 'x' ? len : 0.1, 0.12, axis === 'x' ? 0.1 : len, M.brassDim, cx, 0.06, cz, { receive: false });
-    addBox(g, axis === 'x' ? len : 0.1, 0.08, axis === 'x' ? 0.1 : len, M.brassDim, cx, h - 0.12, cz, { receive: false });
-    for (let s = 0; s <= 4; s++) {
-      const t = s / 4;
+    // 하부 대리석 플린스 + 얇은 황동 프레임 (무겁지 않게)
+    addBox(g, axis === 'x' ? len : 0.14, 0.24, axis === 'x' ? 0.14 : len, M.stoneTop, cx, 0.12, cz, { receive: false });
+    addBox(g, axis === 'x' ? len : 0.05, 0.035, axis === 'x' ? 0.05 : len, M.brassDim, cx, 0.255, cz, { receive: false });
+    addBox(g, axis === 'x' ? len : 0.05, 0.035, axis === 'x' ? 0.05 : len, M.brassDim, cx, h - 0.12, cz, { receive: false });
+    const nMull = Math.max(1, Math.round(len / 2.1));
+    for (let s = 0; s <= nMull; s++) {
+      const t = s / nMull;
       const px = axis === 'x' ? from + (to - from) * t : at;
       const pz = axis === 'x' ? at : from + (to - from) * t;
-      addBox(g, 0.06, h, 0.06, M.brassDim, px, h / 2, pz, { receive: false });
+      addBox(g, 0.035, h - 0.3, 0.035, M.brassDim, px, h / 2, pz, { receive: false });
     }
     if (hoarding) {
-      const hbW = Math.min(len * 0.62, 3.4);
-      const hb = plane(hbW, 1.55, new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(label, sub), roughness: 0.9, side: THREE.DoubleSide }), {});
-      hb.position.set(cx, 1.62, cz);
+      const hbW = Math.min(len * 0.7, 4.2);
+      const hbMat = new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(label, sub), roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+      const hb = plane(hbW, 2.05, hbMat, { receive: false });
+      hb.position.set(cx, 1.42, cz);
       hb.rotation.y = axis === 'x' ? 0 : Math.PI / 2;
-      if (axis === 'z') hb.rotation.y = Math.PI / 2;
-      scene.add(hb);
       g.add(hb);
-      // 스탠드
-      for (const s of [-1, 1]) addBox(g, 0.08, 1.9, 0.08, M.darkMetal, cx + (axis === 'x' ? s * hbW * 0.52 : 0), 0.95, cz + (axis === 'x' ? 0 : s * hbW * 0.52), { receive: false });
-      addBox(g, hbW + 0.2, 0.06, 0.06, M.brassDim, cx, 2.42, cz, { receive: false });
+      // 패널 황동 테두리 (테두리만 — 판 전체를 덮지 않는다)
+      addBox(g, axis === 'x' ? hbW + 0.08 : 0.05, 0.055, axis === 'x' ? 0.05 : hbW + 0.08, M.brassDim, cx, 2.46, cz, { receive: false });
+      addBox(g, axis === 'x' ? hbW + 0.08 : 0.05, 0.055, axis === 'x' ? 0.05 : hbW + 0.08, M.brassDim, cx, 0.38, cz, { receive: false });
+      for (const sgn of [-1, 1]) {
+        const px = axis === 'x' ? cx + sgn * (hbW / 2 + 0.02) : cx;
+        const pz = axis === 'x' ? cz : cz + sgn * (hbW / 2 + 0.02);
+        addBox(g, axis === 'x' ? 0.05 : 0.05, 2.1, axis === 'x' ? 0.05 : 0.05, M.brassDim, px, 1.42, pz, { receive: false });
+      }
     }
     const col = W.addCollider(
       axis === 'x' ? from : at - 0.12, axis === 'x' ? to : at + 0.12,

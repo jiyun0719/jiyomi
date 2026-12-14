@@ -34,6 +34,7 @@
       </div>
       <div class="zone-chips" id="zoneChips"></div>
       <div id="seasonChip" class="season-chip"></div>
+      <div id="alertBar" class="alert-bar hidden"></div>
     </div>
 
     <div id="floorRail" class="floor-rail"></div>
@@ -50,6 +51,8 @@
       <button id="btnClose" class="ghost-btn"><span id="closeLabel" data-i18n="bizClose">영업 마감</span><kbd>C</kbd></button>
       <button id="btnSave" class="ghost-btn"><span id="saveLabel" data-i18n="save">저장</span><kbd>K</kbd></button>
       <button id="btnTablet" class="ghost-btn"><span data-i18n="tablet">태블릿</span><kbd>Tab</kbd></button>
+      <button id="btnView" class="ghost-btn"><span>1인칭</span><kbd>V</kbd></button>
+      <button id="btnChar" class="ghost-btn"><span>캐릭터</span></button>
       <button id="btnSale" class="ghost-btn sale-btn"><span data-i18n="sale">타임세일</span><kbd>T</kbd></button>
       <button id="btnHelp" class="ghost-btn"><span data-i18n="help">도움말</span><kbd>F1</kbd></button>
       <button id="btnSound" class="ghost-btn"><span id="soundLabel">소리 ON</span><kbd>M</kbd></button>
@@ -103,6 +106,8 @@
       <button data-tab="restroom">화장실</button>
       <button data-tab="place">배치</button>
       <button data-tab="decor">꾸미기·보안</button>
+      <button data-tab="review">리뷰·별점</button>
+      <button data-tab="promo">프로모션</button>
     </div>
     <div id="tabBody" class="tab-body"></div>
     <div class="panel-foot">
@@ -123,6 +128,7 @@
       <div class="menu-panel">
         <button id="menuNew" class="menu-item"><b data-i18n="newGame">새 게임</b><span data-i18n="newGameSub">백화점 이름을 정하고 5만 원으로 시작합니다</span></button>
         <button id="resumeBtn" class="menu-item hidden"><b data-i18n="resume">이어하기</b><span id="saveInfo">저장된 매장 불러오기</span></button>
+        <button id="menuChar" class="menu-item"><b>사장님 캐릭터</b><span>피부 · 머리 · 의상 색과 체형 프리셋을 고릅니다</span></button>
         <button id="menuSettings" class="menu-item"><b data-i18n="settings">환경설정</b><span data-i18n="settingsSub">화질 · 마우스 감도 · 소리</span></button>
         <button id="menuQuit" class="menu-item"><b data-i18n="quit">나가기</b><span data-i18n="quitSub">저장하고 게임을 종료합니다</span></button>
       </div>

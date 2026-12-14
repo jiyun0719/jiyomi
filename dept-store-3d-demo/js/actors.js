@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { bubbleTex, blobShadowTex, vipBadgeTex, textureFrom } from './textures.js';
 import { surfaceY } from './layout.js';
+import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } from './people.js';
 
 const bubbleCache = new Map();
 function getBubble(text) {
@@ -63,7 +64,7 @@ function lathe(key, pts, seg = 20) {
   return geo(key, () => new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg));
 }
 
-export function makePerson(cfg = {}) {
+function makePersonPrimitive(cfg = {}) {
   const role = cfg.role || 'customer';
   const isStaff = role === 'staff';
   const isVip = role === 'vip';
@@ -410,8 +411,30 @@ export function makePerson(cfg = {}) {
   return g;
 }
 
+/* ============ 인물 ============ */
+// 무료 오픈소스 GLB 인물(HVGirl, CC BY 4.0)을 그룹에 붙인다. 모델을 못 받으면 기본 프리미티브 인물로 대체.
+export function makePerson(cfg = {}) {
+  const look = personLook(cfg);
+  const g = new THREE.Group();
+  g.scale.setScalar(1);
+  g.userData = {
+    role: look.role, sex: look.sex, isStaff: look.role === 'staff', grade: cfg.grade || 1,
+    vip: look.role === 'vip', phase: Math.random() * 6.28, look,
+    outerColor: look.top, bottomColor: look.bottom, skin: look.skin, hairColor: look.hair,
+  };
+  if (peopleFailed()) {
+    const p = makePersonPrimitive(cfg);
+    return p;
+  }
+  preloadPeople();
+  attachPerson(g, look);
+  g.userData.speed = cfg.speed || 1.2;
+  return g;
+}
+
 /* ============ 걷기 · 대기 · 업무 · 좌식 포즈 ============ */
 export function poseHuman(ud, t, mode, dt, phase) {
+  if (ud.skinned) { poseSkinned(ud, t, mode, dt, ud.speed || 1.2); return; }
   const p = ud.phase;
   const walk = mode === 'walk' ? 1 : 0;
   ud.walkBlend = (ud.walkBlend ?? 0) + (walk - (ud.walkBlend ?? 0)) * Math.min(1, dt * 9);
@@ -484,6 +507,8 @@ export class Customer {
     this.state = 'enter';
     this.basket = [];
     this.wants = this.vip ? 3 + Math.floor(Math.random() * 3) : 1 + (Math.random() > 0.55 ? 1 : 0);
+    const promo = game && game.G && game.G.promo;
+    if (promo && promo.active) this.wants = Math.max(this.wants, Math.ceil(this.wants * 1.4) + 1);
     this.wantsGift = this.vip ? true : Math.random() < 0.34;
     this.patience = 999;
     this.alive = true;
@@ -509,8 +534,8 @@ export class Customer {
 
     if (this.vip) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: vipBadgeTex(), transparent: true, depthWrite: false }));
-      sp.scale.set(0.52, 0.26, 1);
-      sp.position.set(0, 2.28, 0);
+      sp.scale.set(0.34, 0.17, 1);
+      sp.position.set(0, 1.92, 0);
       this.group.add(sp);
       this.vipSprite = sp;
     }
@@ -545,7 +570,7 @@ export class Customer {
     if (gold) m.color.setHex(0xffe3a8);
     const sp = new THREE.Sprite(m);
     sp.scale.set(1.2, 0.52, 1);
-    sp.position.set(0, 2.28, 0);
+    sp.position.set(0, 1.98, 0);
     sp.renderOrder = 6;
     this.group.add(sp);
     this.sprite = sp;

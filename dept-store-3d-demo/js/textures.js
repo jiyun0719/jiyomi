@@ -46,78 +46,107 @@ function speckle(ctx, w, h, n, seed, alpha = 0.1, sizeMax = 2) {
 }
 
 /* ================= 대리석 바닥 ================= */
+// 크림·아이보리 칼라카타 대리석 — 큰 슬래브 + 북매칭 결 + 광택 러프니스맵
 export function marbleFloorMaps() {
   const S = 1024, T = S / 2;
   const col = cv(S, S), rgh = cv(S, S);
   const c = col.getContext('2d'), r = rgh.getContext('2d');
-  const rnd = R(71);
-  c.fillStyle = '#e6ddcd'; c.fillRect(0, 0, S, S);
-  r.fillStyle = '#b9b9b9'; r.fillRect(0, 0, S, S);
+  const rnd = R(907);
+  c.fillStyle = '#e7dfd0'; c.fillRect(0, 0, S, S);
+  r.fillStyle = '#3a3a3a'; r.fillRect(0, 0, S, S);
+
   for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
-    const x = tx * T + 4, y = ty * T + 4, w = T - 8, h = T - 8;
-    const tone = 226 + Math.floor(rnd() * 12);
-    const g = c.createLinearGradient(x, y, x + w * 0.6, y + h);
+    const x = tx * T + 2, y = ty * T + 2, w = T - 4, h = T - 4;
+    const tone = 232 + Math.floor(rnd() * 8);
+    const g = c.createLinearGradient(x, y, x + w, y + h);
     g.addColorStop(0, `rgb(${tone},${tone - 6},${tone - 20})`);
-    g.addColorStop(0.5, `rgb(${tone - 8},${tone - 14},${tone - 30})`);
-    g.addColorStop(1, `rgb(${tone - 18},${tone - 24},${tone - 40})`);
+    g.addColorStop(0.45, `rgb(${tone - 4},${tone - 11},${tone - 26})`);
+    g.addColorStop(1, `rgb(${tone - 14},${tone - 21},${tone - 36})`);
     c.fillStyle = g; c.fillRect(x, y, w, h);
 
-    // 회색·금빛 대리석 결
-    for (let i = 0; i < 5; i++) {
-      c.save(); c.globalAlpha = 0.16 + rnd() * 0.12;
-      c.strokeStyle = i % 2 ? '#b7a98d' : '#9a9488';
-      c.lineWidth = 0.9 + rnd() * 2.4;
-      c.beginPath();
-      let px = x + rnd() * w, py = y - 10;
-      c.moveTo(px, py);
-      for (let k = 0; k < 7; k++) { px += (rnd() - 0.5) * 80; py += (h + 20) / 7; c.lineTo(px, py); }
-      c.stroke(); c.restore();
+    // 구름처럼 번지는 대리석 바탕 얼룩
+    for (let i = 0; i < 26; i++) {
+      const px = x + rnd() * w, py = y + rnd() * h, rad = 30 + rnd() * 150;
+      const rg = c.createRadialGradient(px, py, 0, px, py, rad);
+      const warm = rnd() > 0.5;
+      rg.addColorStop(0, warm ? 'rgba(214,200,176,0.16)' : 'rgba(246,242,232,0.18)');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = rg; c.beginPath(); c.arc(px, py, rad, 0, 6.2832); c.fill();
     }
-    for (let i = 0; i < 1800; i++) {
-      const px = x + rnd() * w, py = y + rnd() * h, rr = 0.4 + rnd() * 2.1;
-      const gg = 180 + Math.floor(rnd() * 60);
-      c.fillStyle = `rgba(${gg},${gg - 6},${gg - 18},${0.05 + rnd() * 0.14})`;
-      c.beginPath(); c.arc(px, py, rr, 0, 6.2832); c.fill();
+    // 굵은 주결 — 부드러운 그림자로 깊이를 준다
+    c.save();
+    c.shadowBlur = 16; c.shadowColor = 'rgba(120,108,88,0.30)';
+    for (let i = 0; i < 6; i++) {
+      const startX = x + rnd() * w, startY = y - 20;
+      c.strokeStyle = `rgba(${150 + rnd() * 30 | 0},${138 + rnd() * 26 | 0},${118 + rnd() * 22 | 0},${0.20 + rnd() * 0.20})`;
+      c.lineWidth = 2 + rnd() * 7;
+      c.beginPath(); c.moveTo(startX, startY);
+      let px = startX, py = startY;
+      for (let k = 0; k < 8; k++) {
+        px += (rnd() - 0.45) * 110; py += (h + 40) / 8;
+        c.lineTo(px, py);
+      }
+      c.stroke();
     }
-    const gg = c.createLinearGradient(x, y + h, x + w, y);
-    gg.addColorStop(0, 'rgba(255,255,255,0.10)'); gg.addColorStop(0.55, 'rgba(255,255,255,0.02)'); gg.addColorStop(1, 'rgba(255,250,238,0.16)');
-    c.fillStyle = gg; c.fillRect(x, y, w, h);
+    c.restore();
+    // 잔결 — 가느다란 실금
+    for (let i = 0; i < 90; i++) {
+      c.strokeStyle = `rgba(${170 + rnd() * 40 | 0},${160 + rnd() * 34 | 0},${142 + rnd() * 30 | 0},${0.10 + rnd() * 0.18})`;
+      c.lineWidth = 0.6 + rnd() * 1.4;
+      let px = x + rnd() * w, py = y + rnd() * h;
+      c.beginPath(); c.moveTo(px, py);
+      for (let k = 0; k < 4; k++) { px += (rnd() - 0.5) * 46; py += (rnd() - 0.5) * 46; c.lineTo(px, py); }
+      c.stroke();
+    }
+    // 밝은 결정 반짝임
+    for (let i = 0; i < 500; i++) {
+      const px = x + rnd() * w, py = y + rnd() * h;
+      c.fillStyle = `rgba(255,252,244,${0.05 + rnd() * 0.16})`;
+      c.beginPath(); c.arc(px, py, 0.5 + rnd() * 2.4, 0, 6.2832); c.fill();
+    }
+    // 표면 광택 하이라이트
+    const sheen = c.createLinearGradient(x, y, x + w * 0.4, y + h);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(0.4, 'rgba(255,255,255,0.03)');
+    sheen.addColorStop(1, 'rgba(255,248,236,0.10)');
+    c.fillStyle = sheen; c.fillRect(x, y, w, h);
 
-    r.fillStyle = '#3c3c3c'; r.fillRect(x, y, w, h);
-    for (let i = 0; i < 700; i++) {
-      const v = 50 + Math.floor(rnd() * 40);
-      r.fillStyle = `rgba(${v},${v},${v},${0.15 + rnd() * 0.25})`;
-      r.beginPath(); r.arc(x + rnd() * w, y + rnd() * h, 1 + rnd() * 4, 0, 6.2832); r.fill();
+    // 러프니스: 광택 바닥(짙은 값) + 결을 따라 약간 거친 부분
+    r.fillStyle = '#242424'; r.fillRect(x, y, w, h);
+    for (let i = 0; i < 900; i++) {
+      const v = 30 + Math.floor(rnd() * 46);
+      r.fillStyle = `rgba(${v},${v},${v},${0.10 + rnd() * 0.22})`;
+      r.beginPath(); r.arc(x + rnd() * w, y + rnd() * h, 2 + rnd() * 7, 0, 6.2832); r.fill();
     }
-    // 줄눈
-    c.strokeStyle = 'rgba(150,138,118,0.55)'; c.lineWidth = 3; c.strokeRect(tx * T + 1.5, ty * T + 1.5, T - 3, T - 3);
+    // 줄눈 (얇은 골드 그라우트)
+    c.strokeStyle = 'rgba(168,148,112,0.5)'; c.lineWidth = 2.5; c.strokeRect(tx * T + 1.2, ty * T + 1.2, T - 2.4, T - 2.4);
   }
   return {
-    map: textureFrom(col, { repeat: [7, 8] }),
-    roughnessMap: textureFrom(rgh, { repeat: [7, 8], srgb: false }),
+    map: textureFrom(col, { repeat: [3.2, 3.6] }),
+    roughnessMap: textureFrom(rgh, { repeat: [3.2, 3.6], srgb: false }),
   };
 }
 
 export function parquetTex() {
-  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const S = 768, c = cv(S, S), x = c.getContext('2d');
   const rnd = R(37);
-  x.fillStyle = '#8d6a45'; x.fillRect(0, 0, S, S);
-  const bw = 128, bh = 42;
+  x.fillStyle = '#5a3f28'; x.fillRect(0, 0, S, S);
+  const bh = 34;
   for (let row = 0; row < S / bh; row++) {
-    const off = (row % 2) * (bw / 2);
-    for (let col = -1; col < S / bw + 1; col++) {
-      const px = col * bw + off, py = row * bh;
-      const t = 0.82 + rnd() * 0.32;
-      x.fillStyle = `rgb(${Math.round(158 * t)},${Math.round(116 * t)},${Math.round(74 * t)})`;
-      x.fillRect(px + 1, py + 1, bw - 2, bh - 2);
-      for (let i = 0; i < 10; i++) {
-        x.strokeStyle = `rgba(80,52,28,${0.05 + rnd() * 0.12})`;
-        x.lineWidth = 0.7;
+    const off = (row % 2) * 96;
+    for (let col = -1; col < S / 192 + 1; col++) {
+      const px = col * 192 + off, py = row * bh;
+      const t = 0.78 + rnd() * 0.34;
+      x.fillStyle = `rgb(${Math.round(126 * t)},${Math.round(88 * t)},${Math.round(56 * t)})`;
+      x.fillRect(px + 1, py + 1, 190, bh - 2);
+      for (let i = 0; i < 6; i++) {
+        x.strokeStyle = `rgba(48,28,12,${0.05 + rnd() * 0.13})`;
+        x.lineWidth = 0.8;
         x.beginPath(); x.moveTo(px, py + rnd() * bh);
-        for (let s = 1; s <= 5; s++) x.lineTo(px + (bw / 5) * s, py + rnd() * bh);
+        for (let s = 1; s <= 4; s++) x.lineTo(px + (190 / 4) * s, py + rnd() * bh);
         x.stroke();
       }
-      x.strokeStyle = 'rgba(52,32,16,0.42)'; x.lineWidth = 1.6; x.strokeRect(px, py, bw, bh);
+      x.strokeStyle = 'rgba(36,20,10,0.5)'; x.lineWidth = 1.6; x.strokeRect(px, py, 192, bh);
     }
   }
   return textureFrom(c, { repeat: [6, 7] });
@@ -126,18 +155,20 @@ export function parquetTex() {
 export function wallTex() {
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#f6efe2'); g.addColorStop(0.55, '#efe6d4'); g.addColorStop(1, '#e4d9c3');
+  g.addColorStop(0, '#f4ece0'); g.addColorStop(0.55, '#e9e0d1'); g.addColorStop(1, '#dcd1be');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rnd = R(17);
-  for (let i = 0; i < 4200; i++) {
-    const v = 205 + rnd() * 40;
-    x.fillStyle = `rgba(${v},${v - 6},${v - 20},${0.04 + rnd() * 0.1})`;
-    x.beginPath(); x.arc(rnd() * W, rnd() * H, 0.4 + rnd() * 1.5, 0, 6.2832); x.fill();
+  // 리넨 같은 미세 세로결
+  for (let i = 0; i < 2600; i++) {
+    const v = 196 + rnd() * 46;
+    x.strokeStyle = `rgba(${v},${v - 8},${v - 26},${0.05 + rnd() * 0.08})`;
+    x.lineWidth = 0.6;
+    x.beginPath(); x.moveTo(rnd() * W, rnd() * H); x.lineTo(rnd() * W, rnd() * H + 24); x.stroke();
   }
-  // 세로 패널 홈
-  for (let i = 0; i <= 4; i++) {
-    x.fillStyle = 'rgba(150,136,112,0.22)'; x.fillRect(i * 128, 0, 2, H);
-    x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(i * 128 + 2, 0, 1.6, H);
+  for (let i = 0; i < 1400; i++) {
+    const v = 210 + rnd() * 30;
+    x.fillStyle = `rgba(${v},${v - 6},${v - 20},${0.03 + rnd() * 0.06})`;
+    x.beginPath(); x.arc(rnd() * W, rnd() * H, 1 + rnd() * 4, 0, 6.2832); x.fill();
   }
   return textureFrom(c, { repeat: [3, 1] });
 }
@@ -146,26 +177,28 @@ export function ceilingTex() {
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
   x.fillStyle = '#efeade'; x.fillRect(0, 0, W, H);
   const rnd = R(66);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-    const px = i * 128, py = j * 128;
-    x.fillStyle = `rgba(255,255,255,${0.03 + rnd() * 0.05})`; x.fillRect(px + 2, py + 2, 124, 124);
-    x.strokeStyle = 'rgba(150,144,128,0.26)'; x.lineWidth = 2; x.strokeRect(px, py, 128, 128);
+  for (let i = 0; i < 4000; i++) {
+    const v = 226 + rnd() * 26;
+    x.fillStyle = `rgba(${v},${v - 3},${v - 12},${0.05 + rnd() * 0.08})`;
+    x.beginPath(); x.arc(rnd() * W, rnd() * H, 0.5 + rnd() * 2.2, 0, 6.2832); x.fill();
   }
-  speckle(x, W, H, 2000, 8, 0.04, 1.4);
-  return textureFrom(c, { repeat: [6, 8] });
+  x.strokeStyle = 'rgba(160,150,132,0.16)'; x.lineWidth = 2;
+  x.strokeRect(0, 0, W, H);
+  return textureFrom(c, { repeat: [5, 7] });
 }
 
+
 export function brassTex() {
-  const W = 256, H = 256, c = cv(W, H), x = c.getContext('2d');
+  const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#e8c98a'); g.addColorStop(0.35, '#c9a45c'); g.addColorStop(0.55, '#f0dda8'); g.addColorStop(1, '#a9853f');
+  g.addColorStop(0, '#f3e0b4'); g.addColorStop(0.32, '#d3ad67'); g.addColorStop(0.55, '#f6e8c4'); g.addColorStop(1, '#b08f4e');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rnd = R(12);
-  for (let i = 0; i < 900; i++) {
-    x.strokeStyle = `rgba(255,248,220,${0.02 + rnd() * 0.12})`;
-    x.lineWidth = 0.6;
+  for (let i = 0; i < 2600; i++) {
     const y = rnd() * H;
-    x.beginPath(); x.moveTo(rnd() * W, y); x.lineTo(rnd() * W, y + (rnd() - 0.5) * 3); x.stroke();
+    x.strokeStyle = rnd() > 0.45 ? `rgba(255,250,228,${0.02 + rnd() * 0.10})` : `rgba(120,92,40,${0.02 + rnd() * 0.08})`;
+    x.lineWidth = 0.5 + rnd() * 1.2;
+    x.beginPath(); x.moveTo(rnd() * W, y); x.lineTo(rnd() * W, y + (rnd() - 0.5) * 2.5); x.stroke();
   }
   return textureFrom(c);
 }
@@ -173,10 +206,10 @@ export function brassTex() {
 export function steelTex() {
   const W = 256, H = 256, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#c8ccd0'); g.addColorStop(0.4, '#aeb4ba'); g.addColorStop(1, '#939aa1');
+  g.addColorStop(0, '#cfd3d6'); g.addColorStop(0.4, '#aeb4ba'); g.addColorStop(1, '#8e959c');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rnd = R(23);
-  for (let i = 0; i < 1200; i++) {
+  for (let i = 0; i < 1400; i++) {
     const y = rnd() * H, al = 0.02 + rnd() * 0.09;
     x.strokeStyle = rnd() > 0.5 ? `rgba(255,255,255,${al})` : `rgba(40,46,54,${al})`;
     x.lineWidth = 0.5 + rnd();
@@ -188,13 +221,160 @@ export function steelTex() {
 export function carpetTex() {
   const S = 256, c = cv(S, S), x = c.getContext('2d');
   const rnd = R(9);
-  x.fillStyle = '#3a3d44'; x.fillRect(0, 0, S, S);
+  x.fillStyle = '#2f3238'; x.fillRect(0, 0, S, S);
   for (let i = 0; i < 9000; i++) {
-    const v = 40 + rnd() * 40;
-    x.fillStyle = `rgba(${v},${v - 2},${v + 6},${0.25 + rnd() * 0.4})`;
+    const v = 36 + rnd() * 40;
+    x.fillStyle = `rgba(${v},${v - 2},${v + 5},${0.25 + rnd() * 0.4})`;
     x.fillRect(rnd() * S, rnd() * S, 1, 1);
   }
   return textureFrom(c, { repeat: [3, 3] });
+}
+
+export function cardboardTex() {
+  const S = 256, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(55);
+  x.fillStyle = '#c9a878'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 2600; i++) {
+    const v = 150 + rnd() * 60;
+    x.fillStyle = `rgba(${v + 20},${v},${v - 40},${0.06 + rnd() * 0.12})`;
+    x.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 3, 1 + rnd() * 2);
+  }
+  x.strokeStyle = 'rgba(120,90,50,0.5)'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(0, 40); x.lineTo(S, 40); x.stroke();
+  return textureFrom(c, { repeat: [1, 1] });
+}
+
+/* ================= 우드 베니어 ================= */
+export function woodTex(base = '#5a3f28', repeat = [2, 2], seed = 21) {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(seed);
+  x.fillStyle = base; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 260; i++) {
+    const px = rnd() * S;
+    const v = rnd();
+    x.strokeStyle = v > 0.5 ? `rgba(255,226,190,${0.02 + rnd() * 0.07})` : `rgba(24,12,4,${0.04 + rnd() * 0.14})`;
+    x.lineWidth = 0.7 + rnd() * 2.6;
+    x.beginPath();
+    let py = -10, pxx = px;
+    x.moveTo(pxx, py);
+    while (py < S + 10) { py += 24; pxx += (rnd() - 0.5) * 6; x.lineTo(pxx, py); }
+    x.stroke();
+  }
+  // 결눈 (옹이 자국)
+  for (let i = 0; i < 5; i++) {
+    const px = rnd() * S, py = rnd() * S;
+    for (let k = 0; k < 6; k++) {
+      x.strokeStyle = `rgba(30,16,6,${0.10 + rnd() * 0.12})`;
+      x.lineWidth = 1.2;
+      x.beginPath(); x.ellipse(px, py, 4 + k * 3.2, 12 + k * 8, rnd() * 0.4, 0, 6.2832); x.stroke();
+    }
+  }
+  // 패널 이음새
+  x.strokeStyle = 'rgba(18,10,4,0.55)'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(0, S / 2); x.lineTo(S, S / 2); x.stroke();
+  return textureFrom(c, { repeat });
+}
+
+/* ================= 홈을 판 세로 플루트 ================= */
+export function flutedTex(base = '#f2ebdd', ribs = 14) {
+  const W = 512, H = 256, c = cv(W, H), x = c.getContext('2d');
+  x.fillStyle = base; x.fillRect(0, 0, W, H);
+  const bw = W / ribs;
+  for (let i = 0; i < ribs; i++) {
+    const g = x.createLinearGradient(i * bw, 0, (i + 1) * bw, 0);
+    g.addColorStop(0, 'rgba(30,24,16,0.34)');
+    g.addColorStop(0.16, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.86, 'rgba(60,48,32,0.20)');
+    g.addColorStop(1, 'rgba(30,24,16,0.34)');
+    x.fillStyle = g; x.fillRect(i * bw, 0, bw, H);
+  }
+  return textureFrom(c, { repeat: [1, 1] });
+}
+
+/* ================= 짙은 석재 상판 ================= */
+export function stoneTex(base = '#2a2a2e') {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(404);
+  x.fillStyle = base; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 20; i++) {
+    x.strokeStyle = `rgba(226,220,206,${0.05 + rnd() * 0.16})`;
+    x.lineWidth = 0.6 + rnd() * 2.4;
+    let px = rnd() * S, py = rnd() * S;
+    x.beginPath(); x.moveTo(px, py);
+    for (let k = 0; k < 5; k++) { px += (rnd() - 0.5) * 120; py += (rnd() - 0.5) * 120; x.lineTo(px, py); }
+    x.stroke();
+  }
+  for (let i = 0; i < 1600; i++) {
+    const v = 30 + rnd() * 40;
+    x.fillStyle = `rgba(${v},${v},${v},${0.1 + rnd() * 0.2})`;
+    x.beginPath(); x.arc(rnd() * S, rnd() * S, 0.6 + rnd() * 2, 0, 6.2832); x.fill();
+  }
+  return textureFrom(c, { repeat: [2, 2] });
+}
+
+/* ================= 테라조 타일 ================= */
+export function terrazzoTex(base = '#eae2d3') {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(76);
+  x.fillStyle = base; x.fillRect(0, 0, S, S);
+  const chips = ['rgba(120,104,84,0.55)', 'rgba(72,64,56,0.5)', 'rgba(255,252,244,0.85)', 'rgba(176,150,112,0.55)', 'rgba(150,158,150,0.45)'];
+  for (let i = 0; i < 900; i++) {
+    x.fillStyle = chips[Math.floor(rnd() * chips.length)];
+    const px = rnd() * S, py = rnd() * S, rr = 1.4 + rnd() * 6.5;
+    x.beginPath();
+    x.moveTo(px + rr, py);
+    for (let k = 1; k < 6; k++) {
+      const a = (k / 6) * 6.2832, rad = rr * (0.6 + rnd() * 0.7);
+      x.lineTo(px + Math.cos(a) * rad, py + Math.sin(a) * rad);
+    }
+    x.closePath(); x.fill();
+  }
+  for (let i = 0; i <= 2; i++) {
+    x.strokeStyle = 'rgba(160,148,128,0.35)'; x.lineWidth = 3;
+    x.beginPath(); x.moveTo(i * S / 2, 0); x.lineTo(i * S / 2, S); x.stroke();
+    x.beginPath(); x.moveTo(0, i * S / 2); x.lineTo(S, i * S / 2); x.stroke();
+  }
+  return textureFrom(c, { repeat: [2, 2] });
+}
+
+/* ================= 환경 반사 (에쿼레엑트) ================= */
+export function envCanvas() {
+  const W = 1024, H = 512, c = cv(W, H), x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#211d18');
+  g.addColorStop(0.24, '#4a3f31');
+  g.addColorStop(0.44, '#a8916f');
+  g.addColorStop(0.52, '#fff0d2');
+  g.addColorStop(0.62, '#e2c9a2');
+  g.addColorStop(0.78, '#8c7a5f');
+  g.addColorStop(1, '#2b261f');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // 천장 조명 밴드 (반사에 길게 비친다)
+  const rnd = R(12);
+  for (let i = 0; i < 7; i++) {
+    const y = 40 + i * 22;
+    x.fillStyle = `rgba(255,244,220,${0.10 + rnd() * 0.12})`;
+    x.fillRect(0, y, W, 3 + rnd() * 5);
+  }
+  // 유리 쇼윈도 느낌의 세로 하이라이트
+  for (let i = 0; i < 24; i++) {
+    const px = rnd() * W, w = 8 + rnd() * 46;
+    const grd = x.createLinearGradient(px, 0, px + w, 0);
+    grd.addColorStop(0, 'rgba(255,240,214,0)');
+    grd.addColorStop(0.5, `rgba(255,246,228,${0.06 + rnd() * 0.12})`);
+    grd.addColorStop(1, 'rgba(255,240,214,0)');
+    x.fillStyle = grd; x.fillRect(px, 120 + rnd() * 90, w, 150 + rnd() * 90);
+  }
+  // 따뜻한 램프 글로우
+  for (let i = 0; i < 10; i++) {
+    const px = rnd() * W, py = 150 + rnd() * 140, rad = 40 + rnd() * 90;
+    const rg = x.createRadialGradient(px, py, 0, px, py, rad);
+    rg.addColorStop(0, 'rgba(255,238,206,0.55)');
+    rg.addColorStop(1, 'rgba(255,238,206,0)');
+    x.fillStyle = rg; x.beginPath(); x.arc(px, py, rad, 0, 6.2832); x.fill();
+  }
+  return c;
 }
 
 /* ================= 상품 라벨 ================= */
@@ -447,21 +627,40 @@ export function priceRailTex(p) {
 export function signTex(main, sub, { bg = '#211f1b', fg = '#f4e8cd', accent = '#c9a45c', w = 1024, h = 256, serif = true } = {}) {
   const c = cv(w, h), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, shade(bg, 1.3)); g.addColorStop(0.5, bg); g.addColorStop(1, shade(bg, 0.78));
+  g.addColorStop(0, shade(bg, 1.35)); g.addColorStop(0.42, bg); g.addColorStop(1, shade(bg, 0.7));
   x.fillStyle = g; x.fillRect(0, 0, w, h);
-  x.strokeStyle = 'rgba(201,164,92,0.55)'; x.lineWidth = 3; x.strokeRect(9, 9, w - 18, h - 18);
-  x.fillStyle = accent; x.fillRect(30, 34, 6, h - 68);
-  x.fillStyle = fg; x.textBaseline = 'middle';
-  x.font = `600 ${Math.round(h * (serif ? 0.3 : 0.32))}px ${serif ? SFONT : KFONT}`;
-  x.fillText(main, 58, h * 0.44);
-  if (sub) {
-    x.font = `500 ${Math.round(h * 0.13)}px ${KFONT}`; x.globalAlpha = 0.78;
-    x.fillText(sub, 60, h * 0.75); x.globalAlpha = 1;
+  // 브러시드 메탈 질감
+  const rnd = R(main.length * 17 + 5);
+  for (let i = 0; i < 260; i++) {
+    x.strokeStyle = `rgba(255,255,255,${0.012 + rnd() * 0.03})`;
+    x.lineWidth = 0.6;
+    const yy = rnd() * h;
+    x.beginPath(); x.moveTo(0, yy); x.lineTo(w, yy); x.stroke();
   }
-  x.strokeStyle = accent; x.lineWidth = 2;
-  x.beginPath(); x.arc(w - 96, h / 2, 44, 0, 6.2832); x.stroke();
-  x.fillStyle = accent; x.font = `600 34px ${SFONT}`; x.textAlign = 'center';
-  x.fillText('M', w - 96, h / 2 + 2); x.textAlign = 'left';
+  // 이중 골드 프레임
+  x.strokeStyle = 'rgba(201,164,92,0.85)'; x.lineWidth = 2.5; x.strokeRect(10, 10, w - 20, h - 20);
+  x.strokeStyle = 'rgba(201,164,92,0.30)'; x.lineWidth = 1.2; x.strokeRect(17, 17, w - 34, h - 34);
+  // 좌측 골드 룰 + 모노그램
+  x.fillStyle = accent; x.fillRect(34, h * 0.26, 3, h * 0.48);
+  const size = Math.round(h * (serif ? 0.3 : 0.31));
+  x.fillStyle = fg; x.textBaseline = 'middle';
+  x.font = `600 ${size}px ${serif ? SFONT : KFONT}`;
+  // 자간을 넣어 고급스럽게
+  const spaced = main.split('').join('\u2009');
+  x.fillText(spaced, 62, sub ? h * 0.42 : h * 0.5);
+  if (sub) {
+    x.fillStyle = 'rgba(201,164,92,0.9)';
+    x.fillRect(64, h * 0.63, Math.min(120, w * 0.16), 1.6);
+    x.fillStyle = fg; x.globalAlpha = 0.72;
+    x.font = `500 ${Math.round(h * 0.115)}px ${KFONT}`;
+    x.fillText(sub, 64, h * 0.78); x.globalAlpha = 1;
+  }
+  x.strokeStyle = accent; x.lineWidth = 1.6;
+  x.beginPath(); x.arc(w - 92, h / 2, 40, 0, 6.2832); x.stroke();
+  x.strokeStyle = 'rgba(201,164,92,0.35)';
+  x.beginPath(); x.arc(w - 92, h / 2, 48, 0, 6.2832); x.stroke();
+  x.fillStyle = accent; x.font = `600 32px ${SFONT}`; x.textAlign = 'center';
+  x.fillText('M', w - 92, h / 2 + 2); x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
@@ -478,19 +677,37 @@ export function brandPlateTex(brand, sub) {
 
 export function hoardingTex(label = 'COMING SOON', sub = '확장 공사 중') {
   const W = 1024, H = 512, c = cv(W, H), x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#3a342b'); g.addColorStop(0.5, '#2c2821'); g.addColorStop(1, '#211e19');
+  const g = x.createLinearGradient(0, 0, W * 0.4, H);
+  g.addColorStop(0, '#2a2622'); g.addColorStop(0.45, '#1d1a17'); g.addColorStop(1, '#141210');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  // 대각 스트라이프
-  x.save(); x.globalAlpha = 0.16; x.fillStyle = '#c9a45c';
-  for (let i = -H; i < W; i += 90) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 44, 0); x.lineTo(i + 44 + H, H); x.lineTo(i + H, H); x.closePath(); x.fill(); }
-  x.restore();
-  x.strokeStyle = '#c9a45c'; x.lineWidth = 4; x.strokeRect(26, 26, W - 52, H - 52);
-  x.fillStyle = '#f2e4c4'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `600 96px ${SFONT}`; x.fillText(label, W / 2, H * 0.4);
-  x.fillStyle = '#d9b45e'; x.font = `600 44px ${KFONT}`; x.fillText(sub, W / 2, H * 0.62);
-  x.fillStyle = '#a89a78'; x.font = `500 26px ${KFONT}`;
-  x.fillText('MAISON JIYUN · 1F', W / 2, H * 0.79);
+  // 세로 플루트 유리
+  const ribs = 26, bw = W / ribs;
+  for (let i = 0; i < ribs; i++) {
+    const rg = x.createLinearGradient(i * bw, 0, (i + 1) * bw, 0);
+    rg.addColorStop(0, 'rgba(255,240,214,0.05)');
+    rg.addColorStop(0.45, 'rgba(255,240,214,0.015)');
+    rg.addColorStop(1, 'rgba(0,0,0,0.16)');
+    x.fillStyle = rg; x.fillRect(i * bw, 0, bw, H);
+  }
+  // 상단 은은한 조명
+  const top = x.createLinearGradient(0, 0, 0, H * 0.5);
+  top.addColorStop(0, 'rgba(255,238,206,0.16)'); top.addColorStop(1, 'rgba(255,238,206,0)');
+  x.fillStyle = top; x.fillRect(0, 0, W, H * 0.5);
+  // 골드 프레임
+  x.strokeStyle = 'rgba(214,178,110,0.85)'; x.lineWidth = 3; x.strokeRect(24, 24, W - 48, H - 48);
+  x.strokeStyle = 'rgba(214,178,110,0.25)'; x.lineWidth = 1.4; x.strokeRect(36, 36, W - 72, H - 72);
+  x.fillStyle = 'rgba(214,178,110,0.9)';
+  x.fillRect(W / 2 - 46, H * 0.28, 92, 2);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#f4e8cd';
+  x.font = `500 84px ${SFONT}`;
+  x.fillText(label.split('').join('\u2009'), W / 2, H * 0.4);
+  x.fillStyle = 'rgba(226,203,160,0.82)';
+  x.font = `500 34px ${KFONT}`;
+  x.fillText(sub, W / 2, H * 0.53);
+  x.fillStyle = 'rgba(214,178,110,0.75)';
+  x.font = `500 22px ${SFONT}`;
+  x.fillText('MAISON JIYUN  ·  DEPARTMENTS', W / 2, H * 0.68);
   x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
@@ -718,5 +935,18 @@ export function giftWrapTex() {
     x.fillStyle = 'rgba(201,164,92,0.10)'; x.fill();
   }
   x.strokeStyle = 'rgba(168,132,47,0.5)'; x.lineWidth = 3; x.strokeRect(6, 6, W - 12, H - 12);
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
+
+export function warnTex() {
+  const S = 256, c = cv(S, S), x = c.getContext('2d');
+  x.clearRect(0, 0, S, S);
+  const g = x.createRadialGradient(S/2, S/2, 20, S/2, S/2, S/2);
+  g.addColorStop(0, 'rgba(200,40,30,0.95)'); g.addColorStop(0.7, 'rgba(180,30,24,0.9)'); g.addColorStop(1, 'rgba(160,26,20,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(S/2, S/2, S/2, 0, 6.2832); x.fill();
+  x.strokeStyle = 'rgba(255,230,200,0.9)'; x.lineWidth = 8; x.beginPath(); x.arc(S/2, S/2, S/2 - 16, 0, 6.2832); x.stroke();
+  x.fillStyle = '#fff6e6'; x.font = 'bold 130px ' + KFONT; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('!', S/2, S/2 + 8);
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
