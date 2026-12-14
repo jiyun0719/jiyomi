@@ -324,6 +324,7 @@ export function buildStore(scene, renderer) {
 
   // ── B2~5F 7개 층 + 화장실 시스템
   buildFloors(scene, W);
+  if (W.ceil1F && W.floorCeils) W.floorCeils['1F'] = (W.floorCeils['1F'] || []).concat(W.ceil1F);
   W.applyRestroom = applyRestroomState;
 
   // 1F·2F 부스·계산대를 층 그룹으로 옮겨 담는다(층 전환 시 함께 꺼짐)
@@ -466,10 +467,12 @@ function buildShell(scene, W, M) {
   // 1F 천장 (계단 샤프트는 비움)
   const gy = F.h1;
   const ceilMat = M.ceiling;
+  W.ceil1F = W.ceil1F || [];
   const addCeil = (x1, x2, z1, z2) => {
     const p = plane(x2 - x1, z2 - z1, ceilMat, { rx: Math.PI / 2, receive: false });
     p.position.set((x1 + x2) / 2, gy, (z1 + z2) / 2);
     scene.add(p);
+    W.ceil1F.push(p);
   };
   const AT = L.atrium;
   addCeil(F.x1, AT.x1, F.z1, L.stair.z1);
