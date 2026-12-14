@@ -604,3 +604,17 @@ button { font-family: inherit; cursor: pointer; }
 /* 태블릿 탭이 많아도 한 줄에서 가로 스크롤 */
 .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
 .tabs button { flex: 0 0 auto; }
+
+/* 모바일: 층 레일 자리 확보 · 하단 버튼과 겹치지 않게 */
+@media (max-width: 900px) {
+  .hud-top { width: calc(100vw - 96px); }
+  .hud-right { bottom: 14px; z-index: 30; }
+  #hintBar { display: none; }
+  .stat { min-width: 78px; padding: 5px 9px; }
+  .stat b { font-size: 14px; }
+  .quest-card { padding: 6px 10px 7px; }
+  /* 태블릿이 열리면 상단 버튼은 뒤로 (닫기는 태블릿 안 버튼으로) */
+  .hud-right { z-index: 10; }
+  #tablet { z-index: 20; }
+  #tablet .panel-foot { flex-wrap: wrap; gap: 6px; }
+}
