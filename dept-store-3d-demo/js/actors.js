@@ -559,7 +559,7 @@ export class Customer {
   blockedByPlayer(x, z, ly) {
     const pl = this.game.player;
     if (!pl || pl.floor !== ly) return false;
-    return Math.hypot(x - pl.pos.x, z - pl.pos.z) < 0.7;
+    return Math.hypot(x - pl.pos.x, z - pl.pos.z) < 0.85;
   }
 
   repath() {
@@ -613,7 +613,7 @@ export class Customer {
     if (pl && pl.floor === this.layer) {
       const dx = this.pos.x - pl.pos.x, dz = this.pos.z - pl.pos.z;
       const d = Math.hypot(dx, dz);
-      const Rp = 0.95;
+      const Rp = 1.05;
       if (d < Rp && d > 0.0001) {
         const w = (Rp - d) / Rp;
         ax += (dx / d) * w * 1.7; az += (dz / d) * w * 1.7; n++;
