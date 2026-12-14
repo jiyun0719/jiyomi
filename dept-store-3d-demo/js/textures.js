@@ -629,53 +629,161 @@ export function priceRailTex(p) {
 }
 
 /* ================= 간판 ================= */
-export function signTex(main, sub, { bg = '#211f1b', fg = '#f4e8cd', accent = '#c9a45c', w = 1024, h = 256, serif = true } = {}) {
+// 백화점 스카시(입체 글자) 레터링 — 검정 배경 판·금색 이중 테두리·모노그램 없이
+// 투명 배경(알파) 위에 골드/브론즈/화이트 글자만 얹는다. 벽 앞에서는 글자 그림자로 살짝 뜬 느낌.
+//   tone 'light' = 어두운 월넛·파사드·글래스 앞 → 샴페인 골드·크림 화이트 메탈 글자
+//   tone 'dark'  = 밝은 대리석·아이보리 벽 앞 → 진한 샴페인 브론즈·차콜 글자
+const SIGN_TONE = {
+  light: {
+    hi: '#fffdf4', mid: '#f0d9ab', lo: '#b3873f',
+    edge: 'rgba(255,247,226,0.55)',
+    sub: '#efe2c6', rule: 'rgba(232,210,166,0.72)',
+    shadow: 'rgba(0,0,0,0.55)', glow: 'rgba(255,231,178,0.34)',
+    bar: 'rgba(255,241,216,0.055)', barEdge: 'rgba(255,241,216,0.16)',
+    panel: ['#33312c', '#191816'], panelEdge: 'rgba(214,196,164,0.30)',
+  },
+  dark: {
+    hi: '#5d3f1e', mid: '#2c2011', lo: '#0b0805',
+    edge: 'rgba(22,15,8,0.28)',
+    sub: '#43331f', rule: 'rgba(112,86,48,0.55)',
+    shadow: 'rgba(40,28,14,0.26)', glow: null,
+    bar: 'rgba(56,42,24,0.045)', barEdge: 'rgba(96,74,42,0.22)',
+    panel: ['#f6eee0', '#e3d7c1'], panelEdge: 'rgba(120,96,60,0.26)',
+  },
+};
+
+// 글자 하나씩 자간을 넣어 그린다(캔버스 letterSpacing 미지원 대비) — 채우기·테두리를 각각 그린 뒤 전체 폭을 돌려준다.
+function drawSpaced(ctx, str, cx, cy, size, sp, weight, family, paint = {}, align = 'center') {
+  ctx.font = `${weight} ${size}px ${family}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const chs = [...str];
+  if (!chs.length) return 0;
+  const ws = chs.map((ch) => ctx.measureText(ch).width);
+  const total = ws.reduce((a, b) => a + b, 0) + sp * (chs.length - 1);
+  let px = align === 'center' ? cx - total / 2 : cx;
+  for (let i = 0; i < chs.length; i++) {
+    if (paint.fill) { ctx.fillStyle = paint.fill; ctx.fillText(chs[i], px, cy); }
+    if (paint.stroke) { ctx.strokeStyle = paint.stroke; ctx.lineWidth = paint.lineWidth || 1; ctx.strokeText(chs[i], px, cy); }
+    px += ws[i] + sp;
+  }
+  return total;
+}
+
+// 3D 평면(w×h)의 가로세로 비율에 캔버스 픽셀을 맞춘다 — 글자가 가로로 늘어나거나 찌그러지지 않게.
+export function signTexAspect(main, sub, aspect, opts = {}) {
+  const long = opts.px || 1024;
+  const a = Math.min(24, Math.max(0.05, aspect || 1));
+  const minSide = 96;
+  let w, h;
+  if (a >= 1) { h = Math.max(minSide, Math.round(long / a)); w = Math.round(h * a); }
+  else { w = Math.max(minSide, Math.round(long * a)); h = Math.round(w / a); }
+  return signTex(main, sub, { ...opts, w, h });
+}
+
+export function signTex(main, sub, opts = {}) {
+  const {
+    tone = 'light', w = 1024, h = 256, serif = true,
+    plate = false, bar = false, accent = null, align = 'center', sub2 = null,
+  } = opts;
+  const T = SIGN_TONE[tone] || SIGN_TONE.light;
   const c = cv(w, h), x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, shade(bg, 1.35)); g.addColorStop(0.42, bg); g.addColorStop(1, shade(bg, 0.7));
-  x.fillStyle = g; x.fillRect(0, 0, w, h);
-  // 브러시드 메탈 질감
-  const rnd = R(main.length * 17 + 5);
-  for (let i = 0; i < 260; i++) {
-    x.strokeStyle = `rgba(255,255,255,${0.012 + rnd() * 0.03})`;
-    x.lineWidth = 0.6;
-    const yy = rnd() * h;
-    x.beginPath(); x.moveTo(0, yy); x.lineTo(w, yy); x.stroke();
-  }
-  // 이중 골드 프레임
-  x.strokeStyle = 'rgba(201,164,92,0.85)'; x.lineWidth = 2.5; x.strokeRect(10, 10, w - 20, h - 20);
-  x.strokeStyle = 'rgba(201,164,92,0.30)'; x.lineWidth = 1.2; x.strokeRect(17, 17, w - 34, h - 34);
-  // 좌측 골드 룰 + 모노그램
-  x.fillStyle = accent; x.fillRect(34, h * 0.26, 3, h * 0.48);
-  const size0 = Math.round(h * (serif ? 0.3 : 0.31));
-  // 우측 모노그램 원(지름 96 @ w-92) 자리를 침범하지 않는 최대 폭 — 넘치면 글자를 줄여 잘림 방지
-  const maxW = Math.max(24, w - 62 - 152);
-  const fitSize = (text, size, weight, family) => {
-    x.font = `${weight} ${size}px ${family}`;
-    const wide = x.measureText(text).width;
-    if (!wide || wide <= maxW) return size;
-    const fit = Math.max(9, Math.floor(size * maxW / wide));
-    x.font = `${weight} ${fit}px ${family}`;
-    return fit;
+  const mainStr = String(main == null ? '' : main).trim();
+  const subList = [sub, sub2]
+    .flatMap((s) => (s == null ? [] : String(s).split('\n')))
+    .map((s) => s.trim()).filter(Boolean);
+  const hasSub = subList.length > 0;
+  const family = serif ? SFONT : KFONT;
+  const weight = serif ? 500 : 600;
+
+  // ── 크기·자리 계산 (폭을 넘으면 자동 축소)
+  const aspect = w / h;
+  let size = Math.round(Math.min(h * (hasSub ? 0.4 : 0.5), w * (aspect > 6 ? 0.16 : 0.2)));
+  let sp = size * (serif ? 0.12 : 0.07);
+  const maxW = w * 0.88;
+  x.font = `${weight} ${size}px ${family}`;
+  const measure = () => {
+    const chs = [...mainStr];
+    if (!chs.length) return 0;
+    return chs.reduce((a, ch) => a + x.measureText(ch).width, 0) + sp * (chs.length - 1);
   };
-  const spaced = main.split('').join('\u2009');
-  x.fillStyle = fg; x.textBaseline = 'middle';
-  // 자간을 넣어 고급스럽게 — 폭 초과 시 자동 축소
-  fitSize(spaced, size0, 600, serif ? SFONT : KFONT);
-  x.fillText(spaced, 62, sub ? h * 0.42 : h * 0.5);
-  if (sub) {
-    x.fillStyle = 'rgba(201,164,92,0.9)';
-    x.fillRect(64, h * 0.63, Math.min(120, w * 0.16), 1.6);
-    x.fillStyle = fg; x.globalAlpha = 0.72;
-    fitSize(sub, Math.round(h * 0.115), 500, KFONT);
-    x.fillText(sub, 64, h * 0.78); x.globalAlpha = 1;
+  let mainW = measure();
+  if (mainW > maxW) {
+    const k = maxW / mainW;
+    size = Math.max(10, Math.floor(size * k));
+    sp = size * (serif ? 0.12 : 0.07);
+    x.font = `${weight} ${size}px ${family}`;
+    mainW = measure();
   }
-  x.strokeStyle = accent; x.lineWidth = 1.6;
-  x.beginPath(); x.arc(w - 92, h / 2, 40, 0, 6.2832); x.stroke();
-  x.strokeStyle = 'rgba(201,164,92,0.35)';
-  x.beginPath(); x.arc(w - 92, h / 2, 48, 0, 6.2832); x.stroke();
-  x.fillStyle = accent; x.font = `600 32px ${SFONT}`; x.textAlign = 'center';
-  x.fillText('M', w - 92, h / 2 + 2); x.textAlign = 'left';
+  const subSize = Math.max(11, Math.round(Math.min(h * 0.13, size * 0.42)));
+  const lineH = subSize * 1.5;
+  const blockH = size * 0.74 + (hasSub ? subSize * 0.9 + lineH * subList.length : 0);
+  const top = (h - blockH) / 2;
+  const mainCy = top + size * 0.38;
+  const subTop = top + size * 0.74 + subSize * 0.95;
+  const cx = align === 'center' ? w / 2 : w * 0.08 + mainW / 2;
+
+  // ── 배경 (판 또는 얇은 백킹 바)
+  if (plate) {
+    const g = x.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, T.panel[0]); g.addColorStop(1, T.panel[1]);
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const rnd = R(mainStr.length * 17 + 7);
+    for (let i = 0; i < 220; i++) {
+      x.strokeStyle = `rgba(255,255,255,${0.01 + rnd() * 0.025})`;
+      x.lineWidth = 0.6;
+      const yy = rnd() * h;
+      x.beginPath(); x.moveTo(0, yy); x.lineTo(w, yy); x.stroke();
+    }
+    x.strokeStyle = T.panelEdge; x.lineWidth = Math.max(1, h * 0.006);
+    x.strokeRect(w * 0.028, h * 0.07, w * 0.944, h * 0.86);
+  } else if (bar) {
+    const pad = size * 0.5;
+    const bw = Math.max(mainW, w * 0.2) + pad * 2;
+    const bh = blockH + subSize * 0.6;
+    const bx = w / 2 - bw / 2, by = (h - bh) / 2;
+    x.fillStyle = T.bar;
+    roundRect(x, bx, by, bw, bh, Math.min(h * 0.06, 10)); x.fill();
+    x.strokeStyle = T.barEdge; x.lineWidth = Math.max(1, h * 0.005);
+    x.beginPath(); x.moveTo(bx, by); x.lineTo(bx + bw, by); x.stroke();
+    x.beginPath(); x.moveTo(bx, by + bh); x.lineTo(bx + bw, by + bh); x.stroke();
+  }
+
+  // ── 메인 레터링 (글로우 → 그림자 → 금속 그라디언트 → 엣지 하이라이트)
+  if (mainStr) {
+    const grad = x.createLinearGradient(0, mainCy - size * 0.55, 0, mainCy + size * 0.5);
+    grad.addColorStop(0, T.hi); grad.addColorStop(0.52, T.mid); grad.addColorStop(1, T.lo);
+    if (T.glow) {
+      x.save();
+      x.shadowColor = T.glow; x.shadowBlur = size * 0.55; x.shadowOffsetY = 0;
+      drawSpaced(x, mainStr, cx, mainCy, size, sp, weight, family, { fill: 'rgba(0,0,0,0.012)' }, align);
+      x.restore();
+    }
+    x.save();
+    x.shadowColor = T.shadow; x.shadowBlur = Math.max(2, size * 0.16); x.shadowOffsetY = Math.max(1, size * 0.05);
+    drawSpaced(x, mainStr, cx, mainCy, size, sp, weight, family, { fill: grad }, align);
+    x.restore();
+    // 금속 엣지 — 글자 테두리에 얇은 하이라이트
+    x.save();
+    x.shadowColor = 'transparent';
+    drawSpaced(x, mainStr, cx, mainCy - Math.max(0.6, size * 0.012), size, sp, weight, family,
+      { stroke: T.edge, lineWidth: Math.max(1, size * 0.014) }, align);
+    x.restore();
+  }
+
+  // ── 서브 텍스트 (Pretendard · 자간 넓게)
+  if (hasSub) {
+    const ruleW = Math.min(Math.max(mainW * 0.22, w * 0.1), w * 0.22);
+    x.fillStyle = T.rule;
+    x.fillRect(w / 2 - ruleW / 2, subTop - subSize * 0.82, ruleW, Math.max(1, h * 0.006));
+    x.save();
+    x.shadowColor = T.shadow; x.shadowBlur = Math.max(1, subSize * 0.2); x.shadowOffsetY = 1;
+    subList.forEach((line, i) => {
+      const sSize = Math.min(subSize, Math.max(10, Math.round(subSize * Math.min(1, (w * 0.86) / Math.max(1, line.length * subSize * 0.72)))));
+      drawSpaced(x, line, w / 2, subTop + i * lineH + sSize * 0.5, sSize, sSize * 0.16, 500, KFONT, { fill: accent || T.sub }, align);
+    });
+    x.restore();
+  }
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
@@ -692,37 +800,39 @@ export function brandPlateTex(brand, sub) {
 
 export function hoardingTex(label = 'COMING SOON', sub = '확장 공사 중') {
   const W = 1024, H = 512, c = cv(W, H), x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, W * 0.4, H);
-  g.addColorStop(0, '#2a2622'); g.addColorStop(0.45, '#1d1a17'); g.addColorStop(1, '#141210');
+  // 프로스트 유리 시트지 — 검정 판 대신 밝은 반투명 패널 위 진한 브론즈 레터링
+  const g = x.createLinearGradient(0, 0, W * 0.35, H);
+  g.addColorStop(0, '#f7f2e8'); g.addColorStop(0.5, '#efe7d8'); g.addColorStop(1, '#e4dac7');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  // 세로 플루트 유리
+  // 세로 플루트 유리 결
   const ribs = 26, bw = W / ribs;
   for (let i = 0; i < ribs; i++) {
     const rg = x.createLinearGradient(i * bw, 0, (i + 1) * bw, 0);
-    rg.addColorStop(0, 'rgba(255,240,214,0.05)');
-    rg.addColorStop(0.45, 'rgba(255,240,214,0.015)');
-    rg.addColorStop(1, 'rgba(0,0,0,0.16)');
+    rg.addColorStop(0, 'rgba(255,255,255,0.45)');
+    rg.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    rg.addColorStop(1, 'rgba(120,104,78,0.10)');
     x.fillStyle = rg; x.fillRect(i * bw, 0, bw, H);
   }
-  // 상단 은은한 조명
+  // 상단 사광
   const top = x.createLinearGradient(0, 0, 0, H * 0.5);
-  top.addColorStop(0, 'rgba(255,238,206,0.16)'); top.addColorStop(1, 'rgba(255,238,206,0)');
+  top.addColorStop(0, 'rgba(255,255,255,0.55)'); top.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = top; x.fillRect(0, 0, W, H * 0.5);
-  // 골드 프레임
-  x.strokeStyle = 'rgba(214,178,110,0.85)'; x.lineWidth = 3; x.strokeRect(24, 24, W - 48, H - 48);
-  x.strokeStyle = 'rgba(214,178,110,0.25)'; x.lineWidth = 1.4; x.strokeRect(36, 36, W - 72, H - 72);
-  x.fillStyle = 'rgba(214,178,110,0.9)';
-  x.fillRect(W / 2 - 46, H * 0.28, 92, 2);
+  // 얇은 헤어라인 테두리 (이중 금테 아님)
+  x.strokeStyle = 'rgba(126,100,58,0.38)'; x.lineWidth = 2; x.strokeRect(28, 28, W - 56, H - 56);
+  x.fillStyle = 'rgba(126,100,58,0.55)';
+  x.fillRect(W / 2 - 46, H * 0.30, 92, 1.6);
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = '#f4e8cd';
-  x.font = `500 84px ${SFONT}`;
-  x.fillText(label.split('').join('\u2009'), W / 2, H * 0.4);
-  x.fillStyle = 'rgba(226,203,160,0.82)';
-  x.font = `500 34px ${KFONT}`;
-  x.fillText(sub, W / 2, H * 0.53);
-  x.fillStyle = 'rgba(214,178,110,0.75)';
-  x.font = `500 22px ${SFONT}`;
-  x.fillText('MAISON JIYUN  ·  DEPARTMENTS', W / 2, H * 0.68);
+  const T = SIGN_TONE.dark;
+  const grad = x.createLinearGradient(0, H * 0.34, 0, H * 0.46);
+  grad.addColorStop(0, T.hi); grad.addColorStop(0.6, T.mid); grad.addColorStop(1, T.lo);
+  x.save();
+  x.shadowColor = T.shadow; x.shadowBlur = 6; x.shadowOffsetY = 2;
+  drawSpaced(x, label, W / 2, H * 0.40, 84, 10, 500, SFONT, { fill: grad });
+  x.restore();
+  x.fillStyle = 'rgba(84,66,38,0.86)';
+  x.font = `500 32px ${KFONT}`;
+  drawSpaced(x, sub, W / 2, H * 0.53, 32, 5, 500, KFONT, { fill: 'rgba(84,66,38,0.86)' });
+  drawSpaced(x, 'MAISON JIYUN  ·  DEPARTMENTS', W / 2, H * 0.66, 20, 5, 500, SFONT, { fill: 'rgba(126,100,58,0.72)' });
   x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }

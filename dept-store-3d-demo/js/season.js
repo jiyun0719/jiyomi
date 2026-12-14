@@ -103,29 +103,69 @@ export class WeatherFX {
     this.systems.rain = rain;
 
     // 계절 소품 — 벚꽃 나무 / 단풍 나무 / 겨울 대형 트리(야외)
-    this.springTrees = this.mkTrees(0xe8a8c0, 5);
-    this.autumnTrees = this.mkTrees(0xc9702a, 5);
+    this.springTrees = this.mkTrees(0xe8a8c0, 6);
+    this.autumnTrees = this.mkTrees(0xc9702a, 4);
     this.winterTree = this.mkWinterTree();
     this.props.add(this.springTrees, this.autumnTrees, this.winterTree);
     this.springTrees.visible = this.autumnTrees.visible = this.winterTree.visible = false;
   }
 
+  // 계절 가로수 — 주차 칸을 비켜 인도·화단 가장자리에만 심는다
   mkTrees(color, n) {
     const g = new THREE.Group();
-    const leaf = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
-    for (let i = 0; i < n; i++) {
-      const x = [-18, -11.5, 11.5, 18, 23][i % 5], z = 16.6 + (i % 2) * 2.2;
-      const tr = new THREE.Group(); tr.position.set(x, 0, z);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.2, 8), new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 }));
-      trunk.position.y = 1.1; trunk.castShadow = true; tr.add(trunk);
-      for (let k = 0; k < 5; k++) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(0.9 - k * 0.09, 10, 8), leaf);
-        b.position.set((Math.random() - 0.5) * 1.1, 2.2 + k * 0.45, (Math.random() - 0.5) * 1.1);
-        b.scale.set(1, 0.8, 1); b.castShadow = true; tr.add(b);
+    const tones = [color, this.mix(color, 0xffffff, 0.18), this.mix(color, 0x7a4a58, 0.16)];
+    const leafMats = tones.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.82, flatShading: true }));
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x53402f, roughness: 0.95, flatShading: true });
+    // 주차 칸(x -19.5~19.5, z 15.3~27.2) 밖 — 주차장 양옆 가장자리 화단
+    const spots = [[-22.6, 17.4], [-22.6, 23.4], [22.6, 17.4], [22.6, 23.4], [-27.6, 20.4], [27.6, 20.4]];
+    for (let i = 0; i < Math.min(n, spots.length); i++) {
+      const [x, z] = spots[i];
+      const tr = new THREE.Group();
+      tr.position.set(x, 0, z);
+      tr.rotation.y = i * 1.1;
+      const sc = 0.94 + (i % 3) * 0.07;
+      tr.scale.setScalar(sc);
+      // 줄기 + 갈라지는 가지
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 2.15, 7), barkMat);
+      trunk.position.y = 1.08; trunk.castShadow = true; tr.add(trunk);
+      for (let b = 0; b < 4; b++) {
+        const ang = (b / 4) * Math.PI * 2 + 0.5;
+        const len = 1.05 + (b % 2) * 0.35;
+        const br = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.085, len, 6), barkMat);
+        br.position.set(Math.cos(ang) * len * 0.32, 2.0 + b * 0.1, Math.sin(ang) * len * 0.32);
+        br.rotation.z = Math.cos(ang) * 0.62;
+        br.rotation.x = -Math.sin(ang) * 0.62;
+        br.castShadow = true; tr.add(br);
+        // 잔가지 끝 잎 덩어리
+        const cl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.52 + (b % 3) * 0.12, 1), leafMats[b % 3]);
+        cl.position.set(Math.cos(ang) * len * 0.86, 2.42 + (b % 2) * 0.22, Math.sin(ang) * len * 0.86);
+        cl.scale.set(1, 0.78, 1); cl.castShadow = true; tr.add(cl);
+      }
+      // 위쪽 다층 수관 — 작은 잎 덩어리를 겹쳐 자연스러운 윤곽
+      const crown = [[0, 2.95, 0, 0.78], [0.42, 2.72, 0.20, 0.56], [-0.40, 2.78, -0.16, 0.60], [0.10, 3.24, -0.24, 0.46], [-0.12, 3.10, 0.34, 0.42]];
+      crown.forEach(([dx, y, dz, r], k) => {
+        const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leafMats[k % 3]);
+        m.position.set(dx, y, dz);
+        m.scale.set(1.12, 0.82, 1.12);
+        m.castShadow = true;
+        tr.add(m);
+      });
+      // 꽃잎 톤 변화 — 성긴 작은 꽃송이
+      for (let k = 0; k < 10; k++) {
+        const ang = k * 2.4, rr = 0.35 + (k % 4) * 0.22;
+        const petal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), leafMats[1]);
+        petal.position.set(Math.cos(ang) * rr, 2.7 + (k % 5) * 0.12, Math.sin(ang) * rr);
+        tr.add(petal);
       }
       g.add(tr);
     }
     return g;
+  }
+
+  mix(a, b, t) {
+    const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    return ((Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t));
   }
 
   mkWinterTree() {

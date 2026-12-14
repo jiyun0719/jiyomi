@@ -7,7 +7,7 @@ import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewMo
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
-import { warnTex, KFONT, SFONT } from './textures.js';
+import { warnTex, KFONT, SFONT, skyTex } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
@@ -76,7 +76,7 @@ renderer.setPixelRatio(settings.quality === 'low' ? 0.62 : settings.quality === 
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.58;
+renderer.toneMappingExposure = 0.66;
 renderer.shadowMap.enabled = settings.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -86,7 +86,7 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 /* ================= 후처리 (은은한 블룸) ================= */
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.7, 0.78);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.34, 0.62, 0.86);
 composer.addPass(bloom);
 let usePost = settings.quality === 'high';
 composer.setSize(window.innerWidth, window.innerHeight);
@@ -172,6 +172,7 @@ const G = {
   lastSaveAt: 0,
   saveNote: '',
   loungeLevel: 1,
+  cctvUnits: [], cctvStock: 0, props: [], propStock: {}, brandStyle: {},
   decor: new Set(),
   cctv: new Set(),
   popup: null,
@@ -241,8 +242,6 @@ const EXPANSIONS = {
   b2: { label: 'B2 지하 주차장 오픈', price: 60000, type: 'zone', zone: 'b2', floor: 'B2', desc: '지하 주차 16면 · 손님 유입이 늘어납니다.' },
   parking2: { label: '주차장 확장 (4 → 8면)', price: 25000, type: 'parking', cap: 8, desc: '주차 대수가 늘어 손님이 더 자주 옵니다.' },
   parking3: { label: '주차장 확장 (8 → 12면)', price: 60000, type: 'parking', cap: 12, requires: ['parking2'], desc: 'VIP 방문 확률이 함께 올라갑니다.' },
-  lounge2: { label: '휴게실 업그레이드 Lv.2', price: 20000, type: 'lounge', level: 2, desc: '커피머신 · 직원 효율 +8%' },
-  lounge3: { label: '휴게실 업그레이드 Lv.3', price: 40000, type: 'lounge', level: 3, requires: ['lounge2'], desc: '마사지 체어 · 직원 효율 +16%' },
   escalator: { label: '에스컬레이터 설치', price: 60000, type: 'transport', id: 'escalator', requires: ['floor2'], desc: '2층 이동 속도 +45% · 2층 방문 증가' },
   elevator: { label: '엘리베이터 설치 (B2~5F)', price: 90000, type: 'transport', id: 'elevator', requires: ['floor2'], desc: 'E키·층 선택 패널로 B2~5F 즉시 이동' },
 };
@@ -260,10 +259,42 @@ const player = {
   pos: new THREE.Vector3(0, 0, 13.5),
   yaw: 0, pitch: -0.02, floor: 0, eye: 1.63, radius: 0.3,
   vel: new THREE.Vector3(), walkPhase: 0, stepAcc: 0, bob: 0, moving: false, sprint: false,
+  jumpY: 0, vy: 0, grounded: true,
   third: false,
 };
 
 
+
+/* ================= 시간대 하늘 · 자연광 ================= */
+let skyDay = null, skyDusk = null, lastSkyKey = '';
+function hourNow() {
+  const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 11 * 60;
+  return (Math.floor(total / 60) % 24) + (total % 60) / 60;
+}
+function applySkyTime(force) {
+  if (!W.sky || G.phase === 'title') return;
+  const h = hourNow();
+  const key = h.toFixed(1);
+  if (!force && key === lastSkyKey) return;
+  lastSkyKey = key;
+  if (!skyDay) { skyDay = skyTex(false); skyDusk = skyTex(true); }
+  // 10~16시 낮, 16~18시 노을, 18~20시 황혼, 20시 이후 밤
+  let bg, fog, sunC, sunI, tint, duskMap = false;
+  if (h < 16.2) { bg = 0xa9cbe8; fog = 0xc2d4e2; sunC = 0xfff4dc; sunI = 1.45; tint = 0xffffff; }
+  else if (h < 18.2) { bg = 0xe0b487; fog = 0xd9bb98; sunC = 0xffca8a; sunI = 0.8; tint = 0xfff0d8; duskMap = true; }
+  else if (h < 19.6) { bg = 0x6a5566; fog = 0x6a5a64; sunC = 0xff9a68; sunI = 0.5; tint = 0xd8c8d0; duskMap = true; }
+  else { bg = 0x0d1220; fog = 0x1a2030; sunC = 0x9ab0d0; sunI = 0.22; tint = 0x8a96b8; duskMap = true; }
+  if (W.sky.material) {
+    const map = duskMap ? skyDusk : skyDay;
+    if (W.sky.material.map !== map) { W.sky.material.map = map; W.sky.material.needsUpdate = true; }
+    W.sky.material.color.setHex(tint);
+  }
+  if (scene.background && scene.background.isColor) scene.background.setHex(bg);
+  if (scene.fog) scene.fog.color.setHex(fog);
+  if (W.sun) { W.sun.color.setHex(sunC); W.sun.intensity = sunI; }
+  if (W.hemi) W.hemi.intensity = h >= 19.6 ? 0.05 : h >= 18.2 ? 0.12 : 0.2;
+  if (W.outdoorAmb) W.outdoorAmb.intensity = h >= 19.6 ? 0.05 : h >= 18.2 ? 0.25 : 0.55;
+}
 
 /* ================= 리뷰 · 별점 ================= */
 function zoneLabelOf(x, z) {
@@ -503,6 +534,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Tab') { e.preventDefault(); if (G.phase === 'play' || G.phase === 'tablet') toggleTablet(); return; }
   if (code === 'Escape') {
     if (G.placing) { cancelPlacement(); return; }
+    if (PF.active) { cancelFreePlace(); return; }
     if (G.phase === 'tablet') { closeTablet(); return; }
     if (!$('settingsPanel').classList.contains('hidden')) { closeSettings(); return; }
     if (G.phase === 'play') { openSettings(true); return; }
@@ -524,6 +556,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'F3') { e.preventDefault(); payCurrent('card'); }
   if (code === 'KeyQ') dropHeld();
   if (code === 'KeyV') { e.preventDefault(); toggleThird(); }
+  if (code === 'Space') { e.preventDefault(); jump(); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
@@ -552,6 +585,7 @@ window.addEventListener('mouseup', (e) => {
   dragging = false;
   if (G.phase !== 'play') return;
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
+  if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
   if (dragDist < 10 && (pointerLocked() || fallbackLook)) interact();
 });
 
@@ -596,11 +630,24 @@ function updatePlayer(dt) {
       player.floor = 0;
     }
   }
+  // 점프 — 수직 속도 + 중력 + 바닥 착지
+  if (!player.grounded || player.vy !== 0) {
+    player.vy -= 13.5 * dt;
+    player.jumpY += player.vy * dt;
+    if (player.jumpY <= 0) { player.jumpY = 0; player.vy = 0; player.grounded = true; }
+  }
   const targetBob = moving ? Math.sin(player.walkPhase * 2) * (sprint ? 0.032 : 0.024) : 0;
   player.bob += (targetBob - player.bob) * Math.min(1, dt * 10);
   player.moving = moving; player.sprint = sprint;
 }
 function playerY() { return surfaceY(player.pos.x, player.pos.z, player.floor); }
+function jump() {
+  if (G.phase !== 'play' || G.placing || PF.active) return;
+  if (!player.grounded) return;
+  player.grounded = false;
+  player.vy = 4.4;                 // 약 0.72m 점프
+  audio.step && audio.step();
+}
 
 /* ================= 상호작용 ================= */
 const raycaster = new THREE.Raycaster();
@@ -639,6 +686,7 @@ function pickHover() {
   G.hover = null;
 }
 function interact() {
+  if (PF.active) { commitFreePlace(); return; }
   // 진상 손님 제지
   if (G.trouble && !G.trouble.resolved) {
     const c = G.trouble.customer;
@@ -654,6 +702,15 @@ function interact() {
   if (h.kind === 'cash') return payRegister(h.reg, 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
+  if (h.kind === 'freeitem') {
+    const rec = h.ud.rec;
+    const kind = rec.kind;
+    const name = FREE_ITEMS[kind] ? FREE_ITEMS[kind].name : '소품';
+    removeFreeItem(rec);
+    toast(`<b>${name}</b> 회수 — 원하는 곳에 다시 놓으세요`, 'info');
+    startFreePlace(kind);
+    return;
+  }
 }
 
 /* ================= UI 기본 ================= */
@@ -702,7 +759,7 @@ function prestigeLevel() {
   for (const id of G.decor) { const d = DECOR.find((x) => x.id === id); if (d) p += d.prestige; }
   return p;
 }
-function securityPct() { return Math.round((G.cctv.size / CCTV_SPOTS.length) * 100); }
+function securityPct() { return Math.min(100, Math.round(((G.cctvUnits ? G.cctvUnits.length : 0) / 5) * 100)); }
 function cctvZones() { const s = new Set(); for (const id of G.cctv) { const c = CCTV_SPOTS.find((x) => x.id === id); if (c) s.add(c.zone); } return s; }
 function unlockedZones() { return ['starter', ...(G.zones.fashion ? ['fashion'] : []), ...(G.zones.food ? ['food'] : []), ...(G.zones.floor2 ? ['floor2'] : [])]; }
 
@@ -783,7 +840,7 @@ function updateHoverUI() {
   updateHint(h);
 }
 function updateHint(h) {
-  let hint = 'WASD 이동 · Shift 달리기 · E 상호작용 · Tab 태블릿';
+  let hint = 'WASD 이동 · Shift 달리기 · Space 점프 · E 상호작용 · Tab 태블릿';
   const reg = currentRegister();
   if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개)`;
   if (reg && reg.customer) {
@@ -1896,18 +1953,218 @@ function buyDecor(id) {
   updateHUD(true);
 }
 function buyCCTV(id) {
-  if (G.cctv.has(id)) return;
+  // CCTV — 원하는 위치에 직접 다는 방식으로 바뀌었다(재고 구매 → 설치)
   if (G.money < CCTV_PRICE) { toast('잔고가 부족합니다', 'warn'); return; }
-  const spot = CCTV_SPOTS.find((c) => c.id === id);
-  if (spot && spot.zone !== 'lobby' && !G.zones[spot.zone]) { toast('해당 구역을 먼저 오픈하세요', 'warn'); return; }
   G.money -= CCTV_PRICE;
-  G.cctv.add(id);
-  W.installCCTV(id);
+  G.cctvStock = (G.cctvStock || 0) + 1;
   audio.beep();
-  toast(`CCTV 설치 — ${spot.label} 보안 커버`);
+  toast(`CCTV 구매 — 보유 ${G.cctvStock}대 · 태블릿에서 <b>설치</b>를 눌러 원하는 곳에 다세요`);
   updateHUD(true);
 }
+/* ================= 자유 배치 (CCTV · 인테리어 소품) ================= */
+// 심즈처럼 원하는 곳에 직접 놓고, 조준 후 E로 집어 다시 놓는다.
+const FREE_ITEMS = {
+  cctv: { name: 'CCTV 카메라', price: CCTV_PRICE, kind: 'cctv', mount: 'wall', size: [0.34, 0.34, 0.34] },
+  plant: { name: '관엽 화분', price: 8000, kind: 'plant', mount: 'floor', size: [0.6, 1.6, 0.6] },
+  tree: { name: '토피어리 나무', price: 12000, kind: 'tree', mount: 'floor', size: [0.7, 2.2, 0.7] },
+  lamp: { name: '스탠드 조명', price: 15000, kind: 'lamp', mount: 'floor', size: [0.5, 1.8, 0.5] },
+  bench: { name: '미니 벤치', price: 18000, kind: 'bench', mount: 'floor', size: [1.5, 0.6, 0.6] },
+  sofa: { name: '라운지 소파', price: 26000, kind: 'sofa', mount: 'floor', size: [1.9, 0.9, 0.9] },
+  rug: { name: '러그', price: 9000, kind: 'rug', mount: 'floor', size: [2.0, 0.1, 1.4] },
+  vase: { name: '세라믹 오브제', price: 11000, kind: 'vase', mount: 'floor', size: [0.4, 1.0, 0.4] },
+  stand: { name: '안내 스탠드', price: 13000, kind: 'stand', mount: 'floor', size: [0.8, 1.8, 0.4] },
+  chandelier: { name: '샹들리에', price: 48000, kind: 'chandelier', mount: 'ceiling', size: [1.3, 1.2, 1.3] },
+};
+const PF = { active: false, kind: null, fromStock: false, preview: null, valid: false, pos: new THREE.Vector3(), yaw: 0, floor: 0 };
+const freeMat = new THREE.MeshBasicMaterial({ color: 0x5cff9a, transparent: true, opacity: 0.42, depthWrite: false });
+const freeMatBad = new THREE.MeshBasicMaterial({ color: 0xff5c5c, transparent: true, opacity: 0.42, depthWrite: false });
+let freeRay = new THREE.Raycaster();
+
+function propStockOf(kind) { return (G.propStock && G.propStock[kind]) || 0; }
+
+function startFreePlace(kind) {
+  const it = FREE_ITEMS[kind];
+  if (!it) return;
+  if (kind === 'cctv' && (G.cctvStock || 0) <= 0 && G.money < it.price) { toast('CCTV를 먼저 구매하세요', 'warn'); return; }
+  if (kind !== 'cctv' && propStockOf(kind) <= 0 && G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+  if (G.phase === 'tablet') closeTablet();
+  if (document.pointerLockElement) document.exitPointerLock();
+  cancelFreePlace(true);
+  PF.active = true;
+  PF.kind = kind;
+  PF.floor = player.floor;
+  PF.fromStock = kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0;
+  const g = W.buildProp(it.kind);
+  g.traverse((o) => { if (o.isMesh) { o.material = freeMat; o.castShadow = false; } });
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.46, 24), freeMat);
+  halo.rotation.x = -Math.PI / 2; halo.position.y = 0.03;
+  if (it.mount !== 'floor') halo.visible = false;
+  g.add(halo);
+  PF.preview = g;
+  scene.add(g);
+  $('placeBar').classList.remove('hidden');
+  $('placeName').textContent = it.name;
+  $('placePrice').textContent = PF.fromStock ? '보유분 사용' : fmt(it.price);
+  $('hud').classList.add('placing');
+  toast(`<b>${it.name}</b> — 조준한 곳에 초록 프리뷰 · <b>클릭/E</b> 설치 · <b>Esc</b> 취소`, 'info');
+  markSave();
+}
+
+function cancelFreePlace(silent) {
+  if (!PF.active) return;
+  if (PF.preview) { scene.remove(PF.preview); PF.preview = null; }
+  PF.active = false; PF.kind = null;
+  $('placeBar').classList.add('hidden');
+  $('hud').classList.remove('placing');
+  if (!silent) toast('배치를 취소했습니다', 'info');
+}
+
+function freeItemHit() {
+  // 조준선 정면 첫 충돌 — 프리뷰·소품 자신은 제외
+  freeRay.setFromCamera(center2, camera);
+  freeRay.far = 9;
+  const hits = freeRay.intersectObject(scene, true);
+  const skip = new Set();
+  if (PF.preview) PF.preview.traverse((o) => skip.add(o));
+  for (const h of hits) {
+    let o = h.object;
+    if (!o.isMesh || skip.has(o) || o.isSprite || o.isPoints) continue;
+    const ud = o.userData || {};
+    if (ud.kind === 'freeitem' || ud.noMount) continue;
+    return h;
+  }
+  return null;
+}
+
+function updateFreePlace() {
+  if (!PF.active || !PF.preview) return;
+  const it = FREE_ITEMS[PF.kind];
+  const hit = freeItemHit();
+  let ok = false;
+  if (hit) {
+    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+    const p = hit.point.clone();
+    if (it.mount === 'wall') {
+      p.addScaledVector(n, 0.09);
+      p.y = Math.max(1.7, Math.min(3.9, p.y));
+      PF.yaw = Math.atan2(-n.x, -n.z);
+      ok = Math.abs(n.y) < 0.6;         // 벽·기둥 면에만
+    } else if (it.mount === 'ceiling') {
+      p.y = p.y - 0.05;
+      ok = n.y < -0.5;                   // 천장에만
+    } else {
+      p.y = floorY(player.floor);
+      ok = Math.abs(n.y) > 0.5 && hit.distance < 7.5;
+    }
+    if (Math.hypot(p.x, p.z) > 60) ok = false;
+    PF.pos.copy(p);
+  }
+  PF.valid = ok;
+  PF.preview.visible = !!hit;
+  if (hit) {
+    PF.preview.position.copy(PF.pos);
+    PF.preview.rotation.y = PF.yaw;
+    PF.preview.traverse((o) => { if (o.isMesh && o.material !== freeMatBad && o.material !== freeMat) o.material = ok ? freeMat : freeMatBad; });
+    PF.preview.traverse((o) => { if (o.isMesh && (o.material === freeMat || o.material === freeMatBad)) o.material = ok ? freeMat : freeMatBad; });
+  }
+}
+
+function itemMeshFrom(kind, floor) {
+  const g = W.buildProp(FREE_ITEMS[kind].kind);
+  g.userData.floor = floor;
+  return g;
+}
+
+function placeFreeItem(kind, x, y, z, yaw, floor) {
+  const it = FREE_ITEMS[kind];
+  const g = itemMeshFrom(kind, floor);
+  g.position.set(x, y, z);
+  g.rotation.y = yaw;
+  scene.add(g);
+  const rec = { kind, x, y, z, yaw, floor };
+  let list;
+  if (kind === 'cctv') { G.cctvUnits.push(rec); list = G.cctvUnits; }
+  else { G.props.push(rec); list = G.props; }
+  rec.ref = g;
+  // 조준·회수를 위한 프록시 (그룹은 raycast 비재귀라 단일 메시로)
+  const sz = it.size;
+  const proxy = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  proxy.position.set(x, y + sz[1] * 0.5, z);
+  proxy.rotation.y = yaw;
+  proxy.userData = { kind: 'freeitem', rec };
+  scene.add(proxy);
+  rec.proxy = proxy;
+  W.interactables.push(proxy);
+  if (kind === 'cctv' && g.userData.led) W.cctvs.push({ group: g, led: g.userData.led, active: true });
+  return rec;
+}
+
+function removeFreeItem(rec) {
+  if (!rec) return;
+  const kind = rec.kind;
+  const gi = G.cctvUnits.indexOf(rec), pi = G.props.indexOf(rec);
+  if (gi >= 0) G.cctvUnits.splice(gi, 1);
+  if (pi >= 0) G.props.splice(pi, 1);
+  if (rec.ref) scene.remove(rec.ref);
+  if (rec.proxy) {
+    scene.remove(rec.proxy);
+    const ix = W.interactables.indexOf(rec.proxy);
+    if (ix >= 0) W.interactables.splice(ix, 1);
+  }
+  W.cctvs = W.cctvs.filter((c) => c.group !== rec.ref);
+  if (kind === 'cctv') G.cctvStock = (G.cctvStock || 0) + 1;
+  else G.propStock[kind] = propStockOf(kind) + 1;
+  updateHUD(true);
+  markSave();
+}
+
+function commitFreePlace() {
+  if (!PF.active) return;
+  if (!PF.valid) { toast('여기에 놓을 수 없습니다 — 벽/바닥을 조준하세요', 'warn'); return; }
+  const it = FREE_ITEMS[PF.kind];
+  const kind = PF.kind;
+  if (PF.fromStock) {
+    if (kind === 'cctv') G.cctvStock = Math.max(0, (G.cctvStock || 0) - 1);
+    else G.propStock[kind] = Math.max(0, propStockOf(kind) - 1);
+  } else {
+    if (G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+    G.money -= it.price;
+  }
+  placeFreeItem(kind, PF.pos.x, PF.pos.y, PF.pos.z, PF.yaw, PF.floor);
+  audio.pop();
+  toast(`<b>${it.name}</b> 설치 완료 — 조준 후 <b>E</b>로 회수·이동할 수 있어요`);
+  updateHUD(true);
+  markSave();
+  // 연속 설치: 같은 종류가 남아 있으면 계속
+  const more = kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0;
+  if (more) { PF.active = false; if (PF.preview) { scene.remove(PF.preview); PF.preview = null; } startFreePlace(kind); }
+  else cancelFreePlace(true);
+}
+
+function restoreFreeItems() {
+  for (const rec of [...(G.cctvUnits || []), ...(G.props || [])]) {
+    if (rec.ref) continue;
+    const saved = { ...rec };
+    const g = itemMeshFrom(saved.kind, saved.floor);
+    g.position.set(saved.x, saved.y, saved.z);
+    g.rotation.y = saved.yaw;
+    scene.add(g);
+    saved.ref = g;
+    const sz = FREE_ITEMS[saved.kind].size;
+    const proxy = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    proxy.position.set(saved.x, saved.y + sz[1] * 0.5, saved.z);
+    proxy.rotation.y = saved.yaw;
+    proxy.userData = { kind: 'freeitem', rec: saved };
+    scene.add(proxy);
+    saved.proxy = proxy;
+    W.interactables.push(proxy);
+    Object.assign(rec, saved);
+    if (saved.kind === 'cctv' && g.userData.led) W.cctvs.push({ group: g, led: g.userData.led, active: true });
+  }
+}
+
 function upgradeLounge(level) {
+  return;   // 직원휴게실 제거됨
   if (G.loungeLevel >= level) return;
   const key = level === 2 ? 'lounge2' : 'lounge3';
   const ex = EXPANSIONS[key];
@@ -1930,7 +2187,6 @@ function hasExpansion(id) {
   if (id === 'b1') return G.zones.b1;
   if (id === 'b2') return !!G.floors.B2;
   if (id === 'parking2') return G.parkingCap >= 8;
-  if (id === 'lounge2') return G.loungeLevel >= 2;
   if (id === 'elevator') return !!G.transport.elevator;
   if (id === 'escalator') return !!G.transport.escalator;
   return false;
@@ -2641,16 +2897,10 @@ function viewStaff() {
       </div>`;
     }).join('')}</div></div>`;
   };
-  const lv = G.loungeLevel;
   return `<div class="sec-title">직원 <span>부스 전용 캐셔 · 진열 직원</span></div>
     ${zoneBlocks}
     ${roleCard('stocker', '진열·재고 직원 (전 부스 창고 담당)')}
-    <div class="staff-block"><div class="staff-head"><b>직원휴게실</b><span>Lv.${lv} · 효율 +${(lv - 1) * 8}%</span></div>
-      <div class="grade-row"><span class="g-badge g${Math.min(3, lv)}">${'★'.repeat(lv)}</span>
-      <div class="g-info"><b>휴게실 Lv.${lv}</b><span>소파 · 커피머신 · 마사지 체어</span><em>직원 피로 회복 · 진열/계산 속도 향상</em></div>
-      ${lv < 3 ? `<button data-exp="lounge${lv + 1}" ${G.money < EXPANSIONS['lounge' + (lv + 1)].price ? 'disabled' : ''}>업그레이드 ${fmt(EXPANSIONS['lounge' + (lv + 1)].price)}</button>` : '<span class="owned-tag">최고 등급</span>'}</div>
-      <div class="note">일급은 하루 영업이 끝날 때 정산됩니다. 부스 캐셔는 고용한 부스 카운터에 상주하며 자동 결제합니다.</div>
-    </div>`;
+    <div class="note">일급은 하루 영업이 끝날 때 정산됩니다. 부스 캐셔는 고용한 부스 카운터에 상주하며 자동 결제합니다.</div>`;
 }
 function viewDecor() {
   const decor = DECOR.map((d) => `<div class="card ${G.decor.has(d.id) ? 'done' : ''}">
@@ -2658,17 +2908,53 @@ function viewDecor() {
     <p>${d.desc}</p>
     ${G.decor.has(d.id) ? '' : `<button data-decor="${d.id}" ${G.money < d.price || (d.requires && !G.zones[d.requires]) ? 'disabled' : ''}>설치</button>`}
   </div>`).join('');
-  const cctv = CCTV_SPOTS.map((c) => `<div class="card small ${G.cctv.has(c.id) ? 'done' : ''}">
-    <div class="card-top"><b>${c.label}</b><span class="badge ${G.cctv.has(c.id) ? 'ok' : ''}">${G.cctv.has(c.id) ? 'ON' : fmt(CCTV_PRICE)}</span></div>
-    ${G.cctv.has(c.id) ? '' : `<button data-cctv="${c.id}" ${G.money < CCTV_PRICE || (c.zone !== 'lobby' && !G.zones[c.zone]) ? 'disabled' : ''}>설치</button>`}
-  </div>`).join('');
+  const units = G.cctvUnits || [];
+  const cctvList = units.length
+    ? units.map((u, i) => `<div class="card small done"><div class="card-top"><b>CCTV ${i + 1}</b><span class="badge ok">설치됨</span></div>
+        <p>${['B2','B1','1F','2F','3F','4F','5F'][(u.floor || 0) + 2] || '1F'} · x ${u.x.toFixed(1)} / z ${u.z.toFixed(1)}</p>
+        <button data-pickup="${i}">회수</button></div>`).join('')
+    : '<div class="note">아직 설치한 CCTV가 없습니다. 구매 후 원하는 벽·천장에 직접 달아 보세요.</div>';
+  const cctv = `<div class="card small"><div class="card-top"><b>CCTV 보유</b><span class="badge ${G.cctvStock ? 'ok' : ''}">${G.cctvStock || 0}대</span></div>
+      <p>구매 후 설치 모드에서 벽·기둥·천장을 조준해 직접 부착합니다. 설치된 카메라는 <b>E</b>로 떼어 다시 달 수 있습니다.</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button data-cctvbuy ${G.money < CCTV_PRICE ? 'disabled' : ''}>구매 ${fmt(CCTV_PRICE)}</button>
+        <button data-cctvplace ${(G.cctvStock || 0) > 0 ? '' : 'disabled'}>설치 모드</button>
+      </div></div>` + cctvList;
   const popup = `<div class="popup-grid">${POPUPS.map((p) => `<div class="card ${G.popup && G.popup.id === p.id ? 'done' : ''}">
     <div class="card-top"><b>${p.kor}</b><span class="badge">${fmt(p.deposit)}</span></div>
     <p>${p.desc} · ${p.days}일 · 일 수수료 ${fmt(p.daily)} · 매출 +${Math.round(p.bonus * 100)}%</p>
     ${G.popup ? (G.popup.id === p.id ? '<span class="owned-tag">운영 중</span>' : '') : `<button data-popup="${p.id}" ${G.money < p.deposit ? 'disabled' : ''}>계약</button>`}
   </div>`).join('')}</div>`;
   const themeBtn = (id, name, desc) => `<button class="theme-btn ${G.theme === id ? 'on' : ''}" data-theme="${id}"><b>${name}</b><span>${desc}</span></button>`;
-  return `<div class="sec-title">매장 테마 <span>바닥·벽·조명 분위기</span></div>
+  // ── 자유 소품 배치 (심즈식)
+  const propKeys = ['plant', 'tree', 'lamp', 'bench', 'sofa', 'rug', 'vase', 'stand', 'chandelier'];
+  const props = propKeys.map((k) => {
+    const it = FREE_ITEMS[k];
+    const stock = propStockOf(k);
+    const placed = (G.props || []).filter((p) => p.kind === k).length;
+    return `<div class="card small"><div class="card-top"><b>${it.name}</b><span class="badge ${stock ? 'ok' : ''}">${stock ? `보유 ${stock}` : fmt(it.price)}</span></div>
+      <p>${it.mount === 'ceiling' ? '천장에 부착' : '바닥에 자유 배치'} · 설치 ${placed}개</p>
+      <button data-free="${k}" ${(stock > 0 || G.money >= it.price) ? '' : 'disabled'}>${stock ? '배치' : '구매·배치'}</button></div>`;
+  }).join('');
+  // ── 브랜드별 꾸미기
+  const palettes = [
+    { id: 'ivory', name: '아이보리', panel: '#efe6d6', base: '#e6dcc6', tint: '#ffe8c8' },
+    { id: 'blush', name: '블러시 로즈', panel: '#f0d8d4', base: '#e8c2bd', tint: '#ffc9d4' },
+    { id: 'sage', name: '세이지', panel: '#dde6d8', base: '#c3d0bc', tint: '#cfeed6' },
+    { id: 'walnut', name: '월넛', panel: '#6a4c34', base: '#4e3a28', tint: '#ffd9a0' },
+    { id: 'charcoal', name: '차콜', panel: '#3c3a36', base: '#2a2824', tint: '#d8c8a8' },
+    { id: 'ink', name: '딥 네이비', panel: '#33415a', base: '#232c3e', tint: '#bcd4ff' },
+  ];
+  const brandRows = (W.booths || []).slice(0, 40).map((b) => {
+    const cur = G.brandStyle[b.id] || {};
+    const sw = palettes.map((p) => `<button class="pal ${cur.panel === p.panel ? 'on' : ''}" data-brandstyle="${b.id}:${p.id}" title="${p.name}" style="background:${p.panel};border-color:${p.tint}"></button>`).join('');
+    return `<div class="brand-row"><b>${brandName(b.brand)}</b><span>${b.floorId || '1F'} · ${b.id}</span><div class="pal-row">${sw}</div></div>`;
+  }).join('');
+  return `<div class="sec-title">자유 배치 <span>화분 · 샹들리에 · 조명 · 벤치 · 러그</span></div>
+    <div class="cards">${props}</div>
+    <div class="sec-title">브랜드별 꾸미기 <span>부스 1개씩 패널 컬러 · 톤 조명</span></div>
+    <div class="brand-list">${brandRows}</div>
+    <div class="sec-title">매장 테마 <span>바닥·벽·조명 분위기</span></div>
     <div class="themes">${themeBtn('cream', '크림 화이트 대리석', '신세계풍 밝은 톤')}${themeBtn('wood', '웜 우드 & 아이보리', '따뜻한 우드 톤')}${themeBtn('luxe', '블랙 & 골드 럭셔리', '어두운 럭셔리 톤')}</div>
     <div class="sec-title">인테리어 <span>고급도 ${prestigeLevel()} · PT 획득/VIP 확률 상승</span></div>
     <div class="cards">${decor}</div>
@@ -2771,7 +3057,6 @@ function drawPlan(mode) {
     if (!G.zones.fashion) planHits.push({ x1: 0.55, x2: 8.3, z1: 1.6, z2: 10, action: 'exp:fashion', tip: '패션관 확장 ' + fmt(35000) });
     rect(-12.6, 12.6, -14, 0, G.zones.food ? 'rgba(201,164,92,0.22)' : 'rgba(120,60,60,0.28)', G.zones.food ? 'rgba(201,164,92,0.5)' : 'rgba(200,90,90,0.6)', '푸드코트', G.zones.food ? '오픈' : '클릭해 확장');
     if (!G.zones.food) planHits.push({ x1: -12.6, x2: 12.6, z1: -14, z2: 0, action: 'exp:food', tip: '푸드코트 확장 ' + fmt(95000) });
-    rect(-12.6, -8.8, 10.2, 14.6, 'rgba(120,150,180,0.28)', 'rgba(150,190,220,0.5)', '직원휴게실', 'Lv.' + G.loungeLevel);
     rect(-7.1, -4.1, 12.9, 14.8, G.popup ? 'rgba(200,140,180,0.35)' : 'rgba(110,70,90,0.3)', 'rgba(220,160,200,0.6)', '팝업존', G.popup ? G.popup.kor : '계약 가능');
     planHits.push({ x1: -7.1, x2: -4.1, z1: 12.9, z2: 14.8, action: 'tab:decor', tip: '팝업존 계약' });
     // 주차장
@@ -2948,6 +3233,26 @@ function bindTabBody() {
   }));
   body.querySelectorAll('button[data-decor]').forEach((b) => b.addEventListener('click', () => { buyDecor(b.dataset.decor); renderTablet(); }));
   body.querySelectorAll('button[data-cctv]').forEach((b) => b.addEventListener('click', () => { buyCCTV(b.dataset.cctv); renderTablet(); }));
+  const bc = body.querySelector('button[data-cctvbuy]');
+  if (bc) bc.addEventListener('click', () => { buyCCTV('free'); renderTablet(); });
+  const bp = body.querySelector('button[data-cctvplace]');
+  if (bp) bp.addEventListener('click', () => { startFreePlace('cctv'); });
+  body.querySelectorAll('button[data-pickup]').forEach((b) => b.addEventListener('click', () => {
+    const rec = G.cctvUnits[Number(b.dataset.pickup)];
+    if (rec) { removeFreeItem(rec); renderTablet(); toast('CCTV 회수 — 설치 모드에서 다시 달 수 있습니다', 'info'); }
+  }));
+  body.querySelectorAll('button[data-free]').forEach((b) => b.addEventListener('click', () => { startFreePlace(b.dataset.free); }));
+  body.querySelectorAll('button[data-brandstyle]').forEach((b) => b.addEventListener('click', () => {
+    const [boothId, palId] = b.dataset.brandstyle.split(':');
+    const pal = [['ivory', '#efe6d6', '#e6dcc6', '#ffe8c8'], ['blush', '#f0d8d4', '#e8c2bd', '#ffc9d4'], ['sage', '#dde6d8', '#c3d0bc', '#cfeed6'], ['walnut', '#6a4c34', '#4e3a28', '#ffd9a0'], ['charcoal', '#3c3a36', '#2a2824', '#d8c8a8'], ['ink', '#33415a', '#232c3e', '#bcd4ff']]
+      .find((x) => x[0] === palId);
+    if (!pal) return;
+    const st = { panel: pal[1], base: pal[2], tint: pal[3] };
+    G.brandStyle[boothId] = st;
+    W.applyBrandStyle(boothId, st);
+    markSave(); renderTablet();
+    toast('브랜드 스타일을 바꿨습니다');
+  }));
   body.querySelectorAll('button[data-popup]').forEach((b) => b.addEventListener('click', () => { contractPopup(b.dataset.popup); renderTablet(); }));
   body.querySelectorAll('button[data-gotofloor]').forEach((b) => b.addEventListener('click', () => { closeTablet(); gotoFloor(b.dataset.gotofloor); }));
   body.querySelectorAll('button[data-restopen]').forEach((b) => b.addEventListener('click', () => { buyRestroomOpen(b.dataset.restopen); renderTablet(); }));
@@ -3127,6 +3432,11 @@ function saveGame(manual) {
     floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
     transport: { ...G.transport }, loungeLevel: G.loungeLevel,
     decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
+    cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor }) => ({ kind, x, y, z, yaw, floor })),
+    cctvStock: G.cctvStock || 0,
+    props: (G.props || []).map(({ kind, x, y, z, yaw, floor }) => ({ kind, x, y, z, yaw, floor })),
+    propStock: { ...(G.propStock || {}) },
+    brandStyle: { ...(G.brandStyle || {}) },
     staff: {
       stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
       booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
@@ -3208,8 +3518,14 @@ function applySave(d) {
   for (const z of ['starter', 'fashion', 'food', 'floor2']) W.setZoneLights(z, !!G.zones[z]);
   G.parkingCap = d.parkingCap || 4;
   G.transport = { escalator: !!(d.transport && d.transport.escalator), elevator: !!(d.transport && d.transport.elevator) };
-  G.loungeLevel = d.loungeLevel || 1;
-  if (G.loungeLevel > 1) W.setLoungeLevel(G.loungeLevel);
+  G.loungeLevel = 1;   // 직원휴게실 제거 — 예전 세이브 값은 무시
+  G.cctvUnits = Array.isArray(d.cctvUnits) ? d.cctvUnits.map((r) => ({ ...r })) : [];
+  G.cctvStock = d.cctvStock || 0;
+  G.props = Array.isArray(d.props) ? d.props.map((r) => ({ ...r })) : [];
+  G.propStock = d.propStock || {};
+  G.brandStyle = d.brandStyle || {};
+  if (typeof restoreFreeItems === 'function') restoreFreeItems();
+  if (W.applyBrandStyle) for (const [bid, st] of Object.entries(G.brandStyle)) W.applyBrandStyle(bid, st);
   if (G.transport.escalator) W.installEscalator();
   if (G.transport.elevator) W.installElevator();
   G.decor = new Set(d.decor || []);
@@ -3516,14 +3832,14 @@ function animate() {
     camera.rotation.x = -0.075 + Math.sin(a * 0.09) * 0.02;
     camera.rotation.z = 0;
   } else if (player.third) {
-    const eyeY = playerY() + player.eye + player.bob;
+    const eyeY = playerY() + player.eye + player.bob + player.jumpY;
     const dist = 3.2;
     camera.position.set(player.pos.x + Math.sin(player.yaw) * dist, eyeY + 0.42, player.pos.z + Math.cos(player.yaw) * dist);
     camera.rotation.y = player.yaw;
     camera.rotation.x = player.pitch * 0.75 - 0.06;
     camera.rotation.z = 0;
   } else {
-  const eyeY = playerY() + player.eye + player.bob;
+  const eyeY = playerY() + player.eye + player.bob + player.jumpY;
   camera.position.set(player.pos.x, eyeY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
@@ -3539,7 +3855,8 @@ function animate() {
   scannerVM.visible = !!regNear && G.phase === 'play' && !player.third;
   vm.visible = !player.third;
   if (scannerVM.visible) scannerVM.position.set(0.40, -0.34 - player.bob * 0.4, -0.58);
-  if (G.phase === 'play') { pickHover(); updateHoverUI(); }
+  if (PF.active) { updateFreePlace(); updateHoverUI(); }
+  else if (G.phase === 'play') { pickHover(); updateHoverUI(); }
   // 진열대 하이라이트
   for (const s of W.shelves) {
     if (!s.hlMat) continue;
@@ -3557,7 +3874,7 @@ function animate() {
   const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);
   W.update(dt, G.time, player.pos, doorNear);
   hudTick += dt;
-  if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') updateHUD(); }
+  if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
   updatePlayerAvatar(dt);
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
@@ -3763,7 +4080,7 @@ function updatePlayerAvatar(dt) {
   const show = player.third && G.phase !== 'title' && G.phase !== 'modal';
   playerAvatar.visible = show;
   if (!show || !playerAvatar.userData.skinned) return;
-  playerAvatar.position.set(player.pos.x, playerY(), player.pos.z);
+  playerAvatar.position.set(player.pos.x, playerY() + player.jumpY, player.pos.z);
   playerAvatar.rotation.y = player.yaw + Math.PI;
   const ud = playerAvatar.userData;
   ud.speed = player.moving ? (player.sprint ? 4.4 : 2.6) : 1.2;
@@ -4092,6 +4409,22 @@ window.__DEPT__ = {
   saved() { const d = readSave(); return d ? { day: d.day, money: d.money, brands: d.brands.length, at: d.at } : null; },
   clearSave() { clearSave(); },
   boothStock() { return W.booths.filter((b) => b.group.visible).map((b) => ({ id: b.id, brand: b.brand, boxes: b.rack.boxes.length, ...boothStock(b.id) })); },
+  // 자유 배치·꾸미기 검증용
+  startFree(kind) { startFreePlace(kind); return PF.active; },
+  freeState() { return { active: PF.active, kind: PF.kind, valid: PF.valid, pos: [+PF.pos.x.toFixed(2), +PF.pos.y.toFixed(2), +PF.pos.z.toFixed(2)] }; },
+  aim(yawDeg, pitchDeg) { player.yaw = (yawDeg * Math.PI) / 180; player.pitch = (pitchDeg * Math.PI) / 180; return true; },
+  freeTick() { updateFreePlace(); return PF.valid; },
+  commitFree() { commitFreePlace(); return true; },
+  placeProp(kind, x, z, yaw = 0) {
+    const rec = placeFreeItem(kind, x, floorY(player.floor), z, yaw, player.floor);
+    markSave(); updateHUD(true); return { kind: rec.kind, x: rec.x, z: rec.z };
+  },
+  freeItems() { return { props: G.props.map((p) => p.kind), cctv: G.cctvUnits.length, cctvStock: G.cctvStock || 0, security: securityPct() }; },
+  styleBrand(id, panel, base, tint) { G.brandStyle[id] = { panel, base, tint }; W.applyBrandStyle(id, { panel, base, tint }); markSave(); return true; },
+  jump() { jump(); return { y: +player.jumpY.toFixed(3), grounded: player.grounded }; },
+  jumpState() { return { jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(3), grounded: player.grounded }; },
+  hour() { return +hourNow().toFixed(2); },
+  setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 11) * G.dayLength)); applySkyTime(true); return +hourNow().toFixed(2); },
   boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, stand: b.stand })); },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },

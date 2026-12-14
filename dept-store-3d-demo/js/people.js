@@ -231,6 +231,10 @@ export function attachPerson(group, look) {
   return it;
 }
 
+// A-포즈(양팔 35~40° 벌어짐)를 몸 옆으로 내리는 보정값 — 걷기 클립 위에 매 프레임 더한다
+const ARM_DROP = 0.46;
+const ARM_FOREARM_DROP = 0.10;
+
 export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   if (!ud.skinned) return false;
   const target = mode === 'walk' ? 1 : 0;
@@ -244,6 +248,14 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   ud.mixer.update(dt);
 
   const k = (b, ax, v) => { if (b) b.rotation[ax] += v; };
+  // ── 기본 자세 보정: 팔을 몸 옆에 자연스럽게 붙인다 (건달/좀비 걸음 방지)
+  if (ud.armL) ud.armL.rotation.z += ARM_DROP;
+  if (ud.armR) ud.armR.rotation.z -= ARM_DROP;
+  if (ud.armLa) ud.armLa.rotation.z += ARM_FOREARM_DROP;
+  if (ud.armRa) ud.armRa.rotation.z -= ARM_FOREARM_DROP;
+  // 상체 좌우 뒤뚱거림 완화
+  if (ud.spine) { ud.spine.rotation.z *= 0.35; ud.spine.rotation.y *= 0.6; }
+  if (ud.headB) ud.headB.rotation.z *= 0.3;
   const sit = mode === 'sit';
   ud.sitBlend = (ud.sitBlend ?? 0) + ((sit ? 1 : 0) - (ud.sitBlend ?? 0)) * Math.min(1, dt * 5);
   const sb = ud.sitBlend;

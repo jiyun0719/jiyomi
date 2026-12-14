@@ -720,8 +720,7 @@ export class Staff {
   get pos() { return this.group.position; }
 
   speedMul() {
-    const lounge = this.game.G.loungeLevel || 1;
-    return (1 - this.fatigue * 0.4) * (1 + (lounge - 1) * 0.08);
+    return 1 - this.fatigue * 0.4;
   }
 
   goTo(x, z, layer, cb) {

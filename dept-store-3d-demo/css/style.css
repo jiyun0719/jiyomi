@@ -33,7 +33,7 @@ button { font-family: inherit; cursor: pointer; }
 /* ===== HUD ===== */
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud button, #hud #tablet, #hud .panel { pointer-events: auto; }
-.hud-top { position: absolute; top: 18px; left: 20px; display: flex; flex-direction: column; gap: 8px; width: min(620px, 52vw); }
+.hud-top { position: absolute; top: 18px; left: 20px; display: flex; flex-direction: column; gap: 8px; width: min(520px, 40vw); }
 .brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 10px 16px; backdrop-filter: blur(8px); }
 .brand-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-line span { font-weight: 600; }
@@ -55,7 +55,7 @@ button { font-family: inherit; cursor: pointer; }
 .chip { font-size: 11px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--line); color: var(--ink-dim); background: rgba(18,16,12,0.7); }
 .chip.on { color: #241d12; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 600; }
 .chip.popup { color: #f7d6e6; border-color: rgba(220,140,180,0.6); }
-.hud-right { position: absolute; top: 18px; right: 20px; display: flex; gap: 8px; }
+.hud-right { position: absolute; top: 18px; right: 20px; display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; max-width: min(820px, 58vw); }
 .ghost-btn { background: rgba(18,16,12,0.8); border: 1px solid var(--line); color: var(--ink); padding: 9px 12px; border-radius: 4px; font-size: 12px; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(8px); }
 .ghost-btn:hover { border-color: var(--gold); }
 .ghost-btn kbd { font-family: inherit; font-size: 10px; padding: 2px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--gold-bright); }
@@ -240,9 +240,18 @@ button { font-family: inherit; cursor: pointer; }
 .m-grid b { display: block; font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; font-size: 20px; margin-top: 4px; color: var(--gold-bright); }
 .m-comment { font-size: 12px; color: var(--ink-dim); margin-bottom: 22px; }
 
+@media (max-width: 1240px) {
+  .hud-top { width: min(460px, 40vw); }
+  .hud-right { max-width: 56vw; gap: 6px; }
+  .ghost-btn { padding: 7px 9px; font-size: 11px; gap: 6px; }
+  .ghost-btn kbd { display: none; }
+  .stat { min-width: 100px; padding: 7px 11px; }
+  .stat b { font-size: 17px; }
+}
+
 @media (max-width: 900px) {
   .hud-top { width: calc(100vw - 40px); }
-  .hud-right { top: auto; bottom: 20px; right: 20px; }
+  .hud-right { top: auto; bottom: 20px; right: 20px; max-width: calc(100vw - 40px); }
   .stat { min-width: 92px; padding: 6px 10px; }
   .stat b { font-size: 16px; }
   .panel { width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; }
@@ -443,3 +452,13 @@ button { font-family: inherit; cursor: pointer; }
 .rating-hero b { font-size: 38px; font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--gold-bright); }
 .promo-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 10px; background: rgba(255,255,255,0.02); }
 .promo-card.on { border-color: var(--gold); background: rgba(201,164,92,0.10); }
+
+
+/* ===== 브랜드별 꾸미기 · 자유 배치 ===== */
+.brand-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.brand-row { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
+.brand-row > b { font-family: var(--font-ui); font-size: 13px; min-width: 96px; }
+.brand-row > span { font-size: 10px; color: var(--ink-dim); letter-spacing: 0.08em; min-width: 92px; }
+.pal-row { display: flex; gap: 6px; margin-left: auto; }
+.pal { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.pal.on { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
