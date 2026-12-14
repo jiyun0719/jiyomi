@@ -232,7 +232,8 @@ export function attachPerson(group, look) {
 }
 
 // A-포즈(양팔 35~40° 벌어짐)를 몸 옆으로 내리는 보정값 — 걷기 클립 위에 매 프레임 더한다
-const ARM_DROP = 0.46;
+let ARM_DROP = 0.62;
+export function setArmDrop(v) { ARM_DROP = v; }
 const ARM_FOREARM_DROP = 0.10;
 
 export function poseSkinned(ud, t, mode, dt, speed = 1.2) {

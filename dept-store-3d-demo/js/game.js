@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { buildStore } from './store.js';
 import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar } from './actors.js';
-import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, PRESETS, SKIN, HAIR, TOP, BOTTOM, SHOES } from './people.js';
+import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, SKIN, HAIR, TOP, BOTTOM, SHOES } from './people.js';
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
@@ -4424,6 +4424,7 @@ window.__DEPT__ = {
   jump() { jump(); return { y: +player.jumpY.toFixed(3), grounded: player.grounded }; },
   jumpState() { return { jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(3), grounded: player.grounded }; },
   hour() { return +hourNow().toFixed(2); },
+  armDrop(v) { setArmDrop(v); return v; },
   setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 11) * G.dayLength)); applySkyTime(true); return +hourNow().toFixed(2); },
   boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, stand: b.stand })); },
   decor(id) { buyDecor(id); renderTablet(); },
