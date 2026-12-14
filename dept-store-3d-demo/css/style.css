@@ -618,3 +618,10 @@ button { font-family: inherit; cursor: pointer; }
   #tablet { z-index: 20; }
   #tablet .panel-foot { flex-wrap: wrap; gap: 6px; }
 }
+
+/* 모바일 HUD — 정보 밀도 정리 (구역 칩은 태블릿에서 확인) */
+@media (max-width: 900px) {
+  .zone-chips { display: none; }
+  .brand-line { font-size: 16px; }
+  .day-line { font-size: 11px; }
+}
