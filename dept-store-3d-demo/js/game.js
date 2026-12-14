@@ -243,6 +243,21 @@ const BOOTH_STAFF = [
   { grade: 3, name: '베테랑', cost: 48000, wage: 6500, speed: 0.6, desc: '초고속 · 포장·VIP 응대' },
 ];
 
+/* ================= 마스터 확인 모드 (?master=1 · 이름 master) =================
+   전 층·전 브랜드 해금 상태를 눈으로 확인하는 검수용 모드.
+   · 일반 플레이 세이브(grand-dept-save-v1)를 절대 덮어쓰지 않는다 — 저장 키를 분리하고 자동 저장을 끈다.
+   · 층/구역 해금은 실제 계약 경로(buyExpansion)를 그대로 태워 가벽·조명·내비·층 레일까지 정상 상태가 된다. */
+const MASTER_NAME = 'master';
+const WANT_MASTER = (() => {
+  try {
+    const v = new URLSearchParams(location.search).get('master');
+    return v !== null && !['0', 'false', 'no', 'off'].includes(String(v).toLowerCase());
+  } catch (e) { return false; }
+})();
+let MASTER = WANT_MASTER;
+function isMasterName(n) { return String(n || '').trim().toLowerCase() === MASTER_NAME; }
+const MASTER_EXPANSIONS = ['fashion', 'floor2', 'b1', 'floor3', 'floor4', 'floor5', 'b2', 'parking2', 'parking3', 'escalator', 'elevator'];
+
 const EXPANSIONS = {
   fashion: { label: '1F 명품관 오픈', price: 35000, type: 'zone', zone: 'fashion', desc: '유리 가벽이 열리고 매장 면적이 넓어집니다.' },
   floor2: { label: '2F 패션관 오픈', price: 120000, type: 'zone', zone: 'floor2', floor: '2F', requires: ['fashion'], desc: '계단이 열리고 2F 패션관이 열립니다.' },
@@ -1962,7 +1977,7 @@ function hireBoothStaff(boothId, grade = 1, silent = false) {
   if (!cur) {
     const st = new Staff(GAME, 'cashier', grade);
     st.boothId = boothId;
-    st.layer = b.floorY ? 1 : 0;
+    st.layer = b.mod.floor || 0;   // 층 코드(-2~5) 그대로 — 3F~5F·B1 부스 캐셔가 엉뚱한 층 높이에 서지 않게
     st.group.position.set(b.mod.cashier.x, b.floorY, b.mod.cashier.z);
     st.home = { x: b.mod.cashier.x, z: b.mod.cashier.z };
     st.group.rotation.y = b.mod.cashier.yawFix ?? (b.mod.floor === 1 ? Math.PI : Math.PI);
@@ -2005,6 +2020,8 @@ function updateBoothStaff(dt) {
     a.fatigue = Math.min(1, a.fatigue + dt * 0.0012);
     if (!a.moving && Math.hypot(a.pos.x - c.x, a.pos.z - c.z) > 0.45) a.goTo(c.x, c.z, reg.def.floor);
     if (!a.moving) a.faceTo(reg.def.customer.x, reg.def.customer.z);
+    // 경로 이동 · 표면 높이 · idle/work 포즈(mixer.update) — 이 줄이 빠지면 캐셔가 A-포즈로 굳는다
+    a.update(dt, G.time);
   }
 }
 function hireStaff(role, grade) {
@@ -2055,6 +2072,8 @@ function upgradeStaff(role, grade) {
 function updateStocker(dt) {
   const s = G.staff.stocker;
   if (!s) return;
+  // 경로 이동 · 표면 높이 · 포즈(mixer.update) — 상태 머신이 조기 return 해도 매 프레임 돌려야 한다
+  s.update(dt, G.time);
   s.workTimer += dt;
   s.fatigue = Math.min(1, s.fatigue + dt * 0.005);
   if (s.state === 'rest') {
@@ -2957,7 +2976,7 @@ function setStoreName(name) {
   const n = (name || '').trim().slice(0, 18) || '메종 루미에르';
   G.storeName = n;
   W.setStoreName(n);
-  $('storeNameHud').textContent = n;
+  $('storeNameHud').textContent = MASTER ? `MASTER · ${n}` : n;
   $('nameInput').value = n;
   $('storeNameInput').value = n;
   document.title = 'My Grand Department · ' + n;
@@ -3575,7 +3594,10 @@ function startGame(resume) {
       return;
     }
   }
-  G.saveName = ($('storeNameInput').value || '1호점 플레이').slice(0, 18);
+  const typedName = $('storeNameInput').value;
+  // ?master=1 로 접속하거나 시작 화면 매장 이름에 master(대소문자 무관)를 넣으면 마스터 확인 모드
+  MASTER = WANT_MASTER || isMasterName(typedName);
+  G.saveName = MASTER ? 'master · 확인용' : (typedName || '1호점 플레이').slice(0, 18);
   setStoreName('메종 루미에르');
   applyRegion(G.region);
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
@@ -3598,7 +3620,61 @@ function startGame(resume) {
   G.quest = newDayQuest(1, null);
   syncFloor2Gate();
   updateHUD(true);
+  if (MASTER) { applyMasterState(); return; }
   toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
+}
+
+/* ================= 마스터 확인 모드 상태 만들기 =================
+   전 층·전 구역·전 브랜드·전 부스 캐셔·진열까지 한 번에 해금한다.
+   구역/층은 buyExpansion 을 그대로 태워 가벽·조명·내비·층 레일이 실제 플레이와 같은 상태가 된다. */
+function applyMasterState() {
+  G.money = 50000000;
+  G.pt = 999;
+  G.rating = 5;
+  // 1) 전 구역·전 층 (의존 순서대로)
+  for (const id of MASTER_EXPANSIONS) {
+    if (!hasExpansion(id)) buyExpansion(id);
+  }
+  // 2) 전 브랜드 입점 — 구역·별점·PT 조건은 이미 충족
+  for (const b of BRANDS) {
+    if (G.brands.has(b.id)) continue;
+    G.pt = Math.max(G.pt, b.pt);
+    admitBrand(b.id);
+  }
+  // 3) 전 진열대 기본 상품 진열
+  for (const sh of W.shelves) {
+    if (!sh.active) continue;
+    let guard = 0;
+    while (sh.items.length < sh.max && guard++ < 40) {
+      if (!sh.addItem(true, sh.slotPid.find((x) => x) || sh.tier)) break;
+    }
+  }
+  // 4) 부스 창고 박스(상품 종류당 1상자, 랙 자리 한도 내)
+  for (const b of W.booths) {
+    if (!b.group.visible || !b.rack) continue;
+    const pids = [...new Set((b.shelves || []).flatMap((s) => (s.slotPid || []).filter(Boolean)))];
+    for (const pid of pids) {
+      if (b.rack.boxes.some((x) => x.productId === pid)) continue;
+      if (b.rack.boxes.length >= b.rack.slots.length) break;
+      addBoxToBooth(b, pid);
+    }
+  }
+  // 5) 전 부스 캐셔(베테랑) + 진열 직원(베테랑)
+  for (const reg of G.registers) {
+    if (!reg.active || !reg.def.boothId) continue;
+    hireBoothStaff(reg.def.boothId, 3, true);
+  }
+  hireStaff('stocker', 3);
+  // 6) 자금·평판·별점은 해금 과정의 지출과 무관하게 고정
+  G.money = 50000000;
+  G.pt = 999;
+  G.rating = 5;
+  rebuildNav();
+  renderFloorRail();
+  syncFloor2Gate();
+  updateHUD(true);
+  pushAlert('ok', '마스터 확인 모드 — 전 층·전 브랜드·전 캐셔 해금', 14);
+  toast('<b>마스터 확인 모드</b> — 전 층·전 브랜드 해금 · 일반 세이브는 건드리지 않습니다', 'ok');
 }
 /* ================= '오늘의 백화점' — 일일 퀘스트 =================
    · 실패 페널티 없음. 달성하면 명성도(별점)·평판 PT + 현금 소폭 보너스.
@@ -4386,11 +4462,13 @@ function rankRowsHtml(ranked, rank, bonus) {
 }
 
 /* ================= 저장 / 이어하기 ================= */
-const SAVE_KEY = 'grand-dept-save-v1';
+const SAVE_KEY_NORMAL = 'grand-dept-save-v1';
+const SAVE_KEY_MASTER = 'grand-dept-save-master-v1';   // 마스터 확인 모드 전용 — 일반 플레이 세이브와 분리
+const saveKey = () => (MASTER ? SAVE_KEY_MASTER : SAVE_KEY_NORMAL);
 let saveThrottle = 0;
 function readSave() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(saveKey());
     if (!raw) return null;
     const d = JSON.parse(raw);
     return d && d.v ? d : null;
@@ -4398,6 +4476,7 @@ function readSave() {
 }
 function saveGame(manual) {
   if (G.phase === 'title') return false;
+  if (MASTER && !manual) return false;   // 마스터 모드는 자동 저장하지 않는다(일반 세이브 보호)
   const data = {
     v: 1, at: Date.now(),
     saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
@@ -4428,7 +4507,7 @@ function saveGame(manual) {
     character: { ...playerLook },
   };
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    localStorage.setItem(saveKey(), JSON.stringify(data));
     G.lastSaveAt = Date.now();
     G.saveNote = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
     updateSaveLabel();
@@ -4446,7 +4525,7 @@ function markSave() {
   saveGame(false);
 }
 function clearSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  try { localStorage.removeItem(saveKey()); } catch (e) {}
   refreshStartScreen();
 }
 function refreshStartScreen() {
@@ -4468,7 +4547,7 @@ function createBoothStaff(boothId, grade) {
   if (!b) return null;
   const st = new Staff(GAME, 'cashier', grade);
   st.boothId = boothId;
-  st.layer = b.floorY ? 1 : 0;
+  st.layer = b.mod.floor || 0;   // 층 코드 그대로 (B1 -1 · 3F 3 …)
   st.group.position.set(b.mod.cashier.x, b.floorY, b.mod.cashier.z);
   st.home = { x: b.mod.cashier.x, z: b.mod.cashier.z };
   G.boothStaff[boothId] = { grade, actor: st };
@@ -4742,7 +4821,9 @@ function quitGame() {
   setTimeout(() => { try { window.close(); } catch (e) {} }, 250);
 }
 function startNewGame(name) {
-  if (readSave() && !confirm('저장된 매장이 있습니다. 새 게임을 시작하면 저장을 덮어씁니다. 계속할까요?')) return;
+  // 이름에 master 를 넣고 시작하면 마스터 확인 모드 (일반 세이브는 건드리지 않는다)
+  MASTER = WANT_MASTER || isMasterName(name);
+  if (!MASTER && readSave() && !confirm('저장된 매장이 있습니다. 새 게임을 시작하면 저장을 덮어씁니다. 계속할까요?')) return;
   clearSave();
   if (G.started) {
     try { localStorage.setItem('grand-dept-pending-name', name || ''); } catch (e) {}
@@ -5516,6 +5597,55 @@ window.__DEPT__ = {
   carHit(x, z) { return carBlocks(x, z); },
   models() { return peopleLibInfo ? peopleLibInfo() : null; },
   ambient() { return AMBIENT.map((a) => ({ x: +a.group.position.x.toFixed(2), z: +a.group.position.z.toFixed(2), mode: a.mode, model: a.group.userData.look && a.group.userData.look.model })); },
+  // ── 인물 애니메이션 검수용 — 모든 NPC 의 mixer 시간이 실제로 흘렀는지(포즈 갱신 여부) 확인
+  npcAnim() {
+    const info = (group) => {
+      const ud = group && group.userData;
+      if (!ud) return null;
+      const arm = ud.bones && ud.bones.Bip01_L_UpperArm;
+      const hand = ud.bones && ud.bones.Bip01_L_Hand;
+      let handOff = null;
+      if (hand) {
+        const w = hand.getWorldPosition(new THREE.Vector3());
+        const gp = group.getWorldPosition(new THREE.Vector3());
+        handOff = [+(w.x - gp.x).toFixed(2), +(w.y - gp.y).toFixed(2), +(w.z - gp.z).toFixed(2)];
+      }
+      return {
+        model: ud.look && ud.look.model, skinned: !!ud.skinned,
+        mixer: ud.mixer ? +ud.mixer.time.toFixed(2) : null,
+        armX: arm ? +arm.rotation.x.toFixed(3) : null,
+        armZ: arm ? +arm.rotation.z.toFixed(3) : null,
+        hand: handOff,
+        y: +group.position.y.toFixed(3),
+      };
+    };
+    return {
+      booth: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, info(v.actor && v.actor.group)])),
+      stocker: G.staff.stocker ? { state: G.staff.stocker.state, moving: G.staff.stocker.moving, ...info(G.staff.stocker.group) } : null,
+      ambient: AMBIENT.map((a) => info(a.group)),
+      customers: G.customers.slice(0, 3).map((c) => info(c.group)),
+      walkers: G.walkers.slice(0, 2).map((w) => info(w.group)),
+    };
+  },
+  // ── 마스터 확인 모드 검사용
+  masterInfo() {
+    return {
+      master: MASTER, want: WANT_MASTER, saveKey: saveKey(),
+      zones: { ...G.zones }, floors: { ...G.floors },
+      brands: [...G.brands].length, brandIds: [...G.brands],
+      booths: W.booths.length, boothsVisible: W.booths.filter((b) => b.group.visible).length,
+      shelvesActive: W.shelves.filter((s) => s.active).length, shelvesFilled: W.shelves.reduce((n, s) => n + s.items.length, 0),
+      cashiers: Object.keys(G.boothStaff).length, registersActive: G.registers.filter((r) => r.active).length,
+      stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
+      money: G.money, pt: Math.round(G.pt), rating: G.rating, parkingCap: G.parkingCap,
+      transport: { ...G.transport },
+    };
+  },
+  boothPos(id) {
+    const b = W.booths.find((x) => x.id === id || x.brand === id);
+    if (!b) return W.booths.map((x) => ({ id: x.id, brand: x.brand, cashier: x.mod.cashier }));
+    return { id: b.id, brand: b.brand, floor: b.mod.floor, floorY: b.floorY, cashier: b.mod.cashier };
+  },
   playerFloor() { return player.floor; },
   playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },
   tick(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { stepSim(dt); if (G.phase === 'play') updatePlayer(dt); } return this.playerPos(); },

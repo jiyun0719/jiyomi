@@ -302,6 +302,8 @@ function attachInner(it) {
   if (idleAct) { idleAct.play(); idleAct.setEffectiveWeight(1); idleAct.time = Math.random() * idleAct.getClip().duration; }
   if (walkAct) walkAct.time = Math.random() * walkAct.getClip().duration;
   if (sitAct) sitAct.time = Math.random() * sitAct.getClip().duration;
+  // 부착 즉시 idle 자세를 한 프레임 반영 — 첫 프레임에 모델 기본 A-포즈(팔 45도)가 보이지 않게
+  mixer.update(0.01);
 
   const bones = {};
   obj.traverse((o) => { if (o.isBone) bones[o.name] = o; });
