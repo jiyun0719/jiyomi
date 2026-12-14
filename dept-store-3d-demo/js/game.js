@@ -376,9 +376,9 @@ function applySkyTime(force) {
 
 /* ================= 리뷰 · 별점 ================= */
 function zoneLabelOf(x, z) {
-  if (z < 0.6) return '델리·카페';
-  if (x < -4.9) return '뷰티 코너';
-  if (x > 3.85 && x < 8.4 && z > 1.5 && z < 7.7) return '패션관';
+  if (z < -9.0) return '명품관 갤러리';
+  if (x < -6.9) return '뷰티관';
+  if (x > 3.2 && x < 8.6 && z > 2.6 && z < 8.2) return '명품관';
   if (Math.abs(x) < 3.4 && z > 10) return '로비';
   return '매장';
 }
@@ -1182,7 +1182,7 @@ function addBoxToBooth(b, pid, units = null) {
   g.rotation.y = (Math.random() - 0.5) * 0.16;
   b.group.add(g);
   const mod = b.mod;
-  const sp = localToWorldPublic(b, mod.rackLocal.x, b.d / 2 + 0.95);
+  const sp = mod.boxStand || localToWorldPublic(b, mod.rackLocal.x, b.d / 2 + 0.95);
   const box = { group: g, mesh: m, productId: pid, units: units == null ? p.qty : units, label: p.name, booth: b, slot, stand: sp };
   m.userData = { kind: 'box', box };
   W.interactables.push(m);
@@ -2539,7 +2539,7 @@ function buyExpansion(id) {
     W.setZoneLights(ex.zone, true);
     rebuildNav();
     audio.door();
-    toast(`<b>${ex.label}</b> — ${ex.floor ? ex.floor + ' 층이 열렸습니다! 엘리베이터로 이동하세요' : '가벽이 열렸습니다! 브랜드를 입점시켜 채워보세요'}`);
+    toast(`<b>${ex.label}</b> — ${ex.floor ? ex.floor + ' 층이 열렸습니다! 엘리베이터로 이동하세요' : '명품 부티크가 열렸습니다! 브랜드를 입점시켜 채워보세요'}`);
     if (ex.floor) renderFloorRail();
   } else if (ex.type === 'parking') {
     G.parkingCap = ex.cap;
@@ -5781,6 +5781,21 @@ window.__DEPT__ = {
     const b = W.booths.find((x) => x.id === id || x.brand === id);
     if (!b) return W.booths.map((x) => ({ id: x.id, brand: x.brand, cashier: x.mod.cashier }));
     return { id: b.id, brand: b.brand, floor: b.mod.floor, floorY: b.floorY, cashier: b.mod.cashier };
+  },
+  // QA: 화면 중앙 레이캐스트 — 무엇이 시야를 가리는지 확인
+  probe() {
+    const rc = new THREE.Raycaster();
+    rc.far = 80;
+    rc.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const hits = rc.intersectObjects(scene.children, true).slice(0, 6);
+    return hits.map((h) => ({
+      d: +h.distance.toFixed(2), t: h.object.geometry && h.object.geometry.type,
+      m: h.object.material && h.object.material.type,
+      c: h.object.material && h.object.material.color ? h.object.material.color.getHexString() : null,
+      p: [+h.point.x.toFixed(1), +h.point.y.toFixed(1), +h.point.z.toFixed(1)],
+      cam: [+camera.position.x.toFixed(1), +camera.position.y.toFixed(1), +camera.position.z.toFixed(1)],
+      yaw: +player.yaw.toFixed(2), pitch: +player.pitch.toFixed(2),
+    }));
   },
   playerFloor() { return player.floor; },
   playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },

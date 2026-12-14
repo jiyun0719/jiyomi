@@ -158,23 +158,30 @@ PRODUCTS.forEach((p) => {
 PRODUCTS.forEach((p) => { p.boxPrice = Math.round(p.cost * p.qty); });
 
 export const BOOTHS = [
-  // 1F 스타터 뷰티 코너 (북쪽 벽 1 + 서쪽 벽 2)
-  { id: 'bo_lum', brand: 'lumiere', kind: 'beauty', x: -6.7, z: 2.30, face: 'S', w: 3.4, d: 0.95, cs: 1,
-    levels: [{ pid: 'handcream', y: 1.00, slots: 9 }, { pid: 'lipbalm', y: 1.44, slots: 9 }, { pid: 'perfume', y: 1.92, slots: 6 }] },
-  { id: 'bo_botan', brand: 'botanic', kind: 'beauty', x: -12.15, z: 4.05, face: 'E', w: 2.0, d: 0.9, cs: 1,
-    levels: [{ pid: 'haircare', y: 1.00, slots: 8 }, { pid: 'bodymist', y: 1.48, slots: 8 }] },
-  { id: 'bo_chic', brand: 'chic', kind: 'beauty', x: -12.15, z: 7.70, face: 'E', w: 2.0, d: 0.9, cs: 1,
-    levels: [{ pid: 'cushion', y: 1.00, slots: 9 }, { pid: 'lipstick', y: 1.48, slots: 10 }] },
+  // ── 1F 뷰티관 — 서벽 부티크 3 (1구역 1브랜드 · 벽면 8칸 + 아일랜드 6칸)
+  { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -9.90, z: 10.80, face: 'E', w: 5.6, d: 5.4, cs: 1,
+    levels: [{ pid: 'handcream', y: 1.02, slots: 3 }, { pid: 'lipbalm', y: 1.62, slots: 3 }, { pid: 'perfume', y: 2.16, slots: 2 }],
+    island: { pid: 'perfume', slots: 6 } },
+  { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -9.90, z: 2.20, face: 'E', w: 5.6, d: 5.4, cs: 1,
+    levels: [{ pid: 'haircare', y: 1.02, slots: 3 }, { pid: 'bodymist', y: 1.62, slots: 3 }, { pid: 'haircare', y: 2.16, slots: 2 }],
+    island: { pid: 'bodymist', slots: 6 } },
+  { id: 'bo_chic', brand: 'chic', kind: 'boutique', x: -9.90, z: -6.60, face: 'E', w: 5.6, d: 5.4, cs: 1,
+    levels: [{ pid: 'cushion', y: 1.02, slots: 3 }, { pid: 'lipstick', y: 1.62, slots: 3 }, { pid: 'cushion', y: 2.16, slots: 2 }],
+    island: { pid: 'lipstick', slots: 6 } },
 
-  // 1F 패션관 (동쪽 벽 부티크 2 + 남쪽 부티크 2)
-  { id: 'bo_atelier', brand: 'atelier', kind: 'fashion', x: 8.05, z: 3.10, face: 'W', w: 2.4, d: 1.0, cs: 1,
-    levels: [{ pid: 'coat', y: 1.05, slots: 6 }, { pid: 'dress', y: 1.78, slots: 6 }, { pid: 'scarf', y: 2.48, slots: 8 }] },
-  { id: 'bo_maisonH', brand: 'maisonH', kind: 'fashion', x: 8.05, z: 7.30, face: 'W', w: 2.4, d: 1.0, cs: 1,
-    levels: [{ pid: 'suit', y: 1.05, slots: 6 }, { pid: 'shoulderbag', y: 1.78, slots: 6 }, { pid: 'loafers', y: 2.48, slots: 7 }] },
-  { id: 'bo_ode', brand: 'ode', kind: 'fashion', x: 3.40, z: 9.30, face: 'N', w: 2.2, d: 0.9, cs: -1,
-    levels: [{ pid: 'bag', y: 1.05, slots: 7 }, { pid: 'heels', y: 1.78, slots: 6 }, { pid: 'necklace', y: 2.48, slots: 8 }] },
-  { id: 'bo_urban', brand: 'urban', kind: 'fashion', x: 1.45, z: 4.00, face: 'E', w: 2.2, d: 0.9, cs: 1,
-    levels: [{ pid: 'denim', y: 1.05, slots: 6 }, { pid: 'sneakers', y: 1.42, slots: 7 }, { pid: 'duffel', y: 1.78, slots: 6 }, { pid: 'kidsshoe', y: 2.16, slots: 7 }] },
+  // ── 1F 명품관 — 입구 동측 플래그십 1 + 북쪽 갤러리 3 (같은 부티크 프리팹 · 통로 더 넓게)
+  { id: 'bo_atelier', brand: 'atelier', kind: 'boutique-lux', x: 5.90, z: 5.40, face: 'W', w: 5.6, d: 5.4, cs: 1,
+    levels: [{ pid: 'coat', y: 1.02, slots: 3 }, { pid: 'dress', y: 1.62, slots: 3 }, { pid: 'scarf', y: 2.16, slots: 2 }],
+    island: { pid: 'dress', slots: 6 } },
+  { id: 'bo_maisonH', brand: 'maisonH', kind: 'boutique-lux', x: 2.00, z: -12.00, face: 'S', w: 5.6, d: 5.4, cs: -1,
+    levels: [{ pid: 'suit', y: 1.02, slots: 3 }, { pid: 'shoulderbag', y: 1.62, slots: 3 }, { pid: 'loafers', y: 2.16, slots: 2 }],
+    island: { pid: 'shoulderbag', slots: 6 } },
+  { id: 'bo_ode', brand: 'ode', kind: 'boutique-lux', x: 8.00, z: -12.00, face: 'S', w: 5.6, d: 5.4, cs: -1,
+    levels: [{ pid: 'bag', y: 1.02, slots: 3 }, { pid: 'heels', y: 1.62, slots: 3 }, { pid: 'necklace', y: 2.16, slots: 2 }],
+    island: { pid: 'bag', slots: 6 } },
+  { id: 'bo_urban', brand: 'urban', kind: 'boutique-lux', x: -4.00, z: -12.00, face: 'S', w: 5.6, d: 5.4, cs: 1,
+    levels: [{ pid: 'denim', y: 1.02, slots: 3 }, { pid: 'sneakers', y: 1.62, slots: 3 }, { pid: 'duffel', y: 2.16, slots: 2 }],
+    island: { pid: 'sneakers', slots: 6 } },
 
   // B1 푸드홀 2열 (1F에 있던 델리·카페 카운터를 지하로 일원화)
   { id: 'bo_cafe', brand: 'cafe', kind: 'food', x: -9.6, z: -9.0, face: 'S', floor: -1, w: 4.2, d: 1.1, cs: 1,
@@ -241,7 +248,7 @@ export const DECOR = [
   { id: 'plant1', name: '대형 화분 (로비)', price: 4000, kind: 'plant', zone: 'lobby', x: 12.0, z: 8.6, y: 0, desc: '로비 대형 화분 · 고급도 +1', prestige: 1 },
   { id: 'plant2', name: '대형 화분 (코너)', price: 4000, kind: 'plant', zone: 'lobby', x: 8.4, z: 10.5, y: 0, desc: '코너 대형 화분 · 고급도 +1', prestige: 1 },
   { id: 'signboard', name: '안내 사인보드', price: 5000, kind: 'signboard', zone: 'lobby', x: 6.2, z: 13.9, y: 0, desc: '층별 안내 사인 · 고급도 +1', prestige: 1 },
-  { id: 'mannequin1', name: '디스플레이 마네킹', price: 9000, kind: 'mannequin', zone: 'fashion', x: 6.7, z: 4.3, y: 0, desc: '패션관 마네킹 · 고급도 +2', prestige: 2, requires: 'fashion' },
+  { id: 'mannequin1', name: '디스플레이 마네킹', price: 9000, kind: 'mannequin', zone: 'fashion', x: 4.6, z: 10.8, y: 0, desc: '패션관 마네킹 · 고급도 +2', prestige: 2, requires: 'fashion' },
   { id: 'mannequin2', name: '디스플레이 마네킹', price: 9000, kind: 'mannequin', zone: 'fashion', x: 1.6, z: 6.4, y: 0, desc: '패션관 마네킹 · 고급도 +2', prestige: 2, requires: 'fashion' },
   { id: 'plant3', name: '대형 화분 (2F)', price: 5000, kind: 'plant', zone: 'floor2', x: 11.2, z: -1.0, y: 4.0, desc: '2F 대형 화분 · 고급도 +1', prestige: 1, requires: 'floor2' },
 ];
@@ -249,7 +256,7 @@ export const DECOR = [
 export const CCTV_SPOTS = [
   { id: 'cctv1', zone: 'lobby', label: '로비', x: -2.4, z: 14.5, y: 3.5, yaw: 0.6 },
   { id: 'cctv2', zone: 'starter', label: '뷰티 코너', x: -3.8, z: 9.6, y: 3.5, yaw: -2.5 },
-  { id: 'cctv3', zone: 'fashion', label: '패션관', x: 0.9, z: 9.5, y: 3.5, yaw: 2.6 },
+  { id: 'cctv3', zone: 'fashion', label: '명품관', x: 0.2, z: 12.6, y: 3.5, yaw: 2.6 },
   { id: 'cctv4', zone: 'food', label: '푸드코트', x: 2.2, z: -0.4, y: 3.6, yaw: 3.7 },
   { id: 'cctv5', zone: 'floor2', label: '2F 리빙관', x: 1.2, z: 1.0, y: 7.2, yaw: 3.7 },
 ];
