@@ -7,7 +7,7 @@ import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewMo
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
-import { warnTex } from './textures.js';
+import { warnTex, KFONT, SFONT } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
@@ -92,6 +92,39 @@ let usePost = settings.quality === 'high';
 composer.setSize(window.innerWidth, window.innerHeight);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
+
+/* ================= 웹폰트 로드 대기 ================= */
+// 3D 간판·라벨·POS 텍스처는 캔버스에 글자를 직접 그려 굽기 때문에, 웹폰트가 도착하기 전에
+// 월드를 만들면 그 글자들이 시스템 글꼴(바탕체/돋움)로 굳어버린다.
+// → Pretendard(한글·숫자) · Playfair Display(영문 장식)를 먼저 받고 나서 월드를 만든다.
+async function waitForFonts(timeoutMs = 6000) {
+  if (!document.fonts || !document.fonts.load) return false;
+  const wanted = [
+    '400 24px Pretendard', '600 24px Pretendard', '700 24px Pretendard',
+    '400 32px "Playfair Display"', '500 32px "Playfair Display"', '600 32px "Playfair Display"',
+  ];
+  const limit = new Promise((res) => setTimeout(() => res(false), timeoutMs));
+  let ok = false;
+  try {
+    const load = Promise.all(wanted.map((f) => document.fonts.load(f, '가A').catch(() => [])))
+      .then(() => wanted.every((f) => { try { return document.fonts.check(f); } catch (e) { return false; } }));
+    ok = await Promise.race([load, limit]);
+    await Promise.race([document.fonts.ready, limit]);
+  } catch (e) { ok = false; }
+  return !!ok;
+}
+const FONTS_READY = await waitForFonts();
+if (!FONTS_READY && document.fonts && document.fonts.ready) {
+  // 드물게 제한 시간 안에 못 받은 경우: 폰트가 도착하면 세션당 한 번만 새로고침해 텍스처를 다시 굽는다.
+  document.fonts.ready.then(() => {
+    try {
+      if (!sessionStorage.getItem('grand-dept-font-reload')) {
+        sessionStorage.setItem('grand-dept-font-reload', '1');
+        location.reload();
+      }
+    } catch (e) {}
+  });
+}
 
 preloadPeople();
 const W = buildStore(scene, renderer);
@@ -3796,7 +3829,7 @@ W.texModule = { drawPOS: (ctx, w, h, info) => {
   // 간단 POS 렌더 (textures.js 없이도 동작)
   ctx.fillStyle = '#14150f'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#2c2a22'; ctx.fillRect(0, 0, w, 42);
-  ctx.fillStyle = '#d9bc7d'; ctx.font = '600 18px "Times New Roman",serif'; ctx.fillText('MY GRAND DEPARTMENT', 14, 28);
+  ctx.fillStyle = '#d9bc7d'; ctx.font = `600 18px ${SFONT}`; ctx.fillText('MY GRAND DEPARTMENT', 14, 28);
   ctx.fillStyle = '#a89a78'; ctx.font = '500 12px Pretendard,sans-serif'; ctx.textAlign = 'right';
   ctx.fillText(info.customer ? (info.wrap ? 'GIFT WRAP' : 'CHECKOUT') : 'READY', w - 14, 27); ctx.textAlign = 'left';
   info.lines.slice(-5).forEach((l, i) => {
@@ -3806,7 +3839,7 @@ W.texModule = { drawPOS: (ctx, w, h, info) => {
   });
   ctx.strokeStyle = 'rgba(201,164,92,0.3)'; ctx.beginPath(); ctx.moveTo(14, 240); ctx.lineTo(w - 14, 240); ctx.stroke();
   ctx.fillStyle = '#a89a78'; ctx.font = '500 13px Pretendard,sans-serif'; ctx.fillText('TOTAL', 22, 270);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#f3dfa9'; ctx.font = '600 30px "Times New Roman",serif';
+  ctx.textAlign = 'right'; ctx.fillStyle = '#f3dfa9'; ctx.font = `600 30px ${KFONT}`;
   ctx.fillText('₩' + (info.total || 0).toLocaleString(), w - 22, 274); ctx.textAlign = 'left';
 } };
 for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);

@@ -4,7 +4,7 @@
 
 - **라이브**: https://jiyun0719.github.io/jiyomi/dept-store-3d-demo/
 - 저장소: `jiyun0719/jiyomi` 의 `dept-store-3d-demo/` (GitHub Pages)
-- 정적 사이트 (빌드 없음) · Three.js r158 vendored · Pretendard 내장
+- 정적 사이트 (빌드 없음) · Three.js r158 vendored · Pretendard + Playfair Display 내장
 
 ## 조작
 | 입력 | 동작 |
@@ -31,6 +31,12 @@
 | 5F | 영화관 (매표소·팝콘바·상영관 2개 입구·포스터월) + VIP 라운지 + 겨울 대형 트리 | 280,000원 |
 
 - **층 가시성 전환**: 모든 층은 `THREE.Group` 하나로 묶여 있고 `W.setFloorView(code)` 가 현재 층 그룹만 `visible = true`로 켭니다. 부스·계산대·화장실·조명도 각 층 그룹에 들어 있어 다른 층은 렌더되지 않습니다(렉 방지). 다른 층의 백그라운드 매출·직원 시뮬레이션은 계속 돌아갑니다.
+
+## 폰트 · 타이포그래피
+- **Pretendard** (한글·숫자·UI 전반) + **Playfair Display** (영문 로고·영문 간판 장식) — 둘 다 **SIL Open Font License 1.1 (상업용 무료)**, `fonts/` 에 woff2 로컬 번들. 라이선스 원문 `fonts/Pretendard-OFL.txt` · `fonts/PlayfairDisplay-OFL.txt`, 요약 `fonts/README.md`.
+- Playfair Display는 **latin 서브셋**만 번들했고 `@font-face { unicode-range: U+0020-007E }` 로 ASCII 에만 적용 → 한글·원화(₩)·별표(★)는 Pretendard로 떨어집니다. (`'Times New Roman', serif` 폴백 제거 — 바탕체 렌더 방지)
+- 금액·수치는 Pretendard + `font-variant-numeric: tabular-nums` 로 자릿수 정렬.
+- 3D 간판·바닥 매트·POP·POS 텍스처는 Canvas2D에 글자를 직접 굽기 때문에, `js/game.js` 부팅 시 `await waitForFonts()` (Pretendard 400/600/700 · Playfair 400–600 → `document.fonts.ready`) 뒤에 월드를 만듭니다. 폰트가 늦게 도착하면 세션당 1회만 새로고침해 텍스처를 다시 굽습니다.
 
 ## 화장실 · 수유실 · 미화실
 - **측면 배치**: 중앙 홀을 가리지 않게 각 층 측면(3F~5F·B1 동측, 2F 동측, 1F NE 코너)에 배치.
@@ -67,3 +73,4 @@
 - `qa_full.py` — 타이틀 28개 언어, 손님 10명 시뮬레이션, 층별 백그라운드 매출, 태블릿 6개 탭 렌더, 충돌 0, 콘솔 에러 0
 - `qa_restrooms.py` — 칸별 확장 순서·잠긴 칸 차단·구역 밖 차단
 - `qa_floors.py` — 층별 그룹 visible 전환 확인
+- `qa_fonts.py` — Pretendard·Playfair 로드, CSS/Canvas 폰트 적용, `Times New Roman` 잔존 0, 콘솔 에러 0, 타이틀·인게임 캡처

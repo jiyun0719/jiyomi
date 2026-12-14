@@ -1,8 +1,13 @@
 // 백화점 텍스처 팩토리 — 외부 이미지 없이 캔버스로 대리석·황동·라벨·간판을 그린다.
 import * as THREE from 'three';
 
-export const KFONT = '"Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
-export const SFONT = '"Times New Roman","Didot","Bodoni MT","Georgia",serif';
+// 한글·숫자·UI 글꼴 — Pretendard (SIL Open Font License 1.1). fonts/ 에 woff2 번들.
+export const KFONT = '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
+// 영문 장식 글꼴 — Playfair Display (SIL Open Font License 1.1, latin 서브셋만 번들).
+// 한글·원화·별표 등 latin에 없는 글자는 다음 순위인 Pretendard로 자동 대체된다.
+export const SFONT = '"Playfair Display","Pretendard","Apple SD Gothic Neo",sans-serif';
+// 숫자·금액용 — 영문 장식으로 떨어지지 않게 Pretendard 고정
+export const NFONT = KFONT;
 
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 const R = (seed) => { let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; };
@@ -418,7 +423,7 @@ export function productLabelCanvas(p) {
   x.strokeStyle = p.accent; x.lineWidth = 4; x.beginPath(); x.arc(0, 0, 59, 0, 6.2832); x.stroke();
   x.fillStyle = '#22201c'; x.textAlign = 'center';
   x.font = `600 17px ${KFONT}`; x.fillText('PRICE', 0, -18);
-  x.font = `600 30px ${SFONT}`; x.fillText(`${p.price.toLocaleString()}`, 0, 16);
+  x.font = `600 30px ${KFONT}`; x.fillText(`${p.price.toLocaleString()}`, 0, 16);
   x.font = `600 14px ${KFONT}`; x.fillText('KRW', 0, 38);
   x.restore(); x.textAlign = 'left';
 
@@ -722,7 +727,7 @@ export function menuBoardTex(title, sub, items) {
   items.forEach((it, i) => {
     const y = 210 + i * 88;
     x.fillStyle = '#f7f1e4'; x.font = `500 34px ${KFONT}`; x.fillText(it[0], 46, y);
-    x.fillStyle = '#c9a45c'; x.font = `600 32px ${SFONT}`; x.textAlign = 'right'; x.fillText(it[1], W - 48, y); x.textAlign = 'left';
+    x.fillStyle = '#c9a45c'; x.font = `600 32px ${KFONT}`; x.textAlign = 'right'; x.fillText(it[1], W - 48, y); x.textAlign = 'left';
     x.strokeStyle = 'rgba(255,255,255,0.06)'; x.beginPath(); x.moveTo(44, y + 26); x.lineTo(W - 44, y + 26); x.stroke();
   });
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
@@ -772,11 +777,11 @@ export function drawPOS(ctx, W, H, info) {
   info.lines.slice(-4).forEach((l, i) => {
     const y = 110 + i * 28;
     ctx.fillStyle = '#f0e7d2'; ctx.font = `500 16px ${KFONT}`; ctx.fillText(l.name, 26, y);
-    ctx.textAlign = 'right'; ctx.fillStyle = '#e2c383'; ctx.font = `500 16px ${SFONT}`; ctx.fillText(l.price.toLocaleString(), W - 26, y); ctx.textAlign = 'left';
+    ctx.textAlign = 'right'; ctx.fillStyle = '#e2c383'; ctx.font = `500 16px ${KFONT}`; ctx.fillText(l.price.toLocaleString(), W - 26, y); ctx.textAlign = 'left';
   });
   ctx.strokeStyle = 'rgba(201,164,92,0.25)'; ctx.beginPath(); ctx.moveTo(12, 222); ctx.lineTo(W - 12, 222); ctx.stroke();
   ctx.fillStyle = '#a89a78'; ctx.font = `500 13px ${KFONT}`; ctx.fillText('합계', 26, 250);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#f3dfa9'; ctx.font = `600 32px ${SFONT}`;
+  ctx.textAlign = 'right'; ctx.fillStyle = '#f3dfa9'; ctx.font = `600 32px ${KFONT}`;
   ctx.fillText('₩' + info.total.toLocaleString(), W - 24, 256); ctx.textAlign = 'left';
   ctx.fillStyle = '#2f6b4a'; roundRect(ctx, W - 172, 268, 146, 40, 8); ctx.fill();
   ctx.fillStyle = '#eaffef'; ctx.font = `600 16px ${KFONT}`; ctx.textAlign = 'center';

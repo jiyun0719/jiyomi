@@ -302,7 +302,7 @@ function tagPlane(name, price, w = 0.18, h = 0.07) {
   x.fillStyle = '#fbf7ec'; x.fillRect(0, 0, 256, 96);
   x.strokeStyle = '#c9a45c'; x.lineWidth = 3; x.strokeRect(4, 4, 248, 88);
   x.fillStyle = '#2a2620'; x.font = '600 30px "Pretendard",sans-serif'; x.fillText(name, 14, 40);
-  x.fillStyle = '#8a6a2a'; x.font = '600 26px "Times New Roman",serif'; x.fillText(price.toLocaleString() + '원', 14, 76);
+  x.fillStyle = '#8a6a2a'; x.font = '600 26px "Pretendard",sans-serif'; x.fillText(price.toLocaleString() + '원', 14, 76);
   const t = textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, side: THREE.DoubleSide }));
 }
