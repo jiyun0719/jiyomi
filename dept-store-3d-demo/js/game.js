@@ -2011,6 +2011,9 @@ function boothWages() {
   return sum;
 }
 function updateBoothStaff(dt) {
+  // 애니메이션 LOD — 지금 보고 있는 층(에스컬레이터 램프에선 1F·2F)의 캐셔만 갱신한다
+  const pf = player.floor;
+  const viewing = pf === 2 ? [0, 1] : [pf];
   for (const reg of G.registers) {
     const st = G.boothStaff[reg.def.boothId];
     if (!st || !st.actor) continue;
@@ -2020,6 +2023,9 @@ function updateBoothStaff(dt) {
     a.fatigue = Math.min(1, a.fatigue + dt * 0.0012);
     if (!a.moving && Math.hypot(a.pos.x - c.x, a.pos.z - c.z) > 0.45) a.goTo(c.x, c.z, reg.def.floor);
     if (!a.moving) a.faceTo(reg.def.customer.x, reg.def.customer.z);
+    const show = viewing.includes(reg.def.floor || 0);
+    if (a.group.visible !== show) a.group.visible = show;   // 다른 층 캐셔는 그리지도 않는다(그림자·스킨 비용 절감)
+    if (!show) continue;
     // 경로 이동 · 표면 높이 · idle/work 포즈(mixer.update) — 이 줄이 빠지면 캐셔가 A-포즈로 굳는다
     a.update(dt, G.time);
   }
