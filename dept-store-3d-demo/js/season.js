@@ -1,6 +1,19 @@
 // 사계절 · 날씨 · 시즌 수요 — 7일마다 계절이 바뀌고 날씨가 배경·손님·상품 수요에 영향을 준다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
+import { L } from './layout.js';
+
+/* ===== 실내에는 절대 들어오지 않게 — 파티클은 실외(건물 바깥)에서만 ===== */
+const OUT = { x1: L.floor.x1 - 0.7, x2: L.floor.x2 + 0.7, z1: L.floor.z1 - 0.7, z2: L.floor.z2 + 0.7 };
+function outdoorXZ(x, z) {
+  if (x < OUT.x1 || x > OUT.x2 || z < OUT.z1 || z > OUT.z2) return [x, z];
+  const dFront = OUT.z2 - z, dBack = z - OUT.z1, dLeft = x - OUT.x1, dRight = OUT.x2 - x;
+  const m = Math.min(dFront, dBack, dLeft, dRight);
+  if (m === dFront) return [x, OUT.z2 + 1.2 + Math.random() * 4.5];
+  if (m === dBack) return [x, OUT.z1 - 1.2 - Math.random() * 4.5];
+  if (m === dLeft) return [OUT.x1 - 1.2 - Math.random() * 4.5, z];
+  return [OUT.x2 + 1.2 + Math.random() * 4.5, z];
+}
 
 export const SEASONS = [
   { id: 'spring', kr: '봄', en: 'Spring', icon: '🌸', days: 7, bg: 0x2a2c3a, fog: 0x8a8a9a, sun: 0xffe6c8, sunI: 2.1, sky: '#cfe4f2', accent: '#e8a0c0', ground: 0xe8dcc8 },
@@ -74,9 +87,10 @@ export class WeatherFX {
       const geo = new THREE.BufferGeometry();
       const pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
-        pos[i * 3] = (Math.random() - 0.5) * 46;
+        const [px, pz] = outdoorXZ((Math.random() - 0.5) * 46, (Math.random() - 0.5) * 46 + 20);
+        pos[i * 3] = px;
         pos[i * 3 + 1] = Math.random() * 22;
-        pos[i * 3 + 2] = (Math.random() - 0.5) * 46;
+        pos[i * 3 + 2] = pz;
       }
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({ map: tex, size, transparent: true, opacity: 0.9, depthWrite: false, sizeAttenuation: true });
@@ -91,7 +105,8 @@ export class WeatherFX {
     const rgeo = new THREE.BufferGeometry();
     const rpos = new Float32Array(rn * 6);
     for (let i = 0; i < rn; i++) {
-      const x = (Math.random() - 0.5) * 44, y = Math.random() * 20, z = (Math.random() - 0.5) * 44;
+      const [x, z] = outdoorXZ((Math.random() - 0.5) * 44, (Math.random() - 0.5) * 44 + 20);
+      const y = Math.random() * 20;
       rpos[i * 6] = x; rpos[i * 6 + 1] = y; rpos[i * 6 + 2] = z;
       rpos[i * 6 + 3] = x + 0.05; rpos[i * 6 + 4] = y - 0.55; rpos[i * 6 + 5] = z;
     }
@@ -219,17 +234,22 @@ export class WeatherFX {
         arr[k] += Math.sin(this.t * 0.9 + i) * sway * dt;
         if (arr[k + 1] < -1) {
           arr[k + 1] = base;
-          arr[k] = pos.x + (Math.random() - 0.5) * spread;
-          arr[k + 2] = pos.z + (Math.random() - 0.5) * spread;
+          const [nx, nz] = outdoorXZ(pos.x + (Math.random() - 0.5) * spread, pos.z + (Math.random() - 0.5) * spread);
+          arr[k] = nx;
+          arr[k + 2] = nz;
         }
       }
     };
     const center = (pts, spread, height) => {
+      const arr = pts.geometry.attributes.position.array;
       for (let i = 0; i < pts.geometry.attributes.position.count; i++) {
         const k = i * 3;
-        if (Math.abs(pts.geometry.attributes.position.array[k] - pos.x) > spread) pts.geometry.attributes.position.array[k] = pos.x + (Math.random() - 0.5) * spread;
-        if (Math.abs(pts.geometry.attributes.position.array[k + 2] - pos.z) > spread) pts.geometry.attributes.position.array[k + 2] = pos.z + (Math.random() - 0.5) * spread;
-        if (pts.geometry.attributes.position.array[k + 1] > height) pts.geometry.attributes.position.array[k + 1] = Math.random() * 3;
+        const inside = arr[k] > OUT.x1 && arr[k] < OUT.x2 && arr[k + 2] > OUT.z1 && arr[k + 2] < OUT.z2;
+        if (inside || Math.abs(arr[k] - pos.x) > spread || Math.abs(arr[k + 2] - pos.z) > spread) {
+          const [nx, nz] = outdoorXZ(pos.x + (Math.random() - 0.5) * spread, pos.z + (Math.random() - 0.5) * spread);
+          arr[k] = nx; arr[k + 2] = nz;
+        }
+        if (arr[k + 1] > height) arr[k + 1] = Math.random() * 3;
       }
     };
     if (this.systems.petals && this.systems.petals.visible) {
@@ -260,8 +280,9 @@ export class WeatherFX {
         arr[k + 1] -= dy; arr[k + 4] -= dy;
         if (arr[k + 1] < -1) {
           const y = 16 + Math.random() * 6;
-          arr[k] = pos.x + (Math.random() - 0.5) * 40; arr[k + 3] = arr[k] + 0.05;
-          arr[k + 2] = pos.z + (Math.random() - 0.5) * 40; arr[k + 5] = arr[k + 2];
+          const [nx, nz] = outdoorXZ(pos.x + (Math.random() - 0.5) * 40, pos.z + (Math.random() - 0.5) * 40);
+          arr[k] = nx; arr[k + 3] = nx + 0.05;
+          arr[k + 2] = nz; arr[k + 5] = nz;
           arr[k + 1] = y; arr[k + 4] = y - 0.55;
         }
       }

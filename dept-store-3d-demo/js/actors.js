@@ -413,7 +413,7 @@ function makePersonPrimitive(cfg = {}) {
 }
 
 /* ============ 인물 ============ */
-// 무료 오픈소스 GLB 인물(HVGirl, CC BY 4.0)을 그룹에 붙인다. 모델을 못 받으면 기본 프리미티브 인물로 대체.
+// 실사 비율 Rocketbox 아바타(people.js)를 그룹에 붙인다. 모델을 못 받으면 기본 프리미티브 인물로 대체.
 export function makePerson(cfg = {}) {
   const look = personLook(cfg);
   const g = new THREE.Group();
@@ -562,6 +562,50 @@ export class Customer {
     else { this.moving = false; this.path = []; }
   }
 
+  /* 앞쪽 다른 손님이나 막힌 지점을 만나면 옆으로 비켜 갈 좌표를 돌려준다 */
+  avoid(nx, nz, ly) {
+    const dx = nx - this.pos.x, dz = nz - this.pos.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len;
+    let blocked = false;
+    if (!this.game.nav.pointFree(ly, nx, nz, 0.26)) blocked = true;
+    if (!blocked) {
+      const aheadX = this.pos.x + ux * 0.8, aheadZ = this.pos.z + uz * 0.8;
+      for (const o of this.game.customers) {
+        if (o === this || !o.alive || o.layer !== ly) continue;
+        if (Math.hypot(o.pos.x - aheadX, o.pos.z - aheadZ) < 0.55) { blocked = true; break; }
+      }
+    }
+    if (!blocked) return null;
+    const px = -uz, pz = ux;             // 진행 방향의 수직
+    for (const s of [1, -1]) {
+      const sx = this.pos.x + (ux * 0.65 + px * s * 0.55);
+      const sz = this.pos.z + (uz * 0.65 + pz * s * 0.55);
+      if (this.game.nav.pointFree(ly, sx, sz, 0.24)) return { x: sx, z: sz };
+    }
+    return null;
+  }
+
+  /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.62m) */
+  separate(dt) {
+    const R = 0.62;
+    let ax = 0, az = 0, n = 0;
+    for (const o of this.game.customers) {
+      if (o === this || !o.alive || o.layer !== this.layer) continue;
+      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > R || d < 0.0001) continue;
+      const w = (R - d) / R;
+      ax += (dx / d) * w; az += (dz / d) * w; n++;
+    }
+    if (!n) return;
+    const k = Math.min(1, dt * 6) * 0.9;
+    const nx = this.pos.x + ax * k, nz = this.pos.z + az * k;
+    const ly = this.layer;
+    if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.2)) this.pos.x = nx;
+    if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.2)) this.pos.z = nz;
+  }
+
   goTo(x, z, layer, cb) {
     const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
     if (!path || !path.length) { this.moving = false; if (cb) cb(this); return false; }
@@ -584,6 +628,7 @@ export class Customer {
 
   update(dt, t) {
     if (!this.alive) return;
+    if (!this.moving) this.separate(dt);
     if (this.moving && this.path.length) {
       const target = this.path[0];
       const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
@@ -599,23 +644,15 @@ export class Customer {
       } else {
         const rampBoost = ((this.layer === 2 || target.layer === 2) && this.game.G && this.game.G.transport.escalator) ? 1.45 : 1;
         const step = Math.min(dist, this.speed * dt * this.game.speedScale * rampBoost);
-        const nx = this.pos.x + (dx / dist) * step;
-        const nz = this.pos.z + (dz / dist) * step;
+        let nx = this.pos.x + (dx / dist) * step;
+        let nz = this.pos.z + (dz / dist) * step;
         const ly = target.layer;
+        // 앞이 막혀 있으면(사람·가벽) 좌/우로 비켜 가는 간단한 스티어링
+        const av = this.avoid(nx, nz, ly);
+        if (av) { nx = av.x; nz = av.z; }
         // 축 분리 이동 + 로컬 회피
         if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.24)) this.pos.x = nx;
         if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.24)) this.pos.z = nz;
-        // 손님끼리 겹침 방지
-        for (const o of this.game.customers) {
-          if (o === this || !o.alive) continue;
-          const ddx = this.pos.x - o.pos.x, ddz = this.pos.z - o.pos.z;
-          const d2 = Math.hypot(ddx, ddz);
-          if (d2 < 0.46 && d2 > 0.001 && this.layer === o.layer) {
-            const push = (0.46 - d2) * 0.5;
-            const px = this.pos.x + (ddx / d2) * push, pz = this.pos.z + (ddz / d2) * push;
-            if (this.game.nav.pointFree(ly, px, pz, 0.2)) { this.pos.x = px; this.pos.z = pz; }
-          }
-        }
         const wantYaw = Math.atan2(dx, dz);
         let diff = wantYaw - this.group.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -628,7 +665,12 @@ export class Customer {
     const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
     this.group.position.y = gy;
     if (this.shadow) this.shadow.position.y = 0.012;
-    poseHuman(this.group.userData, t, this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : 'idle'), dt);
+    // 애니메이션 LOD — 화면 밖·먼 손님은 3프레임에 한 번만 포즈 갱신
+    this._animTick = (this._animTick || 0) + 1;
+    const near = this.group.userData.near !== false;
+    if (near || this._animTick % 3 === 0) {
+      poseHuman(this.group.userData, t, this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : 'idle'), near ? dt : dt * 3);
+    }
     if (this.sprite) {
       this.bubbleTimer -= dt;
       if (this.bubbleTimer <= 0) { this.group.remove(this.sprite); this.sprite.material.dispose(); this.sprite = null; }

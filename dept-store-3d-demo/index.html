@@ -32,6 +32,7 @@
         <div class="stat small"><span class="k" data-i18n="prestige">고급도</span><b id="prestige">★ 1</b></div>
         <div class="stat small"><span class="k" data-i18n="security">보안</span><b id="security">0%</b></div>
       </div>
+      <div id="questCard" class="quest-card hidden"></div>
       <div class="zone-chips" id="zoneChips"></div>
       <div id="seasonChip" class="season-chip"></div>
       <div id="alertBar" class="alert-bar hidden"></div>
@@ -52,7 +53,6 @@
       <button id="btnSave" class="ghost-btn"><span id="saveLabel" data-i18n="save">저장</span><kbd>K</kbd></button>
       <button id="btnTablet" class="ghost-btn"><span data-i18n="tablet">태블릿</span><kbd>Tab</kbd></button>
       <button id="btnView" class="ghost-btn"><span>1인칭</span><kbd>V</kbd></button>
-      <button id="btnChar" class="ghost-btn"><span>캐릭터</span></button>
       <button id="btnSale" class="ghost-btn sale-btn"><span data-i18n="sale">타임세일</span><kbd>T</kbd></button>
       <button id="btnHelp" class="ghost-btn"><span data-i18n="help">도움말</span><kbd>F1</kbd></button>
       <button id="btnSound" class="ghost-btn"><span id="soundLabel">소리 ON</span><kbd>M</kbd></button>
@@ -109,6 +109,7 @@
       <button data-tab="expand">확장</button>
       <button data-tab="brand">브랜드</button>
       <button data-tab="staff">직원</button>
+      <button data-tab="owner">사장님</button>
       <button data-tab="restroom">화장실</button>
       <button data-tab="place">배치</button>
       <button data-tab="decor">꾸미기·보안</button>
@@ -251,6 +252,7 @@
       <h2>일일 영수증 결산</h2>
       <div id="mReceipt" class="receipt-wrap"></div>
       <div id="mRank" class="rank-wrap"></div>
+      <div id="mQuest" class="quest-pick"></div>
       <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
       <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>
     </div>

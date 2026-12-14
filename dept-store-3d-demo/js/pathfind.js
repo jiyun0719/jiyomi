@@ -37,11 +37,11 @@ export class NavWorld {
   inRegion(ly, x, z) {
     if (ly === 1) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02;
     if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
-    // 1F: 실내 + 실외 주차장
+    // 1F: 실내 + 정문 앞 보도까지만 (주차 칸 사이로 손님이 지나가지 않게 주차장은 길찾기 제외)
     if (ly === 0) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
       const p = L.parking;
-      if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < p.z2) return true;
+      if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.15) return true;
       return false;
     }
     // 3F~5F · B1 · B2: 같은 건물 평면 안쪽

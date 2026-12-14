@@ -23,8 +23,8 @@ export const L = {
     standZ: 0.92,          // 손님이 진열대를 보는 위치
     customerZ: 1.76,       // 카운터 앞 손님 위치 (부스 앞면 기준) = gap + counter.d + 0.40
     cashierZ: 0.44,        // 캐셔가 카운터 뒤에 서는 위치 (부스 앞면 기준) — gap 안쪽
-    queueGap: 0.8,
-    queueMax: 2,
+    queueGap: 0.85,
+    queueMax: 3,
   },
   atrium: { x1: -4.2, x2: 2.8, z1: -8.8, z2: -2.0 },
   parking: {

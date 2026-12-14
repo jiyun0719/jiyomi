@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { buildStore } from './store.js';
 import { NavWorld } from './pathfind.js';
-import { Customer, Staff, Walker, makeCar } from './actors.js';
-import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, SKIN, HAIR, TOP, BOTTOM, SHOES } from './people.js';
+import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
+import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { L, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
@@ -20,9 +20,11 @@ import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
 const AUTOMATED = navigator.webdriver === true;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.4);
+const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.2);
+// 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
+const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : 'high', sens: 1, volume: 0.75, muted: false, lang: 'en' };
+const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, lang: 'en' };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
@@ -69,16 +71,19 @@ function setQuality(q) {
   renderer.shadowMap.enabled = q !== 'low';
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   usePost = q === 'high';
-  if (typeof composer !== 'undefined') composer.setSize(window.innerWidth, window.innerHeight);
+  if (typeof composer !== 'undefined') sizePost();
   return quality;
 }
 renderer.setPixelRatio(settings.quality === 'low' ? 0.62 : settings.quality === 'mid' ? 0.85 : HI_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.66;
+renderer.toneMappingExposure = 0.58;
 renderer.shadowMap.enabled = settings.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// 그림자 맵은 6프레임에 한 번만 갱신 (매 프레임 씬 전체 재렌더 방지)
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.045, 240);
@@ -86,10 +91,16 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 /* ================= 후처리 (은은한 블룸) ================= */
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.2, 0.55, 0.92);
+const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * 0.55), Math.round(window.innerHeight * 0.55)), 0.18, 0.55, 0.94);
 composer.addPass(bloom);
 let usePost = settings.quality === 'high';
-composer.setSize(window.innerWidth, window.innerHeight);
+function sizePost() {
+  const w = window.innerWidth, h = window.innerHeight;
+  composer.setSize(w, h);
+  // 블룸은 뷰포트의 55% 해상도로만 계산 — 보기엔 거의 같고 GPU 부하는 절반 이하
+  try { bloom.setSize(Math.round(w * 0.55), Math.round(h * 0.55)); } catch (e) {}
+}
+sizePost();
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -195,6 +206,7 @@ const G = {
   lastDaySummary: null,
   prices: {},
   priceRejects: 0,
+  quest: null,
   theme: 'cream',
   difficulty: 'normal',
   region: 'city',
@@ -366,8 +378,10 @@ function spawnTrouble() {
   c.speed = 0.7;
   G.customers.push(c);
   enterStore(c);
-  const spots = [[-0.5, 8.5], [2.6, 6.4], [-8.4, 7.4], [-6.2, 3.4]];
-  const [tx, tz] = spots[Math.floor(Math.random() * spots.length)];
+  const spots = [[-0.5, 8.5], [2.6, 6.4], [-8.4, 7.4], [-6.2, 3.4], [6.6, 4.2], [-10.6, 2.6]];
+  // 이미 서 있는 손님·줄과 겹치지 않는 자리를 고른다
+  const free = spots.filter(([x, z]) => !G.customers.some((o) => o.alive && Math.hypot(o.pos.x - x, o.pos.z - z) < 1.8));
+  const [tx, tz] = (free.length ? free : spots)[Math.floor(Math.random() * (free.length || spots.length))];
   later(1.2, () => { if (c.alive) c.goTo(tx, tz, 0); });
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: warnTex(), transparent: true, depthWrite: false }));
   spr.scale.set(0.62, 0.62, 1);
@@ -491,11 +505,11 @@ function liveAlertList() {
   return out;
 }
 
-/* ================= 사장님 캐릭터 ================= */
+/* ================= 사장님 캐릭터 (실사 비율 Rocketbox) ================= */
 function defaultPlayerLook() {
-  const base = PRESETS.ceo_m;
   const c = settings.character;
-  return { ...base, ...(c && c.model ? c : {}), role: 'player' };
+  const base = PRESETS.ceo_m;
+  return normalizeLook({ ...base, ...(c && c.model ? { model: c.model } : {}), role: 'player' });
 }
 let playerLook = defaultPlayerLook();
 const playerAvatar = new THREE.Group();
@@ -533,9 +547,22 @@ document.addEventListener('pointerlockchange', () => {
   if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 400; }
 });
 
+function handleTabKey() {
+  if (G.phase === 'tablet') { closeTablet(); return true; }
+  const sp = $('settingsPanel');
+  if (sp && !sp.classList.contains('hidden')) { closeSettings(); openTablet(tabletTab); return true; }
+  if (G.phase === 'play' || G.phase === 'paused') { openTablet(tabletTab); return true; }
+  return false;
+}
+// 캡처 단계에서 Tab 을 먼저 잡는다 — 포커스가 버튼/입력에 있어도 브라우저 탭 이동에 뺏기지 않는다
 window.addEventListener('keydown', (e) => {
   const code = e.code;
-  if (code === 'Tab') { e.preventDefault(); if (G.phase === 'play' || G.phase === 'tablet') toggleTablet(); return; }
+  if (code === 'Tab' || e.key === 'Tab') {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    handleTabKey();
+    return;
+  }
   if (code === 'Escape') {
     if (G.placing) { cancelPlacement(); return; }
     if (PF.active) { cancelFreePlace(); return; }
@@ -561,7 +588,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyQ') dropHeld();
   if (code === 'KeyV') { e.preventDefault(); toggleThird(); }
   if (code === 'Space') { e.preventDefault(); jump(); }
-});
+}, { capture: true });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
 canvas.addEventListener('mousedown', (e) => {
@@ -858,12 +885,14 @@ function updateHUD(force) {
   if (fd) fd.textContent = `${fl ? fl.id : '1F'} · ${fl ? fl.kr : ''}`;
   renderFloorRail();
   const sb = $('saleBanner');
-  if (G.sale.active) sb.classList.remove('hidden'); else sb.classList.add('hidden');
+  if (G.sale.active) { sb.classList.remove('hidden'); const st = sb.querySelector('span'); if (st) st.textContent = '25% OFF · 영업 마감까지 진행 중'; }
+  else sb.classList.add('hidden');
   const pb = $('popupBadge');
   if (G.popup) {
     pb.classList.remove('hidden');
     pb.innerHTML = `<b>POP-UP</b> ${G.popup.kor} · D-${Math.max(0, G.popup.untilDay - G.day)}`;
   } else pb.classList.add('hidden');
+  renderQuestCard();
   if (G.phase === 'tablet') {
     $('tabMoney').textContent = fmt(G.money);
     $('tabPt').textContent = Math.round(G.pt) + ' PT';
@@ -956,6 +985,15 @@ function updateBizButtons() {
   if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : '■ 영업 마감';
   const saveLbl = $('saveLabel');
   if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
+  // 타임세일 — 18:00 이전에는 흐리게, ON 이면 강조
+  const sb = $('btnSale');
+  if (sb) {
+    const w = saleWindow();
+    sb.classList.toggle('on-air', !!G.sale.active);
+    sb.classList.toggle('off', !G.sale.active && !w.ok);
+    const sp = sb.querySelector('span');
+    if (sp) sp.textContent = G.sale.active ? '타임세일 ON' : '타임세일';
+  }
 }
 function updateSaveLabel() { updateBizButtons(); }
 
@@ -1150,11 +1188,71 @@ function dropHeld() {
   G.boxes.push(box);
   updateCarry();
 }
+function removeBoxFromBooth(box) {
+  if (!box) return;
+  if (box.booth) {
+    box.booth.group.remove(box.group);
+    box.booth.rack.boxes = box.booth.rack.boxes.filter((x) => x !== box);
+  } else scene.remove(box.group);
+  W.interactables = W.interactables.filter((o) => o !== box.mesh);
+  G.boxes = G.boxes.filter((b) => b !== box);
+}
+function boothTakeUnits(boothId, pid, units) {
+  const b = W.booths.find((x) => x.id === boothId);
+  if (!b || units <= 0) return 0;
+  let left = units, taken = 0;
+  for (const box of [...b.rack.boxes]) {
+    if (left <= 0) break;
+    if (box.productId !== pid) continue;
+    const t = Math.min(left, box.units);
+    box.units -= t; left -= t; taken += t;
+    if (box.units <= 0) removeBoxFromBooth(box);
+  }
+  return taken;
+}
+function boothAddUnits(boothId, pid, units) {
+  const b = W.booths.find((x) => x.id === boothId);
+  if (!b || units <= 0) return;
+  const box = b.rack.boxes.find((x) => x.productId === pid);
+  if (box) box.units += units;
+  else addBoxToBooth(b, pid, units);
+}
+function shelfHasOther(shelf, pid) { return shelf.slotPid.some((p) => p && p !== pid); }
+function emptyShelfToBooth(shelf) {
+  const back = {};
+  for (const m of shelf.items) { const p = m.userData.pid; back[p] = (back[p] || 0) + 1; }
+  const n = shelf.items.length;
+  shelf.clearItems();
+  for (const [p, k] of Object.entries(back)) boothAddUnits(shelf.boothId, p, k);
+  return n;
+}
+/* 진열대 한 줄을 '같은 상품'으로 가지런히 통일한다 (기존 상품은 부스 창고로 반납) */
+function unifyShelf(shelf, pid, silent) {
+  if (!shelf || !shelf.active || !pid) return { ok: false, filled: 0 };
+  emptyShelfToBooth(shelf);
+  const avail = (boothStock(shelf.boothId).items[pid] || 0);
+  const want = Math.min(shelf.max, avail);
+  if (want <= 0) { if (!silent) toast(`부스 창고에 <b>${BY_ID[pid].short}</b> 재고가 없습니다 — 먼저 발주하세요`, 'warn'); return { ok: false, filled: 0 }; }
+  const got = boothTakeUnits(shelf.boothId, pid, want);
+  let filled = 0;
+  for (let i = 0; i < got; i++) if (shelf.addItem(false, pid, i)) filled++;
+  if (filled < got) boothAddUnits(shelf.boothId, pid, got - filled);
+  audio.fill();
+  if (!silent) toast(`<b>${BY_ID[pid].short}</b> ${filled}칸 진열 — 같은 상품으로 정리했습니다`);
+  updateHUD(true);
+  markSave();
+  return { ok: filled > 0, filled };
+}
 function fillShelf(shelf, point) {
   if (!shelf) return;
   if (!shelf.active) return;
   if (!G.holding) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
   const pid = G.holding.productId;
+  // 다른 상품이 섞여 있으면 창고로 되돌리고 같은 상품으로 통일한다
+  if (shelf.items.length && shelfHasOther(shelf, pid)) {
+    emptyShelfToBooth(shelf);
+    toast('다른 상품은 부스 창고로 되돌리고 <b>' + BY_ID[pid].short + '</b>로 통일합니다', 'info');
+  }
   const empties = shelf.emptySlots();
   if (!empties.length) {
     const same = shelf.slotPid.filter((x) => x === pid).length;
@@ -1234,8 +1332,11 @@ function layoutQueue(reg) {
   reg.q.forEach((c, i) => {
     if (!c.alive || c.moving || c.state !== 'queue') return;
     const s = queueSlot(reg, i);
-    if (Math.hypot(c.pos.x - s.x, c.pos.z - s.z) <= 0.45) return;
-    if (G.time - (c.lastPathAt || 0) < 2.5) return;
+    if (Math.hypot(c.pos.x - s.x, c.pos.z - s.z) <= 0.5) return;
+    // 앞 순번이 아직 그 자리를 비우지 않았으면 기다린다 (줄 뚫고 겹치지 않게)
+    const taken = reg.q.some((o, j) => o !== c && j < i && o.alive && Math.hypot(o.pos.x - s.x, o.pos.z - s.z) < 0.6);
+    if (taken) return;
+    if (G.time - (c.lastPathAt || 0) < 1.6) return;
     c.lastPathAt = G.time;
     if (!c.goTo(s.x, s.z, 0)) { c.pos.set(s.x, 0, s.z); c.layer = 0; }
   });
@@ -1510,7 +1611,9 @@ function updateCars(dt) {
           const n = 1 + (Math.random() > 0.55 ? 1 : 0);
           for (let i = 0; i < n; i++) {
             const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < diff().theft });
-            c.group.position.set(car.bay.x + (car.bay.dir > 0 ? 1.35 : -1.35), 0, car.bay.z + 0.2);
+            // 주차 칸(차 사이) 대신 정문 앞 보도로 내린다
+            const curb = curbSpot(car.bay.x, 0.25);
+            c.group.position.set(curb.x, 0, curb.z);
             c.layer = 0;
             c.car = car;
             car.customers.push(c);
@@ -1520,7 +1623,8 @@ function updateCars(dt) {
           // 부모 손님과 함께 온 어린이 (4F 키즈관·장난감 구경)
           if (Math.random() < 0.3 && G.customers.length < 11) {
             const kid = new Customer(GAME, { child: true });
-            kid.group.position.set(car.bay.x + (car.bay.dir > 0 ? 1.9 : -1.9), 0, car.bay.z + 0.6);
+            const kcurb = curbSpot(car.bay.x, 0.65);
+            kid.group.position.set(kcurb.x, 0, kcurb.z);
             kid.layer = 0;
             kid.car = car;
             car.customers.push(kid);
@@ -1556,6 +1660,32 @@ function parkCar(car) {
     else if (c.path) c.path = [];
   }
   rebuildNav();
+}
+/* 정문 앞 보도(차가 없는 띠) 좌표 — x는 건물 폭 안으로, z는 주차 칸 앞 */
+function curbSpot(x, jitter = 0) {
+  const cx = Math.max(L.floor.x1 + 1.2, Math.min(L.floor.x2 - 1.2, x + (Math.random() - 0.5) * 1.6));
+  return { x: cx, z: L.floor.z2 + 0.55 + jitter };
+}
+// 손님이 차 콜라이더에 끼면 가장 가까운 보도로 꺼내고 경로를 다시 잡는다
+function unstickCustomer(c) {
+  const tag = nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.02);
+  if (!tag) return false;
+  const isCar = tag === 'car' || tag === 'parked-car';
+  let nx = c.pos.x, nz = c.pos.z;
+  if (isCar) {
+    const spot = curbSpot(c.pos.x, 0.1);
+    nx = spot.x; nz = spot.z;
+  } else {
+    const nf = nav.nearestFree(c.layer, c.pos.x, c.pos.z);
+    if (nf) { nx = nav.cx(nf.i); nz = nav.cz(nf.j); }
+  }
+  if (!nav.pointFree(c.layer, nx, nz, 0.22)) return false;
+  c.pos.x = nx; c.pos.z = nz;
+  c.group.position.set(nx, c.group.position.y, nz);
+  c.trail = [];
+  c.path = [];
+  c.moving = false;
+  return true;
 }
 function vipChance() {
   return Math.min(0.4, 0.07 + 0.02 * (prestigeLevel() - 1) + (G.parkingCap - 4) * 0.008 + (G.transport.elevator ? 0.05 : 0));
@@ -1729,7 +1859,8 @@ function leaveStore(c) {
   c.done = true;
   c.basket = [];
   const car = c.car;
-  const dest = car ? { x: car.bay.x + (car.bay.dir > 0 ? 1.35 : -1.35), z: car.bay.z + 0.2 } : { x: 0, z: 20 };
+  // 차 사이로 들어가지 않는다 — 정문 앞 보도에서 차에 타는 것으로 처리
+  const dest = curbSpot(car ? car.bay.x : 0, Math.random() * 0.5);
   c.goTo(0, 13.6, 0, () => {
     if (!c.alive) return;
     c.goTo(dest.x, dest.z, 0, () => {
@@ -1741,7 +1872,13 @@ function leaveStore(c) {
   });
 }
 function updateCustomers(dt, t) {
+  // 애니메이션 LOD — 카메라에서 먼 손님·다른 층 손님은 포즈 갱신을 줄인다
+  const cx = player.pos.x, cz = player.pos.z, cf = player.floor;
+  for (const c of G.customers) {
+    c.group.userData.near = (c.layer === cf || c.layer === 2) && Math.hypot(c.pos.x - cx, c.pos.z - cz) < 26;
+  }
   for (const c of [...G.customers]) {
+    if (c.alive && !c.moving) unstickCustomer(c);
     c.update(dt, t);
     if (c.state === 'queue') c.queueWait = (c.queueWait || 0) + dt;
     if (c.state === 'toRegister') {
@@ -2015,16 +2152,42 @@ function contractPopup(id) {
   toast(`<b>${p.kor}</b> 계약 완료 — ${p.days}일간 운영, 일 수수료 ${fmt(p.daily)}`);
   updateHUD(true);
 }
-function startSale() {
-  if (G.sale.active) { toast('이미 타임세일 진행 중입니다', 'warn'); return; }
-  if (G.sale.usedDay === G.day) { toast('타임세일은 하루에 한 번만 가능합니다', 'warn'); return; }
-  G.sale.active = true;
-  G.sale.until = G.time + 45;
-  G.sale.usedDay = G.day;
-  audio.register();
-  toast('<b>마감 타임세일</b> 시작! 45초간 손님 유입 ↑ · 25% 할인');
-  updateHUD(true);
+/* 마감 3시간 전(18:00) ~ 마감(21:00) 사이에는 자유롭게 ON/OFF 토글 */
+const SALE_FROM_HOUR = 18;
+const SALE_TO_HOUR = 21;
+function saleWindow() {
+  const h = hourNow();
+  if (!G.open || G.closing) return { ok: false, why: G.open ? '마감 정산 중에는 켤 수 없어요' : '영업 중에만 켤 수 있어요' };
+  if (h < SALE_FROM_HOUR) return { ok: false, why: '마감 3시간 전(18:00)부터 켤 수 있어요' };
+  if (h >= SALE_TO_HOUR) return { ok: false, why: '영업이 끝나 타임세일을 켤 수 없어요' };
+  return { ok: true, why: '' };
 }
+function setSale(on, silent) {
+  if (on) {
+    if (G.sale.active) return true;
+    G.sale.active = true;
+    G.sale.until = 0;
+    audio.register && audio.register();
+    if (!silent) toast('<b>타임세일 ON</b> — 손님 유입 ↑ · 25% 할인 (영업 마감까지)');
+    pushAlert('ok', '타임세일 진행 중 · 25% 할인', 8);
+  } else {
+    if (!G.sale.active) return true;
+    G.sale.active = false;
+    G.sale.until = 0;
+    if (!silent) toast('타임세일 OFF — 할인·집객 배율이 정상으로 돌아왔습니다', 'info');
+  }
+  updateHUD(true);
+  markSave();
+  return G.sale.active;
+}
+function toggleSale() {
+  if (G.sale.active) return setSale(false);
+  const w = saleWindow();
+  if (!w.ok) { toast(w.why, 'warn'); updateHUD(true); return false; }
+  return setSale(true);
+}
+// (호환) 예전 이름
+function startSale() { return toggleSale(); }
 function buyDecor(id) {
   const d = DECOR.find((x) => x.id === id);
   if (!d) return;
@@ -2776,6 +2939,8 @@ function openTablet(tab) {
   tabletTab = tab || tabletTab;
   G.phase = 'tablet';
   $('tablet').classList.remove('hidden');
+  const _bt = $('btnTablet');
+  if (_bt) _bt.classList.add('on-air');
   if (document.pointerLockElement) document.exitPointerLock();
   renderTablet();
 }
@@ -2783,6 +2948,9 @@ function closeTablet() {
   if (G.phase !== 'tablet') return;
   G.phase = 'play';
   $('tablet').classList.add('hidden');
+  if (tabletTab === 'owner') unmountStage();
+  const bt = $('btnTablet');
+  if (bt) bt.classList.remove('on-air');
   requestLock();
 }
 function setStoreName(name) {
@@ -2810,6 +2978,25 @@ function viewReviews() {
   <div class="note">별점은 대기 줄 · 화장실 상태 · 푸드코트 · 인테리어 · 진상 손님 대응으로 결정됩니다. 별점이 낮으면 명품 브랜드가 입점하지 않습니다.</div>`;
 }
 
+function viewShelfUnify() {
+  const shelves = W.shelves.filter((s) => s.active);
+  if (!shelves.length) return '';
+  const rows = shelves.map((s) => {
+    const opts = PRODUCTS.filter((p) => p.brand === s.brand).map((p) => `<option value="${p.id}" ${(s.productId || s.tier) === p.id ? 'selected' : ''}>${p.name}</option>`).join('');
+    const cur = s.items.length ? `${BY_ID[s.items[0].userData.pid].short}${s.slotPid.some((x) => x && x !== s.items[0].userData.pid) ? ' 외' : ''}` : '비어 있음';
+    return `<div class="unify-row">
+      <b>${brandName(s.brand)} <em>${s.level + 1}단</em></b>
+      <span class="unify-cur">${cur}</span>
+      <select data-unify="${s.id}">${opts}</select>
+      <button class="mini-btn" data-unifygo="${s.id}">같은 상품으로 채우기</button>
+      <em class="unify-n">${s.items.length}/${s.max}</em>
+    </div>`;
+  }).join('');
+  return `<div class="sec-title">진열대 통일 <span>칸마다 같은 상품으로 가지런히</span></div>
+  <div class="unify-list">${rows}</div>
+  <div class="note">선택한 상품으로 그 진열대의 모든 칸을 채웁니다. 기존 상품은 부스 창고로 되돌아가고, 창고 재고만큼만 채워집니다. 매장에서 상자를 들고 진열대를 클릭해도 같은 상품으로 통일됩니다.</div>`;
+}
+
 function viewPromo() {
   const p = G.promo;
   const opt = (v, label) => `<button class="chip ${p.active && p.threshold === v ? 'on' : ''}" data-promo="${v}">${label}</button>`;
@@ -2832,13 +3019,14 @@ function viewPromo() {
 
 function renderTablet() {
   if (G.phase !== 'tablet') return;
+  unmountStage();
   $('tabMoney').textContent = fmt(G.money);
   $('tabPt').textContent = Math.round(G.pt) + ' PT';
   $('tabPrestige').textContent = '★ ' + prestigeLevel();
   $('tabSecurity').textContent = securityPct() + '%';
   document.querySelectorAll('#tabletTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabletTab));
   const body = $('tabBody');
-  if (tabletTab === 'order') body.innerHTML = viewOrder();
+  if (tabletTab === 'order') body.innerHTML = viewOrder() + viewShelfUnify();
   else if (tabletTab === 'expand') body.innerHTML = viewPlan('expand') + viewExpand();
   else if (tabletTab === 'brand') body.innerHTML = viewPlan('brand') + viewBrands();
   else if (tabletTab === 'staff') body.innerHTML = viewStaff() + viewSecurity();
@@ -2846,6 +3034,7 @@ function renderTablet() {
   else if (tabletTab === 'place') body.innerHTML = viewPlace();
   else if (tabletTab === 'review') body.innerHTML = viewReviews();
   else if (tabletTab === 'promo') body.innerHTML = viewPromo();
+  else if (tabletTab === 'owner') { body.innerHTML = viewOwner(); mountOwnerTab(); }
   else body.innerHTML = viewDecor();
   if (tabletTab === 'expand' || tabletTab === 'brand') { drawPlan(tabletTab); }
   bindTabBody();
@@ -3292,6 +3481,13 @@ function bindTabBody() {
   document.querySelectorAll('[data-promostop]').forEach((b) => b.addEventListener('click', () => stopPromo()));
   const body = $('tabBody');
   body.querySelectorAll('button[data-order]').forEach((b) => b.addEventListener('click', () => { orderBox(b.dataset.order); renderTablet(); }));
+  body.querySelectorAll('button[data-unifygo]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.unifygo;
+    const sel = body.querySelector(`select[data-unify="${id}"]`);
+    const sh = W.shelves.find((x) => x.id === id);
+    unifyShelf(sh, sel && sel.value);
+    renderTablet();
+  }));
   body.querySelectorAll('button[data-pminus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pminus; setPrice(id, priceOf(id) - 100); renderTablet(); }));
   body.querySelectorAll('button[data-pplus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pplus; setPrice(id, priceOf(id) + 100); renderTablet(); }));
   body.querySelectorAll('input[data-pinput]').forEach((inp) => {
@@ -3399,10 +3595,156 @@ function startGame(resume) {
   G.open = false;
   G.closing = false;
   G.dayElapsed = 0;
+  G.quest = newDayQuest(1, null);
   syncFloor2Gate();
   updateHUD(true);
   toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
 }
+/* ================= '오늘의 백화점' — 일일 퀘스트 =================
+   · 실패 페널티 없음. 달성하면 명성도(별점)·평판 PT + 현금 소폭 보너스.
+   · 영업 마감 정산에서 내일 목표 후보 3개 중 1개를 고른다. */
+const QUEST_SETS = {
+  regular: {
+    title: '단골 만들기', icon: '🛍',
+    goals: [
+      { key: 'served', metric: 'dayServed', label: '손님 6명 응대', target: 6, money: 5000, pt: 1 },
+      { key: 'gift', metric: 'dayGift', label: '선물 포장 2건', target: 2, money: 5000, pt: 1 },
+    ],
+  },
+  sales: {
+    title: '매출 스퍼트', icon: '📈',
+    goals: [
+      { key: 'sales', metric: 'daySales', label: '오늘 매출 ₩80,000', target: 80000, money: 7000, pt: 1 },
+      { key: 'gift', metric: 'dayGift', label: '선물 포장 1건', target: 1, money: 4000, pt: 1 },
+    ],
+  },
+  service: {
+    title: '서비스의 달인', icon: '✨',
+    goals: [
+      { key: 'pt', metric: 'dayPt', label: '평판 2PT 쌓기', target: 2, money: 6000, pt: 1 },
+      { key: 'served', metric: 'dayServed', label: '손님 5명 응대', target: 5, money: 4000, pt: 1 },
+    ],
+  },
+  safety: {
+    title: '안전 경영', icon: '🛡',
+    goals: [
+      { key: 'caught', metric: 'dayCaught', label: '좀도둑 1명 적발', target: 1, money: 8000, pt: 1 },
+      { key: 'sales', metric: 'daySales', label: '오늘 매출 ₩60,000', target: 60000, money: 5000, pt: 1 },
+    ],
+  },
+  vip: {
+    title: 'VIP 데이', icon: '👑',
+    goals: [
+      { key: 'vip', metric: 'dayVipPay', label: 'VIP 매출 ₩50,000', target: 50000, money: 8000, pt: 1 },
+      { key: 'served', metric: 'dayServed', label: '손님 4명 응대', target: 4, money: 4000, pt: 1 },
+    ],
+  },
+};
+const QUEST_IDS = Object.keys(QUEST_SETS);
+const questClone = (set) => ({ ...set, goals: set.goals.map((g) => ({ ...g, done: false })) });
+function recommendQuestSet(day) { return QUEST_IDS[(Math.max(1, day) - 1) % QUEST_IDS.length]; }
+function newDayQuest(day, setId) {
+  const id = QUEST_SETS[setId] ? setId : recommendQuestSet(day);
+  return { day, setId: id, goals: QUEST_SETS[id].goals.map((g) => ({ ...g, done: false })), claimed: false, next: null };
+}
+function questMetric(name) {
+  const st = G.stats || {};
+  return Number(st[name] || 0);
+}
+function questAward(force) {
+  const q = G.quest;
+  if (!q || q.claimed) return false;
+  let money = 0, pt = 0;
+  for (const g of q.goals) if (g.done) { money += g.money || 0; pt += g.pt || 0; }
+  if (force) for (const g of q.goals) if (!g.done) { g.done = true; money += g.money || 0; pt += g.pt || 0; }
+  G.money += money;
+  G.pt += pt;
+  G.stats.dayPt = (G.stats.dayPt || 0) + pt;
+  G.rating = Math.min(5, +((G.rating || 4) + 0.05).toFixed(2));
+  q.claimed = true;
+  pushAlert('ok', `오늘의 목표 달성! +${fmt(money)} · 명성 ★${G.rating.toFixed(1)}`, 12);
+  toast(`<b>오늘의 백화점 목표 달성</b> — 보너스 ${fmt(money)} · 평판 +${pt}PT · 명성도 상승`, 'ok');
+  audio.register && audio.register();
+  updateHUD(true);
+  markSave();
+  return true;
+}
+function checkQuest() {
+  const q = G.quest;
+  if (!q || q.claimed) { renderQuestCard(); return; }
+  let newly = null;
+  for (const g of q.goals) {
+    if (g.done) continue;
+    if (questMetric(g.metric) >= g.target) { g.done = true; newly = g; }
+  }
+  if (newly) {
+    const all = q.goals.every((g) => g.done);
+    if (!all) {
+      toast(`오늘의 목표 진행 — <b>${newly.label}</b> 달성`, 'ok');
+      pushAlert('ok', `오늘의 목표 달성 · ${newly.label}`, 8);
+    }
+    renderQuestCard();
+  }
+  if (q.goals.every((g) => g.done)) questAward(false);
+  else renderQuestCard();
+}
+function questLineHtml(g) {
+  const v = Math.min(g.target, questMetric(g.metric));
+  const pct = Math.max(0, Math.min(100, Math.round((v / g.target) * 100)));
+  return `<div class="q-row ${g.done ? 'done' : ''}">
+    <span class="q-chk">${g.done ? '✓' : '○'}</span>
+    <span class="q-label">${g.label}</span>
+    <span class="q-num">${fmtK(v)}/${fmtK(g.target)}</span>
+    <span class="q-bar"><i style="width:${pct}%"></i></span>
+  </div>`;
+}
+function fmtK(n) {
+  n = Math.round(Number(n) || 0);
+  if (n >= 10000) return (n / 10000).toFixed(n % 10000 === 0 ? 0 : 1) + '만';
+  return String(n);
+}
+function renderQuestCard() {
+  const card = $('questCard');
+  if (!card) return;
+  const q = G.quest;
+  if (!q || G.phase === 'title') { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const set = QUEST_SETS[q.setId] || QUEST_SETS.regular;
+  const doneN = q.goals.filter((g) => g.done).length;
+  card.classList.toggle('cleared', !!q.claimed);
+  card.innerHTML = `<div class="q-head"><b>${set.icon} 오늘의 백화점</b><em>${q.claimed ? '완료' : `${doneN}/${q.goals.length}`}</em></div>
+    ${q.goals.map(questLineHtml).join('')}
+    ${q.claimed ? '<div class="q-foot">달성 보너스 지급 완료 · 내일도 화이팅!</div>' : ''}`;
+}
+function renderQuestPick() {
+  const box = $('mQuest');
+  if (!box) return;
+  const q = G.quest || newDayQuest(G.day, null);
+  const todayId = q.setId;
+  const cand = [];
+  for (let i = 0; i < 3; i++) {
+    const id = QUEST_IDS[(QUEST_IDS.indexOf(todayId) + i) % QUEST_IDS.length];
+    if (!cand.includes(id)) cand.push(id);
+  }
+  const sel = q.next || cand[0];
+  box.innerHTML = `<div class="qp-head"><b>내일의 목표</b><span>3개 중 1개를 고르세요 · 실패 페널티 없음</span></div>
+    <div class="qp-list">${cand.map((id) => {
+      const st = QUEST_SETS[id];
+      return `<button class="qp-card ${id === sel ? 'on' : ''}" data-questpick="${id}">
+        <b>${st.icon} ${st.title}</b>
+        <span>${st.goals.map((g) => g.label).join(' · ')}</span>
+        <em>달성 보너스 ${fmt(st.goals.reduce((n, g) => n + (g.money || 0), 0))} · 평판 +${st.goals.reduce((n, g) => n + (g.pt || 0), 0)}PT</em>
+      </button>`;
+    }).join('')}</div>
+    <div class="qp-note">선택하지 않으면 추천 목표로 진행됩니다.</div>`;
+  box.querySelectorAll('[data-questpick]').forEach((b) => b.addEventListener('click', () => {
+    G.quest.next = b.dataset.questpick;
+    renderQuestPick();
+    saveGame(false);
+    toast('내일의 목표를 선택했습니다', 'info');
+  }));
+}
+
 function endDay() {
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
@@ -3452,6 +3794,8 @@ function endDay() {
   else if (G.stats.dayStolen > 0) comment = '도난이 있었습니다. CCTV로 사각지대를 줄여보세요.';
   const cEl = $('mComment');
   if (cEl) cEl.textContent = bonus ? `${comment} · 순위 ${prevRank}위 → ${myRank}위 (보너스 ${fmt(bonus.money)})` : `${comment} · 지역 ${myRank}위`;
+  purgeCustomers();
+  renderQuestPick();
   $('dayModal').classList.remove('hidden');
   audio.register();
   G.open = false;
@@ -3460,9 +3804,17 @@ function endDay() {
   G.lastDaySummary = summary;
   saveGame(false);
 }
+function purgeCustomers() {
+  for (const c of [...G.customers]) { c.alive = false; if (c.group) scene.remove(c.group); }
+  G.customers = [];
+  if (G.secEvent) { G.secEvent.done = true; G.secEvent = null; }
+}
 function nextDay() {
+  purgeCustomers();
+  const nextQuest = (G.quest && G.quest.next) || null;
   G.day += 1;
   G.dayElapsed = 0;
+  G.quest = newDayQuest(G.day, nextQuest);
   G.sale.active = false;
   G.sale.usedDay = 0;
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
@@ -3511,6 +3863,7 @@ function openStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
   if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
   G.open = true; G.closing = false;
+  G.sale.active = false; G.sale.until = 0;
   G.nextCarAt = G.time + 1.4;
   audio.door();
   toast('영업 오픈 — 손님이 입장합니다');
@@ -3522,6 +3875,15 @@ function closeStore() {
   if (!G.open && !G.closing) { toast('이미 마감했습니다 — O로 영업을 시작하세요', 'info'); return; }
   if (G.closing) { endDay(); return; }
   G.open = false;
+  if (G.sale.active) setSale(false, true);
+  // 매장에 남은 손님은 쇼핑을 끝내고 전부 밖으로 나가게 한다
+  for (const c of [...G.customers]) {
+    if (!c.alive) continue;
+    c.trouble = null;
+    c.state = 'leave';
+    if (!c.done) { c.done = true; c.basket = []; }
+    if (!c.moving) leaveStore(c);
+  }
   if (!G.customers.length) { endDay(); return; }
   G.closing = true;
   G.closeDeadline = G.time + 20;
@@ -4059,6 +4421,10 @@ function saveGame(manual) {
     booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
     stats: { ...G.stats },
     sale: { ...G.sale },
+    quest: G.quest ? {
+      day: G.quest.day, setId: G.quest.setId, claimed: !!G.quest.claimed, next: G.quest.next || null,
+      goals: G.quest.goals.map((g) => ({ key: g.key, done: !!g.done })),
+    } : null,
     character: { ...playerLook },
   };
   try {
@@ -4190,6 +4556,13 @@ function applySave(d) {
   syncBoothStaff();
   G.stats = { ...G.stats, ...(d.stats || {}) };
   G.sale = { active: false, until: 0, usedDay: 0, ...(d.sale || {}) };
+  G.sale.active = false; G.sale.until = 0;   // 불러온 직후에는 항상 OFF (18시 이후 직접 켠다)
+  if (d.quest && QUEST_SETS[d.quest.setId]) {
+    G.quest = newDayQuest(d.quest.day || G.day, d.quest.setId);
+    G.quest.claimed = !!d.quest.claimed;
+    G.quest.next = d.quest.next || null;
+    for (const g of G.quest.goals) { const sv = (d.quest.goals || []).find((x) => x.key === g.key); if (sv) g.done = !!sv.done; }
+  } else G.quest = newDayQuest(G.day, null);
   G.phase = 'play';
   setStoreName(d.name || '메종 루미에르');
   $('storeNameInput').value = G.storeName;
@@ -4236,6 +4609,46 @@ function initStreet() {
     G.walkers.push(w);
   }
 }
+/* ================= 상주 NPC — 보안요원 · 창고/배달 ================= */
+const AMBIENT = [];
+function initAmbientCrew() {
+  const add = (model, x, z, yaw, mode = 'idle', patrol = null) => {
+    const g = makePerson({ role: mode === 'walk' ? 'customer' : 'guard', model, sex: 'm', noModel: true });
+    g.position.set(x, 0, z);
+    g.rotation.y = yaw;
+    scene.add(g);
+    const rec = { group: g, mode, patrol, dir: 1, speed: 0.55 };
+    AMBIENT.push(rec);
+    return rec;
+  };
+  // 정문 안쪽 경비실 앞 — 손님을 맞는 보안요원
+  add('sec_m_01', -3.4, 12.1, 0.35, 'idle');
+  // 로비를 천천히 순찰하는 보안요원
+  add('sec_m_01', -6.2, 13.4, -Math.PI / 2, 'walk', { from: -6.2, to: 6.2, z: 13.4 });
+  // 창고 앞 배달·재고 담당
+  add('del_m_01', -10.6, 9.4, 1.15, 'idle');
+}
+function updateAmbient(dt) {
+  if (!AMBIENT.length) return;
+  const t = G.time * 0.001;
+  for (const a of AMBIENT) {
+    const ud = a.group.userData;
+    if (!ud) continue;
+    if (a.patrol) {
+      const tx = a.dir > 0 ? a.patrol.to : a.patrol.from;
+      const dx = tx - a.group.position.x;
+      if (Math.abs(dx) < 0.1) { a.dir *= -1; }
+      else {
+        a.group.position.x += Math.sign(dx) * Math.min(Math.abs(dx), a.speed * dt);
+        a.group.rotation.y = dx > 0 ? -Math.PI / 2 : Math.PI / 2;
+      }
+      poseHuman(ud, t, 'walk', dt);
+    } else {
+      poseHuman(ud, t, 'idle', dt);
+    }
+  }
+}
+
 function updateStreet(dt) {
   if (!G.traffic) return;
   for (const v of G.traffic) {
@@ -4414,7 +4827,7 @@ function stepSim(dt) {
     if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; deliverBox(o.boothId, o.productId); }
   }
   processFill();
-  if (G.sale.active && G.time > G.sale.until) { G.sale.active = false; toast('타임세일 종료'); updateHUD(true); }
+  if (G.time - (G.questTick || 0) > 0.4) { G.questTick = G.time; checkQuest(); }
   // 차량 · 손님 스폰
   const now = G.time;
   if (G.phase === 'play' && G.open && !G.closing && now >= G.nextCarAt && G.customers.length < 10) {
@@ -4495,7 +4908,7 @@ function animate() {
     s.hlMat.opacity += (target - s.hlMat.opacity) * Math.min(1, dt * 8);
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
   }
-  if (G.phase !== 'title') updateStreet(dt);
+  if (G.phase !== 'title') { updateStreet(dt); updateAmbient(dt); }
   weatherFX.update(dt, player.pos);
   // 문 근처
   const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);
@@ -4503,6 +4916,7 @@ function animate() {
   hudTick += dt;
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
   updatePlayerAvatar(dt);
+  if (renderer.shadowMap.enabled && frameNo % 6 === 0) renderer.shadowMap.needsUpdate = true;
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
   requestAnimationFrame(animate);
@@ -4510,8 +4924,89 @@ function animate() {
 
 
 
-/* ================= 사장님 캐릭터 커스터마이저 ================= */
-const CHAR = { open: false, yaw: 0.55, drag: false, lastX: 0, renderer: null, scene: null, cam: null, mixer: null, obj: null, raf: 0, look: null, built: false };
+/* ================= 사장님 캐릭터 커스터마이저 (실사 비율 Rocketbox) ================= */
+const CHAR = { open: false, look: null, host: null };
+// 미리보기 스테이지 — 시작 화면 패널과 태블릿 '사장님' 탭이 같은 캔버스를 나눠 쓴다
+const STAGE = { canvas: null, renderer: null, scene: null, cam: null, obj: null, mixer: null, raf: 0, yaw: 0.55, drag: false, lastX: 0, look: null, host: null };
+
+// 모델 선택 그룹 (전부 실사 7~8등신)
+const CHAR_GROUPS = [
+  ['정장 · 비즈니스', ['biz_m_01', 'biz_m_02', 'biz_f_01', 'biz_f_02']],
+  ['캐주얼 · 남성', ['m_adult_01', 'm_adult_02', 'm_adult_03', 'm_adult_05']],
+  ['캐주얼 · 여성', ['f_adult_01', 'f_adult_02', 'f_adult_03', 'f_adult_05']],
+];
+
+function ensureStage() {
+  if (STAGE.renderer) return STAGE;
+  const cv = document.createElement('canvas');
+  cv.width = 320; cv.height = 420;
+  cv.id = 'charCanvas';
+  cv.className = 'char-canvas';
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  r.setSize(320, 420, false);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.18;
+  STAGE.canvas = cv; STAGE.renderer = r;
+  STAGE.scene = new THREE.Scene();
+  STAGE.scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5a48, 2.6));
+  const key = new THREE.DirectionalLight(0xfff2dc, 3.6); key.position.set(2.2, 3.4, 2.6); STAGE.scene.add(key);
+  const rim = new THREE.DirectionalLight(0xcddfff, 1.4); rim.position.set(-2.4, 2.0, -1.6); STAGE.scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffe8cc, 1.1); fill.position.set(0, 0.6, 3.2); STAGE.scene.add(fill);
+  STAGE.cam = new THREE.PerspectiveCamera(30, 320 / 420, 0.05, 40);
+  STAGE.cam.position.set(0, 1.06, 3.55);
+  STAGE.cam.lookAt(0, 0.94, 0);
+  cv.addEventListener('pointerdown', (e) => { STAGE.drag = true; STAGE.lastX = e.clientX; try { cv.setPointerCapture(e.pointerId); } catch (err) {} });
+  cv.addEventListener('pointermove', (e) => { if (!STAGE.drag) return; STAGE.yaw += (e.clientX - STAGE.lastX) * 0.012; STAGE.lastX = e.clientX; });
+  cv.addEventListener('pointerup', () => { STAGE.drag = false; });
+  cv.addEventListener('pointercancel', () => { STAGE.drag = false; });
+  return STAGE;
+}
+
+function mountStage(host) {
+  ensureStage();
+  if (!host) return;
+  STAGE.host = host;
+  if (STAGE.canvas.parentElement !== host) host.insertBefore(STAGE.canvas, host.firstChild);
+  host.classList.add('has-canvas');
+  refreshCharPreview();
+  cancelAnimationFrame(STAGE.raf);
+  stageLoop();
+}
+function unmountStage() {
+  cancelAnimationFrame(STAGE.raf);
+  STAGE.raf = 0;
+  STAGE.host = null;
+}
+function stageLoop() {
+  const dt = 1 / 60;
+  if (!STAGE.drag) STAGE.yaw += dt * 0.5;
+  if (STAGE.obj) STAGE.obj.rotation.y = STAGE.yaw;
+  if (STAGE.mixer) STAGE.mixer.update(dt);
+  if (STAGE.renderer && STAGE.scene && STAGE.cam) STAGE.renderer.render(STAGE.scene, STAGE.cam);
+  STAGE.raf = requestAnimationFrame(stageLoop);
+}
+function refreshCharPreview() {
+  ensureStage();
+  if (STAGE.obj) {
+    STAGE.scene.remove(STAGE.obj);
+    STAGE.obj.traverse((o) => { if (o.isMesh && o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose && m.dispose()); } });
+    STAGE.obj = null; STAGE.mixer = null;
+  }
+  const look = CHAR.look || playerLook;
+  const made = buildPreviewModel({ ...look, role: 'player' });
+  if (!made) {
+    const host = STAGE.host;
+    if (host && !host.querySelector('.note.loading')) host.insertAdjacentHTML('beforeend', '<div class="note loading">실사 모델을 불러오는 중입니다…</div>');
+    setTimeout(refreshCharPreview, 400);
+    return;
+  }
+  const ld = (STAGE.host || $('charPanel') || document).querySelector?.('.note.loading');
+  if (ld && ld.remove) ld.remove();
+  STAGE.obj = made.obj; STAGE.mixer = made.mixer;
+  STAGE.scene.add(STAGE.obj);
+}
 
 function charPanelEl() {
   let el = $('charPanel');
@@ -4521,11 +5016,11 @@ function charPanelEl() {
   el.className = 'panel hidden';
   el.innerHTML = `
     <div class="panel-head">
-      <div><div class="p-kicker">OWNER CHARACTER</div><h2>사장님 캐릭터 꾸미기</h2></div>
+      <div><div class="p-kicker">OWNER CHARACTER · ROCKETBOX</div><h2>사장님 캐릭터 꾸미기</h2></div>
       <button id="charClose" class="close-btn" aria-label="닫기">✕</button>
     </div>
     <div class="char-body">
-      <div class="char-stage"><canvas id="charCanvas" width="320" height="420"></canvas><div class="hint">드래그해서 돌려보세요</div></div>
+      <div class="char-stage" id="charStage"><div class="hint">드래그해서 돌려보세요</div></div>
       <div class="char-controls" id="charControls"></div>
     </div>
     <div class="char-foot">
@@ -4534,164 +5029,110 @@ function charPanelEl() {
     </div>`;
   $('app').appendChild(el);
   $('charClose').addEventListener('click', closeCustomizer);
-  $('charReset').addEventListener('click', () => { CHAR.look = { ...(playerLook.sex === 'f' ? PRESETS.ceo_f : PRESETS.ceo_m), role: 'player' }; renderCharControls(); refreshCharPreview(); });
+  $('charReset').addEventListener('click', () => { CHAR.look = normalizeLook({ ...PRESETS.ceo_m, role: 'player' }); renderCharControls(); refreshCharPreview(); });
   $('charSave').addEventListener('click', saveCharacter);
-  const cvEl = $('charCanvas');
-  cvEl.addEventListener('pointerdown', (e) => { CHAR.drag = true; CHAR.lastX = e.clientX; cvEl.setPointerCapture(e.pointerId); });
-  cvEl.addEventListener('pointermove', (e) => { if (!CHAR.drag) return; CHAR.yaw += (e.clientX - CHAR.lastX) * 0.012; CHAR.lastX = e.clientX; });
-  cvEl.addEventListener('pointerup', () => { CHAR.drag = false; });
-  cvEl.addEventListener('pointercancel', () => { CHAR.drag = false; });
   return el;
 }
 
 function presetList() {
-  return Object.entries(PRESETS).filter(([k]) => k.startsWith('ceo'));
+  return CHAR_GROUPS.map(([title, ids]) => [title, ids.map((id) => [id, PRESETS[id]]).filter(([, p]) => !!p)]);
 }
 
-function renderCharControls() {
-  const box = $('charControls');
+/* 모델 칩 컨트롤 — 실사 모델은 의상·머리가 텍스처로 고정이라 '모델'을 고른다 */
+function renderCharControls(box) {
+  box = box || $('charControls');
   if (!box) return;
-  const L = CHAR.look;
-  const swatches = (title, key, list) => {
+  const L = CHAR.look || playerLook;
+  box.innerHTML = '';
+  const note = document.createElement('div');
+  note.className = 'char-note';
+  note.innerHTML = '실사 비율(Rocketbox 7~8등신) 모델입니다. 키·체형·의상이 실제 사람 비율 그대로이며, 모델을 고르면 바로 바뀝니다.';
+  box.appendChild(note);
+  for (const [title, list] of presetList()) {
     const row = document.createElement('div');
     row.className = 'char-row';
     row.innerHTML = `<b>${title}</b>`;
     const wrap = document.createElement('div');
     wrap.className = 'chip-row';
-    for (const hex of list) {
+    for (const [id, pr] of list) {
       const b = document.createElement('button');
-      b.className = 'sw' + (String(L[key]).toLowerCase() === hex.toLowerCase() ? ' on' : '');
-      b.style.background = hex;
-      b.title = hex;
-      b.addEventListener('click', () => { L[key] = hex; renderCharControls(); refreshCharPreview(); });
+      b.type = 'button';
+      b.className = 'chip' + (L.model === pr.model ? ' on' : '');
+      b.textContent = pr.label;
+      b.addEventListener('click', () => {
+        CHAR.look = normalizeLook({ ...pr, role: 'player' });
+        renderCharControls(box);
+        refreshCharPreview();
+      });
       wrap.appendChild(b);
     }
     row.appendChild(wrap);
     box.appendChild(row);
-  };
-  box.innerHTML = '';
-  // 프리셋
-  const prow = document.createElement('div');
-  prow.className = 'char-row';
-  prow.innerHTML = '<b>기본 스타일</b>';
-  const pwrap = document.createElement('div');
-  pwrap.className = 'chip-row';
-  for (const [id, pr] of presetList()) {
-    const b = document.createElement('button');
-    b.className = 'chip' + (L.preset === id || (L.model === pr.model && L.top === pr.top && L.sex === pr.sex) ? ' on' : '');
-    b.textContent = pr.label;
-    b.addEventListener('click', () => {
-      CHAR.look = { ...pr, role: 'player', preset: id };
-      renderCharControls();
-      refreshCharPreview();
-    });
-    pwrap.appendChild(b);
   }
-  prow.appendChild(pwrap);
-  box.appendChild(prow);
-  // 체형(성별)
-  const grow = document.createElement('div');
-  grow.className = 'char-row';
-  grow.innerHTML = '<b>체형</b>';
-  const gwrap = document.createElement('div');
-  gwrap.className = 'chip-row';
-  for (const [id, label] of [['m', '남성 체형'], ['f', '여성 체형']]) {
-    const b = document.createElement('button');
-    b.className = 'chip' + (L.sex === id ? ' on' : '');
-    b.textContent = label;
-    b.addEventListener('click', () => {
-      const base = id === 'f' ? PRESETS.ceo_f : PRESETS.ceo_m;
-      CHAR.look = { ...CHAR.look, ...base, sex: id, role: 'player' };
-      renderCharControls();
-      refreshCharPreview();
-    });
-    gwrap.appendChild(b);
-  }
-  grow.appendChild(gwrap);
-  box.appendChild(grow);
-  swatches('피부톤', 'skin', SKIN);
-  swatches('머리색', 'hair', HAIR);
-  swatches('상의', 'top', TOP);
-  swatches('하의 · 신발', 'bottom', BOTTOM);
-  swatches('신발', 'shoes', SHOES);
-}
-
-function initCharRenderer() {
-  if (CHAR.renderer) return;
-  const cvEl = $('charCanvas');
-  const r = new THREE.WebGLRenderer({ canvas: cvEl, antialias: true, alpha: true });
-  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  r.setSize(320, 420, false);
-  r.outputColorSpace = THREE.SRGBColorSpace;
-  r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = 1.0;
-  CHAR.renderer = r;
-  CHAR.scene = new THREE.Scene();
-  CHAR.scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5a48, 2.1));
-  const key = new THREE.DirectionalLight(0xfff2dc, 3.4); key.position.set(2.2, 3.4, 2.6); CHAR.scene.add(key);
-  const rim = new THREE.DirectionalLight(0xcddfff, 1.1); rim.position.set(-2.4, 2.0, -1.6); CHAR.scene.add(rim);
-  CHAR.cam = new THREE.PerspectiveCamera(30, 320 / 420, 0.05, 40);
-  CHAR.cam.position.set(0, 1.0, 4.0);
-  CHAR.cam.lookAt(0, 0.92, 0);
-}
-
-function refreshCharPreview() {
-  initCharRenderer();
-  if (!CHAR.scene) return;
-  if (CHAR.obj) {
-    CHAR.scene.remove(CHAR.obj);
-    CHAR.obj.traverse((o) => { if (o.isMesh && o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose && m.dispose()); } });
-    CHAR.obj = null;
-    CHAR.mixer = null;
-  }
-  const made = buildPreviewModel({ ...CHAR.look, role: 'player' });
-  if (!made) {
-    $('charControls')?.insertAdjacentHTML('afterbegin', '<div class="note">모델을 불러오는 중입니다…</div>');
-    setTimeout(refreshCharPreview, 400);
-    return;
-  }
-  CHAR.obj = made.obj;
-  CHAR.mixer = made.mixer;
-  CHAR.scene.add(CHAR.obj);
-}
-
-function charLoop() {
-  if (!CHAR.open) return;
-  const dt = 1 / 60;
-  if (!CHAR.drag) CHAR.yaw += dt * 0.5;
-  if (CHAR.obj) CHAR.obj.rotation.y = CHAR.yaw;
-  if (CHAR.mixer) CHAR.mixer.update(dt);
-  if (CHAR.renderer && CHAR.scene && CHAR.cam) CHAR.renderer.render(CHAR.scene, CHAR.cam);
-  CHAR.raf = requestAnimationFrame(charLoop);
+  const info = document.createElement('div');
+  info.className = 'char-note dim';
+  info.innerHTML = `현재 모델 · <b>${(PRESETS[L.model] && PRESETS[L.model].label) || L.model}</b>`;
+  box.appendChild(info);
 }
 
 function openCustomizer() {
   const el = charPanelEl();
-  CHAR.look = { ...playerLook, role: 'player' };
+  CHAR.look = normalizeLook({ ...playerLook, role: 'player' });
   el.classList.remove('hidden');
   CHAR.open = true;
-  renderCharControls();
-  refreshCharPreview();
-  cancelAnimationFrame(CHAR.raf);
-  charLoop();
+  renderCharControls($('charControls'));
+  mountStage($('charStage'));
 }
 
 function closeCustomizer() {
   const el = $('charPanel');
   if (el) el.classList.add('hidden');
   CHAR.open = false;
-  cancelAnimationFrame(CHAR.raf);
+  unmountStage();
 }
 
 function saveCharacter() {
-  const look = { ...CHAR.look, role: 'player' };
-  delete look.role;
-  settings.character = look;
+  const look = normalizeLook({ ...CHAR.look, role: 'player' });
+  settings.character = { model: look.model, sex: look.sex };
   saveSettings();
-  playerLook = { ...PRESETS.ceo_m, ...look, role: 'player' };
+  playerLook = look;
   buildPlayerAvatar();
   closeCustomizer();
   toast('사장님 캐릭터를 저장했습니다 · <b>V</b> 키로 3인칭에서 확인하세요');
+}
+
+/* ================= 태블릿 '사장님' 탭 (캐릭터 설정) ================= */
+function viewOwner() {
+  const L = playerLook;
+  return `
+  <div class="sec-title">사장님 캐릭터 <span>실사 비율 · 3인칭(V)에서 매장에 보입니다</span></div>
+  <div class="char-body">
+    <div class="char-stage" id="ownerStage"><div class="hint">드래그해서 돌려보세요</div></div>
+    <div class="char-controls" id="ownerControls"></div>
+  </div>
+  <div class="char-foot" style="padding:6px 0 0">
+    <button id="ownerReset" class="mini-btn">기본값</button>
+    <button id="ownerSave" class="cta small">이 모습으로 저장</button>
+    <span class="note" style="margin-left:auto">현재 · ${(PRESETS[L.model] && PRESETS[L.model].label) || L.model}</span>
+  </div>`;
+}
+function mountOwnerTab() {
+  const host = $('ownerStage');
+  if (!host) return;
+  CHAR.look = normalizeLook({ ...playerLook, role: 'player' });
+  renderCharControls($('ownerControls'));
+  mountStage(host);
+  const rs = $('ownerReset'), sv = $('ownerSave');
+  if (rs) rs.addEventListener('click', () => { CHAR.look = normalizeLook({ ...PRESETS.ceo_m, role: 'player' }); renderCharControls($('ownerControls')); refreshCharPreview(); });
+  if (sv) sv.addEventListener('click', () => {
+    const look = normalizeLook({ ...CHAR.look, role: 'player' });
+    settings.character = { model: look.model, sex: look.sex };
+    saveSettings();
+    playerLook = look;
+    buildPlayerAvatar();
+    toast('사장님 캐릭터를 저장했습니다');
+    renderTablet();
+  });
 }
 
 /* ================= 사장님 캐릭터 갱신 ================= */
@@ -4765,6 +5206,7 @@ document.addEventListener('click', (e) => {
 /* ================= 초기화 ================= */
 initRegisters();
 initStreet();
+initAmbientCrew();
 rollWholesale(G.day);
 applyTheme('cream');
 W.activateBooths('lumiere');
@@ -4866,22 +5308,25 @@ document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListene
 const HUD_BINDS = {
   btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true),
   quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
-  btnTablet: () => toggleTablet(), btnSale: () => startSale(), btnHelp: () => toggleHelp(),
+  btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
   tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), closeSettingsBtn: () => closeSettings(),
 };
 for (const [id, fn] of Object.entries(HUD_BINDS)) {
   const el = $(id);
-  if (el && !el.dataset.bound) { el.dataset.bound = '1'; el.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); }
+  if (el && !el.dataset.bound) {
+    el.dataset.bound = '1';
+    el.addEventListener('click', (e) => { e.stopPropagation(); fn(); try { el.blur(); } catch (err) {} });
+  }
 }
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  sizePost();
 });
 $('menuChar')?.addEventListener('click', openCustomizer);
-$('btnChar')?.addEventListener('click', () => { if (G.phase === 'play' || G.phase === 'tablet') { if (G.phase === 'tablet') closeTablet(); } openCustomizer(); });
+// 상단 HUD '캐릭터' 버튼은 태블릿 '사장님' 탭으로 이동했다 (타이틀 메뉴의 사장님 캐릭터는 유지)
 $('btnView')?.addEventListener('click', toggleThird);
 buildPlayerAvatar();
 updateHUD(true);
@@ -4967,6 +5412,7 @@ window.__DEPT__ = {
     const p = new THREE.Vector3(x, y, z).project(camera);
     return { x: p.x, y: p.y, z: p.z };
   },
+  setWeather(w) { G.weather = w; weatherFX.set(scene, W, G.season, w); return G.weather; },
   season() { const i = seasonInfo(G.day); return { season: G.season, info: i, weather: G.weather, w: WEATHER[G.weather], products: SEASON_PRODUCTS[G.season] }; },
   setDay(n) { G.day = n; applySeason(true); updateHUD(true); return G.day; },
   seatView(name) { this.screenshotPose(name); },
@@ -5068,7 +5514,8 @@ window.__DEPT__ = {
   dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) } }; },
   endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
   carHit(x, z) { return carBlocks(x, z); },
-  models() { return W ? undefined : undefined; },
+  models() { return peopleLibInfo ? peopleLibInfo() : null; },
+  ambient() { return AMBIENT.map((a) => ({ x: +a.group.position.x.toFixed(2), z: +a.group.position.z.toFixed(2), mode: a.mode, model: a.group.userData.look && a.group.userData.look.model })); },
   playerFloor() { return player.floor; },
   playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },
   tick(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { stepSim(dt); if (G.phase === 'play') updatePlayer(dt); } return this.playerPos(); },
@@ -5077,7 +5524,7 @@ window.__DEPT__ = {
   freeLook(id) {
     const pres = PRESETS[id] || PRESETS.ceo_m;
     playerLook = { ...pres, role: 'player' };
-    if (CHAR.open) { CHAR.look = { ...playerLook }; renderCharControls(); refreshCharPreview(); }
+    if (CHAR.open) { CHAR.look = normalizeLook({ ...playerLook }); renderCharControls(); refreshCharPreview(); }
     buildPlayerAvatar();
     return { model: playerLook.model };
   },
@@ -5113,12 +5560,33 @@ window.__DEPT__ = {
   jumpState() { return { jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(3), grounded: player.grounded }; },
   hour() { return +hourNow().toFixed(2); },
   armDrop(v) { setArmDrop(v); return v; },
-  setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 11) * G.dayLength)); applySkyTime(true); return +hourNow().toFixed(2); },
   boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, stand: b.stand })); },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },
   popup(id) { contractPopup(id); renderTablet(); },
-  sale() { startSale(); },
+  sale() { return toggleSale(); },
+  saleState() { const w = saleWindow(); return { active: !!G.sale.active, ok: w.ok, why: w.why, hour: +hourNow().toFixed(2) }; },
+  setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 11) * G.dayLength)); applySkyTime(true); updateHUD(true); return +hourNow().toFixed(2); },
+  quest() {
+    const q = G.quest; if (!q) return null;
+    return { day: q.day, setId: q.setId, claimed: !!q.claimed, next: q.next,
+      goals: q.goals.map((g) => ({ label: g.label, metric: g.metric, v: questMetric(g.metric), target: g.target, done: !!g.done })),
+      card: ($('questCard') && $('questCard').textContent || '').replace(/\s+/g, ' ').trim() };
+  },
+  questPick(id) { if (G.quest) { G.quest.next = id; renderQuestPick(); } return G.quest && G.quest.next; },
+  questComplete() { return questAward(true); },
+  unify(shelfId, pid) { const sh = W.shelves.find((x) => x.id === shelfId); return unifyShelf(sh, pid || (sh && sh.tier)); },
+  shelfPids() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, slots: s.slotPid.slice(), n: s.items.length })); },
+  customersRaw() { return G.customers.map((c) => ({ x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), state: c.state, moving: c.moving, layer: c.layer })); },
+  customerStuck() {
+    const out = [];
+    for (const c of G.customers) {
+      const tag = nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.02);
+      if (tag) out.push({ x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), tag, state: c.state });
+    }
+    return out;
+  },
+  closeNow() { closeStore(); if (G.closing) endDay(); return { phase: G.phase, customers: G.customers.length }; },
   simulate(sec, dt = 1 / 30) {
     const n = Math.ceil(sec / dt);
     for (let i = 0; i < n; i++) {
@@ -5140,6 +5608,13 @@ window.__DEPT__ = {
     }
     this.teleport(0.2, 14.6, 0, -4, 0);
     return true;
+  },
+  spawnKid(x = 0.8, z = 12.6) {
+    const c = new Customer(GAME, { child: true });
+    c.group.position.set(x, 0, z);
+    c.layer = 0; c.state = 'idle'; c.planned = true;
+    G.customers.push(c);
+    return { model: c.group.userData.look.model, h: +(c.group.userData.heightM || 0).toFixed(2) };
   },
   spawnCustomer(n = 1, opts = {}) {
     const out = [];

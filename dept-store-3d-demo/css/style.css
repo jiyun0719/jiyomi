@@ -519,3 +519,82 @@ button { font-family: inherit; cursor: pointer; }
 .ghost-btn.ready-open { background: linear-gradient(180deg, #e2c489, #b9944c); color: #1c1710; border-color: transparent; font-weight: 800; box-shadow: 0 0 0 1px rgba(255,232,180,0.35), 0 6px 18px rgba(201,164,92,0.45); animation: openPulse 2.1s ease-in-out infinite; }
 .ghost-btn.off { opacity: 0.42; }
 @keyframes openPulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(255,232,180,0.3), 0 4px 14px rgba(201,164,92,0.3); } 50% { box-shadow: 0 0 0 3px rgba(255,232,180,0.28), 0 6px 22px rgba(201,164,92,0.55); } }
+
+
+/* ================= 오늘의 백화점 · 일일 퀘스트 ================= */
+.quest-card { background: rgba(18,16,12,0.84); border: 1px solid var(--line); border-left: 3px solid var(--gold);
+  border-radius: 4px; padding: 8px 12px 9px; backdrop-filter: blur(8px); width: fit-content; max-width: 100%; }
+.quest-card.hidden { display: none; }
+.quest-card .q-head { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: 0.1em; color: var(--gold-bright); }
+.quest-card .q-head em { font-style: normal; margin-left: auto; font-size: 10px; color: var(--ink-dim); letter-spacing: 0.04em; }
+.q-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 4px; font-size: 11.5px; color: var(--ink); }
+.q-row .q-chk { font-size: 10px; color: var(--gold); min-width: 10px; }
+.q-row .q-label { flex: 1 1 auto; }
+.q-row .q-num { font-size: 10px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.q-row .q-bar { flex: 0 0 100%; height: 2px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.q-row .q-bar i { display: block; height: 100%; background: linear-gradient(90deg, #b9944c, #e2c383); transition: width 0.35s; }
+.q-row.done .q-label { color: #9ad9b4; }
+.q-row.done .q-bar i { background: #6fa87a; }
+.quest-card .q-foot { margin-top: 5px; font-size: 10px; color: #9ad9b4; }
+.quest-card.cleared { border-left-color: #6fa87a; }
+
+/* 마감 정산 — 내일 목표 선택 */
+.quest-pick { margin: 2px 0 16px; text-align: left; }
+.quest-pick .qp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.quest-pick .qp-head b { font-size: 12px; letter-spacing: 0.06em; color: var(--gold-bright); }
+.quest-pick .qp-head span { font-size: 10px; color: var(--ink-dim); }
+.qp-list { display: flex; flex-direction: column; gap: 5px; }
+.qp-card { display: block; width: 100%; text-align: left; background: rgba(255,255,255,0.03); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 10px; color: var(--ink); cursor: pointer; }
+.qp-card b { display: block; font-size: 12px; }
+.qp-card span { display: block; font-size: 10.5px; color: var(--ink-dim); margin-top: 2px; }
+.qp-card em { display: block; font-style: normal; font-size: 10px; color: #9ad9b4; margin-top: 2px; }
+.qp-card.on { border-color: var(--gold); background: rgba(201,164,92,0.16); }
+.qp-note { font-size: 10px; color: var(--ink-dim); margin-top: 5px; }
+
+/* 진열대 통일 */
+.unify-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.unify-row { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.03);
+  border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; font-size: 12px; }
+.unify-row > b { min-width: 108px; font-size: 12px; }
+.unify-row > b em { font-style: normal; color: var(--ink-dim); font-size: 10px; margin-left: 3px; }
+.unify-row .unify-cur { min-width: 96px; color: var(--ink-dim); font-size: 11px; }
+.unify-row select { flex: 1; min-width: 0; background: rgba(10,9,7,0.8); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 4px; padding: 5px 6px; font-size: 11.5px; font-family: inherit; }
+.unify-row .unify-n { margin-left: auto; color: var(--ink-dim); font-size: 10px; font-variant-numeric: tabular-nums; }
+
+/* 사장님 캐릭터 — 태블릿 탭 */
+#tablet .char-body { padding: 0; gap: 14px; }
+#tablet .char-stage { width: 260px; flex: 0 0 260px; height: 350px; }
+#tablet .char-stage canvas { width: 260px; height: 350px; }
+#tablet .char-controls { max-height: 350px; }
+.char-note { font-size: 11px; color: var(--ink-dim); line-height: 1.6; }
+.char-note.dim { margin-top: 4px; }
+.char-note b { color: var(--gold-bright); }
+.char-stage .note.loading { position: absolute; left: 10px; top: 8px; font-size: 10px; color: var(--ink-dim); }
+
+/* HUD 겹침 순서 — 태블릿이 떠 있어도 상단 버튼(태블릿 닫기)이 눌리게 */
+#tablet { z-index: 20; }
+.hud-right { z-index: 30; }
+#charPanel { z-index: 40; }
+#dayModal { z-index: 60; }
+#btnSale.off { opacity: 0.55; }
+#btnSale.on-air { border-color: rgba(255,120,90,0.85); background: rgba(120,36,26,0.6); color: #ffd8cc; }
+
+/* 마감 정산 모달 — 내용이 길어도 내일 목표까지 스크롤로 닿게 */
+.modal-card { max-height: 92vh; overflow-y: auto; }
+
+/* 모바일: 태블릿 '사장님' 탭 캐릭터 스테이지 */
+@media (max-width: 900px) {
+  #tablet .char-body { flex-direction: column; }
+  #tablet .char-stage { width: 100%; flex: 0 0 auto; height: 300px; }
+  #tablet .char-stage canvas { width: 100%; height: 300px; }
+  .unify-row { flex-wrap: wrap; }
+}
+
+/* 마감 모달 — 영수증·순위만 각자 스크롤, 내일 목표와 버튼은 항상 보이게 */
+.modal-card { width: min(560px, 92vw); }
+.modal-card .receipt-wrap { max-height: 33vh; overflow-y: auto; }
+.modal-card .rank-wrap { max-height: 19vh; overflow-y: auto; }
+.modal-card::-webkit-scrollbar, .receipt-wrap::-webkit-scrollbar, .rank-wrap::-webkit-scrollbar { width: 6px; }
+.modal-card::-webkit-scrollbar-thumb, .receipt-wrap::-webkit-scrollbar-thumb, .rank-wrap::-webkit-scrollbar-thumb { background: rgba(201,164,92,0.35); border-radius: 3px; }

@@ -563,12 +563,17 @@ function buildShell(scene, W, M) {
   buildWallTrim(scene, M, F, gy);
 
   // 벽 포스터
-  const posters = [[-12.86, 6.4, Math.PI / 2, 1], [12.86, -4.4, -Math.PI / 2, 2], [-8.2, 14.86, 0, 3]];
-  for (const [x, z, ry, seed] of posters) {
-    const p = plane(1.4, 2.0, new THREE.MeshStandardMaterial({ map: TEX.posterTex(seed), roughness: 0.8 }), { ry, receive: false });
-    p.position.set(x, 2.0, z);
+  // 벽 포스터 — 백킹 판과 겹쳐 z-fighting 하지 않게 실내 쪽으로 8cm 띄우고, 실내를 향하게 돌린다
+  const posters = [
+    { x: -12.80, z: 6.4, ry: Math.PI / 2, seed: 1, bx: -12.92, bz: 6.4, bw: 0.05, bd: 1.5 },
+    { x: 12.80, z: -4.4, ry: -Math.PI / 2, seed: 2, bx: 12.92, bz: -4.4, bw: 0.05, bd: 1.5 },
+    { x: -8.2, z: 14.80, ry: Math.PI, seed: 3, bx: -8.2, bz: 14.92, bw: 1.5, bd: 0.05 },
+  ];
+  for (const q of posters) {
+    addBox(scene, q.bw, 2.1, q.bd, M.charcoal, q.bx, 2.0, q.bz, { receive: false });
+    const p = plane(1.4, 2.0, new THREE.MeshStandardMaterial({ map: TEX.posterTex(q.seed), roughness: 0.8 }), { ry: q.ry, receive: false });
+    p.position.set(q.x, 2.0, q.z);
     scene.add(p);
-    addBox(scene, ry === 0 ? 1.5 : 0.05, 2.1, ry === 0 ? 0.05 : 1.5, M.charcoal, x, 2.0, z, { receive: false });
   }
 }
 
@@ -750,9 +755,10 @@ function buildLuxuryFillers(scene, W, M) {
     g.add(canvas);
     addBox(g, 1.62, 0.05, 0.16, M.brassDim, 0, -1.06, 0.02, { receive: false });
   };
+  // 필라스터는 z=-9,-3,3,9 에 서므로 액자는 그 사이 빈 벽면에만 건다
   art(12.92, 2.15, 11.6, -Math.PI / 2, 2);
-  art(-12.92, 2.15, 3.2, Math.PI / 2, 5);
-  art(-12.92, 2.15, 9.4, Math.PI / 2, 7);
+  art(-12.92, 2.15, -6.0, Math.PI / 2, 5);
+  art(-12.92, 2.15, 12.2, Math.PI / 2, 7);
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
   const guide = signPlane(2.6, 0.62, 'FLOOR GUIDE', '1F BEAUTY · FASHION  2F LIVING  3F CULTURE', { tone: 'dark', bar: true, glow: 0.2, px: 1024 });
   guide.position.set(-12.9, 3.05, 12.4);
@@ -804,13 +810,13 @@ function buildLighting(scene, W, M) {
   sun.position.set(9, 16, 24);
   sun.target.position.set(0, 0, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
   sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -20;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.028;
-  sun.shadow.radius = 4;
+  sun.shadow.radius = 2;
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun); scene.add(sun.target);
   W.sun = sun;
@@ -824,18 +830,18 @@ function buildLighting(scene, W, M) {
     return l;
   };
   const add = (zone, l) => { (W.lights[zone] = W.lights[zone] || []).push(l); return l; };
-  add('lobby', down(0, 12.2, 0xffe9c6, 5.5, 13));
-  add('lobby', down(-6.4, 12.2, 0xffe6bd, 4, 10));
-  add('lobby', down(6.4, 12.2, 0xffe6bd, 4, 10));
-  add('starter', down(-8.0, 6.2, 0xffe4bb, 5, 11));
-  add('starter', down(-8.0, 9.4, 0xffe4bb, 3.5, 9));
-  add('fashion', down(4.4, 5.8, 0xffe2b8, 5, 11));
-  add('fashion', down(4.4, 9.2, 0xffe2b8, 3.5, 9));
-  add('food', down(-3.0, -5.4, 0xffe6c2, 5.5, 13));
-  add('food', down(-3.0, -11.0, 0xffe6c2, 4.5, 12));
+  add('lobby', down(0, 12.2, 0xffe9c6, 3.2, 13));
+  add('lobby', down(-6.4, 12.2, 0xffe6bd, 2.4, 10));
+  add('lobby', down(6.4, 12.2, 0xffe6bd, 2.4, 10));
+  add('starter', down(-8.0, 6.2, 0xffe4bb, 2.9, 11));
+  add('starter', down(-8.0, 9.4, 0xffe4bb, 2.2, 9));
+  add('fashion', down(4.4, 5.8, 0xffe2b8, 2.9, 11));
+  add('fashion', down(4.4, 9.2, 0xffe2b8, 2.2, 9));
+  add('food', down(-3.0, -5.4, 0xffe6c2, 3.1, 13));
+  add('food', down(-3.0, -11.0, 0xffe6c2, 2.6, 12));
 
   // 상단 코브에서 떨어지는 부드러운 확산광
-  const wash = new THREE.SpotLight(0xfff0d4, 9, 26, Math.PI * 0.42, 0.9, 1.6);
+  const wash = new THREE.SpotLight(0xfff0d4, 5.2, 26, Math.PI * 0.42, 0.9, 1.6);
   wash.position.set(0, 3.9, 11.0);
   wash.target.position.set(0, 0, 6.0);
   scene.add(wash); scene.add(wash.target);
@@ -982,7 +988,7 @@ function buildAtrium(scene, W, M, A) {
   }
   const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.7, 6), M.steel);
   cable.position.y = 0.9; mob.add(cable);
-  const glow = new THREE.PointLight(0xfff3dd, 22, 14, 2);
+  const glow = new THREE.PointLight(0xfff3dd, 12, 14, 2);
   glow.position.set(cx, 5.2, cz);
   scene.add(glow);
   W.atriumMobile = mob;
@@ -1243,8 +1249,9 @@ function buildBooths(scene, W, M) {
       capSign.position.set(0, 2.68, 0.05);
       group.add(capSign);
       for (const sx of [-0.5, 0.5]) {
-        const lt = new THREE.PointLight(0xfff0d8, 4.2, 4.2, 2);
-        lt.position.set(sx * w * 0.3, 2.1, 0.4);
+        // 백패널을 직접 때리지 않게 낮추고 매장 앞쪽으로 뺀다 (LUMIÈRE 레터링 눈뽕 방지)
+        const lt = new THREE.PointLight(0xfff0d8, 2.2, 3.6, 2);
+        lt.position.set(sx * w * 0.3, 2.25, 0.95);
         group.add(lt);
       }
     } else {
@@ -2128,8 +2135,10 @@ function buildExterior(scene, W, M) {
   for (let i = 0; i < 10; i++) {
     const w = 8 + (i % 3) * 3.5, h = 12 + ((i * 7) % 6) * 4.5, d = 8;
     const x = -56 + i * 12.4;
-    const tex = TEX.buildingTex(seeds[i], 0.4 + (i % 3) * 0.12);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.85 });
+    // 낮에도 하늘이 휑하지 않게 — 밝은 상가 외벽 + 밤에만 켜지는 창문 발광
+    const tex = TEX.dayFacadeTex(seeds[i]);
+    const litTex = TEX.buildingTex(seeds[i], 0.4 + (i % 3) * 0.12);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: litTex, emissiveIntensity: 0.0, roughness: 0.9 });
     W.cityMats.push(mat);
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     b.position.set(x, h / 2, 58 + (i % 2) * 8);
@@ -2137,14 +2146,74 @@ function buildExterior(scene, W, M) {
   }
   for (const sx of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
-      const tex = TEX.buildingTex(51 + i + (sx > 0 ? 5 : 0), 0.35);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.9 });
-      W.cityMats.push(mat);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(12, 18 + i * 4, 12), mat);
-      b.position.set(sx * (34 + i * 14), 9 + i * 2, 30 + i * 12);
+      const tex = TEX.dayFacadeTex(51 + i + (sx > 0 ? 5 : 0));
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+      const b = new THREE.Mesh(new THREE.BoxGeometry(12, 16 + i * 4, 12), mat);
+      b.position.set(sx * (36 + i * 14), 8 + i * 2, 30 + i * 12);
       cityG.add(b);
     }
   }
+  // 주차장 좌우·뒤 외곽 상가 — 어느 각도에서도 휑한 지평선이 보이지 않게 감싼다
+  const flank = [
+    // [x, z, w, d, h, seed]
+    [-25.5, 13.0, 9, 12, 10, 61], [-28.5, 29.0, 11, 14, 13, 62], [-33.0, 45.0, 12, 12, 16, 63],
+    [25.5, 13.0, 9, 12, 9, 64], [28.5, 29.0, 11, 14, 12, 65], [33.0, 45.0, 12, 12, 15, 66],
+    [-14.0, 44.0, 13, 10, 8, 67], [0.0, 46.0, 14, 10, 10, 68], [14.0, 44.0, 13, 10, 8, 69],
+    [-47.0, 38.0, 14, 12, 12, 71], [47.0, 38.0, 14, 12, 11, 72],
+    [-18.0, 52.0, 16, 12, 14, 73], [18.0, 52.0, 16, 12, 13, 74],
+  ];
+  const dayTexCache = new Map();
+  for (const [bx, bz, bw, bd, bh, seed] of flank) {
+    const key = seed % 4;
+    if (!dayTexCache.has(key)) dayTexCache.set(key, TEX.dayFacadeTex(seed));
+    const mat = new THREE.MeshStandardMaterial({ map: dayTexCache.get(key), roughness: 0.9, metalness: 0.02, color: 0xffffff });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
+    b.position.set(bx, bh / 2, bz);
+    b.castShadow = false; b.receiveShadow = false;
+    cityG.add(b);
+    // 옥상 파라펫
+    addBox(cityG, bw + 0.4, 0.45, bd + 0.4, M.cream, bx, bh + 0.2, bz, { receive: false });
+    // 간판 (앞면) — 남쪽을 보는 상가는 회전
+    const sign = signPlane(Math.min(bw * 0.72, 6.4), 1.0, ['MART', 'CAFE', 'SALON', 'BOOKS', 'HOTEL'][seed % 5], 'STREET', { tone: 'dark', glow: 0.16 });
+    const southFace = bz < 22;
+    sign.position.set(bx, 3.0, bz + (southFace ? bd / 2 + 0.14 : -bd / 2 - 0.14));
+    if (!southFace) sign.rotation.y = Math.PI;
+    cityG.add(sign);
+  }
+  // 주차장 좌우 보도 + 경계석 + 볼라드 + 가로등 (왼쪽 아스팔트가 휑하지 않게)
+  for (const sx of [-1, 1]) {
+    const wx = sx * 20.8;
+    const walk = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 14.0), new THREE.MeshStandardMaterial({ map: TEX.sidewalkTex(), roughness: 0.9 }));
+    walk.rotation.x = -Math.PI / 2;
+    walk.position.set(wx, 0.03, 21.5);
+    scene.add(walk);
+    addBox(scene, 0.22, 0.16, 14.0, M.steel, sx * 19.3, 0.08, 21.5, { receive: true });
+    for (let i = 0; i < 4; i++) {
+      const lz = 16.4 + i * 3.6;
+      addBox(scene, 0.09, 4.6, 0.09, M.darkMetal, wx + sx * 0.6, 2.3, lz, { receive: false });
+      addBox(scene, 0.9, 0.09, 0.09, M.darkMetal, wx + sx * 0.2, 4.55, lz, { receive: false });
+      addBox(scene, 0.34, 0.1, 0.24, M.lightPanel, wx, 4.5, lz, { receive: false });
+      const pl = makePlant(M, 1.25); pl.position.set(wx - sx * 0.7, 0, lz + 1.7); scene.add(pl);
+      for (const bz2 of [-0.5, 0.5]) {
+        const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.72, 10), M.brassDim);
+        bol.position.set(sx * 19.55, 0.36, lz + bz2);
+        bol.castShadow = true; scene.add(bol);
+      }
+    }
+  }
+  // 정문 앞 보도 볼라드 (차가 보도로 올라오지 못하게)
+  for (let i = -4; i <= 4; i++) {
+    const bx = i * 3.1;
+    if (Math.abs(bx) < 4.6) continue;
+    const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.78, 10), M.brassDim);
+    bol.position.set(bx, 0.39, P.z1 - 0.35);
+    bol.castShadow = true; scene.add(bol);
+  }
+  const edge = new THREE.Mesh(new THREE.PlaneGeometry(30, 1.0), new THREE.MeshStandardMaterial({ map: TEX.sidewalkTex(), roughness: 0.9 }));
+  edge.rotation.x = -Math.PI / 2;
+  edge.position.set(0, 0.035, P.z1 - 0.9);
+  scene.add(edge);
+
   // ── 지방 소도시: 낮은 집 · 언덕 · 나무
   const T = W.regionGroups.town;
   for (let i = 0; i < 12; i++) {

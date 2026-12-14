@@ -979,6 +979,33 @@ export function buildingTex(seed = 3, litRatio = 0.5) {
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
+/* 낮에 보는 주변 상가 외벽 — 밝은 석재 + 유리창 (밤 빌딩 텍스처와 별개) */
+export function dayFacadeTex(seed = 11) {
+  const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
+  const rnd = R(seed);
+  const base = x.createLinearGradient(0, 0, 0, H);
+  base.addColorStop(0, '#e6e0d2'); base.addColorStop(1, '#cfc7b6');
+  x.fillStyle = base; x.fillRect(0, 0, W, H);
+  // 가로 줄눈
+  x.strokeStyle = 'rgba(120,110,96,0.22)'; x.lineWidth = 2;
+  for (let y = 0; y < H; y += 64) { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+  const cols = 5, rows = 6, cw = W / cols, ch = H / rows;
+  for (let r = 0; r < rows; r++) for (let cc = 0; cc < cols; cc++) {
+    const px = cc * cw + 14, py = r * ch + 16, w = cw - 28, h = ch - 30;
+    const g = x.createLinearGradient(px, py, px, py + h);
+    if (rnd() < 0.28) { g.addColorStop(0, '#f8ecd0'); g.addColorStop(1, '#dcc49a'); }
+    else { g.addColorStop(0, '#9fb0bd'); g.addColorStop(1, '#6e8090'); }
+    x.fillStyle = g; x.fillRect(px, py, w, h);
+    x.strokeStyle = 'rgba(70,64,56,0.5)'; x.lineWidth = 3; x.strokeRect(px, py, w, h);
+    x.strokeStyle = 'rgba(255,255,255,0.28)'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(px, py + h * 0.45); x.lineTo(px + w, py + h * 0.45); x.stroke();
+  }
+  // 1층 상가 띠
+  x.fillStyle = 'rgba(90,74,58,0.85)'; x.fillRect(0, H - 74, W, 74);
+  x.fillStyle = 'rgba(255,232,190,0.55)'; x.fillRect(8, H - 66, W - 16, 58);
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
 export function asphaltTex() {
   const S = 512, c = cv(S, S), x = c.getContext('2d');
   const rnd = R(91);
