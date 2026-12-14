@@ -598,3 +598,9 @@ button { font-family: inherit; cursor: pointer; }
 .modal-card .rank-wrap { max-height: 19vh; overflow-y: auto; }
 .modal-card::-webkit-scrollbar, .receipt-wrap::-webkit-scrollbar, .rank-wrap::-webkit-scrollbar { width: 6px; }
 .modal-card::-webkit-scrollbar-thumb, .receipt-wrap::-webkit-scrollbar-thumb, .rank-wrap::-webkit-scrollbar-thumb { background: rgba(201,164,92,0.35); border-radius: 3px; }
+
+/* 마감 모달 — 내일 목표 블록 위쪽 여백 */
+.quest-pick { margin-top: 12px; }
+/* 태블릿 탭이 많아도 한 줄에서 가로 스크롤 */
+.tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.tabs button { flex: 0 0 auto; }
