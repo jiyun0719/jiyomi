@@ -1367,6 +1367,10 @@ function buildBooths(scene, W, M) {
         const mesh = buildItemMeshSafe(prod);
         const local = s.localSlots[si];
         mesh.position.copy(local);
+        // 상품이 멀리서도 풍성해 보이게 1.38배 — 진열 밀도를 위해 좌우로 살짝 흩뿌린다
+        const SC = 1.38;
+        mesh.position.x += (Math.random() - 0.5) * 0.06;
+        mesh.position.z += (Math.random() - 0.5) * 0.05;
         mesh.rotation.y = (Math.random() - 0.5) * 0.3 + Math.PI;
         mesh.userData.slotIndex = si;
         mesh.userData.pid = p;
@@ -1376,9 +1380,10 @@ function buildBooths(scene, W, M) {
         s.slotPid[si] = p;
         s.productId = p;
         s.label = prod.short;
+        mesh.scale.setScalar(SC);
         if (animate) {
           mesh.scale.setScalar(0.05);
-          W.addAnim(0.24, (k) => { mesh.scale.setScalar(0.05 + k * 0.95 + Math.sin(k * Math.PI) * 0.05); }, () => mesh.scale.setScalar(1));
+          W.addAnim(0.24, (k) => { mesh.scale.setScalar((0.05 + k * 0.95 + Math.sin(k * Math.PI) * 0.05) * SC); }, () => mesh.scale.setScalar(SC));
         }
         return true;
       };
