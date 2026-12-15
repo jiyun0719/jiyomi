@@ -474,9 +474,9 @@ function buildLivingHall(scene, W, def, g, M, T) {
   W.addCollider(-8.2, -6.6, 0.1, 0.9, { floor: def.code, tag: 'table' });
   // TV 월 — 서쪽 벽에 납작하게(두께 0.12m) 붙인다. 벽 필라스터(z=-9·-3·3·9)를 피해 z=6.2 로 옮겼다.
   //   (예전엔 가로·세로가 뒤바뀌어 벽에서 2.9m 튀어나와 포스터를 뚫었다)
-  addBox(g, 0.12, 2.1, 2.9, M.charcoal, -12.48, 1.45, 6.2, { receive: false });
-  addBox(g, 0.16, 0.06, 2.98, M.brassDim, -12.46, 2.52, 6.2, { receive: false });
-  addBox(g, 0.16, 0.06, 2.98, M.brassDim, -12.46, 0.38, 6.2, { receive: false });
+  addBox(g, 0.12, 1.66, 2.42, M.charcoal, -12.48, 1.45, 6.2, { receive: false });
+  addBox(g, 0.16, 0.06, 2.5, M.brassDim, -12.46, 2.30, 6.2, { receive: false });
+  addBox(g, 0.16, 0.06, 2.5, M.brassDim, -12.46, 0.60, 6.2, { receive: false });
   const tvTex = TEX.posterTex(11);
   const tvScr = plane(2.1, 1.2, new THREE.MeshStandardMaterial({ map: tvTex, emissive: 0xffffff, emissiveMap: tvTex, emissiveIntensity: 0.35, roughness: 0.35 }), { ry: Math.PI / 2, receive: false });
   tvScr.position.set(-12.41, 1.55, 6.2); g.add(tvScr);
