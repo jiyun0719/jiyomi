@@ -641,7 +641,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyG') { e.preventDefault(); toggleWrap(); }
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
   if (code === 'KeyO') { e.preventDefault(); openStore(); }
-  if (code === 'KeyC') { e.preventDefault(); closeStore(); }
+  if (code === 'KeyC' && e.shiftKey) { e.preventDefault(); closeStore(); }  // 실수 마감 방지 — Shift+C 만 동작
   if (code === 'KeyK') { e.preventDefault(); saveGame(true); }
   if (code === 'KeyM') toggleSound();
   if (code === 'KeyF1') { e.preventDefault(); toggleHelp(); }
@@ -723,6 +723,9 @@ function ejectFromStair() {
 function syncFloor2Gate() {
   const open = floor2Open();
   if (W.floor2Gate) for (const c of W.floor2Gate) c.active = !open;
+  // 2F 계약 전에 계단 입구를 막던 파티션 콜라이더도 함께 푼다(에스컬레이터 램프에 갇히지 않게)
+  for (const c of W.colliders) if (c.tag === 'partition-stairs') c.active = !open;
+  for (const p2 of W.partitions || []) if (p2.id === 'stairs') for (const g2 of p2.groups) g2.visible = !open;
   rebuildNav();
 }
 function updatePlayer(dt) {
@@ -2615,11 +2618,24 @@ function gotoFloor(id, opts = {}) {
   }
   if (G.placing) cancelPlacement();
   player.floor = def.code;
-  // 1F는 정문 로비 앞 탁 트인 자리로 — 예전 좌표(-8.4, -2.5)는 잠긴 푸드코트 안이라 갇혔다
-  const lx = def.code === 0 ? 0 : -9.2;
-  const lz = def.code === 0 ? 11.5 : -2.5;
-  player.pos.set(lx, 0, lz);
-  player.yaw = def.code === 0 ? Math.PI : -Math.PI / 2; player.pitch = -0.02;
+  // 도착 지점 — 벽·엘리베이터 코어·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
+  const byFloor = {
+    '-2': [[0, 5], [0, -1], [-4, 5], [4, 5]],
+    '-1': [[0, 1], [0, 5], [-3, 1], [3, 1]],
+    1: [[0, 0.5], [0, -1], [-3, 0.5], [3, 0.5]],
+    3: [[0, -3], [0, 1], [-3, -3], [3, -3]],
+    4: [[0, 1], [0, -3], [-3, 1], [3, 1]],
+    5: [[0, 5], [0, 1], [-3, 5], [3, 5]],
+  };
+  const spots = byFloor[def.code] || [[0, 5], [0, 1], [-3, 2], [3, 2], [-6, 4], [6, 4], [0, 9]];
+  let sp = { x: spots[0][0], z: spots[0][1] };
+  for (const [sx, sz] of spots) {
+    if (nav.pointFree(def.code, sx, sz, 0.3)) { sp = { x: sx, z: sz }; break; }
+  }
+  if (def.code === 2) sp = { x: 8.6 + 2.0, z: 8.0 };
+  if (def.code === 0) sp = { x: 0, z: 11.5 };
+  player.pos.set(sp.x, 0, sp.z);
+  player.yaw = def.code === 0 ? Math.PI : 0; player.pitch = -0.02;
   W.setFloorView(def.code);
   const flash = $('flash');
   flash.classList.add('on');
@@ -3667,6 +3683,16 @@ function startGame(resume) {
   applyRegion(G.region);
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
+  if (MASTER) {
+    // 확인 모드에서는 세이브 상태와 무관하게 전 층·전 구역을 열어 둔다
+    for (const k of Object.keys(G.floors)) G.floors[k] = true;
+    G.zones.floor2 = G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = true;
+    G.zones.b1 = G.zones.b2 = true;
+    G.zones.starter = G.zones.fashion = G.zones.food = true;
+    G.transport.elevator = true;
+    G.money = Math.max(G.money, 50000000);
+    G.pt = Math.max(G.pt, 999);
+  }
   G.restrooms = {};
   restState('1F');
   syncRestroom('1F');
@@ -3684,6 +3710,7 @@ function startGame(resume) {
   G.dayElapsed = 0;
   G.quest = newDayQuest(1, null);
   syncFloor2Gate();
+  if (MASTER) { for (const k of Object.keys(G.floors)) G.floors[k] = true; }
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
   toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
@@ -3734,6 +3761,12 @@ function applyMasterState() {
   G.money = 50000000;
   G.pt = 999;
   G.rating = 5;
+  // 7) 세이브 상태와 무관하게 전 층·전 구역 강제 해금(잠금 표시가 남지 않게)
+  for (const k of Object.keys(G.floors)) G.floors[k] = true;
+  G.zones.starter = G.zones.fashion = G.zones.food = true;
+  G.zones.floor2 = G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = true;
+  G.zones.b1 = G.zones.b2 = true;
+  G.transport.elevator = true;
   rebuildNav();
   renderFloorRail();
   syncFloor2Gate();
@@ -4411,7 +4444,7 @@ function syncPopupZone() {
     const mat = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), new THREE.MeshStandardMaterial({ color: 0xf1e6d0, roughness: 0.9 }));
     mat.rotation.x = -Math.PI / 2; mat.position.y = 0.02; g.add(mat);
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX_PHOTO_SIGN(), transparent: true, depthWrite: false }));
-    sign.scale.set(1.5, 0.5, 1); sign.position.set(0, 2.5, 0.1); g.add(sign);
+    sign.scale.set(1.5, 0.5, 1); sign.position.set(0, 3.18, -0.35); g.add(sign);
     g.visible = false;
     W.photoZone = g;
     W.addCollider(SP.x - 1.4, SP.x + 1.4, SP.z - 0.3, SP.z + 0.25, { floor: 0, tag: 'photo-zone', active: false });

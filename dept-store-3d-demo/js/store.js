@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS } from './layout.js';
+import { L, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
 import { buildFloors, applyRestroomState } from './floors.js';
 import { buildCarModel } from './carmodel.js';
@@ -49,6 +49,8 @@ function signPlane(w, h, main, sub, o = {}) {
   m.userData.sign = { main, w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
   return m;
 }
+// 2F 사인 띠 — 2F 슬래브 앞면에 다는 마감 띠. 천장 조명·격자 바를 이 구간에서는 끊어 글씨를 가리지 않게 한다.
+const FASCIA = { x1: -11.9, x2: -6.1, z1: 1.29, z2: 1.56, y: 3.56 };
 const blobTex = TEX.blobShadowTex();
 function contactShadow(scene, w, d, x, z, opacity = 0.4) {
   const mat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity, depthWrite: false });
@@ -296,11 +298,13 @@ export function buildStore(scene, renderer) {
 
   W.installElevator = () => {
     if (W.elevatorPad) return;
-    const pad = { x: -10.0, z: -2.5 };
-    W.elevatorPad = pad;
     const g = new THREE.Group();
     scene.add(g);
-    const x1 = -12.0, x2 = -10.6, z1 = -3.2, z2 = -1.8;
+    // 샤프트를 외벽 뒤로 밀어 넣는다 — 매장 안에는 문·층표시등·호출 패널만 벽면과 나란히 보이게
+    const DX = -2.26;
+    const x1 = -12.0 + DX, x2 = -10.6 + DX, z1 = -3.2, z2 = -1.8;
+    const pad = { x: x2 + 0.45, z: -2.5 };
+    W.elevatorPad = pad;
     const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
     // 샤프트 (1F·2F) + 층 선택 패널
     for (const lv of [{ id: '1F', y: 0 }, { id: '2F', y: L.floor.h1 }]) {
@@ -524,12 +528,18 @@ function buildShell(scene, W, M) {
   addCeil(L.stair.x2, F.x2, L.stair.z1, F.z2);
   addCeil(L.stair.x1, L.stair.x2, L.stair.z2, F.z2);
 
-  // 천장 코브 조명
+  // 천장 코브 조명 — 계단(에스컬레이터) 개구부와 2F 사인 띠 위를 가로지르지 않게 잘라 배치한다
+  //   (FASCIA 띠는 천장 밑까지 올라오므로 그 구간에는 조명·격자 바를 넣지 않는다)
+  const stripHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }]);
   for (const x of [-9.5, -4.5, 4.5, 9.5]) {
-    addBox(scene, 0.1, 0.06, 24, M.lightStrip, x, gy - 0.08, -2.4, { cast: false, receive: false });
+    for (const [za, zb] of stripSpans('z', x, -14.4, 9.6, 0.08, stripHoles)) {
+      addBox(scene, 0.1, 0.06, zb - za, M.lightStrip, x, gy - 0.08, (za + zb) / 2, { cast: false, receive: false });
+    }
   }
   for (const z of [4.5, 8.5, 12.5]) {
-    addBox(scene, 22, 0.06, 0.1, M.lightStrip, 0.5, gy - 0.08, z, { cast: false, receive: false });
+    for (const [xa, xb] of stripSpans('x', z, -10.5, 11.5, 0.08, stripHoles)) {
+      addBox(scene, xb - xa, 0.06, 0.1, M.lightStrip, (xa + xb) / 2, gy - 0.08, z, { cast: false, receive: false });
+    }
   }
   W.lightStripMat = M.lightStrip;
 
@@ -543,7 +553,7 @@ function buildShell(scene, W, M) {
 
   // 기둥 — 플루티드 대리석 + 황동 베이스·캐피털 + 업라이트
   // 정문 발판 앞 로비를 비우기 위해 앞쪽 기둥은 좌우로 물린다
-  const colSpots = [[-6.6, 12.2], [6.6, 12.2], [-1.6, 1.9], [8.0, 0.9]];
+  const colSpots = [[-6.6, 12.2], [6.6, 12.2], [-9.4, 0.6], [8.0, 0.9]];
   for (const [x, z] of colSpots) {
     const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
     addBox(g, 0.66, 0.16, 0.66, M.charcoal, 0, 0.08, 0);
@@ -652,13 +662,18 @@ function buildCeilingDetail(scene, M, F, gy) {
       scene.add(r);
     }
   }
-  // 코퍼 프레임 (천장 격자 라인)
+  // 코퍼 프레임 (천장 격자 라인) — 개구부·2F 사인 띠 위를 가로지르지 않게 구간을 나눠 배치
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b5a42, roughness: 0.45, metalness: 0.6 });
+  const gridHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }]);
   for (let x = sx1; x <= sx2 + 0.001; x += stepX) {
-    addBox(scene, 0.05, 0.03, sz2 - sz1, frameMat, x, gy - 0.03, (sz1 + sz2) / 2, { cast: false, receive: false });
+    for (const [za, zb] of stripSpans('z', x, sz1, sz2, 0.08, gridHoles)) {
+      addBox(scene, 0.05, 0.03, zb - za, frameMat, x, gy - 0.03, (za + zb) / 2, { cast: false, receive: false });
+    }
   }
   for (let z = sz1; z <= sz2 + 0.001; z += stepZ) {
-    addBox(scene, sx2 - sx1, 0.03, 0.05, frameMat, (sx1 + sx2) / 2, gy - 0.03, z, { cast: false, receive: false });
+    for (const [xa, xb] of stripSpans('x', z, sx1, sx2, 0.08, gridHoles)) {
+      addBox(scene, xb - xa, 0.03, 0.05, frameMat, (xa + xb) / 2, gy - 0.03, z, { cast: false, receive: false });
+    }
   }
 }
 
@@ -741,7 +756,6 @@ function buildLuxuryFillers(scene, W, M) {
     addBox(g, 1.85, 0.04, 0.05, M.brass, 0, 0.34, 0.30, { receive: false });
     W.addCollider(x - 0.95, x + 0.95, z - 0.36, z + 0.36, { floor: 0, tag: 'bench' });
   };
-  bench(-10.6, 13.95, 0);
   bench(11.9, 8.0, 0);
 
   // 월 아트 (골드 프레임 + 추상 캔버스)
@@ -759,13 +773,13 @@ function buildLuxuryFillers(scene, W, M) {
   art(-12.92, 2.15, -6.0, Math.PI / 2, 5);
   art(-12.92, 2.15, 12.2, Math.PI / 2, 7);
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
+  // 층 안내판 — 서벽 부티크(bo_lum z 8.1~13.5 / bo_botan z -0.5~4.9) 사이 빈 벽면으로 옮겨 캐노피에 가리지 않게 한다
   const guide = signPlane(2.6, 0.62, 'FLOOR GUIDE', '1F BEAUTY · FASHION  2F FASHION  3F LIVING', { tone: 'dark', bar: true, glow: 0.2, px: 1024 });
-  guide.position.set(-12.9, 3.05, 12.4);
+  guide.position.set(-12.86, 2.72, 6.5);
   guide.rotation.y = Math.PI / 2;
   scene.add(guide);
 
-  // ── 명품관 입구 정면 단독 마네킹 단상 (선반과 완전 분리)
-  buildMannequinPodium(scene, W, M, 1.6, 10.2);
+  // 입구 중앙 마네킹 단상은 제거 — 정문 동선·시야를 비운다
 }
 
 function buildMannequinPodium(scene, W, M, x, z) {
@@ -933,14 +947,22 @@ function buildShaft(scene, W, M) {
   scene.add(c2s);
   W.ceil2F = (W.ceil2F || []).concat([c2, c2s]);
   for (const x of [-9, -3.5, 3.5, 9]) addBox(scene, 0.1, 0.06, F.z2 - F.slabZMax - 1.4, M.cove, x, F.h2 - 0.16, (F.slabZMax + F.z2) / 2, { cast: false, receive: false });
-  // 2F 사인 — 2F 벽면 레터링(대리석 벽)
-  const s2 = signPlane(4.0, 0.8, '2F FASHION', '패션 · 패션관', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
-  s2.position.set(-9.0, 6.4, F.slabZMax - 0.12);
+  // 2F 사인 — 2F 슬래브 앞면(아트리움을 내려다보는 난간 아래)에 만든 마감 띠 위에 건다
+  //   (예전엔 허공에 뜬 레터링이었고 천장 조명 바가 글씨를 가로질렀다)
+  const fx = (FASCIA.x1 + FASCIA.x2) / 2, fz = FASCIA.z2 - 0.13;
+  addBox(scene, FASCIA.x2 - FASCIA.x1, 0.98, 0.14, M.wallWarm, fx, FASCIA.y, fz, { receive: false });
+  addBox(scene, FASCIA.x2 - FASCIA.x1, 0.05, 0.18, M.brass, fx, FASCIA.y + 0.5, fz, { receive: false });
+  addBox(scene, FASCIA.x2 - FASCIA.x1, 0.05, 0.18, M.brass, fx, FASCIA.y - 0.5, fz, { receive: false });
+  const s2 = signPlane(4.2, 0.78, '2F FASHION', '패션 · 패션관', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
+  s2.position.set(fx, FASCIA.y, FASCIA.z1 - 0.01);
   scene.add(s2);
-  // 2F 램프 안내 — ESCALATOR 사인과 겹치지 않게 계단실 안쪽 벽에 붙인다
-  const up = signPlane(2.2, 0.62, '2F FASHION ↑', '에스컬레이터', { tone: 'light', glow: 0.25, mesh: { ry: Math.PI } });
-  up.position.set(S.x1 + 0.14, 2.25, S.z2 - 2.6);
-  up.rotation.y = Math.PI / 2;
+  // 2F 램프 안내 — 계단 측벽·난간에 파못히지 않게, 계단 입구 상단에 만든 헤더 패널 정면에 붙인다
+  const headY = 3.5, headW = S.x2 - S.x1, headZ = S.z2 - 0.14;
+  addBox(scene, headW, 0.92, 0.2, M.wallWarm, (S.x1 + S.x2) / 2, headY, headZ, { receive: false });
+  addBox(scene, headW, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY + 0.46, headZ, { receive: false });
+  addBox(scene, headW, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY - 0.46, headZ, { receive: false });
+  const up = signPlane(3.0, 0.56, '2F FASHION ↑', '에스컬레이터 · ESCALATOR', { tone: 'dark', glow: 0.25 });
+  up.position.set((S.x1 + S.x2) / 2, headY, headZ + 0.12);
   scene.add(up);
 }
 
@@ -1268,6 +1290,16 @@ function buildBooths(scene, W, M) {
     } else if (cfg.kind === 'fashion') {
       addBox(group, w, 0.12, d, M.walnut, 0, 0.06, 0, { receive: false });
       for (const lv of cfg.levels) {
+        const lvProd = BY_ID[lv.pid];
+        if (lvProd && lvProd.kind === 'garment') {
+          // 행거형 의류 칸 — 가로 선반을 빼고 상단 행거 봉만 둔다(옷이 판을 관통하지 않게)
+          addBox(group, w - 0.2, 0.03, 0.4, M.walnutLight, 0, lv.y - 0.03, -d * 0.18);
+          const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, w - 0.24, 11), M.brass);
+          rod.rotation.z = Math.PI / 2; rod.position.set(0, lv.y + 0.52, 0.02);
+          group.add(rod);
+          addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y + 0.6, 0.02, { cast: false, receive: false });
+          continue;
+        }
         addBox(group, w - 0.2, 0.06, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02);
         addBox(group, w - 0.2, 0.02, d * 0.74, M.brass, 0, lv.y - 0.012, 0.02, { receive: false });
         addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y - 0.09, d * 0.34, { cast: false, receive: false });
@@ -1867,16 +1899,22 @@ function buildFoodCourt(scene, W, M) {
     W.addCollider(x - 0.48, x + 0.48, z + 0.07, z + 1.03, { floor: 0, tag: 'table' });
     contactShadow(scene, 2.6, 2.0, x, z - 0.6, 0.28);
   }
-  // 아트리움 라운지 사인
-  const s = signPlane(5.2, 0.9, 'ATRIUM LOUNGE', '1F 오픈 라운지 · 아트리움', { tone: 'light', glow: 0.3 });
-  s.position.set(-5.0, 3.1, -0.06);
-  s.rotation.y = Math.PI;
-  scene.add(s);
-  // 안내 스탠드
-  const st = signPlane(1.4, 0.9, 'LOUNGE', '휴게 공간', { tone: 'dark', glow: 0.2 });
-  st.position.set(1.2, 1.2, -1.2);
-  st.rotation.y = -Math.PI / 2.4;
-  scene.add(st);
+  // 아트리움 라운지 — 소파 앞에 두는 안내 스탠드(대리석 받침 + 황동 기둥 + 불투명 명판)
+  const stand = new THREE.Group();
+  stand.position.set(3.95, 0, -4.25);
+  stand.rotation.y = -Math.PI / 2;
+  scene.add(stand);
+  addBox(stand, 0.62, 0.07, 0.42, M.marblePlain, 0, 0.035, 0, { receive: true });
+  addBox(stand, 0.5, 0.03, 0.32, M.brass, 0, 0.075, 0, { receive: false });
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 1.32, 10), M.brassDim);
+  post.position.y = 0.74; stand.add(post);
+  addBox(stand, 1.02, 0.46, 0.05, M.walnut, 0, 1.54, 0.03, { receive: false });
+  addBox(stand, 1.06, 0.05, 0.07, M.brass, 0, 1.78, 0.03, { receive: false });
+  addBox(stand, 1.06, 0.05, 0.07, M.brass, 0, 1.30, 0.03, { receive: false });
+  const st = signPlane(0.96, 0.4, 'LOUNGE', '휴게 공간', { tone: 'light', px: 512, glow: 0.45 });
+  st.position.set(0, 1.54, 0.061);
+  stand.add(st);
+  W.addCollider(3.68, 4.22, -4.48, -4.02, { floor: 0, tag: 'sign-stand' });
 }
 
 function makePlant(M, scale = 1) {

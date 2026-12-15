@@ -44,6 +44,35 @@ export const L = {
   breakRoom: { x1: -12.6, x2: -8.8, z1: 10.2, z2: 14.6 },
 };
 
+/* ================= 천장 개구부 ================= */
+// 천장 조명 스트립·격자 바는 이 구멍들 위를 지나면 안 된다(허공에 뜬 막대가 된다).
+//   아트리움 보이드 · 계단(에스컬레이터) 개구부 — 모든 층 공통 좌표.
+export const CEIL_HOLES = [
+  { x1: -4.2, x2: 2.8, z1: -8.8, z2: -2.0 },   // 1F 아트리움(2F까지 뚫린 보이드)
+  { x1: 8.6, x2: 12.6, z1: 1.5, z2: 10.0 },    // 계단·에스컬레이터 개구부
+];
+
+// 축 방향 선(axis 'x' = 가로, 'z' = 세로)에서 개구부와 겹치는 구간을 빼고 남은 구간들을 돌려준다.
+//   fixed = 선의 고정 좌표(가로선이면 z, 세로선이면 x)
+export function stripSpans(axis, fixed, from, to, pad = 0.08, holes = CEIL_HOLES) {
+  let spans = [[Math.min(from, to), Math.max(from, to)]];
+  for (const h of holes) {
+    const lo = axis === 'z' ? h.x1 : h.z1;
+    const hi = axis === 'z' ? h.x2 : h.z2;
+    if (fixed < lo - pad || fixed > hi + pad) continue;
+    const a = axis === 'z' ? h.z1 : h.x1;
+    const b = axis === 'z' ? h.z2 : h.x2;
+    const out = [];
+    for (const [s, e] of spans) {
+      if (b <= s || a >= e) { out.push([s, e]); continue; }
+      if (a > s) out.push([s, Math.min(a, e)]);
+      if (b < e) out.push([Math.max(b, s), e]);
+    }
+    spans = out;
+  }
+  return spans.filter(([s, e]) => e - s > 0.12);
+}
+
 /* ================= 층 정의 (B2 ~ 5F) ================= */
 // code: 물리 레이어 번호. 0=1F 1=2F 2=에스컬레이터 램프, 3=3F 4=4F 5=5F, -1=B1, -2=B2
 export const FLOOR_Y = { '-2': -8.0, '-1': -4.0, 0: 0, 1: 4.0, 2: 4.0, 3: 7.75, 4: 11.5, 5: 15.25 };

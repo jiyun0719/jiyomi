@@ -11,7 +11,7 @@ const P = (id, brand, name, short, sub, tag, price, cost, qty, color, accent, ki
 export const PRODUCTS = [
   /* ── 뷰티 ── */
   P('handcream', 'lumiere', '수분 핸드크림', '핸드크림', '시어버터 · 75ml', '뷰티', 2800, 1500, 12, '#efe6d8', '#b08d57', 'tube', 'tube', 0.055, 0.17, 0.055),
-  P('lipbalm', 'lumiere', '벨벳 립밤', '립밤', '로즈 우드 · 4g', '뷰티', 1200, 600, 12, '#7c3a45', '#e8c98a', 'smallbox', 'smallbox', 0.06, 0.075, 0.02),
+  P('lipbalm', 'lumiere', '벨벳 립밤', '립밤', '로즈 우드 · 4g', '뷰티', 1200, 600, 12, '#7c3a45', '#e8c98a', 'lipbalm', 'smallbox', 0.06, 0.075, 0.02),
   P('perfume', 'lumiere', '오 드 퍼퓸', '미니향수', 'Fig & Neroli · 30ml', '향수', 5500, 3000, 6, '#f0e2c4', '#a8842f', 'flacon', 'flacon', 0.075, 0.13, 0.06, 'BEST'),
   P('haircare', 'botanic', '실크 헤어 오일', '헤어오일', '아르간 · 100ml', '헤어케어', 12000, 6800, 6, '#d9c39a', '#8a6a3a', 'haircare', 'haircare', 0.06, 0.19, 0.06),
   P('bodymist', 'botanic', '시트러스 바디 미스트', '바디미스트', '상쾌한 시트러스 · 200ml', '바디케어', 14000, 7800, 6, '#e8e2c8', '#7a8a3a', 'bodymist', 'bodymist', 0.065, 0.2, 0.065),
@@ -44,7 +44,7 @@ export const PRODUCTS = [
   P('veggie_box', 'greenmarket', '유기농 채소 박스', '채소박스', '제철 채소 · 8종', '신선식품', 19000, 11000, 5, '#c8d4a8', '#4a6a2a', 'crate', 'crate', 0.32, 0.14, 0.24),
   P('gift_set', 'maisongift', '명절 프리미엄 세트', '선물세트', '한우 · 굴비 · 과일', '선물세트', 185000, 120000, 2, '#6a1f24', '#c9a45c', 'gift', 'gift', 0.34, 0.22, 0.3, 'GIFT'),
   P('wine', 'maisongift', '레드 와인 2병 세트', '와인세트', '카베르네 · 750ml×2', '주류·선물', 89000, 55000, 3, '#3a1a1e', '#c9a45c', 'wine', 'wine', 0.08, 0.3, 0.08),
-  P('tea_set', 'maisongift', '프리미엄 티 세트', '티세트', '6종 티 · 티팟', '선물세트', 54000, 32000, 3, '#e8dcc4', '#7a5a34', 'smallbox', 'smallbox', 0.26, 0.18, 0.12),
+  P('tea_set', 'maisongift', '프리미엄 티 세트', '티세트', '6종 티 · 티팟', '선물세트', 54000, 32000, 3, '#e8dcc4', '#7a5a34', 'teabox', 'smallbox', 0.26, 0.18, 0.12),
 
   /* ── 2F 가전 · 가구 · 리빙 ── */
   P('lamp', 'maisonL', '테이블 램프', '램프', '브라스 · 린넨 쉐이드', '조명', 32000, 18000, 4, '#2c2a26', '#c9a45c', 'lamp', 'lamp', 0.22, 0.44, 0.22),
@@ -69,23 +69,23 @@ export const PRODUCTS = [
   P('boots', 'mode', '앵클 부츠', '앵클부츠', '카프스킨 · 브라운', '슈즈', 89000, 52000, 3, '#5a3a26', '#e8c98a', 'shoe', 'shoe', 0.24, 0.2, 0.1),
   P('hoodie', 'street', '오버핏 후디', '후디', '기모 · 그레이', '캐주얼', 42000, 24000, 4, '#8b8d92', '#2a2a2e', 'garment', 'garment', 0.32, 0.58, 0.12),
   P('puffer', 'street', '숏 패딩 재킷', '숏패딩', '구스 다운 · 블랙', '아우터', 129000, 78000, 2, '#22262c', '#c9a45c', 'garment', 'garment', 0.34, 0.6, 0.14, 'WINTER'),
-  P('ballcap', 'street', '로고 볼캡', '볼캡', '코튼 트윌 · 네이비', '액세서리', 26000, 14500, 5, '#2b3444', '#e8c98a', 'fold', 'fold', 0.22, 0.09, 0.2),
+  P('ballcap', 'street', '로고 볼캡', '볼캡', '코튼 트윌 · 네이비', '액세서리', 26000, 14500, 5, '#2b3444', '#e8c98a', 'cap', 'fold', 0.22, 0.09, 0.2),
   P('trainer', 'sport', '러닝 트레이너', '러닝화', '쿠셔닝 · 화이트', '스포츠', 79000, 46000, 3, '#eceae4', '#3a8a6a', 'shoe', 'shoe', 0.27, 0.1, 0.1),
   P('leggings', 'sport', '컴프레션 레깅스', '레깅스', '요가 · 블랙', '스포츠', 38000, 21000, 4, '#1f1f22', '#c9a45c', 'fold', 'fold', 0.2, 0.09, 0.16),
   P('sportbag', 'sport', '요가 매트백', '요가백', '캔버스 · 샌드', '스포츠', 32000, 18000, 4, '#c4ae90', '#6a4a2a', 'bag', 'bag', 0.3, 0.2, 0.14),
   P('oxford', 'shoebox', '클래식 옥스퍼드', '옥스퍼드', '스웨이드 · 토프', '슈즈', 96000, 58000, 2, '#6a5140', '#e8c98a', 'shoe', 'shoe', 0.26, 0.09, 0.1),
   P('sandal', 'shoebox', '레더 샌들', '샌들', '여름 · 브라운', '슈즈', 48000, 28000, 4, '#8a5a34', '#c9a45c', 'shoe', 'shoe', 0.22, 0.07, 0.09),
-  P('belt', 'shoebox', '황동 버클 벨트', '벨트', '이탈리안 레더', '액세서리', 39000, 22000, 4, '#3a2a20', '#c9a45c', 'smallbox', 'smallbox', 0.16, 0.06, 0.16),
+  P('belt', 'shoebox', '황동 버클 벨트', '벨트', '이탈리안 레더', '액세서리', 39000, 22000, 4, '#3a2a20', '#c9a45c', 'belt', 'smallbox', 0.16, 0.06, 0.16),
 
   /* ── 4F 컬처 · 키즈관 ── */
-  P('novel', 'pageone', '베스트 소설', '소설', '이달의 화제작', '도서', 16800, 10500, 6, '#efe6d2', '#8a2a34', 'smallbox', 'smallbox', 0.15, 0.21, 0.04),
-  P('artbook', 'pageone', '아트북 컬렉션', '아트북', '컬러 도판 · 양장', '도서', 48000, 29000, 3, '#2b2b30', '#c9a45c', 'smallbox', 'smallbox', 0.24, 0.3, 0.04),
-  P('magazine', 'pageone', '라이프 매거진', '매거진', '월간 · 200p', '도서', 12000, 7000, 6, '#e8e2c8', '#3a6a8a', 'fold', 'fold', 0.21, 0.05, 0.28),
-  P('figure', 'toybox', '한정판 피규어', '피규어', '박스 포장 · 1/12', '토이', 42000, 25000, 3, '#d97a3a', '#2a2a2e', 'smallbox', 'smallbox', 0.16, 0.2, 0.15, 'LIMIT'),
-  P('boardgame', 'toybox', '패밀리 보드게임', '보드게임', '2~5인 · 40분', '토이', 36000, 20000, 4, '#3a5a7a', '#e8c98a', 'smallbox', 'smallbox', 0.3, 0.08, 0.3),
-  P('plush', 'toybox', '캐릭터 인형', '인형', '높이 30cm', '토이', 24000, 13000, 5, '#e8c8b0', '#8a5a34', 'crate', 'crate', 0.22, 0.22, 0.2),
-  P('notebook', 'mono', '하드커버 노트', '노트', '도트 그리드 · A5', '문구', 9800, 5200, 8, '#e8dfcc', '#b08d57', 'smallbox', 'smallbox', 0.15, 0.21, 0.02),
-  P('fountainpen', 'mono', '만년필 세트', '만년필', 'F촉 · 잉크 2병', '문구', 58000, 35000, 3, '#1f1f22', '#c9a45c', 'smallbox', 'smallbox', 0.18, 0.06, 0.06, 'GIFT'),
+  P('novel', 'pageone', '베스트 소설', '소설', '이달의 화제작', '도서', 16800, 10500, 6, '#efe6d2', '#8a2a34', 'book', 'smallbox', 0.15, 0.21, 0.04),
+  P('artbook', 'pageone', '아트북 컬렉션', '아트북', '컬러 도판 · 양장', '도서', 48000, 29000, 3, '#2b2b30', '#c9a45c', 'book', 'smallbox', 0.24, 0.3, 0.04),
+  P('magazine', 'pageone', '라이프 매거진', '매거진', '월간 · 200p', '도서', 12000, 7000, 6, '#e8e2c8', '#3a6a8a', 'book', 'fold', 0.21, 0.05, 0.28),
+  P('figure', 'toybox', '한정판 피규어', '피규어', '박스 포장 · 1/12', '토이', 42000, 25000, 3, '#d97a3a', '#2a2a2e', 'figure', 'smallbox', 0.16, 0.2, 0.15, 'LIMIT'),
+  P('boardgame', 'toybox', '패밀리 보드게임', '보드게임', '2~5인 · 40분', '토이', 36000, 20000, 4, '#3a5a7a', '#e8c98a', 'boardgame', 'smallbox', 0.3, 0.08, 0.3),
+  P('plush', 'toybox', '캐릭터 인형', '인형', '높이 30cm', '토이', 24000, 13000, 5, '#e8c8b0', '#8a5a34', 'plush', 'crate', 0.22, 0.22, 0.2),
+  P('notebook', 'mono', '하드커버 노트', '노트', '도트 그리드 · A5', '문구', 9800, 5200, 8, '#e8dfcc', '#b08d57', 'notebook', 'smallbox', 0.15, 0.21, 0.02),
+  P('fountainpen', 'mono', '만년필 세트', '만년필', 'F촉 · 잉크 2병', '문구', 58000, 35000, 3, '#1f1f22', '#c9a45c', 'pen', 'smallbox', 0.18, 0.06, 0.06, 'GIFT'),
   P('sticker', 'mono', '스티커 팩', '스티커', '다꾸 · 40장', '문구', 6500, 3200, 8, '#f0d8e0', '#8a5a8a', 'fold', 'fold', 0.14, 0.02, 0.18),
   P('kidtee', 'little', '키즈 프린트 티', '키즈티', '면 100% · 110~150', '키즈', 19000, 11000, 5, '#e8b8b0', '#5a6a8a', 'garment', 'garment', 0.24, 0.4, 0.08),
   P('kidpants', 'little', '키즈 조거 팬츠', '키즈팬츠', '기모 · 네이비', '키즈', 26000, 15000, 4, '#2b3444', '#c9a45c', 'fold', 'fold', 0.22, 0.09, 0.18),
@@ -98,7 +98,7 @@ export const PRODUCTS = [
   P('sandwich', 'deli', '클럽 샌드위치', '샌드위치', '터키 · 치즈 · 1팩', '델리', 8900, 4000, 8, '#f0e2c4', '#4a6a2a', 'pastry', 'pastry', 0.2, 0.07, 0.14),
   P('salad', 'deli', '시저 샐러드', '샐러드', '로메인 · 그릴드 치킨', '델리', 9800, 4300, 8, '#c8d4a8', '#e8c25a', 'plate', 'plate', 0.22, 0.08, 0.22),
   P('eggs', 'grocer', '유기농 달걀 10구', '달걀', '동물복지 · 10구', '신선식품', 6900, 3800, 6, '#e8d9b0', '#8a6a3a', 'crate', 'crate', 0.28, 0.1, 0.18),
-  P('milk', 'grocer', '목초 우유 1L', '우유', '저온살균 · 1L', '신선식품', 4200, 2400, 8, '#f4f2ec', '#3a6a8a', 'smallbox', 'smallbox', 0.09, 0.24, 0.09),
+  P('milk', 'grocer', '목초 우유 1L', '우유', '저온살균 · 1L', '신선식품', 4200, 2400, 8, '#f4f2ec', '#3a6a8a', 'carton', 'smallbox', 0.09, 0.24, 0.09),
   P('cheese', 'grocer', '치즈 플래터', '치즈', '3종 · 200g', '신선식품', 14800, 8600, 4, '#e8c25a', '#8a6a2a', 'crate', 'crate', 0.24, 0.08, 0.2),
   P('sushi_set', 'sushi', '모둠 초밥 12P', '초밥세트', '숙성 · 당일 제조', '일식', 18900, 10500, 5, '#f4efe2', '#c4442f', 'plate', 'plate', 0.3, 0.09, 0.3, 'FRESH'),
   P('ramen', 'sushi', '돈코츠 라멘', '라멘', '진한 육수 · 차슈', '일식', 11500, 5200, 6, '#e8c89a', '#8a3a2a', 'plate', 'plate', 0.26, 0.1, 0.26),
@@ -389,12 +389,18 @@ export function buildItemMesh(p) {
       break;
     }
     case 'fold': {
+      // 개켜 놓은 옷 — 층마다 두께·톤이 다르고, 접힌 단과 라벨이 보인다
       for (let i = 0; i < 3; i++) {
-        const m = add(new THREE.Mesh(new THREE.BoxGeometry(w0 - i * 0.012, h0 * 0.36, d0 - i * 0.01), plain(i % 2 ? p.color : shadeHex(p.color, 0.92), 0.85)));
-        m.position.y = h0 * 0.18 + i * h0 * 0.32;
+        const m = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * (1 - i * 0.05), h0 * 0.3, d0 * (1 - i * 0.04)), plain(i % 2 ? p.color : shadeHex(p.color, 0.9), 0.88)));
+        m.position.y = h0 * 0.16 + i * h0 * 0.31;
+        m.rotation.y = (i % 2 ? 1 : -1) * 0.02;
+        const crease = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * (1 - i * 0.05), h0 * 0.018, d0 * (1 - i * 0.04) * 1.01), plain(shadeHex(p.color, 0.74), 0.9)));
+        crease.position.y = m.position.y + h0 * 0.14;
       }
-      const band = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.98, h0 * 0.14, d0 * 1.01), plain(p.accent, 0.7)));
+      const band = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, h0 * 0.1, d0 * 1.02), plain(p.accent, 0.7)));
       band.position.y = h0 * 0.5;
+      const tag = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.22, h0 * 0.07), labelMat(p, 0.85)));
+      tag.position.set(w0 * 0.24, h0 * 0.64, d0 / 2 + 0.003);
       break;
     }
     case 'glasses': {
@@ -485,15 +491,29 @@ export function buildItemMesh(p) {
       break;
     }
     case 'garment': {
-      // 행거에 걸린 의상
-      const pole = add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, w0 * 0.9, 8), plain('#9a9a9a', 0.3, 0.8)));
-      pole.rotation.z = Math.PI / 2; pole.position.y = h0 * 0.98;
-      const hook = add(new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.004, 5, 10, Math.PI), plain('#9a9a9a', 0.3, 0.8)));
-      hook.position.y = h0 * 1.02;
-      const cloth = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.35, w0 * 0.46, h0 * 0.82, 12, 1, true), plain(p.color, 0.82)));
-      cloth.material.side = THREE.DoubleSide; cloth.position.y = h0 * 0.52; cloth.scale.z = 0.42;
-      const shoulder = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.78, h0 * 0.06, 0.03), plain(shadeHex(p.color, 0.9), 0.8)));
-      shoulder.position.y = h0 * 0.92;
+      // 행거에 걸린 의상 — 소매·넥라인·프린트가 구분되게, 옆 칸과 붙지 않게 폭을 줄인다
+      const metal = plain('#b0aaa0', 0.3, 0.8);
+      const pole = add(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, w0 * 0.62, 8), metal));
+      pole.rotation.z = Math.PI / 2; pole.position.y = h0 * 0.99;
+      const hook = add(new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0035, 5, 10, Math.PI), metal));
+      hook.position.y = h0 * 1.03;
+      const clothW = w0 * 0.62;
+      // 몸판 (어깨→밑단으로 살짝 퍼지는 원통)
+      const cloth = add(new THREE.Mesh(new THREE.CylinderGeometry(clothW * 0.34, clothW * 0.46, h0 * 0.78, 12, 1, true), plain(p.color, 0.85)));
+      cloth.material.side = THREE.DoubleSide; cloth.position.y = h0 * 0.52; cloth.scale.z = 0.5;
+      // 어깨선 + 넥라인
+      const shoulder = add(new THREE.Mesh(new THREE.BoxGeometry(clothW * 0.86, h0 * 0.05, 0.028), plain(shadeHex(p.color, 0.92), 0.82)));
+      shoulder.position.y = h0 * 0.94;
+      const collar = add(new THREE.Mesh(new THREE.TorusGeometry(clothW * 0.15, 0.008, 6, 14, Math.PI), plain(shadeHex(p.color, 0.8), 0.8)));
+      collar.rotation.x = Math.PI / 2; collar.position.set(0, h0 * 0.97, 0);
+      // 소매 두 개 (아래로 떨어지는 실루엣)
+      for (const sx of [-1, 1]) {
+        const sleeve = add(new THREE.Mesh(new THREE.CylinderGeometry(clothW * 0.11, clothW * 0.13, h0 * 0.42, 8), plain(shadeHex(p.color, 0.96), 0.85)));
+        sleeve.position.set(sx * clothW * 0.42, h0 * 0.74, 0); sleeve.rotation.z = sx * 0.16;
+      }
+      // 프린트/라벨
+      const print = add(new THREE.Mesh(new THREE.PlaneGeometry(clothW * 0.34, h0 * 0.16), labelMat(p, 0.85)));
+      print.position.set(0, h0 * 0.62, clothW * 0.24);
       break;
     }
     case 'shoe': {
@@ -547,11 +567,29 @@ export function buildItemMesh(p) {
       break;
     }
     case 'fridge': {
-      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(p.color, 0.4, 0.3)));
+      // 4도어 양문형 — 문 패널·손잡이·도어 심·상단 디스플레이
+      const face = plain(shadeHex(p.color, 1.02), 0.32, 0.35);
+      const dark = plain('#3a3a40', 0.45, 0.5);
+      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(shadeHex(p.color, 0.9), 0.45, 0.25)));
       body.position.y = h0 / 2;
-      const line = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.98, 0.008, 0.008), plain('#8a8a86', 0.5)));
-      line.position.set(0, h0 * 0.6, d0 / 2 + 0.004);
-      for (const s of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.012, h0 * 0.18, 0.012), plain('#3a3a40', 0.4, 0.6))).position.set(s * 0.03, h0 * 0.72, d0 / 2 + 0.012);
+      // 앞면 4분할 문 패널
+      const pw = w0 / 2 - 0.012, ph = h0 / 2 - 0.014;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const panel = add(new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.012), face));
+          panel.position.set(sx * (w0 / 4), h0 / 2 + sy * (h0 / 4) - sy * 0.004, d0 / 2 + 0.006);
+        }
+        // 세로 손잡이
+        const handle = add(new THREE.Mesh(new THREE.BoxGeometry(0.01, h0 * 0.3, 0.018), dark));
+        handle.position.set(sx * 0.016, h0 * 0.62, d0 / 2 + 0.022);
+      }
+      // 가운데 도어 심 + 상단 디스플레이
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.012, h0 * 0.98, 0.014), dark)).position.set(0, h0 / 2, d0 / 2 + 0.006);
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, 0.008, 0.012), dark)).position.set(0, h0 / 2, d0 / 2 + 0.006);
+      const disp = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.3, h0 * 0.05), new THREE.MeshStandardMaterial({ color: 0x1a2430, emissive: 0x3a7ac0, emissiveIntensity: 0.7, roughness: 0.3 })));
+      disp.position.set(0, h0 * 0.86, d0 / 2 + 0.014);
+      // 상단 냉각 그릴
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.8, h0 * 0.03, 0.01), dark)).position.set(0, h0 * 0.965, d0 / 2 + 0.008);
       break;
     }
     case 'washer': {
@@ -600,6 +638,165 @@ export function buildItemMesh(p) {
         const plate = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.45 - i * 0.01, w0 * 0.4 - i * 0.01, 0.012, 20), plain('#f4f2ec', 0.35)));
         plate.position.y = 0.008 + i * 0.014;
       }
+      break;
+    }
+
+    /* ── 서점 · 문구 · 토이 (낱권/패키지 디테일) ───────────────────── */
+    case 'book': {
+      // 낱권 책 여러 권 — 색이 다른 책등 + 제목 띠 + 표지 라벨
+      const cols = ['#8a2a34', '#2b4a6a', '#c9a45c', '#3a5a3a', '#6a4a8a', '#a8405c', '#2a2a2e', '#5a7a8a'];
+      const n = Math.max(3, Math.min(6, Math.round(w0 / 0.045)));
+      const bw = w0 / n;
+      for (let i = 0; i < n; i++) {
+        const h = h0 * (0.84 + ((i * 7) % 5) * 0.034);
+        const book = add(new THREE.Mesh(new THREE.BoxGeometry(bw * 0.88, h, d0 * 0.94), plain(cols[(i * 3 + p.name.length) % cols.length], 0.78)));
+        book.position.set(-w0 / 2 + bw * (i + 0.5), h / 2, 0);
+        if (i % 4 === 2) book.rotation.z = 0.03;
+        const band = add(new THREE.Mesh(new THREE.BoxGeometry(bw * 0.9, h * 0.05, d0 * 0.96), plain('#efe4cc', 0.72)));
+        band.position.set(book.position.x, h * 0.72, 0);
+        if (i % 2 === 0) {
+          const lbl = add(new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.66, h * 0.2), labelMat(p, 0.85)));
+          lbl.position.set(book.position.x, h * 0.4, d0 * 0.47 + 0.004);
+        }
+      }
+      break;
+    }
+    case 'notebook': {
+      const cover = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(p.color, 0.62)));
+      cover.position.y = h0 / 2;
+      const pages = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.95, h0 * 0.95, d0 * 0.76), plain('#f6f1e4', 0.88)));
+      pages.position.set(0.004, h0 / 2, 0);
+      const band = add(new THREE.Mesh(new THREE.BoxGeometry(0.009, h0 * 0.99, d0 * 1.05), plain(p.accent, 0.55)));
+      band.position.set(w0 * 0.3, h0 / 2, 0);
+      const title = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.56, h0 * 0.14), labelMat(p, 0.82)));
+      title.position.set(-w0 * 0.06, h0 * 0.68, d0 / 2 + 0.003);
+      break;
+    }
+    case 'figure': {
+      // 창이 뚫린 피규어 패키지 + 안쪽 피규어 실루엣
+      const skin = plain('#f0d6be', 0.65);
+      const bodyM = plain(p.accent, 0.45);
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0 * 0.3), plain(p.color, 0.62))).position.set(0, h0 / 2, -d0 * 0.34);
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0, 0.012, d0), plain(p.color, 0.62))).position.set(0, 0.006, 0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0, 0.02, d0), plain(p.color, 0.62))).position.set(0, h0 - 0.01, 0);
+      for (const sx of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.012, h0, d0), plain(p.color, 0.62))).position.set(sx * (w0 / 2 - 0.006), h0 / 2, 0);
+      const head = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.15, 10, 8), skin));
+      head.position.set(0, h0 * 0.62, 0);
+      const torso = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.16, w0 * 0.22, h0 * 0.3, 10), bodyM));
+      torso.position.set(0, h0 * 0.36, 0);
+      for (const sx of [-1, 1]) {
+        const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.045, w0 * 0.05, h0 * 0.24, 8), bodyM));
+        arm.position.set(sx * w0 * 0.2, h0 * 0.4, 0); arm.rotation.z = sx * 0.35;
+        const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.05, w0 * 0.05, h0 * 0.16, 8), plain('#2a2a2e', 0.6)));
+        leg.position.set(sx * w0 * 0.09, h0 * 0.14, 0);
+      }
+      const base = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.26, w0 * 0.28, 0.012, 14), plain('#2a2a2e', 0.5)));
+      base.position.y = 0.014;
+      const win = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.9, h0 * 0.84, 0.004), new THREE.MeshPhysicalMaterial({ color: 0xdceaf2, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false })));
+      win.position.set(0, h0 * 0.5, d0 * 0.5);
+      const capTag = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.8, h0 * 0.11), labelMat(p, 0.8)));
+      capTag.position.set(0, h0 * 0.94, d0 * 0.51);
+      break;
+    }
+    case 'boardgame': {
+      const b = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(p.color, 0.72)));
+      b.position.y = h0 / 2;
+      const lid = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 1.02, h0 * 0.24, d0 * 1.02), plain(shadeHex(p.color, 0.86), 0.66)));
+      lid.position.y = h0 * 0.9;
+      const art = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.76, h0 * 0.54), labelMat(p, 0.75)));
+      art.position.set(0, h0 * 0.44, d0 / 2 + 0.003);
+      for (const sx of [-1, 1]) {
+        const edge = add(new THREE.Mesh(new THREE.BoxGeometry(0.014, h0 * 0.2, d0 * 1.02), plain(p.accent, 0.4, 0.4)));
+        edge.position.set(sx * w0 / 2, h0 * 0.1, 0);
+      }
+      const dice = add(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.022), plain('#f6f1e4', 0.5)));
+      dice.position.set(w0 * 0.34, h0 + 0.012, 0); dice.rotation.set(0.4, 0.7, 0.2);
+      break;
+    }
+    case 'plush': {
+      const fur = plain(p.color, 0.95);
+      const body = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.34, 12, 10), fur));
+      body.scale.set(1, 1.12, 0.92); body.position.y = h0 * 0.34;
+      const head = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.3, 12, 10), fur));
+      head.position.y = h0 * 0.76;
+      for (const sx of [-1, 1]) {
+        const ear = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.1, 8, 6), fur));
+        ear.scale.set(1, 1.2, 0.6); ear.position.set(sx * w0 * 0.19, h0 * 0.96, 0);
+        const arm = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.12, 8, 6), fur));
+        arm.scale.set(0.8, 1.25, 0.8); arm.position.set(sx * w0 * 0.34, h0 * 0.36, 0.02);
+        const eye = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.035, 6, 5), plain('#20201e', 0.4)));
+        eye.position.set(sx * w0 * 0.1, h0 * 0.8, w0 * 0.26);
+      }
+      const nose = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.045, 8, 6), plain(shadeHex(p.color, 0.7), 0.6)));
+      nose.position.set(0, h0 * 0.72, w0 * 0.3);
+      const ribbon = add(new THREE.Mesh(new THREE.TorusGeometry(w0 * 0.07, w0 * 0.02, 6, 12), plain(p.accent, 0.6)));
+      ribbon.position.set(0, h0 * 0.92, w0 * 0.16);
+      break;
+    }
+    case 'teabox': {
+      const box = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0 * 0.72, d0), plain(p.color, 0.6)));
+      box.position.y = h0 * 0.36;
+      const lid = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 1.04, h0 * 0.12, d0 * 1.04), plain(shadeHex(p.color, 1.1), 0.5)));
+      lid.position.y = h0 * 0.76;
+      const ribbon = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.12, h0 * 0.86, d0 * 1.06), plain(p.accent, 0.45, 0.3)));
+      ribbon.position.y = h0 * 0.43;
+      const lbl = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.62, h0 * 0.2), labelMat(p, 0.8)));
+      lbl.position.set(0, h0 * 0.42, d0 / 2 + 0.004);
+      break;
+    }
+    case 'belt': {
+      const ring = add(new THREE.Mesh(new THREE.TorusGeometry(w0 * 0.32, 0.012, 8, 24), plain(p.color, 0.5)));
+      ring.rotation.x = Math.PI / 2; ring.position.y = 0.02;
+      const ring2 = add(new THREE.Mesh(new THREE.TorusGeometry(w0 * 0.28, 0.012, 8, 24), plain(shadeHex(p.color, 0.9), 0.5)));
+      ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.034;
+      const buckle = add(new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.008, 0.026), plain(p.accent, 0.3, 0.85)));
+      buckle.position.set(w0 * 0.3, 0.045, 0);
+      const pin = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.004, 0.004), plain('#c9c4b8', 0.3, 0.9)));
+      pin.position.set(w0 * 0.3, 0.05, 0.012);
+      break;
+    }
+    case 'pen': {
+      const caseBox = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0 * 0.52, d0), plain('#2a2a2e', 0.5)));
+      caseBox.position.y = h0 * 0.26;
+      const inset = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.9, h0 * 0.1, d0 * 0.7), plain('#4a3428', 0.7)));
+      inset.position.y = h0 * 0.5;
+      const pen = add(new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, w0 * 0.82, 10), plain(p.color, 0.28, 0.35)));
+      pen.rotation.z = Math.PI / 2; pen.position.y = h0 * 0.58;
+      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, w0 * 0.26, 10), plain(p.accent, 0.3, 0.7)));
+      cap.rotation.z = Math.PI / 2; cap.position.set(-w0 * 0.3, h0 * 0.58, 0);
+      const clip = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.16, 0.003, 0.003), plain(p.accent, 0.25, 0.85)));
+      clip.position.set(-w0 * 0.3, h0 * 0.62, 0.006);
+      break;
+    }
+    case 'carton': {
+      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0 * 0.8, d0), plain('#f7f4ec', 0.6)));
+      body.position.y = h0 * 0.4;
+      for (const sx of [-1, 1]) {
+        const roof = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.8, w0 * 0.52, d0 * 0.98), plain('#f7f4ec', 0.6)));
+        roof.position.set(sx * w0 * 0.2, h0 * 0.9, 0); roof.rotation.z = sx * 0.62;
+      }
+      const lbl = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.86, h0 * 0.4), labelMat(p, 0.7)));
+      lbl.position.set(0, h0 * 0.44, d0 / 2 + 0.003);
+      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.11, w0 * 0.11, 0.012, 10), plain(p.accent, 0.5)));
+      cap.position.set(w0 * 0.22, h0 * 0.99, 0);
+      break;
+    }
+    case 'lipbalm': {
+      const body = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.42, w0 * 0.42, h0 * 0.72, 12), labelMat(p, 0.5)));
+      body.position.y = h0 * 0.36;
+      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.46, w0 * 0.46, h0 * 0.3, 12), plain(p.accent, 0.4)));
+      cap.position.y = h0 * 0.86;
+      break;
+    }
+    case 'cap': {
+      const crown = add(new THREE.Mesh(new THREE.SphereGeometry(w0 * 0.3, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), plain(p.color, 0.8)));
+      crown.scale.set(1, 0.85, 1); crown.position.y = h0 * 0.18;
+      const brim = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.42, w0 * 0.42, 0.008, 18, 1, false, 0, Math.PI), plain(shadeHex(p.color, 0.92), 0.8)));
+      brim.position.set(0, h0 * 0.16, w0 * 0.16); brim.scale.z = 0.6;
+      const button = add(new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), plain(p.accent, 0.6)));
+      button.position.y = h0 * 0.42;
+      const logo = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.2, h0 * 0.16), labelMat(p, 0.8)));
+      logo.position.set(0, h0 * 0.24, w0 * 0.29);
       break;
     }
     default: {
