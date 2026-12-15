@@ -24,7 +24,7 @@ const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.2);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
+const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, hudFold: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
@@ -213,7 +213,7 @@ const G = {
   money: 50000,
   pt: 0,
   rep: 4.0,
-  storeName: '메종 루미에르',
+  storeName: 'MAISON LUMIÈRE',
   saveName: '1호점 플레이',
   zones: { starter: true, fashion: false, food: true, floor2: false, floor3: false, floor4: false, floor5: false, b1: false },
   floors: { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false },
@@ -550,6 +550,8 @@ function renderAlertBar() {
   const list = liveAlertList();
   el.innerHTML = list.slice(0, 3).map((a) => `<span class="alert-chip ${a.kind}">${a.icon} ${a.text}</span>`).join('');
   el.classList.toggle('hidden', list.length === 0);
+  const dot = $('hudFoldDot');
+  if (dot) dot.classList.toggle('hidden', !settings.hudFold || !list.length);
 }
 function liveAlertList() {
   const out = [];
@@ -1101,7 +1103,11 @@ function renderOrderList() {
   list.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => orderBox(b.dataset.pid)));
 }
 function boothForProduct(pid) {
-  const pool = W.booths.filter((b) => b.shelves.some((sh) => sh.productId === pid));
+  const p = BY_ID[pid];
+  const brand = p && p.brand;
+  // 1) 그 상품을 진열하는 부스 → 2) 같은 브랜드 부스 (신상품·미진열 품목도 납품 가능)
+  let pool = W.booths.filter((b) => b.shelves.some((sh) => (sh.slotPid || []).includes(pid) || sh.tier === pid || sh.productId === pid));
+  if (!pool.length) pool = W.booths.filter((b) => b.brand === brand);
   if (!pool.length) return null;
   const active = pool.filter((b) => b.group.visible);
   const list = active.length ? active : pool;
@@ -1159,20 +1165,21 @@ function applyTheme(id) {
   }
   if (M.floor) M.floor.needsUpdate = true;
 }
-function orderBox(pid) {
+function orderBox(pid, silent) {
   const p = BY_ID[pid];
-  if (!G.brands.has(p.brand)) { toast('아직 입점하지 않은 브랜드입니다', 'warn'); return; }
+  if (!G.brands.has(p.brand)) { toast('아직 입점하지 않은 브랜드입니다', 'warn'); return false; }
   const cost = boxPriceOf(pid);
-  if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return; }
+  if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return false; }
   const booth = boothForProduct(pid);
-  if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return; }
+  if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return false; }
   G.money -= cost;
   G.stats.daySpend = (G.stats.daySpend || 0) + cost;
   G.orders.push({ productId: pid, boothId: booth.id, at: G.time + 12 });
   audio.pop();
-  toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
+  if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
   markSave();
+  return true;
 }
 function makeBoxMesh(p) {
   const g = new THREE.Group();
@@ -2478,7 +2485,7 @@ function placeFreeItem(kind, x, y, z, yaw, floor) {
   g.position.set(x, y, z);
   g.rotation.y = yaw;
   scene.add(g);
-  const rec = { kind, x, y, z, yaw, floor };
+  const rec = { kind, x, y, z, yaw, floor, region: G.region || 'city' };
   let list;
   if (kind === 'cctv') { G.cctvUnits.push(rec); list = G.cctvUnits; }
   else { G.props.push(rec); list = G.props; }
@@ -2558,6 +2565,35 @@ function restoreFreeItems() {
     Object.assign(rec, saved);
     if (saved.kind === 'cctv' && g.userData.led) W.cctvs.push({ group: g, led: g.userData.led, active: true });
   }
+  syncPlacedRegion();
+}
+
+/* 지도(지역)별로 배치를 분리한다 — 다른 지역으로 바꾸면 그 지역에서 놓은 소품·CCTV만 보인다. */
+function syncPlacedRegion() {
+  const cur = G.region || 'city';
+  for (const rec of [...(G.cctvUnits || []), ...(G.props || [])]) {
+    const on = (rec.region || 'city') === cur;
+    if (rec.ref) rec.ref.visible = on;
+    if (rec.proxy) rec.proxy.visible = on;
+  }
+}
+/* 새 게임·세이브 불러오기 전에 이전 판의 배치를 완전히 청소한다(맵·세이브 섮임 방지) */
+function clearFreeItems() {
+  for (const rec of [...(G.cctvUnits || []), ...(G.props || [])]) {
+    if (rec.ref) scene.remove(rec.ref);
+    if (rec.proxy) {
+      scene.remove(rec.proxy);
+      const ix = W.interactables.indexOf(rec.proxy);
+      if (ix >= 0) W.interactables.splice(ix, 1);
+    }
+  }
+  W.cctvs = [];
+  G.cctvUnits = [];
+  G.props = [];
+  G.cctvStock = 0;
+  G.propStock = {};
+  if (PF.preview) { scene.remove(PF.preview); PF.preview = null; }
+  PF.active = false; PF.kind = null;
 }
 
 function upgradeLounge(level) {
@@ -2826,19 +2862,63 @@ function startPlacement(itemId) {
   $('placeName').textContent = item.name;
   $('placePrice').textContent = item.price ? fmt(item.price) : '확장 ' + fmt(REST_PRICE.tier[0]) + '부터';
   $('hud').classList.add('placing');
-  toast(`<b>${item.name}</b> — 바닥을 클릭해 설치 · 초록/빨강 미리보기`, 'info');
+  // 전용 탑뷰 안내 칩 — 어느 층의 어느 칸을 보고 있는지
+  const scope = REST_SCOPE[itemId];
+  const sc = $('placeScope');
+  if (sc) {
+    sc.classList.toggle('hidden', !scope);
+    if (scope) {
+      $('psIco').textContent = scope.ico;
+      $('psFloor').textContent = fid;
+      $('psName').textContent = scope.name;
+    }
+  }
+  toast(scope
+    ? `<b>${item.name}</b> — ${fid} ${scope.name} 칸만 확대한 탑뷰 · 초록/빨강 미리보기`
+    : `<b>${item.name}</b> — 바닥을 클릭해 설치 · 초록/빨강 미리보기`, 'info');
 }
 
 
-/* 배치 모드 카메라 — 천장 오픈 3D 탑뷰 */
+/* 배치 모드 카메라 — 화장실·수유실은 해당 칸만 크게 보는 전용 탑뷰, 나머지는 층 전체 탑뷰 */
+const REST_SCOPE = {
+  stallMen: { ico: '🚻', name: 'RESTROOM' },
+  stallWomen: { ico: '🚻', name: 'RESTROOM' },
+  bidet: { ico: '🚻', name: 'RESTROOM' },
+  dryer: { ico: '🚻', name: 'RESTROOM' },
+  powder: { ico: '🚻', name: 'POWDER ROOM' },
+  nursing: { ico: '🍼', name: 'NURSING ROOM' },
+  janitor: { ico: '🧹', name: 'JANITOR' },
+  extra: { ico: '🚻', name: 'EXTRA RESTROOM' },
+  fountain: { ico: '⛲', name: 'FOUNTAIN PLAZA' },
+};
+function placementScopeRect(id) {
+  const fid = currentFloorId();
+  const u = W.restrooms && W.restrooms[fid];
+  if (id === 'nursing') return u && u.nurseRect ? u.nurseRect : null;
+  if (id === 'janitor') return u && u.janRect ? u.janRect : null;
+  if (id === 'extra') return EXTRA_1F_ZONE;
+  if (id === 'fountain') return { x1: -10, x2: 10, z1: 16.0, z2: 24.5 };
+  if (u) return { x1: u.x1, x2: u.x2, z1: u.z1, z2: u.z2 };
+  return null;
+}
 function placeCamera() {
   if (!G.placing) return;
   const fy = floorY(player.floor);
+  const rect = placementScopeRect(G.placing.id);
   if (player.floor < 0) {
     const p = G.placing.pos || { x: 0, z: 0 };
     camera.fov = 96;
     camera.position.set(p.x, fy + 3.15, p.z + 0.02);
     camera.rotation.set(-Math.PI / 2 + 0.01, 0, 0);
+  } else if (rect) {
+    // 해당 화장실·수유실 칸만 화면에 꽉 차게 — 층 전체를 보지 않는다
+    const cx = (rect.x1 + rect.x2) / 2, cz = (rect.z1 + rect.z2) / 2;
+    const w = rect.x2 - rect.x1, d = rect.z2 - rect.z1;
+    const aspect = Math.max(0.8, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+    const span = Math.max(d, w / aspect);
+    camera.fov = 46;
+    camera.position.set(cx, fy + span * 1.32 + 3.1, cz + 0.001);
+    camera.rotation.set(-Math.PI / 2 + 0.002, 0, 0);
   } else {
     camera.fov = 55;
     camera.position.set(0, fy + 30, 3);
@@ -2874,6 +2954,7 @@ function cancelPlacement() {
   if (G.ghost) { scene.remove(G.ghost); G.ghost = null; }
   W.setTopView(false, player.floor);
   const bar = $('placeBar'); if (bar) bar.classList.add('hidden');
+  const sc = $('placeScope'); if (sc) sc.classList.add('hidden');
   const hud = $('hud'); if (hud) hud.classList.remove('placing');
   camera.fov = 70; camera.updateProjectionMatrix();
   requestLock();
@@ -3126,7 +3207,7 @@ function closeTablet() {
   requestLock();
 }
 function setStoreName(name) {
-  const n = (name || '').trim().slice(0, 18) || '메종 루미에르';
+  const n = (name || '').trim().slice(0, 18) || 'MAISON LUMIÈRE';
   G.storeName = n;
   W.setStoreName(n);
   $('storeNameHud').textContent = MASTER ? `MASTER · ${n}` : n;
@@ -3211,26 +3292,45 @@ function renderTablet() {
   if (tabletTab === 'expand' || tabletTab === 'brand') { drawPlan(tabletTab); }
   bindTabBody();
 }
+let orderBrandId = null;
 function viewOrder() {
-  const items = PRODUCTS.filter((p) => G.brands.has(p.brand));
+  const admitted = BRANDS.filter((b) => G.brands.has(b.id));
+  if (!admitted.length) {
+    return `<div class="sec-title">발주 <span>입점 브랜드 0개</span></div><div class="empty">입점한 브랜드가 없습니다</div>`;
+  }
+  if (!orderBrandId || !G.brands.has(orderBrandId)) orderBrandId = admitted[0].id;
+  const brand = BRAND_BY_ID[orderBrandId];
+  const items = PRODUCTS.filter((p) => p.brand === orderBrandId);
+  const booth = W.booths.find((b) => b.brand === orderBrandId && b.group.visible)
+    || W.booths.find((b) => b.brand === orderBrandId);
+  const tabBtn = (b) => {
+    const n = PRODUCTS.filter((p) => p.brand === b.id).length;
+    const fid = BRAND_ZONE_FLOOR[b.zone] || '1F';
+    return `<button data-obrand="${b.id}" class="order-brand-tab ${b.id === orderBrandId ? 'on' : ''}"><b>${b.name}</b><span>${n}</span><em>${fid}</em></button>`;
+  };
   const stockLine = (p) => {
     const b = boothForProduct(p.id);
     if (!b) return '';
     const st = boothStock(b.id);
     const n = st.items[p.id] || 0;
-    return `<span class="stock-line ${n <= 0 ? 'empty' : ''}">창고 ${n}개 · ${brandName(b.brand)}</span>`;
+    return `<span class="stock-line ${n <= 0 ? 'empty' : ''}">창고 ${n}개</span>`;
   };
-  const boothStocks = W.booths.filter((b) => b.group.visible).map((b) => {
-    const st = boothStock(b.id);
-    const list = Object.keys(st.items).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
-    return `<div class="wh-row"><b>${brandName(b.brand)}</b><span>${list}</span><em>상자 ${st.boxes}/${b.rack.slots.length}</em></div>`;
-  }).join('') || '<div class="empty">입점한 부스가 없습니다</div>';
+  const totalAll = items.reduce((s, p) => s + boxPriceOf(p.id), 0);
+  const st = booth ? boothStock(booth.id) : { boxes: 0, items: {} };
+  const stList = Object.keys(st.items).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
   return `
-  <div class="sec-title">발주 <span>입점 브랜드 ${G.brands.size}개 · ${items.length}개 상품</span></div>
+  <div class="sec-title">발주 <span>입점 브랜드 ${G.brands.size}개 · ${PRODUCTS.filter((p) => G.brands.has(p.brand)).length}개 상품</span></div>
+  <div class="order-brand-tabs">${admitted.map(tabBtn).join('')}</div>
+  <div class="order-brand-head">
+    <div><b>${brand.name}</b><span>${brand.kor} · ${brand.desc} · ${items.length}종</span></div>
+    <button data-orderall="${brand.id}" class="order-all" ${totalAll > G.money ? 'disabled' : ''}>
+      ${brand.name} 전체 구매 <em>${fmt(totalAll)}</em>
+    </button>
+  </div>
   <div class="order-list">${items.map((p) => `
     <div class="order-row">
       <img src="${productThumb(p)}" alt="${p.name}" />
-      <div class="order-info"><b>${p.name}</b><span>${p.brandName} · ${p.qty}개입 · 권장 ${fmt(p.price)}</span>
+      <div class="order-info"><b>${p.name}</b><span>${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</span>
         ${stockLine(p)}
         <div class="price-edit"><span>판매가</span>
           <button data-pminus="${p.id}" class="step">−</button>
@@ -3241,11 +3341,28 @@ function viewOrder() {
       </div>
       <div class="order-buy">${wholesaleOf(p.id) ? `<span class="deal">오늘의 특가 -${Math.round(wholesaleOf(p.id) * 100)}%</span>` : ''}<span class="price">${fmt(boxPriceOf(p.id))}</span>
         <button data-order="${p.id}" ${G.money < boxPriceOf(p.id) ? 'disabled' : ''}>발주</button></div>
-    </div>`).join('') || '<div class="empty">입점한 브랜드가 없습니다</div>'}</div>
-  <div class="sec-title">부스별 창고 <span>발주한 상자는 해당 브랜드 부스 창고로 입고됩니다</span></div>
-  <div class="warehouse">${boothStocks}</div>
+    </div>`).join('')}</div>
+  <div class="sec-title">${brand.name} 부스 창고 <span>이 브랜드 상자는 해당 부스 창고로 입고됩니다</span></div>
+  <div class="warehouse"><div class="wh-row"><b>${brand.name}</b><span>${stList}</span><em>상자 ${st.boxes}/${booth && booth.rack ? booth.rack.slots.length : 0}</em></div></div>
   <div class="note">발주한 상자는 12초 뒤 <b>그 상품을 파는 부스의 전용 창고 랙</b>에 도착합니다. 부스 창고에서 상자를 집어 진열대에 채우세요.</div>
   <div class="note">가격을 권장가보다 <b>20% 이상</b> 올리면 손님이 "너무 비싸다"며 구매를 포기합니다. <b>10% 이상</b> 낮추면 더 많이 사서 빨리 완판됩니다.</div>`;
+}
+/* 브랜드 구역 → 기본 표시 층 (탭의 층 배지) */
+const BRAND_ZONE_FLOOR = { starter: '1F', fashion: '1F', food: 'B1', floor2: '2F', floor3: '3F', floor4: '4F', b1: 'B1' };
+function orderBrandAll(bid) {
+  const items = PRODUCTS.filter((p) => p.brand === bid && G.brands.has(p.brand));
+  let bought = 0, spent = 0, short = 0, noBooth = 0;
+  for (const p of items) {
+    const price = boxPriceOf(p.id);
+    if (!boothForProduct(p.id)) { noBooth++; continue; }
+    if (G.money < price) { short++; continue; }
+    orderBox(p.id, true);
+    bought++; spent += price;
+  }
+  if (bought) toast(`<b>${brandName(bid)}</b> 전체 구매 — ${bought}종 · ${fmt(spent)} 발주`, 'ok');
+  if (short) toast(`잔고 부족으로 ${short}종은 발주하지 못했습니다`, 'warn');
+  if (noBooth) toast(`${noBooth}종은 납품할 부스가 없습니다`, 'warn');
+  updateHUD(true);
 }
 function viewExpand() {
   const rows = [];
@@ -3487,8 +3604,10 @@ function drawPlan(mode) {
     : fid === '2F' ? { x1: -13, x2: 13, z1: -15, z2: 2.5 }
     : { x1: -13, x2: 13, z1: -15, z2: 15 };
   const pad = 26;
-  const sc = Math.min((Wd - pad * 2) / (b.x2 - b.x1), (Hd - pad * 2) / (b.z2 - b.z1));
-  const ox = (Wd - (b.x2 - b.x1) * sc) / 2, oy = (Hd - (b.z2 - b.z1) * sc) / 2;
+  const legendH = 40;                       // 범례 띠 — 도면과 겹치지 않게 아래를 비워 둔다
+  const planH = Hd - legendH;
+  const sc = Math.min((Wd - pad * 2) / (b.x2 - b.x1), (planH - pad * 2) / (b.z2 - b.z1));
+  const ox = (Wd - (b.x2 - b.x1) * sc) / 2, oy = (planH - (b.z2 - b.z1) * sc) / 2;
   const X = (x) => ox + (x - b.x1) * sc;
   const Y = (z) => oy + (z - b.z1) * sc;
   const rect = (x1, x2, z1, z2, fill, stroke, label, sub) => {
@@ -3530,7 +3649,7 @@ function drawPlan(mode) {
     rect(-12.6, 12.6, -14, Math.min(b.z2, 14.6), 'rgba(70,70,70,0.18)', 'rgba(200,90,90,0.5)', `${fid} · 계약 전`, '태블릿 > 확장에서 층을 여세요');
     ctx.fillStyle = 'rgba(247,239,223,0.55)';
     ctx.font = '500 11px Pretendard, sans-serif';
-    ctx.fillText(`${fid} ${fdef.kr} — 아직 계약하지 않은 층입니다`, 16, Hd - 14);
+    ctx.fillText(`${fid} ${fdef.kr} — 아직 계약하지 않은 층입니다`, 16, planH - 8);
     planMeta = { b, sc, ox, oy, floor: layer, fid };
     return;
   }
@@ -3665,10 +3784,15 @@ function drawPlan(mode) {
     dot(sp.x, sp.z, 4, 'rgba(240,200,120,0.9)');
   }
 
-  // 범례
-  ctx.font = '500 11px Pretendard, sans-serif';
-  ctx.fillStyle = 'rgba(247,239,223,0.6)';
-  ctx.fillText('금색 오픈 · 회색 빈 부스 · 초록 셀프 · AUTO 자동 운영 · ●직원 ●손님 (VIP 금색) · 노랑 품절 · 빨강 ! 진상 손님', 16, Hd - 14);
+  // 범례 — 아래 띠에 두 줄로 나눠 그리고 도면 영역을 침범하지 않는다
+  ctx.strokeStyle = 'rgba(201,164,92,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(14, planH + 6); ctx.lineTo(Wd - 14, planH + 6); ctx.stroke();
+  ctx.font = '500 10px Pretendard, sans-serif';
+  ctx.fillStyle = 'rgba(247,239,223,0.62)';
+  ctx.fillText('금색 오픈 부스 · 회색 빈 부스 · 초록 셀프 계산대 · AUTO 자동 운영', 16, planH + 20);
+  ctx.fillStyle = 'rgba(247,239,223,0.5)';
+  ctx.fillText('● 직원   ● 손님 (VIP 금색)   ● 노랑 품절   ! 빨강 진상 손님', 16, planH + 33);
   planMeta = { b, sc, ox, oy, floor: layer, fid };
 }
 function planClick(e) {
@@ -3711,6 +3835,8 @@ function bindTabBody() {
   document.querySelectorAll('[data-promostop]').forEach((b) => b.addEventListener('click', () => stopPromo()));
   const body = $('tabBody');
   body.querySelectorAll('button[data-order]').forEach((b) => b.addEventListener('click', () => { orderBox(b.dataset.order); renderTablet(); }));
+  body.querySelectorAll('button[data-obrand]').forEach((b) => b.addEventListener('click', () => { orderBrandId = b.dataset.obrand; renderTablet(); }));
+  body.querySelectorAll('button[data-orderall]').forEach((b) => b.addEventListener('click', () => { orderBrandAll(b.dataset.orderall); renderTablet(); }));
   body.querySelectorAll('button[data-unifygo]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.unifygo;
     const sel = body.querySelector(`select[data-unify="${id}"]`);
@@ -3813,7 +3939,7 @@ function startGame(resume) {
   // ?master=1 로 접속하거나 시작 화면 매장 이름에 master(대소문자 무관)를 넣으면 마스터 확인 모드
   MASTER = WANT_MASTER || isMasterName(typedName);
   G.saveName = MASTER ? 'master · 확인용' : (typedName || '1호점 플레이').slice(0, 18);
-  setStoreName('메종 루미에르');
+  setStoreName('MAISON LUMIÈRE');
   applyRegion(G.region);
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
@@ -3828,6 +3954,7 @@ function startGame(resume) {
     G.pt = Math.max(G.pt, 999);
   }
   G.restrooms = {};
+  clearFreeItems();
   restState('1F');
   syncRestroom('1F');
   player.floor = 0;
@@ -4020,6 +4147,7 @@ function renderQuestCard() {
   const set = QUEST_SETS[q.setId] || QUEST_SETS.regular;
   const doneN = q.goals.filter((g) => g.done).length;
   card.classList.toggle('cleared', !!q.claimed);
+  card.title = q.goals.map((g) => `${g.done ? '✓' : '○'} ${g.label} ${fmtK(Math.min(g.target, questMetric(g.metric)))}/${fmtK(g.target)}`).join('\n');
   card.innerHTML = `<div class="q-head"><b>${set.icon} 오늘의 백화점</b><em>${q.claimed ? '완료' : `${doneN}/${q.goals.length}`}</em></div>
     ${q.goals.map(questLineHtml).join('')}
     ${q.claimed ? '<div class="q-foot">달성 보너스 지급 완료 · 내일도 화이팅!</div>' : ''}`;
@@ -4601,10 +4729,10 @@ function syncPopupZone() {
   rebuildNav();
 }
 function TEX_PHOTO_BACK() {
-  return signTexAspect('PHOTO ZONE', '오늘의 한 컷', 2.4 / 2.2, { tone: 'light', glow: 0.15 });
+  return signTexAspect('PHOTO ZONE', 'TAKE YOUR SHOT', 2.4 / 2.2, { tone: 'light', glow: 0.15 });
 }
 function TEX_PHOTO_SIGN() {
-  return signTexAspect('PHOTO SPOT', '포토존 · 자유 촬영', 3, { tone: 'dark', glow: 0.35 });
+  return signTexAspect('PHOTO SPOT', 'FREE TO SHOOT', 3, { tone: 'dark', glow: 0.35 });
 }
 /* 팝업 손님: 포토존 앞에서 사진을 찍는다 */
 G.photoCool = 30;
@@ -4728,9 +4856,9 @@ function saveGame(manual) {
     floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
     transport: { ...G.transport }, loungeLevel: G.loungeLevel,
     decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
-    cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor }) => ({ kind, x, y, z, yaw, floor })),
+    cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
     cctvStock: G.cctvStock || 0,
-    props: (G.props || []).map(({ kind, x, y, z, yaw, floor }) => ({ kind, x, y, z, yaw, floor })),
+    props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
     propStock: { ...(G.propStock || {}) },
     brandStyle: { ...(G.brandStyle || {}) },
     staff: {
@@ -4818,6 +4946,7 @@ function applySave(d) {
   G.parkingCap = d.parkingCap || 4;
   G.transport = { escalator: !!(d.transport && d.transport.escalator), elevator: !!(d.transport && d.transport.elevator) };
   G.loungeLevel = 1;   // 직원휴게실 제거 — 예전 세이브 값은 무시
+  clearFreeItems();    // 이전 판(다른 세이브·맵)의 배치가 남지 않게 먼저 청소
   G.cctvUnits = Array.isArray(d.cctvUnits) ? d.cctvUnits.map((r) => ({ ...r })) : [];
   G.cctvStock = d.cctvStock || 0;
   G.props = Array.isArray(d.props) ? d.props.map((r) => ({ ...r })) : [];
@@ -4886,7 +5015,7 @@ function applySave(d) {
     for (const g of G.quest.goals) { const sv = (d.quest.goals || []).find((x) => x.key === g.key); if (sv) g.done = !!sv.done; }
   } else G.quest = newDayQuest(G.day, null);
   G.phase = 'play';
-  setStoreName(d.name || '메종 루미에르');
+  setStoreName(d.name || 'MAISON LUMIÈRE');
   $('storeNameInput').value = G.storeName;
   rebuildNav();
   for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
@@ -5024,6 +5153,7 @@ function applySettings() {
   setQuality(settings.quality || 'mid');
   audio.setVolume(settings.volume);
   audio.setEnabled(!settings.muted);
+  applyHudFold();
   const qs = document.querySelectorAll('#qualitySeg button');
   qs.forEach((b) => b.classList.toggle('on', b.dataset.q === (settings.quality || 'mid')));
   const sr = $('sensRange'), vr = $('volRange'), mt = $('muteToggle');
@@ -5032,6 +5162,20 @@ function applySettings() {
   if (mt) mt.checked = !!settings.muted;
 }
 function syncSettingsUI() { applySettings(); }
+/* ===== 좌상단 HUD 1줄 접이식 ===== */
+function applyHudFold() {
+  const strip = $('hudStrip'), btn = $('hudFoldIco');
+  if (!strip) return;
+  strip.classList.toggle('hidden', !!settings.hudFold);
+  if (btn) btn.textContent = settings.hudFold ? '⌄' : '⌃';
+  const dot = $('hudFoldDot');
+  if (dot) dot.classList.toggle('hidden', !settings.hudFold || !liveAlertList().length);
+}
+function toggleHudFold() {
+  settings.hudFold = !settings.hudFold;
+  saveSettings();
+  applyHudFold();
+}
 function openSettings(pause) {
   if (pause && G.phase === 'play') {
     G.phase = 'paused';
@@ -5088,6 +5232,7 @@ function pickRegion(id) {
 function applyRegion(id) {
   G.region = id || 'city';
   if (W.setRegion) W.setRegion(G.region);
+  syncPlacedRegion();
   rebuildNav();
 }
 function pickDiff(d) {
@@ -5576,7 +5721,7 @@ W.texModule = { drawPOS: (ctx, w, h, info) => {
   ctx.fillText('₩' + (info.total || 0).toLocaleString(), w - 22, 274); ctx.textAlign = 'left';
 } };
 for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
-setStoreName('메종 루미에르');
+setStoreName('MAISON LUMIÈRE');
 // 초기 재고
 for (const s of W.shelves) {
   if (!s.active) continue;
@@ -5613,6 +5758,7 @@ document.querySelectorAll('.mode-card[data-region]').forEach((b) => b.addEventLi
 $('resumeBtn').addEventListener('click', (e) => { e.stopPropagation(); startGame(true); });
 $('menuSettings').addEventListener('click', (e) => { e.stopPropagation(); openSettings(false); });
 $('menuQuit').addEventListener('click', (e) => { e.stopPropagation(); quitGame(); });
+$('hudFold').addEventListener('click', (e) => { e.stopPropagation(); toggleHudFold(); });
 $('closeSettings').addEventListener('click', (e) => { e.stopPropagation(); closeSettings(); });
 $('qualitySeg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-q]');

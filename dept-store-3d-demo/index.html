@@ -18,24 +18,29 @@
   <!-- ================= HUD ================= -->
   <div id="hud" class="hidden">
     <div class="hud-top">
-      <div class="brand-block">
-        <div class="brand-line"><i class="live"></i><span id="storeNameHud">메종 루미에르</span><em id="floorTag">1F · 뷰티</em></div>
-        <div class="day-line">
-          <span id="dayLabel">DAY 1</span><i class="sep"></i>
-          <span id="clockLabel">10:00</span><i class="sep"></i>
-          <span id="phaseTag">영업중</span>
+      <div class="hud-line">
+        <div class="brand-block">
+          <div class="brand-line"><i class="live"></i><span id="storeNameHud">MAISON LUMIÈRE</span><em id="floorTag">1F · 뷰티</em></div>
+          <div class="day-line">
+            <span id="dayLabel">DAY 1</span><i class="sep"></i>
+            <span id="clockLabel">10:00</span><i class="sep"></i>
+            <span id="phaseTag">영업중</span>
+          </div>
         </div>
+        <div class="stat-row">
+          <div class="stat money"><span class="k" data-i18n="money">잔고</span><b id="money">₩50,000</b></div>
+          <div class="stat pt"><span class="k" data-i18n="pt">평판 PT</span><b id="pt">0 PT</b></div>
+          <div class="stat small"><span class="k" data-i18n="prestige">고급도</span><b id="prestige">★ 1</b></div>
+          <div class="stat small"><span class="k" data-i18n="security">보안</span><b id="security">0%</b></div>
+        </div>
+        <button id="hudFold" class="hud-fold" title="칩·배지 접기/펼치기"><span id="hudFoldIco">⌃</span><em id="hudFoldDot" class="hidden"></em></button>
       </div>
-      <div class="stat-row">
-        <div class="stat money"><span class="k" data-i18n="money">잔고</span><b id="money">₩50,000</b></div>
-        <div class="stat pt"><span class="k" data-i18n="pt">평판 PT</span><b id="pt">0 PT</b></div>
-        <div class="stat small"><span class="k" data-i18n="prestige">고급도</span><b id="prestige">★ 1</b></div>
-        <div class="stat small"><span class="k" data-i18n="security">보안</span><b id="security">0%</b></div>
+      <div class="hud-strip" id="hudStrip">
+        <div id="questCard" class="quest-card hidden"></div>
+        <div class="zone-chips" id="zoneChips"></div>
+        <div id="seasonChip" class="season-chip"></div>
+        <div id="alertBar" class="alert-bar hidden"></div>
       </div>
-      <div id="questCard" class="quest-card hidden"></div>
-      <div class="zone-chips" id="zoneChips"></div>
-      <div id="seasonChip" class="season-chip"></div>
-      <div id="alertBar" class="alert-bar hidden"></div>
     </div>
 
     <div id="floorRail" class="floor-rail"></div>
@@ -45,6 +50,10 @@
     <div id="placeBar" class="place-bar hidden">
       <div class="pb-left"><span class="pb-ico">▦</span><div><b id="placeName">배치</b><span id="placeHint">바닥을 클릭해 설치</span></div></div>
       <div class="pb-right"><span id="placePrice">0</span><button id="placeCancel" class="mini-btn">취소 <kbd>Esc</kbd></button></div>
+    </div>
+
+    <div id="placeScope" class="place-scope hidden">
+      <span id="psIco">🚻</span><b id="psFloor">1F</b><em id="psName">RESTROOM</em>
     </div>
 
     <div class="hud-right">
@@ -118,7 +127,7 @@
     </div>
     <div id="tabBody" class="tab-body"></div>
     <div class="panel-foot">
-      <label class="name-edit">백화점 상호 <input id="nameInput" maxlength="18" value="메종 루미에르" /><button id="nameSave" class="mini-btn">변경</button></label>
+      <label class="name-edit">백화점 상호 <input id="nameInput" maxlength="18" value="MAISON LUMIÈRE" /><button id="nameSave" class="mini-btn">변경</button></label>
       <button id="tabSaveBtn" class="mini-btn">저장</button>
       <button id="tabletClose2" class="ghost-btn">닫기 <kbd>Esc</kbd></button>
     </div>

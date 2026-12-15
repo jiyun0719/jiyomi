@@ -67,7 +67,7 @@ export function buildStore(scene, renderer) {
     scene, renderer,
     shelves: [], interactables: [], colliders: [], anims: [], booths: [], partitions: [],
     registers: [], cctvs: [], decorSlots: [], tables: [], staffRoom: {},
-    lights: {}, time: 0, storeName: '메종 루미에르',
+    lights: {}, time: 0, storeName: 'MAISON LUMIÈRE',
   };
   W.M = makeMaterials();
   const M = W.M;
@@ -247,7 +247,7 @@ export function buildStore(scene, renderer) {
 
   W.setPopupBrand = (name, kor, color) => {
     if (!W.popup) return;
-    const tex = TEX.signTexAspect(name, kor || 'POP-UP STORE', W.popup.aspect || 2.2, { tone: 'dark' });
+    const tex = TEX.signTexAspect(name, 'POP-UP STORE', W.popup.aspect || 2.2, { tone: 'dark' });
     W.popup.signMat.map = tex;
     W.popup.signMat.emissiveMap = tex;
     W.popup.signMat.needsUpdate = true;
@@ -805,7 +805,7 @@ function buildMannequinPodium(scene, W, M, x, z) {
   m2.position.set(0.40, 0.32, -0.12); m2.rotation.y = -2.5; m2.scale.setScalar(0.98); g.add(m2);
   W.addCollider(x - 1.16, x + 1.16, z - 1.16, z + 1.16, { floor: 0, tag: 'podium' });
   // 단상 사인 — 바닥에 눕힌 작은 황동 명판
-  const pl = signPlane(1.1, 0.14, 'MANNEQUIN', '1F 명품관', { tone: 'light', glow: 0.2, px: 512 });
+  const pl = signPlane(1.1, 0.14, 'MANNEQUIN', '1F LUXURY', { tone: 'light', glow: 0.2, px: 512 });
   pl.position.set(0, 0.335, 0.98);
   pl.rotation.x = -Math.PI / 2;
   g.add(pl);
@@ -958,7 +958,7 @@ function buildShaft(scene, W, M) {
   addBox(scene, FASCIA.x2 - FASCIA.x1, 0.98, 0.14, M.wallWarm, fx, FASCIA.y, fz, { receive: false });
   addBox(scene, FASCIA.x2 - FASCIA.x1, 0.05, 0.18, M.brass, fx, FASCIA.y + 0.5, fz, { receive: false });
   addBox(scene, FASCIA.x2 - FASCIA.x1, 0.05, 0.18, M.brass, fx, FASCIA.y - 0.5, fz, { receive: false });
-  const s2 = signPlane(4.2, 0.78, '2F FASHION', '패션 · 패션관', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
+  const s2 = signPlane(4.2, 0.78, '2F FASHION', 'FASHION HALL', { tone: 'dark', glow: 0.25, mesh: { ry: Math.PI } });
   s2.position.set(fx, FASCIA.y, FASCIA.z1 - 0.01);
   scene.add(s2);
   // 2F 램프 안내 — 계단 측벽·난간에 파못히지 않게, 계단 입구 상단에 만든 헤더 패널 정면에 붙인다
@@ -966,7 +966,7 @@ function buildShaft(scene, W, M) {
   addBox(scene, headW, 0.92, 0.2, M.wallWarm, (S.x1 + S.x2) / 2, headY, headZ, { receive: false });
   addBox(scene, headW, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY + 0.46, headZ, { receive: false });
   addBox(scene, headW, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY - 0.46, headZ, { receive: false });
-  const up = signPlane(3.0, 0.56, '2F FASHION ↑', '에스컬레이터 · ESCALATOR', { tone: 'dark', glow: 0.25 });
+  const up = signPlane(3.0, 0.56, '2F FASHION ↑', 'ESCALATOR', { tone: 'dark', glow: 0.25 });
   up.position.set((S.x1 + S.x2) / 2, headY, headZ + 0.12);
   scene.add(up);
 }
@@ -1118,7 +1118,7 @@ function buildPartitions(scene, W, M) {
 
   // 1F 는 벽 부티크가 공간을 나누므로 가벽(패션관·스타터 코너)을 두지 않는다.
   //   남은 가벽은 2F 계단 입구 하나 — 2F 계약 전에는 램프를 막는다.
-  mk({ id: 'stairs', axis: 'x', at: 10.0, from: L.stair.x1, to: L.stair.x2, label: '2F', sub: '패션관 오픈 준비 중' });
+  mk({ id: 'stairs', axis: 'x', at: 10.0, from: L.stair.x1, to: L.stair.x2, label: '2F', sub: 'FASHION HALL · COMING SOON' });
   const stairP = W.partitions.find((p) => p.id === 'stairs');
   for (const c of stairP.colliders) c.floor = null;
 }
@@ -1303,9 +1303,9 @@ function buildBooths(scene, W, M) {
           // 행거형 의류 칸 — 가로 선반을 빼고 상단 행거 봉만 둔다(옷이 판을 관통하지 않게)
           addBox(group, w - 0.2, 0.03, 0.4, M.walnutLight, 0, lv.y - 0.03, -d * 0.18);
           const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, w - 0.24, 11), M.brass);
-          rod.rotation.z = Math.PI / 2; rod.position.set(0, lv.y + 0.52, 0.02);
+          rod.rotation.z = Math.PI / 2; rod.position.set(0, lv.y + 0.60, 0.34);
           group.add(rod);
-          addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y + 0.6, 0.02, { cast: false, receive: false });
+          addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y + 0.67, 0.34, { cast: false, receive: false });
           continue;
         }
         addBox(group, w - 0.2, 0.06, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02);
@@ -1335,7 +1335,7 @@ function buildBooths(scene, W, M) {
       // 메뉴 보드 — 최상단 선반(1.68m) 위·브랜드 헤더 아래 높이로 줄여 붙인다.
       //   (예전엔 0.9m 높이로 선반 조명 막대와 진열 상품을 덮었다)
       const menuW = Math.min(w * 0.62, 2.4), menuH = 0.52;
-      const menuMap = TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, BY_ID[cfg.levels[0].pid].deptName, cfg.levels.map((l) => [BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()]));
+      const menuMap = TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, BY_ID[cfg.levels[0].pid].deptName, cfg.levels.map((l) => [BY_ID[l.pid].shortEn || BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()]));
       const menu = plane(menuW, menuH, new THREE.MeshStandardMaterial({ map: menuMap, roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.12, emissiveMap: menuMap }), { receive: false });
       // 백패널 앞면(d/2-0.12)에서 5cm 떼어 z-fighting(덜덜 떨림)을 없앤다
       menu.position.set(0, 2.24, -d / 2 + 0.19);
@@ -1421,7 +1421,9 @@ function buildBooths(scene, W, M) {
         mesh.position.copy(local);
         // 자로 잰 듯 가지런히 — 흩뿌리기·랜덤 회전 없이 칸 중앙에 정면 정렬.
         // 칸이 많을수록 상품을 조금씩 줄여 겹치지 않게 균일 간격을 지킨다.
-        const SC = s.max <= 6 ? 1.38 : 1.38 * Math.pow(6 / s.max, 0.55);
+        let SC = s.max <= 6 ? 1.38 : 1.38 * Math.pow(6 / s.max, 0.55);
+        // 옷걸이형은 봉 앞으로 내밀고 높이를 줄여 위 선반 판을 뚫지 않게 한다
+        if (prod.kind === 'garment') { mesh.position.z += 0.32; SC = Math.min(SC, 0.95); }
         mesh.rotation.y = Math.PI;
         mesh.userData.slotIndex = si;
         mesh.userData.pid = p;
@@ -1560,9 +1562,9 @@ function buildBoutique(scene, W, M, cfg) {
     if (lvP && lvP.kind === 'garment') {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, shelfW, 10), M.brass);
       rod.rotation.z = Math.PI / 2;
-      rod.position.set(0, lv.y + 0.30, shelfZ + 0.16);
+      rod.position.set(0, lv.y + 0.60, shelfZ + 0.46);
       group.add(rod);
-      addBox(group, shelfW, 0.03, 0.035, M.lightStrip, 0, lv.y + 0.36, shelfZ + 0.16, flat);
+      addBox(group, shelfW, 0.03, 0.035, M.lightStrip, 0, lv.y + 0.67, shelfZ + 0.46, flat);
       addBox(group, shelfW, 0.05, 0.42, M.brassDim, 0, lv.y - 0.62, shelfZ + 0.16, { cast: false, receive: true });
       continue;
     }
@@ -1627,8 +1629,8 @@ function buildBoutique(scene, W, M, cfg) {
     b.castShadow = false; b.receiveShadow = false;
     ig.add(b);
   }
-  const tester = signPlane(0.40, 0.11, 'TESTER', null, { tone: 'light', glow: 0.25, serif: false, px: 256 });
-  tester.position.set(0.62, islH + 0.40, rz + 0.02);
+  const tester = signPlane(0.40, 0.10, 'TESTER', null, { tone: 'light', glow: 0.25, serif: false, px: 256 });
+  tester.position.set(islW * 0.30, islH - 0.19, islD / 2 + 0.014);
   ig.add(tester);
   // 아일랜드 좌우 모서리 화장품 스탠드 (작은 그림자 없는 소품)
   addBox(ig, 0.30, 0.02, 0.24, M.brassDim, -islW / 2 + 0.28, islH + 0.04, -0.18, flat);
@@ -1739,8 +1741,10 @@ function makeShelfObj(W, group, o) {
     const prod = BY_ID[p];
     const mesh = buildItemMeshSafe(prod);
     mesh.position.copy(s.localSlots[si]);
-    const base = o.itemScale || 1.38;
-    const SC = s.max <= 6 ? base : base * Math.pow(6 / s.max, 0.55);
+    let base = o.itemScale || 1.38;
+    let SC = s.max <= 6 ? base : base * Math.pow(6 / s.max, 0.55);
+    // 옷걸이형은 봉 앞(shelfZ+0.46)으로 내밀고 높이를 줄여 위 선반 판을 뚫지 않게 한다
+    if (prod.kind === 'garment') { mesh.position.z += 0.30; SC = Math.min(SC, 0.95); }
     mesh.rotation.y = Math.PI;
     mesh.userData.slotIndex = si;
     mesh.userData.pid = p;
@@ -1853,7 +1857,7 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   addBox(rg, rw - 0.08, 0.05, 0.03, M.brassDim, 0, rh * 0.5, -rd / 2 + 0.02, { receive: false });
   const shelfYs = [0.24, 0.86, 1.48];
   for (const y of shelfYs) addBox(rg, rw - 0.06, 0.035, rd - 0.03, M.walnutLight, 0, y, 0, { receive: false });
-  const stockSign = signPlane(rw * 0.8, 0.085, 'STOCK · 창고', null, { tone: 'dark', px: 512, glow: 0.1, serif: false });
+  const stockSign = signPlane(rw * 0.8, 0.085, 'STOCK', null, { tone: 'dark', px: 512, glow: 0.1, serif: false });
   stockSign.position.set(0, rh + 0.06, 0.26);
   rg.add(stockSign);
   const rackZ = 0.06 - halfD + 0.30;
@@ -1969,7 +1973,7 @@ function buildFoodCourt(scene, W, M) {
   addBox(stand, 1.02, 0.46, 0.05, M.walnut, 0, 1.54, 0.03, { receive: false });
   addBox(stand, 1.06, 0.05, 0.07, M.brass, 0, 1.78, 0.03, { receive: false });
   addBox(stand, 1.06, 0.05, 0.07, M.brass, 0, 1.30, 0.03, { receive: false });
-  const st = signPlane(0.96, 0.4, 'LOUNGE', '휴게 공간', { tone: 'light', px: 512, glow: 0.45 });
+  const st = signPlane(0.96, 0.4, 'LOUNGE', 'REST AREA', { tone: 'light', px: 512, glow: 0.45 });
   st.position.set(0, 1.54, 0.061);
   stand.add(st);
   W.addCollider(3.68, 4.22, -4.48, -4.02, { floor: 0, tag: 'sign-stand' });
@@ -2129,7 +2133,7 @@ function buildFloor2(scene, W, M) {
     W.addCollider(x - 0.42, x + 0.42, z - 0.42, z + 0.42, { floor: 1, tag: 'plant' });
   }
   // 2F 안내판
-  const s2 = signPlane(3.2, 0.7, 'FASHION HALL', '2F · 패션 오브제', { tone: 'dark', glow: 0.3 });
+  const s2 = signPlane(3.2, 0.7, 'FASHION HALL', '2F · FASHION OBJECTS', { tone: 'dark', glow: 0.3 });
   s2.position.set(8.6, 6.4, -12.5);
   scene.add(s2);
 }
@@ -2209,7 +2213,7 @@ function makePropFactory(scene, W, M) {
     stand: () => {
       const g = new THREE.Group();
       addBox(g, 0.7, 1.5, 0.07, M.stoneTop, 0, 0.78, 0);
-      const p = signPlane(0.6, 1.2, 'SALE', '시즌 오퍼', { tone: 'dark', px: 512, glow: 0.2 });
+      const p = signPlane(0.6, 1.2, 'SALE', 'SEASON OFFER', { tone: 'dark', px: 512, glow: 0.2 });
       p.position.set(0, 0.82, 0.045); g.add(p);
       addBox(g, 0.74, 0.05, 0.34, M.brassDim, 0, 0.03, 0.12, { receive: false });
       return g;
@@ -2243,7 +2247,7 @@ function buildDecorSlots(scene, W, M) {
       // 안내 토템 — 대리석 기둥에 진한 브론즈 레터링 (검정 판 대신)
       addBox(g, 0.9, 1.6, 0.08, M.stoneTop, 0, 0.8, 0);
       addBox(g, 0.94, 0.05, 0.1, M.brass, 0, 1.61, 0, { receive: false });
-      const p = signPlane(0.8, 1.4, '안내', '1F BEAUTY\n2F FASHION\n3F LIVING', { tone: 'dark', px: 1024, glow: 0.2, align: 'left', mesh: { } });
+      const p = signPlane(0.8, 1.4, 'DIRECTORY', '1F BEAUTY\n2F FASHION\n3F LIVING', { tone: 'dark', px: 1024, glow: 0.2, align: 'left', mesh: { } });
       p.position.set(0, 0.85, 0.05); g.add(p);
       const p2 = p.clone(); p2.rotation.y = Math.PI; p2.position.z = -0.05; g.add(p2);
       collider = W.addCollider(d.x - 0.5, d.x + 0.5, d.z - 0.14, d.z + 0.14, { floor: 0, tag: 'decor', active: false });
@@ -2270,7 +2274,7 @@ function buildPopup(scene, W, M) {
   addBox(g, S.w, 2.5, 0.14, M.marble, 0, 1.35, S.d / 2 - 0.07);
   addBox(g, S.w + 0.06, 0.04, 0.18, M.brassDim, 0, 2.6, S.d / 2 - 0.07, { receive: false });
   const popupAspect = (S.w * 0.92) / 1.5;
-  const signTex = TEX.signTexAspect('POP-UP', '팝업존 · 한정 브랜드', popupAspect, { tone: 'dark', glow: 0.2 });
+  const signTex = TEX.signTexAspect('POP-UP', 'LIMITED BRANDS', popupAspect, { tone: 'dark', glow: 0.2 });
   const signMat2 = signMat(signTex, 0.3);
   const sign = plane(S.w * 0.92, 1.5, signMat2, { receive: false });
   sign.position.set(0, 1.7, S.d / 2 - 0.16);
@@ -2293,7 +2297,7 @@ function buildPopup(scene, W, M) {
   // 후광 스트립
   addBox(g, S.w * 0.9, 0.05, 0.06, M.cove, 0, 2.55, -S.d / 2 + 0.4, { cast: false, receive: false });
   // 매다는 사인 — 천장에서 내려오는 얇은 아크릴 블레이드
-  const hang = signPlane(1.8, 0.4, 'POP-UP ZONE', '기간 한정 팝업', { tone: 'light', plate: true, glow: 0.6 });
+  const hang = signPlane(1.8, 0.4, 'POP-UP ZONE', 'LIMITED TIME', { tone: 'light', plate: true, glow: 0.6 });
   hang.position.set(S.x, 2.95, S.z - 0.2);
   hang.rotation.y = Math.PI;
   scene.add(hang);
@@ -2443,7 +2447,7 @@ function buildRestroom(scene, W, M) {
     scene.add(mirror);
   }
   // 안내판 — 대리석 벽 위 진한 레터링 (양면)
-  const signTex = TEX.signTexAspect('RESTROOM', '화장실 · 남/여', 2.0 / 0.5, { tone: 'dark', px: 1024, glow: 0.25 });
+  const signTex = TEX.signTexAspect('RESTROOM', 'MEN · WOMEN', 2.0 / 0.5, { tone: 'dark', px: 1024, glow: 0.25 });
   const signMatR = signMat(signTex, 0.3);
   signMatR.side = THREE.DoubleSide;
   const sign = plane(2.0, 0.5, signMatR, { receive: false });
@@ -2499,12 +2503,12 @@ function buildParking(scene, W, M) {
     parkedCar(b.x, b.z, parkColors[i % parkColors.length], b.dir < 0);
   });
   // 주차장 사인 — 바닥 기둥에 붙는 표지 (얇은 블레이드)
-  const sign = signPlane(3.6, 0.8, 'P PARKING', '주차장 · 고객 전용', { tone: 'light', plate: true, glow: 0.5 });
+  const sign = signPlane(3.6, 0.8, 'P PARKING', 'CUSTOMER PARKING', { tone: 'light', plate: true, glow: 0.5 });
   sign.position.set(-18.6, 2.6, P.z1 + 0.6);
   sign.rotation.y = Math.PI;
   scene.add(sign);
   // 입구 안내
-  const arrows = signPlane(2.2, 0.5, '입구 →', 'ENTRANCE', { tone: 'light', plate: true, glow: 0.5 });
+  const arrows = signPlane(2.2, 0.5, 'ENTRANCE →', 'PARKING B2', { tone: 'light', plate: true, glow: 0.5 });
   arrows.position.set(12.6, 2.4, 16.2);
   arrows.rotation.y = Math.PI;
   scene.add(arrows);

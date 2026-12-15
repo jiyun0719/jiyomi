@@ -33,8 +33,17 @@ button { font-family: inherit; cursor: pointer; }
 /* ===== HUD ===== */
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud button, #hud #tablet, #hud .panel { pointer-events: auto; }
-.hud-top { position: absolute; top: 18px; left: 20px; display: flex; flex-direction: column; gap: 8px; width: min(520px, 40vw); }
-.brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 10px 16px; backdrop-filter: blur(8px); }
+.hud-top { position: absolute; top: 18px; left: 20px; display: flex; flex-direction: column; gap: 6px; width: min(720px, 50vw); }
+.hud-line { display: flex; align-items: stretch; gap: 7px; min-width: 0; }
+.hud-fold { flex: 0 0 auto; width: 30px; background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-radius: 4px; color: var(--gold-bright); font-size: 12px; line-height: 1; backdrop-filter: blur(8px); position: relative; }
+.hud-fold:hover { border-color: var(--gold); }
+.hud-fold em { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: #e0a05a; }
+.hud-fold em.hidden { display: none; }
+.hud-strip { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; height: 30px; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 92%, transparent 100%); }
+.hud-strip::-webkit-scrollbar { display: none; }
+.hud-strip.hidden { display: none; }
+.brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 5px 11px; backdrop-filter: blur(8px); flex: 0 1 282px; min-width: 0; }
+.brand-line { font-size: 14px; }
 .brand-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; min-width: 0; }
 .brand-line span { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-line em { font-style: normal; font-size: 11px; color: var(--ink-dim); letter-spacing: 0.18em; margin-left: 4px; white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -43,19 +52,21 @@ button { font-family: inherit; cursor: pointer; }
 .day-line { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-dim); margin-top: 5px; letter-spacing: 0.06em; }
 .day-line .sep { width: 1px; height: 10px; background: var(--line); }
 #phaseTag { color: var(--gold-bright); }
-.stat-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.stat { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-radius: 4px; padding: 8px 14px; min-width: 116px; backdrop-filter: blur(8px); }
-.stat .k { display: block; font-size: 10px; letter-spacing: 0.16em; color: var(--ink-dim); text-transform: uppercase; }
-.stat b { display: block; font-size: 20px; font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin-top: 2px; }
+.stat-row { display: flex; gap: 5px; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; flex: 1 1 auto; scrollbar-width: none; }
+.stat-row::-webkit-scrollbar { display: none; }
+.stat { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; min-width: 0; backdrop-filter: blur(8px); flex: 0 0 auto; }
+.stat .k { display: block; font-size: 8px; letter-spacing: 0.1em; color: var(--ink-dim); text-transform: uppercase; white-space: nowrap; }
+.stat b { display: block; font-size: 12px; font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin-top: 1px; white-space: nowrap; }
 .stat.money b { color: var(--gold-bright); }
 .stat.pt b { color: #a8d8c0; }
-.stat.small { min-width: 88px; padding: 7px 12px; }
-.stat.small b { font-size: 15px; }
-.zone-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { font-size: 11px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--line); color: var(--ink-dim); background: rgba(18,16,12,0.7); }
+.stat.small { min-width: 0; padding: 5px 9px; }
+.stat.small b { font-size: 13px; }
+.stat.money { min-width: 96px; }
+.zone-chips { display: flex; gap: 5px; flex-wrap: nowrap; flex: 0 0 auto; }
+.chip { font-size: 9.5px; padding: 2px 7px; border-radius: 20px; border: 1px solid var(--line); color: var(--ink-dim); background: rgba(18,16,12,0.7); white-space: nowrap; }
 .chip.on { color: #241d12; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 600; }
 .chip.popup { color: #f7d6e6; border-color: rgba(220,140,180,0.6); }
-.hud-right { position: absolute; top: 18px; right: 20px; display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; max-width: min(820px, 58vw); }
+.hud-right { position: absolute; top: 18px; right: 20px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: min(620px, 44vw); }
 .ghost-btn { background: rgba(18,16,12,0.8); border: 1px solid var(--line); color: var(--ink); padding: 9px 12px; border-radius: 4px; font-size: 12px; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(8px); }
 .ghost-btn:hover { border-color: var(--gold); }
 .ghost-btn kbd { font-family: inherit; font-size: 10px; padding: 2px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--gold-bright); }
@@ -129,6 +140,20 @@ button { font-family: inherit; cursor: pointer; }
 
 /* 발주 */
 .order-list { display: flex; flex-direction: column; gap: 6px; }
+.order-brand-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 10px; }
+.order-brand-tab { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); color: var(--ink-dim); border-radius: 14px; padding: 5px 10px; font-size: 11px; font-family: inherit; cursor: pointer; }
+.order-brand-tab b { font-weight: 600; letter-spacing: 0.02em; color: var(--ink); }
+.order-brand-tab span { font-size: 9px; color: var(--gold-bright); background: rgba(201,164,92,0.14); border-radius: 8px; padding: 0 5px; }
+.order-brand-tab em { font-style: normal; font-size: 9px; color: rgba(244,236,220,0.42); }
+.order-brand-tab.on { background: rgba(201,164,92,0.2); border-color: var(--gold); }
+.order-brand-tab.on b { color: var(--gold-bright); }
+.order-brand-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid rgba(201,164,92,0.32); background: rgba(201,164,92,0.07); border-radius: 5px; padding: 9px 12px; margin-bottom: 8px; }
+.order-brand-head b { display: block; font-size: 14px; letter-spacing: 0.04em; }
+.order-brand-head span { display: block; font-size: 10px; color: var(--ink-dim); margin-top: 2px; }
+.order-brand-head .order-all { background: var(--gold); color: #201a10; border: none; border-radius: 4px; padding: 9px 14px; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; white-space: nowrap; }
+.order-brand-head .order-all em { font-style: normal; font-weight: 600; font-size: 11px; margin-left: 6px; opacity: 0.8; }
+.order-brand-head .order-all:hover { background: var(--gold-bright); }
+.order-brand-head .order-all:disabled { background: rgba(201,164,92,0.18); color: rgba(244,236,220,0.38); cursor: not-allowed; }
 .order-row { display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.06); border-radius: 4px; padding: 8px 12px; }
 .order-row img { width: 46px; height: 56px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); }
 .order-info { flex: 1; }
@@ -244,8 +269,8 @@ button { font-family: inherit; cursor: pointer; }
 .m-comment { font-size: 12px; color: var(--ink-dim); margin-bottom: 22px; }
 
 @media (max-width: 1240px) {
-  .hud-top { width: min(460px, 40vw); }
-  .hud-right { max-width: 56vw; gap: 6px; }
+  .hud-top { width: min(560px, 44vw); }
+  .hud-right { max-width: 52vw; gap: 6px; }
   .ghost-btn { padding: 7px 9px; font-size: 11px; gap: 6px; }
   .ghost-btn kbd { display: none; }
   .stat { min-width: 100px; padding: 7px 11px; }
@@ -389,6 +414,11 @@ button { font-family: inherit; cursor: pointer; }
 #hud.placing #crosshair { display: none; }
 #hud.placing #hintBar { display: none; }
 #hud.placing .floor-rail { opacity: 0.35; }
+#placeScope { position: absolute; left: 50%; bottom: 148px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; background: rgba(16,18,14,0.94); border: 1px solid rgba(201,164,92,0.6); border-radius: 20px; padding: 6px 14px; font-size: 11px; letter-spacing: 0.06em; pointer-events: none; }
+#placeScope.hidden { display: none; }
+#placeScope span { font-size: 14px; line-height: 1; }
+#placeScope b { color: var(--gold-bright); font-size: 12px; font-weight: 700; }
+#placeScope em { font-style: normal; color: var(--ink); font-family: var(--font-ui); letter-spacing: 0.12em; font-size: 10px; }
 
 /* ===== 화장실 탭 ===== */
 .rest-block { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 10px; background: rgba(255,255,255,0.02); }
@@ -525,7 +555,23 @@ button { font-family: inherit; cursor: pointer; }
 @keyframes openPulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(255,232,180,0.3), 0 4px 14px rgba(201,164,92,0.3); } 50% { box-shadow: 0 0 0 3px rgba(255,232,180,0.28), 0 6px 22px rgba(201,164,92,0.55); } }
 
 
-/* ================= 오늘의 백화점 · 일일 퀘스트 ================= */
+/* HUD 한 줄 접이식 스트립 — 퀘스트·구역·계절·알림을 한 줄로 */
+.hud-strip .quest-card { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: 20px; height: 26px; border-left-width: 1px; flex: 0 0 auto; }
+.hud-strip .quest-card.hidden { display: none; }
+.hud-strip .quest-card .q-head { gap: 6px; font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; flex: 0 0 auto; }
+.hud-strip .quest-card .q-head em { margin-left: 2px; font-size: 9px; }
+.hud-strip .q-row { display: none; }
+.hud-strip .q-row .q-label { flex: 0 0 auto; }
+.hud-strip .q-row .q-bar { display: none; }
+.hud-strip .quest-card .q-foot { margin: 0; font-size: 9px; white-space: nowrap; }
+.hud-strip .season-chip { padding: 3px 10px; height: 26px; font-size: 10px; flex: 0 0 auto; }
+.hud-strip .season-chip b { font-size: 10px; }
+.hud-strip .season-chip em { font-size: 9px; }
+.hud-strip .alert-bar { flex-wrap: nowrap; margin-top: 0; flex: 0 0 auto; }
+.hud-strip .alert-bar.hidden { display: none; }
+.hud-strip .alert-chip { font-size: 10px; padding: 3px 9px; white-space: nowrap; }
+
+/* ================= 오늘의 백화점 · 일일 퀘스트 ================= */ */
 .quest-card { background: rgba(18,16,12,0.84); border: 1px solid var(--line); border-left: 3px solid var(--gold);
   border-radius: 4px; padding: 8px 12px 9px; backdrop-filter: blur(8px); width: fit-content; max-width: 100%; }
 .quest-card.hidden { display: none; }
@@ -630,7 +676,13 @@ button { font-family: inherit; cursor: pointer; }
   .zone-chips { display: none; }
   .brand-line { font-size: 16px; }
   .day-line { font-size: 11px; }
-  .floor-rail { top: 78px; }
+  /* 좌상단 한 줄 접이식 — 브랜드 블록은 한 줄 전체, 지표는 아래 스크롤 한 줄 */
+  .hud-line { flex-wrap: wrap; }
+  .brand-block { flex: 1 1 calc(100% - 36px); }
+  .stat-row { flex: 1 1 100%; order: 3; }
+  .hud-fold { order: 2; }
+  .hud-strip { height: 26px; }
+  .floor-rail { top: 132px; }
   /* VIP 케이스는 하단 버튼 줄 위로 */
   .vip-card { right: 12px; bottom: 150px; width: 224px; }
   /* 타임세일 배너는 상단 HUD를 가리지 않게 하단 버튼 위로 */

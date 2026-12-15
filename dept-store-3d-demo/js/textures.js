@@ -399,21 +399,21 @@ export function productLabelCanvas(p) {
   }
   x.restore();
 
-  // 상단 브랜드 바
+  // 상단 브랜드 바 — 상표는 전부 영어
   x.fillStyle = p.accent; x.fillRect(0, 0, W, 66);
   x.fillStyle = lum(p.accent) > 0.55 ? '#22201c' : '#fff';
   x.font = `600 26px ${SFONT}`; x.textBaseline = 'middle';
-  x.fillText(p.brand, 22, 34);
+  x.fillText(p.brandName || p.brand, 22, 34);
   x.font = `600 15px ${KFONT}`; x.textAlign = 'right';
   x.fillText(p.deptName, W - 22, 35); x.textAlign = 'left';
 
-  // 이름
+  // 이름 — 영어 상표
   x.textBaseline = 'alphabetic'; x.fillStyle = ink;
-  x.font = `600 52px ${KFONT}`;
-  const lines = wrapText(x, p.name, W - 70, 52, '600');
+  x.font = `600 46px ${SFONT}`;
+  const lines = wrapText(x, p.en || p.name, W - 70, 46, '600', SFONT);
   let ny = 150;
-  lines.forEach((line) => { x.fillText(line, 30, ny); ny += 56; });
-  x.font = `500 21px ${KFONT}`; x.globalAlpha = 0.8; x.fillText(p.sub, 32, ny + 4); x.globalAlpha = 1;
+  lines.forEach((line) => { x.fillText(line, 30, ny); ny += 50; });
+  x.font = `500 20px ${KFONT}`; x.globalAlpha = 0.8; x.fillText(p.subEn || '', 32, ny + 4); x.globalAlpha = 1;
 
   drawIllu(x, p, 190, 388, 1);
 
@@ -448,8 +448,8 @@ export function productLabelCanvas(p) {
   return c;
 }
 
-function wrapText(ctx, text, maxW, size, weight) {
-  ctx.font = `${weight || 600} ${size}px ${KFONT}`;
+function wrapText(ctx, text, maxW, size, weight, family = KFONT) {
+  ctx.font = `${weight || 600} ${size}px ${family}`;
   const words = text.split(' ');
   const lines = []; let line = '';
   for (const w of words) {
@@ -608,9 +608,9 @@ export function wrapCanvas(p) {
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = p.accent; x.fillRect(0, 70, W, 14); x.fillRect(0, 168, W, 14);
   x.fillStyle = lum(p.color) > 0.55 ? '#22201c' : '#fff';
-  x.font = `600 38px ${KFONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(p.name, W * 0.25, 128); x.fillText(p.name, W * 0.75, 128);
-  x.font = `500 16px ${SFONT}`; x.fillText(p.brand, W * 0.25, 30); x.fillText(p.brand, W * 0.75, 30);
+  x.font = `600 34px ${SFONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(p.en || p.name, W * 0.25, 128); x.fillText(p.en || p.name, W * 0.75, 128);
+  x.font = `500 16px ${SFONT}`; x.fillText(p.brandName || p.brand, W * 0.25, 30); x.fillText(p.brandName || p.brand, W * 0.75, 30);
   x.textAlign = 'left';
   return c;
 }
@@ -620,10 +620,10 @@ export function priceRailTex(p) {
   x.fillStyle = '#faf6ec'; x.fillRect(0, 0, W, H);
   x.fillStyle = p.accent; x.fillRect(0, 0, 8, H);
   x.fillStyle = '#2a2620'; x.font = `600 25px ${KFONT}`; x.textBaseline = 'middle';
-  x.fillText(p.name, 20, H / 2 + 1);
+  x.fillText(p.en || p.name, 20, H / 2 + 1);
   x.fillStyle = '#efe3c9'; x.fillRect(W - 150, 6, 140, H - 12);
   x.fillStyle = '#7a5a20'; x.font = `700 23px ${KFONT}`; x.textAlign = 'right';
-  x.fillText(`${p.price.toLocaleString()}원`, W - 20, H / 2 + 1);
+  x.fillText('KRW ' + p.price.toLocaleString(), W - 20, H / 2 + 1);
   x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
@@ -798,7 +798,7 @@ export function brandPlateTex(brand, sub) {
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
-export function hoardingTex(label = 'COMING SOON', sub = '확장 공사 중') {
+export function hoardingTex(label = 'COMING SOON', sub = 'UNDER RENOVATION') {
   const W = 1024, H = 512, c = cv(W, H), x = c.getContext('2d');
   // 프로스트 유리 시트지 — 검정 판 대신 밝은 반투명 패널 위 진한 브론즈 레터링
   const g = x.createLinearGradient(0, 0, W * 0.35, H);
@@ -1064,8 +1064,8 @@ export function deliveryPadTex() {
   x.fillStyle = 'rgba(201,164,92,0.08)'; x.fillRect(0, 0, S, S);
   x.strokeStyle = 'rgba(201,164,92,0.8)'; x.lineWidth = 12; x.setLineDash([48, 26]);
   x.strokeRect(14, 14, S - 28, S - 28); x.setLineDash([]);
-  x.fillStyle = 'rgba(201,164,92,0.72)'; x.font = `600 66px ${KFONT}`; x.textAlign = 'center'; x.fillText('입고', S / 2, S / 2 + 4);
-  x.font = `500 28px ${SFONT}`; x.fillText('DELIVERY', S / 2, S / 2 + 52); x.textAlign = 'left';
+  x.fillStyle = 'rgba(201,164,92,0.72)'; x.font = `600 66px ${SFONT}`; x.textAlign = 'center'; x.fillText('DELIVERY', S / 2, S / 2 + 4);
+  x.font = `500 28px ${SFONT}`; x.fillText('DROP ZONE', S / 2, S / 2 + 52); x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
@@ -1091,7 +1091,7 @@ export function saleBannerTex() {
   x.fillStyle = '#f7e2b0'; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.font = `600 54px ${SFONT}`; x.fillText('TIME SALE', W / 2, 78);
   x.font = `600 76px ${KFONT}`; x.fillText('25% OFF', W / 2, 152);
-  x.font = `500 22px ${KFONT}`; x.fillText('마감 타임세일 · 오늘만', W / 2, 208);
+  x.font = `500 22px ${KFONT}`; x.fillText('TODAY ONLY · FINAL HOURS', W / 2, 208);
   x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
