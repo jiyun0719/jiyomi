@@ -42,7 +42,7 @@ button { font-family: inherit; cursor: pointer; }
 .hud-strip { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; height: 30px; padding: 0 10px 0 2px; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 92%, transparent 100%); }
 .hud-strip::-webkit-scrollbar { display: none; }
 .hud-strip.hidden { display: none; }
-.brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 5px 11px; backdrop-filter: blur(8px); flex: 0 1 270px; min-width: 0; }
+.brand-block { background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 4px; padding: 5px 11px; backdrop-filter: blur(8px); flex: 0 0 auto; max-width: 306px; min-width: 0; }
 .brand-line { font-size: 13.5px; }
 .brand-line em#floorTag { display: none; }
 .brand-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; min-width: 0; }
