@@ -5284,6 +5284,26 @@ function pickMode(mode) {
 const clock = new THREE.Clock();
 let hudTick = 0;
 let frameNo = 0;
+/* 엘리베이터 자동 슬라이딩 도어 — 플레이어·손님이 문 앞(2.6m)에 오면 열리고, 멀어지면 닫힌다 */
+function updateElevatorDoors(dt) {
+  const sets = W.elevatorDoorSets;
+  if (!sets || !sets.length) return;
+  const pad = W.elevatorPad || { x: -12.45, z: -2.5 };
+  for (const st of sets) {
+    let target = 0;
+    if (player.floor === st.floor && Math.hypot(player.pos.x - pad.x, player.pos.z - pad.z) < 2.6) target = 1;
+    if (!target) {
+      for (const c of G.customers) {
+        if (!c.alive || (c.layer === undefined ? 0 : c.layer) !== st.floor) continue;
+        if (Math.hypot(c.pos.x - pad.x, c.pos.z - pad.z) < 1.9) { target = 1; break; }
+      }
+    }
+    st.open += (target - st.open) * Math.min(1, dt * 5.5);
+    if (st.open < 0.002 && target === 0) st.open = 0;
+    st.group.position.z = st.closedZ + (st.openZ - st.closedZ) * st.open;
+  }
+}
+
 function stepSim(dt) {
   G.time += dt;
   if (G.open) G.dayElapsed += dt;
@@ -5381,6 +5401,7 @@ function animate() {
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
   }
   if (G.phase !== 'title') { updateStreet(dt); updateAmbient(dt); }
+  updateElevatorDoors(dt);
   weatherFX.update(dt, player.pos);
   // 문 근처
   const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);

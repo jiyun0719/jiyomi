@@ -514,7 +514,10 @@ function buildShell(scene, W, M) {
   addBox(scene, F.x2 - F.x1, 0.1, 0.08, M.brass, 0, H - 0.3, F.z2 - 0.06, { receive: false });
 
   // 1F 천장 (계단 샤프트는 비움)
-  const gy = F.h1;
+  //   gy 를 2F 슬래브 바로 아래(0.09m)까지 내려 슬래브 바닥과의 z-fighting 깜빡임을 없앤다.
+  //   2F 슬래브가 열린 로비(z > slabZMax) 위로는 1F 천장을 깔지 않는다 — 2F 난간에서 내려다보면 뚫려 있다.
+  const gy = F.h1 - 0.09;
+  const OPEN_LOBBY = { x1: -20, x2: 20, z1: F.slabZMax, z2: F.z2 + 1 };
   const ceilMat = M.ceiling;
   W.ceil1F = W.ceil1F || [];
   const addCeil = (x1, x2, z1, z2) => {
@@ -528,13 +531,12 @@ function buildShell(scene, W, M) {
   addCeil(AT.x2, F.x2, F.z1, L.stair.z1);
   addCeil(AT.x1, AT.x2, F.z1, AT.z1);
   addCeil(AT.x1, AT.x2, AT.z2, L.stair.z1);
-  addCeil(F.x1, L.stair.x1, L.stair.z1, F.z2);
-  addCeil(L.stair.x2, F.x2, L.stair.z1, F.z2);
-  addCeil(L.stair.x1, L.stair.x2, L.stair.z2, F.z2);
+  addCeil(F.x1, L.stair.x1, L.stair.z1, F.slabZMax);
+  addCeil(L.stair.x2, F.x2, L.stair.z1, F.slabZMax);
 
   // 천장 코브 조명 — 계단(에스컬레이터) 개구부와 2F 사인 띠 위를 가로지르지 않게 잘라 배치한다
   //   (FASCIA 띠는 천장 밑까지 올라오므로 그 구간에는 조명·격자 바를 넣지 않는다)
-  const stripHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }]);
+  const stripHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }, OPEN_LOBBY]);
   for (const x of [-9.5, -4.5, 4.5, 9.5]) {
     for (const [za, zb] of stripSpans('z', x, -14.4, 9.6, 0.08, stripHoles)) {
       addBox(scene, 0.1, 0.06, zb - za, M.lightStrip, x, gy - 0.08, (za + zb) / 2, { cast: false, receive: false });
@@ -648,7 +650,9 @@ function buildCeilingDetail(scene, M, F, gy) {
   const sx1 = F.x1 + 1.0, sx2 = F.x2 - 1.0;
   const sz1 = F.z1 + 1.0, sz2 = F.z2 - 1.0;
   const A = L.atrium, S = L.stair;
+  // 2F 슬래브가 열린 로비(z > slabZMax) 위에는 1F 천장 부속(다운라이트·격자)을 두지 않는다
   const blocked = (x, z) =>
+    z > F.slabZMax - 0.1 ||
     (x > A.x1 - 0.6 && x < A.x2 + 0.6 && z > A.z1 - 0.6 && z < A.z2 + 0.6) ||
     (x > S.x1 - 0.4 && x < S.x2 + 0.4 && z > S.z1 - 0.4 && z < S.z2 + 0.4);
   // 다운라이트 (작은 원형 발광 + 주변 링)
@@ -669,7 +673,7 @@ function buildCeilingDetail(scene, M, F, gy) {
   }
   // 코퍼 프레임 (천장 격자 라인) — 개구부·2F 사인 띠 위를 가로지르지 않게 구간을 나눠 배치
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b5a42, roughness: 0.45, metalness: 0.6 });
-  const gridHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }]);
+  const gridHoles = CEIL_HOLES.concat([{ x1: FASCIA.x1, x2: FASCIA.x2, z1: FASCIA.z1, z2: FASCIA.z2 }, { x1: -20, x2: 20, z1: F.slabZMax, z2: F.z2 + 1 }]);
   for (let x = sx1; x <= sx2 + 0.001; x += stepX) {
     for (const [za, zb] of stripSpans('z', x, sz1, sz2, 0.08, gridHoles)) {
       addBox(scene, 0.05, 0.03, zb - za, frameMat, x, gy - 0.03, (za + zb) / 2, { cast: false, receive: false });
@@ -1369,7 +1373,7 @@ function buildBooths(scene, W, M) {
       const slots = [];
       const locals = [];
       for (let i = 0; i < lv.slots; i++) {
-        const t = lv.slots === 1 ? 0.5 : i / (lv.slots - 1);
+        const t = (i + 0.5) / lv.slots;
         const local = new THREE.Vector3(sx1 + span * t, lv.y + 0.008, cfg.kind === 'beauty' && lv.y > 1.2 ? -0.05 : 0.02);
         const world = group.localToWorld(local.clone());
         world.y = group.position.y + local.y;
@@ -1420,8 +1424,10 @@ function buildBooths(scene, W, M) {
         const local = s.localSlots[si];
         mesh.position.copy(local);
         // 자로 잰 듯 가지런히 — 흩뿌리기·랜덤 회전 없이 칸 중앙에 정면 정렬.
-        // 칸이 많을수록 상품을 조금씩 줄여 겹치지 않게 균일 간격을 지킨다.
+        // 칸이 많을수록 상품을 조금씩 줄이고, 칸 간격보다 넓은 상품은 더 줄여
+        //   이웃 칸·옆 기둥·가벽을 뚫지 않게 한다.
         let SC = s.max <= 6 ? 1.38 : 1.38 * Math.pow(6 / s.max, 0.55);
+        SC = fitScaleToSlots(s.localSlots, SC, prod);
         // 옷걸이형은 봉 앞으로 내밀고 높이를 줄여 위 선반 판을 뚫지 않게 한다
         if (prod.kind === 'garment') { mesh.position.z += 0.32; SC = Math.min(SC, 0.95); }
         mesh.rotation.y = Math.PI;
@@ -1579,7 +1585,7 @@ function buildBoutique(scene, W, M, cfg) {
     const n = lv.slots;
     const span = shelfW - 0.72;
     for (let i = 0; i < n; i++) {
-      const t = n === 1 ? 0.5 : i / (n - 1);
+      const t = (i + 0.5) / n;
       addBox(group, 0.30, 0.026, 0.26, M.brassDim, -span / 2 + span * t, lv.y + 0.014, shelfZ + 0.16, flat);
     }
   }
@@ -1654,7 +1660,7 @@ function buildBoutique(scene, W, M, cfg) {
     const locals = [];
     const span = shelfW - 0.36;
     for (let i = 0; i < n; i++) {
-      const t = n === 1 ? 0.5 : i / (n - 1);
+      const t = (i + 0.5) / n;
       locals.push(new THREE.Vector3(-span / 2 + span * t, lv.y + 0.012, shelfZ + 0.16));
     }
     shelves.push(makeShelfObj(W, group, {
@@ -1743,6 +1749,7 @@ function makeShelfObj(W, group, o) {
     mesh.position.copy(s.localSlots[si]);
     let base = o.itemScale || 1.38;
     let SC = s.max <= 6 ? base : base * Math.pow(6 / s.max, 0.55);
+    SC = fitScaleToSlots(s.localSlots, SC, prod);
     // 옷걸이형은 봉 앞(shelfZ+0.46)으로 내밀고 높이를 줄여 위 선반 판을 뚫지 않게 한다
     if (prod.kind === 'garment') { mesh.position.z += 0.30; SC = Math.min(SC, 0.95); }
     mesh.rotation.y = Math.PI;
@@ -1785,6 +1792,24 @@ function makeShelfObj(W, group, o) {
     s.productId = null;
   };
   return s;
+}
+
+/* 칸 간격·양끝 여유에 맞춰 상품 스케일을 줄인다 — 선반 밖/기둥 안으로 삐져나오지 않게 */
+function fitScaleToSlots(localSlots, base, prod) {
+  if (!localSlots || localSlots.length < 2 || !prod || !prod.size) return base;
+  // 가장 가까운 두 칸 사이 거리(같은 줄 안에서)를 기준으로 한다
+  let step = 1e9;
+  for (let i = 0; i < localSlots.length; i++) {
+    for (let j = i + 1; j < localSlots.length; j++) {
+      const a = localSlots[i], b = localSlots[j];
+      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      if (d > 0.01 && d < step) step = d;
+    }
+  }
+  if (!(step < 1e8)) return base;
+  const widest = Math.max(prod.size[0], prod.size[2], 0.02);
+  const fit = (step * 0.88) / widest;
+  return Math.min(base, Math.max(0.35, fit));
 }
 
 let _invMat = null;
@@ -1870,8 +1895,8 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   rack.shelfYs = shelfYs;
 
   // ── 출입구 쪽 STAFF 표식 + 조명
-  const staff = signPlane(0.52, 0.14, 'STAFF', null, { tone: 'light', glow: 0.35, serif: false });
-  staff.position.set(c * (half - 0.28), 1.98, halfD + 0.045);
+  const staff = signPlane(0.44, 0.12, 'STAFF', null, { tone: 'light', glow: 0.35, serif: false });
+  staff.position.set(c * (half - 0.26), 1.62, halfD + 0.045);
   g.add(staff);
   // 창고 안은 발광 패널로 밝힌다 (포인트 라이트는 개수 부담이 커서 쓰지 않는다)
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(bw - 0.12, bd - 0.2), new THREE.MeshBasicMaterial({ color: 0xfff3dc }));
@@ -2128,8 +2153,9 @@ function buildFloor2(scene, W, M) {
   addBox(table, 1.3, 0.06, 0.7, M.walnutLight, 0, 0.42, 0);
   for (const [dx, dz] of [[-0.55, -0.25], [0.55, -0.25], [-0.55, 0.25], [0.55, 0.25]]) addBox(table, 0.05, 0.42, 0.05, M.darkMetal, dx, 0.21, dz, { receive: false });
   W.addCollider(lx - 0.7, lx + 0.7, lz - 0.4, lz + 0.2, { floor: 1, tag: 'table' });
-  for (const [x, z] of [[-11.4, -12.6], [10.8, -12.6]]) {
-    const p = makePlant(M, 1.6); p.position.set(x, F.h1, z); scene.add(p);
+  // MODE M 진열대 정면을 가리던 화분은 빼고, 통로를 비키는 동쪽 구석에만 둔다
+  for (const [x, z] of [[12.0, -12.6]]) {
+    const p = makePlant(M, 1.5); p.position.set(x, F.h1, z); scene.add(p);
     W.addCollider(x - 0.42, x + 0.42, z - 0.42, z + 0.42, { floor: 1, tag: 'plant' });
   }
   // 2F 안내판
@@ -2379,11 +2405,15 @@ function buildEntrance(scene, W, M) {
   const fascia = plane(14.4, 1.7, W.fasciaMat, { receive: false });
   fascia.position.set(0, 4.62, F.z2 + 0.52);
   scene.add(fascia);
-  // 내부 사인
-  const innerTex = TEX.signTexAspect(W.storeName, 'WELCOME · 1F', 6.6 / 1.3, { tone: 'dark', bar: true });
-  W.innerSignMat = signMat(innerTex, 0.3);
+  // 내부 사인 — 문틀 빔(3.63m) 아래로 내리고, 아이보리 발광 패널 위 브론즈 레터링으로 또렷하게
+  const innerPanelMat = new THREE.MeshStandardMaterial({ color: 0xf7f0de, emissive: 0xffe6bd, emissiveIntensity: 0.45, roughness: 0.8 });
+  addBox(scene, 6.9, 1.42, 0.07, innerPanelMat, 0, 2.92, F.z2 - 0.05, { receive: false });
+  addBox(scene, 7.0, 0.04, 0.10, M.brassDim, 0, 3.65, F.z2 - 0.05, { receive: false });
+  addBox(scene, 7.0, 0.04, 0.10, M.brassDim, 0, 2.19, F.z2 - 0.05, { receive: false });
+  const innerTex = TEX.signTexAspect(W.storeName, 'WELCOME · 1F', 6.6 / 1.3, { tone: 'dark', bar: false });
+  W.innerSignMat = signMat(innerTex, 0.6);
   const inner = plane(6.6, 1.3, W.innerSignMat, { receive: false });
-  inner.position.set(0, 3.3, F.z2 - 0.06); inner.rotation.y = Math.PI;
+  inner.position.set(0, 2.92, F.z2 - 0.095); inner.rotation.y = Math.PI;
   scene.add(inner);
   // 어닝
   addBox(scene, 7.0, 0.1, 1.8, M.charcoal, 0, 3.75, F.z2 + 1.1, { receive: false });

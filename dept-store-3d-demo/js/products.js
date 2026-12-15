@@ -782,29 +782,40 @@ export function buildItemMesh(p) {
       break;
     }
     case 'fridge': {
-      // 4도어 양문형 — 문 패널·손잡이·도어 심·상단 디스플레이
-      const face = plain(shadeHex(p.color, 1.02), 0.32, 0.35);
-      const dark = plain('#3a3a40', 0.45, 0.5);
-      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(shadeHex(p.color, 0.9), 0.45, 0.25)));
+      // 4도어 프렌치도어 냉장고 — 도어 분할 홈·포켓 핸들·전면 디스플레이·받침대.
+      //   진열대에서 상품이 180° 돌아 서므로 앞·뒤 양면에 같은 디테일을 둔다.
+      const bodyCol = shadeHex(p.color, 0.97);
+      const faceM = plain(shadeHex(bodyCol, 1.03), 0.3, 0.3);
+      const darkM = plain('#2a2d33', 0.45, 0.5);
+      const steelM = plain('#b8bcc2', 0.25, 0.85);
+      const glowM = new THREE.MeshStandardMaterial({ color: 0x8ff2ff, emissive: 0x2ac8e8, emissiveIntensity: 0.9, roughness: 0.3 });
+      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0, d0), plain(bodyCol, 0.42, 0.3)));
       body.position.y = h0 / 2;
-      // 앞면 4분할 문 패널
-      const pw = w0 / 2 - 0.012, ph = h0 / 2 - 0.014;
-      for (const sx of [-1, 1]) {
-        for (const sy of [-1, 1]) {
-          const panel = add(new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.012), face));
-          panel.position.set(sx * (w0 / 4), h0 / 2 + sy * (h0 / 4) - sy * 0.004, d0 / 2 + 0.006);
+      add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.96, 0.04, d0 * 0.98), darkM)).position.set(0, 0.02, 0);
+      for (const zs of [1, -1]) {
+        const zf = zs * (d0 / 2);
+        // 4분할 도어 패널
+        const pw = w0 / 2 - 0.018, ph = h0 / 2 - 0.02;
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            add(new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.014), faceM)).position.set(sx * (w0 / 4), h0 / 2 + sy * (h0 / 4), zf + zs * 0.012);
+          }
         }
-        // 세로 손잡이
-        const handle = add(new THREE.Mesh(new THREE.BoxGeometry(0.01, h0 * 0.3, 0.018), dark));
-        handle.position.set(sx * 0.016, h0 * 0.62, d0 / 2 + 0.022);
+        // 가운데 세로 홈 · 가로 홈 (어두운 틈)
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.03, h0 * 0.99, 0.016), darkM)).position.set(0, h0 / 2, zf + zs * 0.016);
+        add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.99, 0.03, 0.016), darkM)).position.set(0, h0 / 2, zf + zs * 0.016);
+        // 매립형 포켓 핸들 + 메탈 바 (가운데 기둥 양옆)
+        for (const sx of [-1, 1]) {
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.03, h0 * 0.4, 0.012), darkM)).position.set(sx * 0.065, h0 * 0.64, zf + zs * 0.02);
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.016, h0 * 0.34, 0.02), steelM)).position.set(sx * 0.065, h0 * 0.64, zf + zs * 0.032);
+        }
+        // 전면 디지털 온도 패널 + 청록 표시
+        add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.36, h0 * 0.07, 0.012), new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.3, metalness: 0.4 }))).position.set(0, h0 * 0.88, zf + zs * 0.022);
+        add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.22, h0 * 0.028, 0.006), glowM)).position.set(0, h0 * 0.88, zf + zs * 0.03);
+        // 상단 브랜드 로고 바 + 하단 황동 트림
+        add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.22, h0 * 0.016, 0.008), steelM)).position.set(-w0 * 0.26, h0 * 0.96, zf + zs * 0.022);
+        add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, 0.022, 0.012), steelM)).position.set(0, h0 * 0.02, zf + zs * 0.018);
       }
-      // 가운데 도어 심 + 상단 디스플레이
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.012, h0 * 0.98, 0.014), dark)).position.set(0, h0 / 2, d0 / 2 + 0.006);
-      add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, 0.008, 0.012), dark)).position.set(0, h0 / 2, d0 / 2 + 0.006);
-      const disp = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.3, h0 * 0.05), new THREE.MeshStandardMaterial({ color: 0x1a2430, emissive: 0x3a7ac0, emissiveIntensity: 0.7, roughness: 0.3 })));
-      disp.position.set(0, h0 * 0.86, d0 / 2 + 0.014);
-      // 상단 냉각 그릴
-      add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.8, h0 * 0.03, 0.01), dark)).position.set(0, h0 * 0.965, d0 / 2 + 0.008);
       break;
     }
     case 'washer': {

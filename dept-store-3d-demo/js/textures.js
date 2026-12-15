@@ -1069,6 +1069,39 @@ export function deliveryPadTex() {
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
+/* 엘리베이터 안 — 문이 열렸을 때 보이는 승강장 내부(브러시드 스틸·미러·황동 손잡이·천장 조명) */
+export function elevatorCabTex() {
+  const W = 512, H = 640, c = cv(W, H), x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#3a3f45'); g.addColorStop(0.35, '#5d646b'); g.addColorStop(1, '#2c3035');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // 브러시드 결
+  const rnd = R(77);
+  for (let i = 0; i < 160; i++) {
+    x.strokeStyle = `rgba(255,255,255,${0.015 + rnd() * 0.03})`;
+    x.lineWidth = 1;
+    const yy = rnd() * H;
+    x.beginPath(); x.moveTo(0, yy); x.lineTo(W, yy); x.stroke();
+  }
+  // 뒷벽 미러
+  const mg = x.createLinearGradient(0, 140, 0, 470);
+  mg.addColorStop(0, 'rgba(210,225,235,0.5)'); mg.addColorStop(0.5, 'rgba(150,170,185,0.35)'); mg.addColorStop(1, 'rgba(90,105,120,0.45)');
+  x.fillStyle = mg; x.fillRect(64, 130, W - 128, 330);
+  x.strokeStyle = 'rgba(232,210,166,0.75)'; x.lineWidth = 5; x.strokeRect(64, 130, W - 128, 330);
+  // 천장 조명
+  const lg = x.createLinearGradient(0, 0, 0, 60);
+  lg.addColorStop(0, '#fff6e0'); lg.addColorStop(1, '#d8b478');
+  x.fillStyle = lg; x.fillRect(W * 0.18, 18, W * 0.64, 26);
+  x.fillStyle = 'rgba(255,236,190,0.35)'; x.fillRect(W * 0.1, 44, W * 0.8, 60);
+  // 황동 손잡이 (뒷벽 가로 바)
+  x.fillStyle = '#d8b46c'; x.fillRect(96, 352, W - 192, 14);
+  x.fillStyle = 'rgba(255,240,200,0.55)'; x.fillRect(96, 352, W - 192, 4);
+  // 바닥
+  x.fillStyle = '#1b1e22'; x.fillRect(0, H - 96, W, 96);
+  x.fillStyle = 'rgba(201,164,92,0.35)'; x.fillRect(0, H - 100, W, 4);
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
 export function matTex() {
   const W = 512, H = 256, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H);
