@@ -43,14 +43,14 @@ export class NavWorld {
       return false;
     }
     if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
-    // 1F: 실내 + 정문 앞 보도·분수 광장까지 (주차 칸 사이로는 지나가지 않게 주차 베이 자체는 제외)
+    // 1F: 실내 + 정문 앞 중앙 보도·광장까지.
+    //   주차 칸(차 사이 틈)과 외벽 옆 좁은 길로는 지나가지 못하게 중앙 폭만 연다.
     if (ly === 0) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
-      const p = L.parking;
-      // 정문 앞 보도 띠 — 실내와 광장을 잇는다
-      if (x > p.x1 && x < p.x2 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.15) return true;
-      // 분수 광장 — 손님이 멀리서 걸어오고, 사장님도 문 밖으로 나가 쉴 수 있다
-      if (x > -8.4 && x < 8.4 && z >= L.floor.z2 && z < 27.4) return true;
+      // 정문 앞 보도 띠 — 실내와 광장을 잇는 중앙 통로
+      if (x > -6.9 && x < 6.9 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.25) return true;
+      // 분수 광장 — 정문 정면 중앙만 (분수대는 광장 안쪽, 손님은 그 둘레로 돈다)
+      if (x > -6.9 && x < 6.9 && z >= L.floor.z2 && z < 28.6) return true;
       return false;
     }
     // 3F~5F · B1 · B2: 같은 건물 평면 안쪽

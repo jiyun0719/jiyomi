@@ -159,13 +159,13 @@ PRODUCTS.forEach((p) => { p.boxPrice = Math.round(p.cost * p.qty); });
 
 export const BOOTHS = [
   // ── 1F 뷰티관 — 서벽 부티크 3 (1구역 1브랜드 · 벽면 8칸 + 아일랜드 6칸)
-  { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -9.90, z: 10.80, face: 'E', w: 5.6, d: 5.4, cs: 1,
+  { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -9.74, z: 10.80, face: 'E', w: 5.6, d: 5.4, cs: 1,
     levels: [{ pid: 'handcream', y: 1.02, slots: 3 }, { pid: 'lipbalm', y: 1.62, slots: 3 }, { pid: 'perfume', y: 2.16, slots: 2 }],
     island: { pid: 'perfume', slots: 6 } },
-  { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -9.90, z: 2.20, face: 'E', w: 5.6, d: 5.4, cs: 1,
+  { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -9.74, z: 2.20, face: 'E', w: 5.6, d: 5.4, cs: 1,
     levels: [{ pid: 'haircare', y: 1.02, slots: 3 }, { pid: 'bodymist', y: 1.62, slots: 3 }, { pid: 'haircare', y: 2.16, slots: 2 }],
     island: { pid: 'bodymist', slots: 6 } },
-  { id: 'bo_chic', brand: 'chic', kind: 'boutique', x: -9.90, z: -6.60, face: 'E', w: 5.6, d: 5.4, cs: 1,
+  { id: 'bo_chic', brand: 'chic', kind: 'boutique', x: -9.74, z: -6.60, face: 'E', w: 5.6, d: 5.4, cs: 1,
     levels: [{ pid: 'cushion', y: 1.02, slots: 3 }, { pid: 'lipstick', y: 1.62, slots: 3 }, { pid: 'cushion', y: 2.16, slots: 2 }],
     island: { pid: 'lipstick', slots: 6 } },
 

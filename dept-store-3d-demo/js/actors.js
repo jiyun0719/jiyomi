@@ -524,6 +524,11 @@ export class Customer {
     this.car = null;
     this.carBay = null;
     this.browseCount = 0;
+    this.lane = Math.random() < 0.5 ? -1 : 1;   // 정문 통과 레인 — 좌/우로 갈라 겹쳐 맴돌지 않게
+    this._stuckFor = 0;
+    this._stuckT = 0;
+    this._lastX = 0;
+    this._lastZ = 0;
     this.ate = false;
     this.satisfied = false;
     this.startedShopping = false;
@@ -620,11 +625,39 @@ export class Customer {
       }
     }
     if (!n) return;
-    const k = Math.min(1, dt * 6) * 0.9;
+    // 정문 통로(폭 9m · 문 안팎)에서는 반발력을 낮춰 서로 밀어내며 맴돌지 않게 하되,
+    //   몸이 겹칠 정도로 가까우면(0.5m 이내) 반발력을 오히려 세게 준다 — 완전 겹침 방지
+    const atDoor = this.layer === 0 && Math.abs(this.pos.z - 14) < 3.6 && Math.abs(this.pos.x) < 5.4;
+    let nearest = 9;
+    for (const o of this.game.customers) {
+      if (o === this || !o.alive || o.layer !== this.layer) continue;
+      nearest = Math.min(nearest, Math.hypot(this.pos.x - o.pos.x, this.pos.z - o.pos.z));
+    }
+    const k = Math.min(1, dt * 6) * (nearest < 0.5 ? 1.5 : atDoor ? 0.55 : 0.9);
     const nx = this.pos.x + ax * k, nz = this.pos.z + az * k;
     const ly = this.layer;
     if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.2)) this.pos.x = nx;
     if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.2)) this.pos.z = nz;
+  }
+
+  /* 콜라이더(매대·계산대·벽)에 몸이 끼었거나 갈 수 있는 칸이 없을 때
+     가장 가까운 열린 노드로 즉시 빼낸다. 1.5초 이상 제자리면 이걸 부른다. */
+  escapeToFreeNode() {
+    const nav = this.game.nav;
+    if (nav.pointFree(this.layer, this.pos.x, this.pos.z, 0.24) && !nav.insideCollider(this.layer, this.pos.x, this.pos.z, 0.02)) return false;
+    let nf = nav.nearestFree(this.layer, this.pos.x, this.pos.z);
+    if (!nf) {
+      // 지금 층에서 못 찾으면 1F 바닥으로 내려보낸다
+      this.layer = 0;
+      nf = nav.nearestFree(0, 0, 13.2);
+    }
+    if (!nf) return false;
+    const nx = nav.cx(nf.i), nz = nav.cz(nf.j);
+    this.pos.x = nx; this.pos.z = nz;
+    this.group.position.set(nx, this.group.position.y, nz);
+    this.path = [];
+    this.moving = false;
+    return true;
   }
 
   goTo(x, z, layer, cb) {
@@ -663,6 +696,20 @@ export class Customer {
           if (cb) cb(this);
         }
       } else {
+        // ── 정체 감지: 0.4초마다 위치를 재서 1.5초 이상 0.06m도 못 움직이면
+        //    가장 가까운 열린 노드로 우회한다 (계산대·매대 콜라이더에 끼는 문제)
+        this._stuckT += dt;
+        if (this._stuckT >= 0.4) {
+          const moved = Math.hypot(this.pos.x - this._lastX, this.pos.z - this._lastZ);
+          if (moved < 0.06) this._stuckFor += this._stuckT; else this._stuckFor = 0;
+          this._stuckT = 0;
+          this._lastX = this.pos.x; this._lastZ = this.pos.z;
+          if (this._stuckFor >= 1.5) {
+            this._stuckFor = 0;
+            this.escapeToFreeNode();
+            if (this.dest) this.repath();
+          }
+        }
         const rampBoost = ((this.layer === 2 || target.layer === 2) && this.game.G && this.game.G.transport.escalator) ? 1.45 : 1;
         const step = Math.min(dist, this.speed * dt * this.game.speedScale * rampBoost);
         let nx = this.pos.x + (dx / dist) * step;
@@ -799,6 +846,26 @@ export class Staff {
     return 1 - this.fatigue * 0.4;
   }
 
+  /* 콜라이더(매대·계산대·벽)에 몸이 끼었거나 갈 수 있는 칸이 없을 때
+     가장 가까운 열린 노드로 즉시 빼낸다. 1.5초 이상 제자리면 이걸 부른다. */
+  escapeToFreeNode() {
+    const nav = this.game.nav;
+    if (nav.pointFree(this.layer, this.pos.x, this.pos.z, 0.24) && !nav.insideCollider(this.layer, this.pos.x, this.pos.z, 0.02)) return false;
+    let nf = nav.nearestFree(this.layer, this.pos.x, this.pos.z);
+    if (!nf) {
+      // 지금 층에서 못 찾으면 1F 바닥으로 내려보낸다
+      this.layer = 0;
+      nf = nav.nearestFree(0, 0, 13.2);
+    }
+    if (!nf) return false;
+    const nx = nav.cx(nf.i), nz = nav.cz(nf.j);
+    this.pos.x = nx; this.pos.z = nz;
+    this.group.position.set(nx, this.group.position.y, nz);
+    this.path = [];
+    this.moving = false;
+    return true;
+  }
+
   goTo(x, z, layer, cb) {
     const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
     if (!path || !path.length) { this.moving = false; if (cb) cb(this); return false; }
@@ -846,8 +913,13 @@ export class Staff {
     const mode = this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : (this.state === 'work' ? 'work' : 'idle'));
     poseHuman(this.group.userData, t, mode, dt);
     if (this.carry) {
-      this.carry.position.set(this.pos.x, surfaceY(this.pos.x, this.pos.z, this.layer) + 0.55, this.pos.z);
-      this.carry.rotation.y = this.group.rotation.y;
+      // 진열 직원이 드는 상자는 엉덩이·허리가 아니라 앞쪽 가슴·양손 높이.
+      //   로컬 +z(정면) 방향으로 0.36m, 높이는 바닥 + 1.08m.
+      const yaw = this.group.rotation.y;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
+      this.carry.position.set(this.pos.x + fx * 0.36, gy + 1.08, this.pos.z + fz * 0.36);
+      this.carry.rotation.y = yaw;
     }
   }
 

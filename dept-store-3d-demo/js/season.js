@@ -131,8 +131,9 @@ export class WeatherFX {
     const tones = [color, this.mix(color, 0xffffff, 0.18), this.mix(color, 0x7a4a58, 0.16)];
     const leafMats = tones.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.82, flatShading: true }));
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x53402f, roughness: 0.95, flatShading: true });
-    // 주차 칸(x -19.5~19.5, z 15.3~27.2) 밖 — 주차장 양옆 가장자리 화단
-    const spots = [[-22.6, 17.4], [-22.6, 23.4], [22.6, 17.4], [22.6, 23.4], [-27.6, 20.4], [27.6, 20.4]];
+    // 주차 칸(x -19.5~19.5) 밖·주변 상가 건물(x 21~·z 7~19, x -34~·z 22~)을 뚫지 않는 자리.
+    //   예전 좌표(±22.6, 17.4~23.4)는 상가 벽 안쪽이라 나무가 건물을 관통했다.
+    const spots = [[-20.9, 21.2], [-20.9, 26.2], [20.9, 21.2], [20.9, 26.2]];
     for (let i = 0; i < Math.min(n, spots.length); i++) {
       const [x, z] = spots[i];
       const tr = new THREE.Group();
@@ -165,11 +166,11 @@ export class WeatherFX {
         m.castShadow = true;
         tr.add(m);
       });
-      // 꽃잎 톤 변화 — 성긴 작은 꽃송이
-      for (let k = 0; k < 10; k++) {
-        const ang = k * 2.4, rr = 0.35 + (k % 4) * 0.22;
-        const petal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), leafMats[1]);
-        petal.position.set(Math.cos(ang) * rr, 2.7 + (k % 5) * 0.12, Math.sin(ang) * rr);
+      // 꽃잎 톤 변화 — 수관(잎 덩어리) 안쪽에만 붙여 허공에 뜬 꽃 덩어리가 없게
+      for (let k = 0; k < 12; k++) {
+        const ang = k * 2.4, rr = 0.2 + (k % 4) * 0.14;
+        const petal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), leafMats[1]);
+        petal.position.set(Math.cos(ang) * rr, 2.62 + (k % 5) * 0.1, Math.sin(ang) * rr);
         tr.add(petal);
       }
       g.add(tr);

@@ -168,9 +168,10 @@ button { font-family: inherit; cursor: pointer; }
 .plan-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .plan-title { font-size: 14px; letter-spacing: 0.06em; }
 .plan-title span { color: var(--gold-bright); font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 6px; }
-.plan-floors { display: flex; gap: 4px; }
+.plan-floors { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
 .plan-floors button { background: none; border: 1px solid var(--line); color: var(--ink-dim); padding: 4px 12px; border-radius: 3px; font-size: 12px; }
 .plan-floors button.on { background: var(--gold-bright); color: #241d12; border-color: transparent; font-weight: 600; }
+.plan-floors button.locked { opacity: 0.45; border-style: dashed; }
 .plan-hint { font-size: 11px; color: var(--ink-dim); margin: 6px 0 10px; }
 #planCanvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: #12100d; display: block; cursor: pointer; }
 

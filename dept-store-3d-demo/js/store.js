@@ -268,20 +268,23 @@ export function buildStore(scene, renderer) {
     const g = new THREE.Group();
     scene.add(g);
     // 측면 패널
-    for (const sx of [S.x1 + 0.05, S.x2 - 0.05]) {
+    // 계단 측벽(8.44~8.60 / 12.60~12.76)과 같은 평면에 붙어 있으면 경사면이 지글거린다 → 0.09m 안쪽으로
+    for (const sx of [S.x1 + 0.14, S.x2 - 0.14]) {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.0, Math.hypot(S.z2 - S.z1, S.rise)), M.steel);
       panel.position.set(sx, S.rise * 0.5 + 0.55, (S.z1 + S.z2) / 2);
       panel.rotation.x = Math.atan2(S.rise, S.z2 - S.z1);
+      panel.castShadow = false; panel.receiveShadow = false;
       g.add(panel);
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, Math.hypot(S.z2 - S.z1, S.rise)), M.brassDim);
-      band.position.set(sx, S.rise * 0.5 + 1.1, (S.z1 + S.z2) / 2);
+      band.position.set(sx, S.rise * 0.5 + 1.12, (S.z1 + S.z2) / 2);
       band.rotation.x = Math.atan2(S.rise, S.z2 - S.z1);
       g.add(band);
     }
     // 움직이는 트레드
     W.escalatorTreads = [];
     for (let i = 0; i < 30; i++) {
-      const t = new THREE.Mesh(new THREE.BoxGeometry(S.width - 0.4, 0.03, 0.28), M.darkMetal);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(S.width - 0.4, 0.03, 0.28), M.ivory);
+      t.castShadow = false; t.receiveShadow = false;
       t.position.set((S.x1 + S.x2) / 2, 0.02, S.z1 + (S.z2 - S.z1) * (i / 30));
       t.rotation.x = Math.atan2(S.rise, S.z2 - S.z1);
       g.add(t);
@@ -289,8 +292,9 @@ export function buildStore(scene, renderer) {
     }
     // 모터 하우징 · 사인
     addBox(g, S.width, 0.35, 0.5, M.charcoal, (S.x1 + S.x2) / 2, 0.2, S.z2 - 0.1, { receive: false });
+    // 헤더 패널 아래·앞으로 내려 앞쪽 황동 몰딩에 가리지 않게 한다
     const sign = signPlane(2.4, 0.5, 'ESCALATOR ↑', '2F FASHION', { tone: 'light', plate: true, glow: 0.6 });
-    sign.position.set((S.x1 + S.x2) / 2, 2.9, S.z2 - 0.2);
+    sign.position.set((S.x1 + S.x2) / 2, 2.32, S.z2 - 0.42);
     sign.rotation.y = Math.PI;
     scene.add(sign);
     W.escalator = g;
@@ -567,7 +571,8 @@ function buildShell(scene, W, M) {
     // 기둥 상단 업라이트 링 — 천장에 빛이 번진다
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.02, 6, 28), M.cove);
     ring.rotation.x = Math.PI / 2; ring.position.y = gy - 0.5; g.add(ring);
-    W.addCollider(x - 0.35, x + 0.35, z - 0.35, z + 0.35, { tag: 'pillar' });
+    // 1F 기둥 — floor 를 비우면 2F~5F·B1 내비까지 막아 '투명 벽'이 된다
+    W.addCollider(x - 0.35, x + 0.35, z - 0.35, z + 0.35, { floor: 0, tag: 'pillar' });
   }
   // 벽면 마감 (우드 웨인스코트 · 황동 리빌 · 플루티드 필라스터 · 크라운)
   buildWallTrim(scene, M, F, gy);
@@ -770,8 +775,8 @@ function buildLuxuryFillers(scene, W, M) {
   };
   // 필라스터는 z=-9,-3,3,9 에 서므로 액자는 그 사이 빈 벽면에만 건다
   art(12.92, 2.15, 11.6, -Math.PI / 2, 2);
-  art(-12.92, 2.15, -6.0, Math.PI / 2, 5);
-  art(-12.92, 2.15, 12.2, Math.PI / 2, 7);
+  // 서벽 액자는 부티크(bo_lum·bo_botan·bo_chic)가 벽을 차지해 안에서 보이지 않는다 — 제거
+
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
   // 층 안내판 — 서벽 부티크(bo_lum z 8.1~13.5 / bo_botan z -0.5~4.9) 사이 빈 벽면으로 옮겨 캐노피에 가리지 않게 한다
   const guide = signPlane(2.6, 0.62, 'FLOOR GUIDE', '1F BEAUTY · FASHION  2F FASHION  3F LIVING', { tone: 'dark', bar: true, glow: 0.2, px: 1024 });
@@ -1034,11 +1039,13 @@ function buildStairs(scene, W, M) {
   for (let i = 0; i < steps; i++) {
     const z = S.z2 - stepD * (i + 0.5);
     const y = rampY(z);
-    const st = addBox(g, S.width - 0.1, 0.06, stepD + 0.01, M.cream, (S.x1 + S.x2) / 2, y - 0.03, z, { receive: true, cast: true });
+    // 발판이 그림자를 만들고 받으면서 경사 계단에 검은 줄무늬(아크네)가 생겼다 — 둘 다 끈다
+    const st = addBox(g, S.width - 0.1, 0.06, stepD + 0.01, M.cream, (S.x1 + S.x2) / 2, y - 0.03, z, { receive: false, cast: false });
     st.material = i % 2 ? M.cream : M.ivory;
     addBox(g, S.width - 0.1, 0.05, 0.035, M.brassDim, (S.x1 + S.x2) / 2, y - 0.005, z - stepD / 2 + 0.02, { receive: false, cast: false });
-    // 계단 아래 채움
-    addBox(g, S.width - 0.14, 0.28, stepD + 0.02, M.charcoal, (S.x1 + S.x2) / 2, y - 0.19, z, { receive: false, cast: false });
+    // 디딤판 아래를 밝은 아이보리로 채우고, 앞면 단(riser)을 따로 세워 검은 틈이 보이지 않게
+    addBox(g, S.width - 0.12, 0.26, stepD + 0.02, M.ivory, (S.x1 + S.x2) / 2, y - 0.16, z, { receive: false, cast: false });
+    addBox(g, S.width - 0.1, 0.2, 0.05, M.cream, (S.x1 + S.x2) / 2, y - 0.13, z - stepD / 2 + 0.01, { receive: false, cast: false });
   }
   // 측면 핸드레일 · 수직 기둥
   for (const x of [S.x1 + 0.05, S.x2 - 0.05]) {
@@ -1233,8 +1240,9 @@ function buildBooths(scene, W, M) {
     // 매장 상단 레터링 — 백패널(밝은 크림)에 바로 붙는 스카시 글자. 검정 밴드는 두지 않는다.
     const isIsland = cfg.kind === 'beauty';
     if (!isIsland) {
-      const header = signPlane(w * 0.8, 0.4, brand.brandName, `${brand.deptName} · ${fdef.id}`, { tone: cfg.kind === 'food' ? 'light' : 'dark', glow: 0.25 });
-      header.position.set(0, h - 0.46, -d / 2 + 0.135);
+      const header = signPlane(w * 0.8, cfg.kind === 'food' ? 0.34 : 0.4, brand.brandName, `${brand.deptName} · ${fdef.id}`, { tone: cfg.kind === 'food' ? 'light' : 'dark', glow: 0.25 });
+      // 백패널 앞면에서 6cm 띄워 z-fighting 없이, 음식 부스는 h-0.28 로 올린다
+      header.position.set(0, cfg.kind === 'food' ? h - 0.26 : h - 0.46, -d / 2 + 0.16);
       group.add(header);
     }
     // 좌우 대리석 파티션 + 황동 몰딩 + 입구 아치 (뷰티 코너는 벽 없이 오픈 아일랜드)
@@ -1317,12 +1325,22 @@ function buildBooths(scene, W, M) {
       group.add(caseGlass);
       addBox(group, w - 0.3, 0.04, d * 0.6, M.steel, 0, 1.08, 0.05, { receive: false });
       addBox(group, w - 0.3, 0.04, d * 0.6, M.steel, 0, 1.66, 0.05, { receive: false });
+      // 각 진열 단의 받침 판 + 앞쪽 황동 턱 (타르트·빵이 뜨지 않게)
+      for (const lv of cfg.levels) {
+        addBox(group, w - 0.2, 0.05, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02, { receive: false });
+        addBox(group, w - 0.2, 0.05, 0.03, M.brass, 0, lv.y - 0.03, d * 0.35, { receive: false });
+      }
       addBox(group, w * 0.7, 0.04, 0.05, M.cove, 0, 1.68, 0.16, { cast: false, receive: false });
-      addBox(group, w * 0.6, 0.03, 0.04, M.cove, 0, 2.1, -d / 2 + 0.16, { cast: false, receive: false });
-      // 메뉴 보드
-      const menu = plane(w * 0.8, 0.9, new THREE.MeshStandardMaterial({ map: TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, BY_ID[cfg.levels[0].pid].deptName, cfg.levels.map((l) => [BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()])), roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.15, emissiveMap: TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, 'MENU', cfg.levels.map((l) => [BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()])) }), { receive: false });
-      menu.position.set(0, 2.25, -d / 2 + 0.14);
+      addBox(group, w * 0.6, 0.03, 0.04, M.cove, 0, h - 0.5, -d / 2 + 0.17, { cast: false, receive: false });
+      // 메뉴 보드 — 최상단 선반(1.68m) 위·브랜드 헤더 아래 높이로 줄여 붙인다.
+      //   (예전엔 0.9m 높이로 선반 조명 막대와 진열 상품을 덮었다)
+      const menuW = Math.min(w * 0.62, 2.4), menuH = 0.52;
+      const menuMap = TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, BY_ID[cfg.levels[0].pid].deptName, cfg.levels.map((l) => [BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()]));
+      const menu = plane(menuW, menuH, new THREE.MeshStandardMaterial({ map: menuMap, roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.12, emissiveMap: menuMap }), { receive: false });
+      // 백패널 앞면(d/2-0.12)에서 5cm 떼어 z-fighting(덜덜 떨림)을 없앤다
+      menu.position.set(0, 2.24, -d / 2 + 0.19);
       group.add(menu);
+      addBox(group, menuW + 0.06, 0.035, 0.03, M.brassDim, 0, 2.24 + menuH / 2 + 0.02, -d / 2 + 0.19, { receive: false });
       // 트레이 · 냅킨
       addBox(group, 0.4, 0.04, 0.3, M.steel, w * 0.3, 1.08, d * 0.3, { receive: false });
       addBox(group, 0.2, 0.08, 0.2, M.ivory, -w * 0.24, 1.07, d * 0.28, { receive: false });
@@ -1360,6 +1378,7 @@ function buildBooths(scene, W, M) {
       }
       const s = {
         id: cfg.id + '_' + li, boothId: cfg.id, brand: cfg.brand, productId: null, tier: prod.id,
+        rod: prod.kind === 'garment',   // 옷걸이 봉 단 — 선반 판이 없으니 옷걸이 상품만
         zone, floor: fl,
         max: lv.slots, items: [], slots, localSlots: locals, active: false, level: li, y: lv.y,
         label: prod.short, booth: cfg, group, slotPid: new Array(lv.slots).fill(null),
@@ -1387,6 +1406,8 @@ function buildBooths(scene, W, M) {
         if (!s.active) return false;
         const p = pid || s.productId || s.tier;
         if (!p) return false;
+        // 선반 판이 있는 단에 긴 옷걸이 상품을 꽂으면 옷이 판을 뚫는다 → 거절(다른 칸으로)
+        if (BY_ID[p] && BY_ID[p].kind === 'garment' && !s.rod) return false;
         let si = slotIndex;
         if (si == null) {
           const empties = s.emptySlots();
@@ -1434,7 +1455,7 @@ function buildBooths(scene, W, M) {
       };
       s.pickPid = () => (s.items.length ? s.items[Math.floor(Math.random() * s.items.length)].userData.pid : null);
       s.free = () => s.emptySlots().length;
-      s.accepts = (pid) => s.emptySlots().length > 0 || s.slotPid.includes(pid);
+      s.accepts = (pid) => (!BY_ID[pid] || BY_ID[pid].kind !== 'garment' || s.rod) && (s.emptySlots().length > 0 || s.slotPid.includes(pid));
       s.clearItems = () => {
         for (const m of [...s.items]) group.remove(m);
         s.items = [];
@@ -1532,14 +1553,27 @@ function buildBoutique(scene, W, M, cfg) {
   addBox(group, wDisp - 0.26, 0.02, 0.03, M.lightStrip, 0, 0.86, zB + D - 0.06, flat);
   for (const sx of [-0.66, 0.66]) addBox(group, 0.035, 0.84, D - 0.08, M.brassDim, sx, 0.52, zB + D / 2 - 0.02, flat);
 
-  // ── 벽면 진열 선반 3단 (황동 + 하부 라이트)
+  // ── 벽면 진열 선반 3단 — 단의 상품이 옷걸이형(garment)이면 선반 판을 빼고 행거 봉만 둔다
+  //   (예전엔 코트·원피스가 아래 선반 판을 그대로 뚫고 내려왔다)
   for (const lv of cfg.levels) {
+    const lvP = BY_ID[lv.pid];
+    if (lvP && lvP.kind === 'garment') {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, shelfW, 10), M.brass);
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(0, lv.y + 0.30, shelfZ + 0.16);
+      group.add(rod);
+      addBox(group, shelfW, 0.03, 0.035, M.lightStrip, 0, lv.y + 0.36, shelfZ + 0.16, flat);
+      addBox(group, shelfW, 0.05, 0.42, M.brassDim, 0, lv.y - 0.62, shelfZ + 0.16, { cast: false, receive: true });
+      continue;
+    }
     addBox(group, shelfW, 0.045, 0.42, M.brassDim, 0, lv.y - 0.02, shelfZ + 0.16, { cast: false, receive: true });
     addBox(group, shelfW - 0.18, 0.022, 0.04, M.lightStrip, 0, lv.y - 0.075, shelfZ + 0.315, flat);
   }
 
-  // 진열 칸 단상 — 상품마다 작은 황동 플린스
+  // 진열 칸 단상 — 상품마다 작은 황동 플린스 (옷걸이 단은 봉에 거니 생략)
   for (const lv of cfg.levels) {
+    const lvP0 = BY_ID[lv.pid];
+    if (lvP0 && lvP0.kind === 'garment') continue;
     const n = lv.slots;
     const span = shelfW - 0.72;
     for (let i = 0; i < n; i++) {
@@ -1765,25 +1799,46 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   const side = -cs;                            // 랙이 놓이는 쪽
   const edge = side * (cfg.w / 2);             // 부스 옆면
   const bw = 1.24, bd = cfg.d + 0.5, bh = 2.28;
-  const cx = edge + side * (bw / 2);           // 스톡룸 중심
+  let cx = edge + side * (bw / 2);             // 스톡룸 중심
+  // 부스가 외벽에 붙어 있으면 창고가 벽 밖으로 삐져나가 상자가 안 보인다 → 안쪽으로 당긴다
+  const yawW = group.rotation.y;
+  const ccos = Math.cos(yawW), csin = Math.sin(yawW);
+  const toWorldX = (lx, lz) => group.position.x + lx * ccos + lz * csin;
+  const toWorldZ = (lx, lz) => group.position.z - lx * csin + lz * ccos;
+  const roomHalf = bw / 2, roomHalfD = (cfg.d + 0.5) / 2;
+  for (let guard = 0; guard < 24; guard++) {
+    const pts = [[cx - roomHalf, 0.06 - roomHalfD], [cx + roomHalf, 0.06 - roomHalfD], [cx - roomHalf, 0.06 + roomHalfD], [cx + roomHalf, 0.06 + roomHalfD]];
+    const outside = pts.some(([lx, lz]) => {
+      const wx = toWorldX(lx, lz), wz = toWorldZ(lx, lz);
+      return wx < -12.45 || wx > 12.45 || wz < -14.35 || wz > 14.35;
+    });
+    if (!outside) break;
+    // 부스 안쪽(-side) 방향으로 0.1m 씩 당긴다
+    cx -= side * 0.1;
+    if (Math.abs(cx) < 0.4) break;
+  }
   const g = new THREE.Group();
   g.position.set(cx, 0, 0.06);
   group.add(g);
 
   const c = side;                              // 바깥 방향 부호
   const half = bw / 2, halfD = bd / 2;
+  // 창고 안쪽은 홀 조명이 안 들어와 새까매서 상자가 안 보였다 —
+  //   벽 재질에 약한 자체 발광을 주고 천장에 발광 패널을 크게 깐다.
+  const roomWall = M.marble.clone();
+  roomWall.emissive = new THREE.Color(0xffeacb);
+  roomWall.emissiveIntensity = 0.22;
   // 바깥 가벽
-  addBox(g, 0.07, bh, bd, M.marble, c * half, bh / 2, 0);
+  addBox(g, 0.07, bh, bd, roomWall, c * half, bh / 2, 0);
   addBox(g, 0.11, 0.05, bd + 0.02, M.brassDim, c * half, bh - 0.03, 0, { receive: false });
   // 뒤 가벽
-  addBox(g, bw, bh, 0.07, M.marble, 0, bh / 2, -halfD);
+  addBox(g, bw, bh, 0.07, roomWall, 0, bh / 2, -halfD);
   // 부스 쪽 가벽
-  addBox(g, 0.07, bh, bd, M.marble, -c * half, bh / 2, 0);
-  // 앞면 가벽 — 바깥 모서리 0.6m는 출입구로 비운다
-  addBox(g, bw - 0.60, bh, 0.07, M.marble, -c * 0.30, bh / 2, halfD);
-  addBox(g, bw - 0.58, 0.05, 0.11, M.brassDim, -c * 0.30, bh - 0.03, halfD, { receive: false });
-  // 문 안쪽 가림벽 (문으로 들어오면 바로 앞을 막아 선반이 안 보인다)
-  addBox(g, 0.06, bh, 0.62, M.walnutLight, c * 0.18, bh / 2, halfD - 0.34);
+  addBox(g, 0.07, bh, bd, roomWall, -c * half, bh / 2, 0);
+  // 앞면 가벽 — 바깥 모서리 0.95m는 출입구로 비운다 (좁아서 랙이 가려지던 문제)
+  addBox(g, bw - 0.95, bh, 0.07, M.marble, -c * (half - (bw - 0.95) / 2), bh / 2, halfD);
+  addBox(g, bw - 0.93, 0.05, 0.11, M.brassDim, -c * (half - (bw - 0.95) / 2), bh - 0.03, halfD, { receive: false });
+  // 문 안쪽 가림벽은 없앴다 — 문으로 들어서면 상자가 보여야 집을 수 있다
   // 상단 캡
   addBox(g, bw + 0.02, 0.05, bd + 0.02, M.walnutLight, 0, bh, 0, { receive: false });
 
@@ -1815,10 +1870,13 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   staff.position.set(c * (half - 0.28), 1.98, halfD + 0.045);
   g.add(staff);
   // 창고 안은 발광 패널로 밝힌다 (포인트 라이트는 개수 부담이 커서 쓰지 않는다)
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(bw - 0.3, 0.36), new THREE.MeshBasicMaterial({ color: 0xffe9c8 }));
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(bw - 0.12, bd - 0.2), new THREE.MeshBasicMaterial({ color: 0xfff3dc }));
   glow.rotation.x = Math.PI / 2;
-  glow.position.set(0, bh - 0.06, 0.1);
+  glow.position.set(0, bh - 0.06, 0);
   g.add(glow);
+  const glow2 = new THREE.Mesh(new THREE.PlaneGeometry(bw - 0.3, 0.9), new THREE.MeshBasicMaterial({ color: 0xffe9c8, transparent: true, opacity: 0.55, depthWrite: false }));
+  glow2.position.set(0, 1.45, -halfD + 0.05);
+  g.add(glow2);
 
   // ── 콜라이더 (가벽 4면 + 가림벽, 문은 열어 둔다)
   if (W) {
@@ -1839,8 +1897,8 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
     wall(cx + c * half - 0.05, cx + c * half + 0.05, 0.06 - halfD, 0.06 + halfD);
     wall(cx - half, cx + half, 0.06 - halfD - 0.04, 0.06 - halfD + 0.05);
     wall(cx - c * half - 0.05, cx - c * half + 0.05, -halfD, halfD);
-    wall(cx - half, cx - c * 0.30 + (c > 0 ? 0.32 : -0.32), halfD - 0.05, halfD + 0.05);
-    wall(cx + c * 0.18 - 0.05, cx + c * 0.18 + 0.05, halfD - 0.66, halfD - 0.02);
+    const fx1 = -c * half, fx2 = c * (half - 0.95);
+    wall(cx + Math.min(fx1, fx2), cx + Math.max(fx1, fx2), halfD - 0.05, halfD + 0.05);
   }
   return rack;
 }
@@ -1917,6 +1975,119 @@ function buildFoodCourt(scene, W, M) {
   W.addCollider(3.68, 4.22, -4.48, -4.02, { floor: 0, tag: 'sign-stand' });
 }
 
+/* ================= 샹들리에 · CCTV 모델 ================= */
+/* 2단 황동 링 + 크리스탈 드롭 + 촛불 전구 — 예전엔 천장에 금색 링 하나뿐이었다.
+   천장(y=0)에 매달린 기준으로 아래로 약 0.75m 내려온다. */
+function makeChandelierMesh(M) {
+  const g = new THREE.Group();
+  const brass = M.brass;
+  const brassDim = M.brassDim;
+  // 천장 고정 원판 + 체인
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.06, 20), brassDim);
+  plate.position.y = -0.03; g.add(plate);
+  for (let i = 0; i < 3; i++) {
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.011, 6, 10), brass);
+    link.rotation.x = i % 2 ? Math.PI / 2 : 0;
+    link.position.y = -0.09 - i * 0.06; g.add(link);
+  }
+  // 중앙 샤프트
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.038, 0.30, 12), brass);
+  stem.position.y = -0.34; g.add(stem);
+  // 1단(큰) · 2단(작은) 황동 링
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.032, 10, 40), brass);
+  ring1.rotation.x = Math.PI / 2; ring1.position.y = -0.49; g.add(ring1);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.026, 10, 32), brass);
+  ring2.rotation.x = Math.PI / 2; ring2.position.y = -0.70; g.add(ring2);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), brass);
+  cap.position.y = -0.76; g.add(cap);
+  // 링 연결 살대
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 6), brassDim);
+    arm.position.set(Math.cos(a) * 0.30, -0.60, Math.sin(a) * 0.30);
+    arm.rotation.z = Math.cos(a) * 0.62; arm.rotation.x = -Math.sin(a) * 0.62;
+    g.add(arm);
+  }
+  // 크리스탈 드롭 — 링 아래로 늘어지는 유리 기둥
+  const crystal = new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.82, emissive: 0xcfe2ff, emissiveIntensity: 0.35 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = 0.60;
+    const len = 0.16 + (i % 3) * 0.07;
+    const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), crystal);
+    drop.scale.set(1, len / 0.026 * 0.5, 1);
+    drop.position.set(Math.cos(a) * r, -0.52 - len * 0.5, Math.sin(a) * r);
+    g.add(drop);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), crystal);
+    bead.position.set(Math.cos(a) * r, -0.50, Math.sin(a) * r);
+    g.add(bead);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.15;
+    const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.02, 0), crystal);
+    drop.scale.set(1, 3.2, 1);
+    drop.position.set(Math.cos(a) * 0.38, -0.76, Math.sin(a) * 0.38);
+    g.add(drop);
+  }
+  // 촛불형 전구 — 1단 링 위에 12개
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0cc });
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const x = Math.cos(a) * 0.62, z = Math.sin(a) * 0.62;
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.022, 0.05, 10), brass);
+    cup.position.set(x, -0.46, z); g.add(cup);
+    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 8), new THREE.MeshStandardMaterial({ color: 0xfdf6e8, roughness: 0.6 }));
+    candle.position.set(x, -0.40, z); g.add(candle);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), bulbMat);
+    bulb.position.set(x, -0.345, z); g.add(bulb);
+  }
+  // 은은한 중심 발광
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffe6b8, transparent: true, opacity: 0.30, depthWrite: false }));
+  halo.position.y = -0.5; g.add(halo);
+  const l = new THREE.PointLight(0xffdca0, 12, 8, 2);
+  l.position.y = -0.55; g.add(l);
+  return g;
+}
+
+/* L자 브래킷 + 각도 꺾인 바디 + 렌즈 경통 + 빨간 녹화 LED — '볼트'처럼 보이던 CCTV 교체.
+   벽/기둥 상단(y=0)에 붙는 기준으로 +z 를 바라본다. */
+function makeCctvMesh(M) {
+  const g = new THREE.Group();
+  const dark = M.charcoal || M.black;
+  const metal = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.3 });
+  // 벽면 고정판 + L자 브래킷
+  addBox(g, 0.1, 0.14, 0.03, metal, 0, 0, 0.015, { receive: false });
+  addBox(g, 0.035, 0.035, 0.22, metal, 0, -0.01, 0.13, { receive: false });
+  addBox(g, 0.08, 0.05, 0.06, dark, 0, -0.045, 0.24, { receive: false });
+  // 카메라 바디 (아래로 18° 꺾임)
+  const body = new THREE.Group();
+  body.position.set(0, -0.085, 0.26);
+  body.rotation.x = 0.32;
+  g.add(body);
+  addBox(body, 0.12, 0.115, 0.26, new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.55, metalness: 0.15 }), 0, 0, 0.10, { receive: false });
+  addBox(body, 0.125, 0.02, 0.2, metal, 0, 0.062, 0.10, { receive: false });   // 상단 후드
+  // 렌즈 경통 + 유리
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.1, 14), dark);
+  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.005, 0.26); body.add(barrel);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 16), new THREE.MeshStandardMaterial({ color: 0x0a1622, roughness: 0.06, metalness: 0.5, emissive: 0x14314a, emissiveIntensity: 0.5 }));
+  lens.position.set(0, 0.005, 0.312); body.add(lens);
+  const ringLens = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.007, 6, 18), metal);
+  ringLens.position.set(0, 0.005, 0.309); body.add(ringLens);
+  // 빨간 녹화 LED + 점멸
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2e20 }));
+  led.position.set(-0.045, 0.03, 0.235); body.add(led);
+  const ledGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (typeof TEX !== 'undefined' && TEX.glowTex) ? TEX.glowTex() : null, color: 0xff4030, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  ledGlow.scale.set(0.16, 0.16, 1);
+  ledGlow.position.set(-0.045, 0.03, 0.24); body.add(ledGlow);
+  // 케이블
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 6), dark);
+  cable.position.set(0.04, -0.03, 0.05); cable.rotation.x = 0.5; g.add(cable);
+  g.userData.led = led;
+  g.userData.ledGlow = ledGlow;
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return g;
+}
+
 function makePlant(M, scale = 1) {
   const g = new THREE.Group();
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.5, 16), new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.8 }));
@@ -1972,19 +2143,7 @@ function staffRestSpot() {
 /* ================= 자유 소품 · CCTV 팩토리 (심즈식 배치용) ================= */
 // game.js 의 자유 배치 모드가 프리뷰·실물 모두 이 팩토리를 쓴다.
 function makePropFactory(scene, W, M) {
-  const cctvMesh = () => {
-    const g = new THREE.Group();
-    addBox(g, 0.07, 0.07, 0.16, M.darkMetal, 0, 0, -0.02, { receive: false });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.26, 12), M.ivory);
-    body.rotation.x = Math.PI / 2; body.position.set(0, -0.02, 0.12); g.add(body);
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), M.black);
-    lens.position.set(0, -0.02, 0.25); g.add(lens);
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
-    led.position.set(0.04, 0.02, 0.22);
-    g.add(led);
-    g.userData.led = led;
-    return g;
-  };
+  const cctvMesh = () => makeCctvMesh(M);
   const builders = {
     cctv: cctvMesh,
     plant: () => makePlant(M, 1.15),
@@ -2046,23 +2205,7 @@ function makePropFactory(scene, W, M) {
       }
       return g;
     },
-    chandelier: () => {
-      const g = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 30), M.brass);
-      ring.rotation.x = Math.PI / 2; g.add(ring);
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.025, 8, 26), M.brass);
-      ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.26; g.add(ring2);
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        addBox(g, 0.018, 0.3, 0.018, M.brassDim, Math.cos(a) * 0.62, 0.14, Math.sin(a) * 0.62, { receive: false });
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe6b0 }));
-        bulb.position.set(Math.cos(a) * 0.62, 0.3, Math.sin(a) * 0.62); g.add(bulb);
-      }
-      addBox(g, 0.03, 0.5, 0.03, M.brassDim, 0, 0.55, 0, { receive: false });
-      const l = new THREE.PointLight(0xffdca0, 7, 7, 2);
-      l.position.y = -0.1; g.add(l);
-      return g;
-    },
+    chandelier: () => makeChandelierMesh(M),
     stand: () => {
       const g = new THREE.Group();
       addBox(g, 0.7, 1.5, 0.07, M.stoneTop, 0, 0.78, 0);
@@ -2090,18 +2233,9 @@ function buildDecorSlots(scene, W, M) {
     g.visible = false;
     let collider = null;
     if (d.kind === 'chandelier') {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.04, 8, 32), M.brass);
-      ring.rotation.x = Math.PI / 2; g.add(ring);
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 28), M.brass);
-      ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.3; g.add(ring2);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        addBox(g, 0.02, 0.35, 0.02, M.brassDim, Math.cos(a) * 0.7, 0.16, Math.sin(a) * 0.7, { receive: false });
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe6b0 }));
-        bulb.position.set(Math.cos(a) * 0.7, 0.34, Math.sin(a) * 0.7); g.add(bulb);
-      }
-      addBox(g, 0.04, 0.7, 0.04, M.brassDim, 0, 0.6, 0, { receive: false });
-      const l = new THREE.PointLight(0xffdca0, 16, 9, 2); l.position.set(0, -0.2, 0); g.add(l);
+      const ch = makeChandelierMesh(M);
+      ch.scale.setScalar(1.15);
+      g.add(ch);
     } else if (d.kind === 'plant') {
       const p = makePlant(M, 1.55); g.add(p);
       collider = W.addCollider(d.x - 0.42, d.x + 0.42, d.z - 0.42, d.z + 0.42, { floor: 0, tag: 'decor', active: false });
@@ -2177,15 +2311,11 @@ function buildCCTVSpots(scene, W, M) {
     g.rotation.y = c.yaw;
     scene.add(g);
     g.visible = false;
-    addBox(g, 0.06, 0.06, 0.5, M.darkMetal, 0, 0.16, 0.2, { receive: false });
-    addBox(g, 0.1, 0.1, 0.1, M.black, 0, 0.16, 0.0, { receive: false });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.3, 12), M.ivory);
-    body.rotation.x = Math.PI / 2; body.position.set(0, 0.12, 0.34); g.add(body);
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), M.black);
-    lens.position.set(0, 0.12, 0.5); g.add(lens);
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
-    led.position.set(0.045, 0.18, 0.44); g.add(led);
-    W.cctvs.push({ ...c, group: g, led, active: false });
+    const cam = makeCctvMesh(M);
+    cam.position.set(0, 0.1, 0.02);
+    g.add(cam);
+    const led = cam.userData.led;
+    W.cctvs.push({ ...c, group: g, led, cam, active: false });
   }
 }
 
@@ -2394,9 +2524,10 @@ function buildParking(scene, W, M) {
     W.addCollider(x - 0.4, x + 0.4, z - 0.4, z + 0.4, { floor: 0, tag: 'tree' });
   }
   for (const [x, z] of [[-19.2, 25.6], [19.2, 25.6]]) {
-    addBox(scene, 0.12, 5.4, 0.12, M.darkMetal, x, 2.7, z, { receive: false });
-    addBox(scene, 1.0, 0.1, 0.1, M.darkMetal, x - Math.sign(x) * 0.5, 5.3, z, { receive: false });
-    addBox(scene, 0.5, 0.14, 0.3, M.lightPanel, x - Math.sign(x) * 0.95, 5.2, z, { receive: false });
+    addBox(scene, 0.14, 5.4, 0.14, M.darkMetal, x, 2.7, z, { receive: false });
+    addBox(scene, 1.0, 0.1, 0.12, M.darkMetal, x - Math.sign(x) * 0.5, 5.32, z, { receive: false });
+    addBox(scene, 0.36, 0.1, 0.34, M.darkMetal, x - Math.sign(x) * 0.95, 5.22, z, { receive: false });
+    addBox(scene, 0.32, 0.06, 0.3, M.lightPanel, x - Math.sign(x) * 0.95, 5.16, z, { receive: false });
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glowTex(), color: 0xffe0a0, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.scale.set(3.4, 3.4, 1); glow.position.set(x - Math.sign(x) * 0.95, 5.1, z); scene.add(glow);
     const pl = new THREE.PointLight(0xffd28a, 10, 12, 2);
@@ -2539,44 +2670,51 @@ function buildExterior(scene, W, M) {
     hill.position.set(hx, -hh * 0.45, hz); hill.scale.set(1.7, 1, 1);
     T.add(hill);
   }
-  // ── 분수 광장: 넓은 대리석 광장 + 대형 분수대 + 벤치
+  // ── 분수 광장: 넓은 대리석 광장 + 분수대 + 벤치
+  //    분수대는 정문 바로 앞(z 20.4)을 가로막고 있었다 → 광장 안쪽(z 25.8)으로 옮기고
+  //    지름도 줄여, 정문에서 10m 앞까지가 텅 빈 넓은 진입 광장이 되게 한다.
   const PZ = W.regionGroups.plaza;
-  const apron = plane(30, 12, M.marble, { rx: -Math.PI / 2, receive: true });
-  apron.position.set(0, 0.03, 20.2); PZ.add(apron);
-  // ── 3단 석재 분수대 — 수반 턱 + 물웅덩이 + 중앙 단층 수반
+  const FCX = 0, FCZ = 25.8, FS = 0.72;        // 분수 중심·축소율
+  const apron = plane(30, 15, M.marble, { rx: -Math.PI / 2, receive: true });
+  apron.position.set(0, 0.03, 22.0); PZ.add(apron);
+  const fh = new THREE.Group();
+  fh.position.set(FCX, 0, FCZ);
+  fh.scale.setScalar(FS);
+  PZ.add(fh);
+  // ── 3단 석재 분수대 — 수반 턱 + 물웅덩이 + 중앙 수반
   const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x8fc6e0, roughness: 0.03, metalness: 0.15, transparent: true, opacity: 0.86, envMapIntensity: 1.6, emissive: 0x184a63, emissiveIntensity: 0.5 });
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.5, 0.62, 40, 1, true), M.marble);
-  rim.position.set(0, 0.31, 20.4); rim.castShadow = true; PZ.add(rim);
+  rim.position.set(0, 0.31, 0); rim.castShadow = true; fh.add(rim);
   const rimTop = new THREE.Mesh(new THREE.TorusGeometry(3.33, 0.11, 8, 48), M.stoneTop);
-  rimTop.rotation.x = Math.PI / 2; rimTop.position.set(0, 0.62, 20.4); PZ.add(rimTop);
+  rimTop.rotation.x = Math.PI / 2; rimTop.position.set(0, 0.62, 0); fh.add(rimTop);
   const floorOfBasin = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 0.12, 40), M.marbleDark);
-  floorOfBasin.position.set(0, 0.06, 20.4); PZ.add(floorOfBasin);
+  floorOfBasin.position.set(0, 0.06, 0); fh.add(floorOfBasin);
   const water = new THREE.Mesh(new THREE.CylinderGeometry(3.26, 3.26, 0.06, 44), waterMat);
-  water.position.set(0, 0.50, 20.4); PZ.add(water);
+  water.position.set(0, 0.50, 0); fh.add(water);
   // 중앙 기둥 + 2단·3단 수반
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 1.0, 24), M.marble);
-  pedestal.position.set(0, 1.0, 20.4); pedestal.castShadow = true; PZ.add(pedestal);
+  pedestal.position.set(0, 1.0, 0); pedestal.castShadow = true; fh.add(pedestal);
   const bowl2 = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.15, 0.34, 32), M.stoneTop);
-  bowl2.position.set(0, 1.62, 20.4); bowl2.castShadow = true; PZ.add(bowl2);
+  bowl2.position.set(0, 1.62, 0); bowl2.castShadow = true; fh.add(bowl2);
   const water2 = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.05, 32), waterMat);
-  water2.position.set(0, 1.79, 20.4); PZ.add(water2);
+  water2.position.set(0, 1.79, 0); fh.add(water2);
   const stem2 = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.30, 0.55, 20), M.marble);
-  stem2.position.set(0, 2.03, 20.4); PZ.add(stem2);
+  stem2.position.set(0, 2.03, 0); fh.add(stem2);
   const bowl3 = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.55, 0.22, 26), M.stoneTop);
-  bowl3.position.set(0, 2.38, 20.4); bowl3.castShadow = true; PZ.add(bowl3);
+  bowl3.position.set(0, 2.38, 0); bowl3.castShadow = true; fh.add(bowl3);
   const water3 = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.04, 26), waterMat);
-  water3.position.set(0, 2.49, 20.4); PZ.add(water3);
+  water3.position.set(0, 2.49, 0); fh.add(water3);
   const nozzleTop = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.10, 0.22, 12), M.brass);
-  nozzleTop.position.set(0, 2.60, 20.4); PZ.add(nozzleTop);
+  nozzleTop.position.set(0, 2.60, 0); fh.add(nozzleTop);
   // 수중 은은한 조명
   for (const [dx, dz] of [[1.9, 1.9], [-1.9, -1.9]]) {
     const l = new THREE.PointLight(0x9fe0ff, 5.5, 6.0, 2);
-    l.position.set(dx, 0.62, 20.4 + dz);
-    PZ.add(l);
+    l.position.set(dx, 0.62, dz);
+    fh.add(l);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.16, 12), new THREE.MeshBasicMaterial({ color: 0xd8f4ff }));
-    disc.rotation.x = -Math.PI / 2; disc.position.set(dx, 0.54, 20.4 + dz); PZ.add(disc);
+    disc.rotation.x = -Math.PI / 2; disc.position.set(dx, 0.54, dz); fh.add(disc);
   }
-  // ── 물줄기 파티클 (중앙 제트 + 8방향 아치)
+  // ── 물줄기 파티클 (중앙 제트 + 8방향 아치) — 분수 그룹 안 로컬 좌표
   const dropTex = TEX.glowTex ? TEX.glowTex() : null;
   const dropMat = new THREE.PointsMaterial({ map: dropTex, color: 0xdff2ff, size: 0.085, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
   const ARCS = 8, PER = 16, JET = 46;
@@ -2586,7 +2724,7 @@ function buildExterior(scene, W, M) {
   fgeo.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
   const fountain = new THREE.Points(fgeo, dropMat);
   fountain.frustumCulled = false;
-  PZ.add(fountain);
+  fh.add(fountain);
   const streams = [];
   for (let a = 0; a < ARCS; a++) {
     const ang = (a / ARCS) * Math.PI * 2;
@@ -2608,7 +2746,7 @@ function buildExterior(scene, W, M) {
         const y = 2.55 + Math.sin(u * Math.PI) * 1.15 - u * 1.95;
         p[i * 3] = Math.cos(st.ang) * r * spread;
         p[i * 3 + 1] = Math.max(0.55, y);
-        p[i * 3 + 2] = 20.4 + Math.sin(st.ang) * r * spread;
+        p[i * 3 + 2] = Math.sin(st.ang) * r * spread;
       }
     }
     for (let k = 0; k < JET; k++, i++) {
@@ -2616,20 +2754,23 @@ function buildExterior(scene, W, M) {
       const y = 2.62 + Math.sin(u * Math.PI) * 0.95 - u * 0.95;
       p[i * 3] = Math.cos(u * 9.0) * 0.06;
       p[i * 3 + 1] = Math.max(2.5, y);
-      p[i * 3 + 2] = 20.4 + Math.sin(u * 9.0) * 0.06;
+      p[i * 3 + 2] = Math.sin(u * 9.0) * 0.06;
     }
     fgeo.attributes.position.needsUpdate = true;
   };
+  // 광장 벤치 — 정문~분수 통로를 비우고, 광장 좌우 뒤편에만 놓는다
   W.plazaCols = [];
-  for (const a of [0.6, 2.2, 3.9, 5.4]) {
-    const bx = Math.cos(a) * 5.2, bz = 20.4 + Math.sin(a) * 5.2;
-    addBox(PZ, 1.5, 0.12, 0.5, M.walnutLight, bx, 0.45, bz, { receive: false });
-    addBox(PZ, 0.12, 0.45, 0.42, M.darkMetal, bx - 0.6, 0.22, bz, { receive: false });
-    addBox(PZ, 0.12, 0.45, 0.42, M.darkMetal, bx + 0.6, 0.22, bz, { receive: false });
-    // 벤치도 손님이 뚫고 올라서지 못하게 콜라이더 (광장 모드에서만 활성)
-    W.plazaCols.push(W.addCollider(bx - 0.82, bx + 0.82, bz - 0.32, bz + 0.32, { floor: 0, tag: 'plaza-bench', active: false }));
+  for (const [bx, bz, ry] of [[-6.3, 20.6, Math.PI / 2], [6.3, 20.6, -Math.PI / 2]]) {
+    const bench = new THREE.Group();
+    bench.position.set(bx, 0, bz); bench.rotation.y = ry; PZ.add(bench);
+    addBox(bench, 1.6, 0.12, 0.5, M.walnutLight, 0, 0.45, 0, { receive: false });
+    addBox(bench, 0.12, 0.45, 0.42, M.darkMetal, -0.64, 0.22, 0, { receive: false });
+    addBox(bench, 0.12, 0.45, 0.42, M.darkMetal, 0.64, 0.22, 0, { receive: false });
+    addBox(bench, 0.12, 0.45, 0.42, M.darkMetal, 0, 0.22, 0, { receive: false });
+    W.plazaCols.push(W.addCollider(bx - 0.32, bx + 0.32, bz - 0.85, bz + 0.85, { floor: 0, tag: 'plaza-bench', active: false }));
   }
-  W.fountainCol = W.addCollider(-3.3, 3.3, 17.1, 23.7, { floor: 0, tag: 'fountain', active: false });
+  // 분수 콜라이더 — 축소·이동한 새 위치 기준 (x ±2.52, z 23.3~28.3)
+  W.fountainCol = W.addCollider(FCX - 3.5 * FS, FCX + 3.5 * FS, FCZ - 3.5 * FS, FCZ + 3.5 * FS, { floor: 0, tag: 'fountain', active: false });
   W.setRegion = (id) => {
     const r = id || 'city';
     for (const k of Object.keys(W.regionGroups)) W.regionGroups[k].visible = (k === r);
@@ -2640,10 +2781,15 @@ function buildExterior(scene, W, M) {
   };
   // 가로등 · 가로수 (도로변)
   for (let i = -11; i <= 11; i++) {
+    if (i === 0) continue;   // x=0 기둥은 광장 분수대 정면에 겹쳐 보여 제외
     const x = i * 12;
-    addBox(scene, 0.1, 6.0, 0.1, M.darkMetal, x, 3.0, P.roadZ - 1.6, { receive: false });
-    addBox(scene, 1.4, 0.1, 0.1, M.darkMetal, x, 6.0, P.roadZ - 1.1, { receive: false });
-    addBox(scene, 0.5, 0.12, 0.3, M.lightPanel, x, 5.9, P.roadZ - 0.5, { receive: false });
+    // 기둥 → 앞으로 뻗는 암 → 암 끝에 매달린 등 머리 (셋이 실제로 붙어 있게)
+    addBox(scene, 0.14, 6.0, 0.14, M.darkMetal, x, 3.0, P.roadZ - 1.6, { receive: false });
+    addBox(scene, 0.1, 0.12, 1.3, M.darkMetal, x, 5.94, P.roadZ - 1.6 + 0.65, { receive: false });
+    addBox(scene, 0.34, 0.16, 0.46, M.darkMetal, x, 5.9, P.roadZ - 0.3, { receive: false });
+    addBox(scene, 0.3, 0.06, 0.4, M.lightPanel, x, 5.8, P.roadZ - 0.3, { receive: false });
+    const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glowTex(), color: 0xffe0a0, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    lampGlow.scale.set(1.8, 1.8, 1); lampGlow.position.set(x, 5.75, P.roadZ - 0.3); scene.add(lampGlow);
     if (i % 2 === 0) {
       const p = makePlant(M, 1.5); p.position.set(x + 6, 0, P.roadZ - 3.4); scene.add(p);
       W.addCollider(x + 6 - 0.4, x + 6 + 0.4, P.roadZ - 3.8, P.roadZ - 3.0, { floor: 0, tag: 'tree' });

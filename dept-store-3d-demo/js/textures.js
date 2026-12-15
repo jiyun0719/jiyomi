@@ -876,6 +876,38 @@ export function posterTex(seed = 1) {
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
+export function moviePosterTex(seed = 0) {
+  const W = 512, H = 720, c = cv(W, H), x = c.getContext('2d');
+  const rnd = R(seed * 17 + 7);
+  const tints = ['#1c1420', '#101a22', '#221410', '#141c14', '#1e1626', '#241a10', '#0f1620'];
+  x.fillStyle = tints[seed % tints.length]; x.fillRect(0, 0, W, H);
+  // 배경 광원
+  const gr = x.createRadialGradient(W / 2, H * 0.42, 40, W / 2, H * 0.42, W * 0.75);
+  gr.addColorStop(0, `rgba(${180 + rnd() * 60},${120 + rnd() * 80},${70 + rnd() * 60},0.55)`);
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  // 실루엣/오브제
+  for (let i = 0; i < 4; i++) {
+    x.fillStyle = `rgba(${20 + rnd() * 60},${18 + rnd() * 50},${22 + rnd() * 60},${0.55 + rnd() * 0.35})`;
+    x.beginPath();
+    x.ellipse(W / 2 + (rnd() - 0.5) * 220, H * 0.5 + (rnd() - 0.5) * 200, 40 + rnd() * 90, 60 + rnd() * 130, rnd() * 3, 0, 6.2832);
+    x.fill();
+  }
+  // 상단·하단 띠
+  x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillRect(0, 0, W, 96);
+  x.fillStyle = 'rgba(0,0,0,0.6)'; x.fillRect(0, H - 120, W, 120);
+  x.textAlign = 'center';
+  x.fillStyle = '#e8d6b0'; x.font = `600 54px ${SFONT}`;
+  const titles = ['NIGHT TRAIN', 'GOLD HOUR', 'MIDNIGHT', 'THE VISITOR', 'LUMIERE', 'LAST SHOW', 'SEVENTH FLOOR'];
+  x.fillText(titles[seed % titles.length], W / 2, 62);
+  x.fillStyle = '#c9a45c'; x.font = `500 22px ${KFONT}`;
+  x.fillText(['MELODRAMA', 'THRILLER', 'ROMANCE', 'ANIMATION', 'DOCUMENTARY', 'FANTASY', 'DRAMA'][(seed + 3) % 7], W / 2, 150);
+  x.fillStyle = 'rgba(240,232,214,0.85)'; x.font = `500 20px ${KFONT}`;
+  x.fillText('NOW SHOWING · 5F CINEMA', W / 2, H - 52);
+  x.textAlign = 'left';
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
 export function posCanvas() {
   const W = 512, H = 320, c = cv(W, H);
   return { canvas: c, ctx: c.getContext('2d') };
