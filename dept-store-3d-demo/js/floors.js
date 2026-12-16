@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES } from './layout.js';
 
 const cache = new Map();
 function boxGeo(w, h, d) {
@@ -125,15 +125,15 @@ export function buildFloors(scene, W) {
   // (예전 위치 x 9.0~12.5 · z 10.75~14.15 는 계단 입구 z=10 바로 앞을 통째로 가로막았다)
   // 1F 화장실 — 동쪽 외벽을 따라 뒤쪽 서비스 라인으로 내렸다. (CELINNE 매장 정면을 가리지 않게)
   //   수유실·미화실은 유닛 남쪽(1F 남측 로비)에 붙여 두고, 에스컬레이터 승강구(z=1.5)와는 떼어 둔다.
-  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 8.9, x2: 12.6, z1: -6.6, z2: -0.2, id: '1F', label: '1F',
-    nursingRect: { x1: 8.95, x2: 10.6, z1: 0.0, z2: 1.3 }, janitorRect: { x1: 10.8, x2: 12.4, z1: 0.0, z2: 1.3 } });
-  W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 9.0, x2: 12.5, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
-    nursingRect: { x1: 9.1, x2: 10.6, z1: -2.35, z2: -1.05 }, janitorRect: { x1: 10.85, x2: 12.4, z1: -2.35, z2: -1.05 } });
+  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 13.55, x2: 17.2, z1: -6.6, z2: -0.2, id: '1F', label: '1F',
+    nursingRect: { x1: 13.6, x2: 15.2, z1: 0.0, z2: 1.3 }, janitorRect: { x1: 15.5, x2: 17.1, z1: 0.0, z2: 1.3 } });
+  W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 13.65, x2: 17.15, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
+    nursingRect: { x1: 13.7, x2: 15.2, z1: -2.35, z2: -1.05 }, janitorRect: { x1: 15.5, x2: 17.1, z1: -2.35, z2: -1.05 } });
   for (const [id, z1] of [['3F', 4.0], ['4F', 4.0]]) {
-    W.restrooms[id] = buildRestroomUnit(scene, W, { floor: FLOOR_BY_ID[id].code, x1: 9.0, x2: 12.5, z1, z2: z1 + 6.2, id, label: id });
+    W.restrooms[id] = buildRestroomUnit(scene, W, { floor: FLOOR_BY_ID[id].code, x1: 13.65, x2: 17.15, z1, z2: z1 + 6.2, id, label: id });
   }
-  W.restrooms['5F'] = buildRestroomUnit(scene, W, { floor: 5, x1: 9.0, x2: 12.5, z1: 6.2, z2: 12.2, id: '5F', label: '5F' });
-  W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 9.0, x2: 12.5, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
+  W.restrooms['5F'] = buildRestroomUnit(scene, W, { floor: 5, x1: 13.65, x2: 17.15, z1: 6.2, z2: 12.2, id: '5F', label: '5F' });
+  W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 13.65, x2: 17.15, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
 
   // 1F·2F 는 메인 월드라 층그룹 Y가 0 이지만, 엘리베이터 코어는 7개 층 모두 같은 위치에 있어야 한다
   buildElevatorCore(scene, W, FLOOR_BY_ID['1F'], W.floorGroups['1F'], M);
@@ -141,7 +141,7 @@ export function buildFloors(scene, W) {
   buildElevatorCore(scene, W, FLOOR_BY_ID['2F'], g2f, M);
 
   // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표) — 유닛 서쪽 문 앞
-  W.restroom = { x: 8.3, z: -3.4, door: { x: 8.3, z: -3.4 }, floor: 0 };
+  W.restroom = { x: 13.1, z: -3.4, door: { x: 13.1, z: -3.4 }, floor: 0 };
 
   W.floorByName = (code) => FLOORS.find((f) => f.code === code) || FLOORS[2];
 
@@ -281,11 +281,24 @@ function buildFloor(scene, W, def, M) {
   buildElevatorCore(scene, W, def, g, M);
 
   // ── 테마별 공간
-  if (def.theme === 'food') buildFoodHall(scene, W, def, g, M, T);
-  else if (def.theme === 'living') buildLivingHall(scene, W, def, g, M, T);
-  else if (def.theme === 'culture') buildCultureHall(scene, W, def, g, M, T);
-  else if (def.theme === 'cinema') buildCinema(scene, W, def, g, M, T);
-  else if (def.theme === 'parking') buildGarage(scene, W, def, g, M, T);
+  //    손으로 찍어 둔 소품 좌표(설계 좌표)를 확장 배율만큼 바깥으로 펼친다.
+  //    구조물(외벽·슬래브·천장·엘리베이터)은 L 값으로 이미 확장된 좌표라 건드리지 않는다.
+  const cg = new THREE.Group();
+  g.add(cg);
+  const origAdd = W.addCollider;
+  if (def.theme !== 'parking') {
+    W.addCollider = (x1, x2, z1, z2, o = {}) => origAdd(...spreadRect(x1, x2, z1, z2), o);
+  }
+  try {
+    if (def.theme === 'food') buildFoodHall(scene, W, def, cg, M, T);
+    else if (def.theme === 'living') buildLivingHall(scene, W, def, cg, M, T);
+    else if (def.theme === 'culture') buildCultureHall(scene, W, def, cg, M, T);
+    else if (def.theme === 'cinema') buildCinema(scene, W, def, cg, M, T);
+    else if (def.theme === 'parking') buildGarage(scene, W, def, g, M, T);
+  } finally {
+    W.addCollider = origAdd;
+  }
+  if (def.theme !== 'parking') spreadGroup(cg);
 
   // ── 바닥 분수/광장 소품은 1F 야외라 여기선 생략
   void isBasement;
@@ -294,7 +307,8 @@ function buildFloor(scene, W, def, M) {
 /* ================= 엘리베이터 코어 ================= */
 function buildElevatorCore(scene, W, def, g, M) {
   // 샤프트는 외벽 뒤로 밀어 넣고, 매장 안에는 문틀·문·호출 버튼만 벽면과 나란히(flush) 보이게 한다
-  const DX = -2.10;
+  // 확장된 서벽에 붙여 매립 — 문면이 실내 벽면에서 0.6m 안쪽
+  const DX = -6.24;
   const x1 = -12.05 + DX, x2 = -10.45 + DX, z1 = -3.3, z2 = -1.7;
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const H = 3.55;
@@ -371,7 +385,7 @@ function buildElevatorCore(scene, W, def, g, M) {
   g.add(ps);
   addBox(g, x2 - x1 + 0.1, 0.28, z2 - z1 + 0.14, M.charcoal, cx, H - 0.16, cz, { receive: false });
   // 1F/2F 기존 월드의 엘리베이터 좌표와 맞춘다
-  if (!W.elevatorPad) W.elevatorPad = { x: -12.45, z: -2.5 };
+  if (!W.elevatorPad) W.elevatorPad = { x: -16.4, z: -2.5 };
 }
 
 /* ================= B1 푸드코트 · 식품관 ================= */
@@ -912,7 +926,7 @@ function buildCinema(scene, W, def, g, M, T) {
   g.add(rope);
 
   /* ── SCREEN 1·2관 입구 — 원목 프레임 + 어두운 유리 양문 + 손잡이 + 상단 사인 + 스콘스 */
-  const doorZ = -14.5;
+  const doorZ = -10.5;   // 확장 배율(1.35) 적용 후 -14.2 — 상영관 입구
   const doorGlass = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.86, emissive: 0x0a1a2a, emissiveIntensity: 0.25 });
   for (const [i, sx] of [[0, -6.0], [1, 1.2]]) {
     // 벽 패널(원목) + 포털 프레임
@@ -935,13 +949,15 @@ function buildCinema(scene, W, def, g, M, T) {
     // 상단 사인 — 헤더 패널보다 앞으로 0.08m 띄워 잘리지 않게
     addBox(g, 3.6, 0.78, 0.16, M.charcoal, sx, 2.86, doorZ + 0.12, { receive: false });
     addBox(g, 3.7, 0.05, 0.2, M.brassDim, sx, 3.26, doorZ + 0.12, { receive: false });
-    const num = signPlane(2.9, 0.5, `SCREEN ${i + 1}`, i === 0 ? 'AUDI 1 · 210 SEATS' : 'AUDI 2 · 140 SEATS', { tone: 'light', glow: 0.6 });
+    const num = signPlane(2.9, 0.5, `SCREEN ${i + 1}`, `AUDI ${i + 1} · 30 SEATS`, { tone: 'light', glow: 0.6 });
     num.position.set(sx, 2.86, doorZ + 0.205); g.add(num);
     // 상영 중 표시등 + 양옆 스콘스
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshStandardMaterial({ color: 0xff5040, emissive: 0xff3020, emissiveIntensity: 1.2, roughness: 0.4 }));
     lamp.position.set(sx + 1.52, 3.02, doorZ + 0.22); g.add(lamp);
     for (const s of [-1, 1]) addBox(g, 0.1, 0.46, 0.12, sconce, sx + s * 2.02, 2.05, doorZ + 0.18, { cast: false, receive: false });
-    W.addCollider(sx - 1.8, sx + 1.8, doorZ - 0.1, doorZ + 0.28, { floor: def.code, tag: 'wall' });
+    // 문 양옆 벽만 막고 가운데(문)는 통행 가능 — 상영관에 실제로 들어갈 수 있게
+    W.addCollider(sx - 1.8, sx - 0.95, doorZ - 0.1, doorZ + 0.28, { floor: def.code, tag: 'wall' });
+    W.addCollider(sx + 0.95, sx + 1.8, doorZ - 0.1, doorZ + 0.28, { floor: def.code, tag: 'wall' });
   }
   // 북벽 영화 포스터 액자 (SCREEN 입구와 겹치지 않는 자리)
   const posterX = [-11.4, -9.4, -3.0, 3.4, 5.6, 7.6, 9.4];
@@ -975,15 +991,17 @@ function buildCinema(scene, W, def, g, M, T) {
   for (const [dx, dz] of [[-0.5, -0.28], [0.5, -0.28], [-0.5, 0.28], [0.5, 0.28]]) addBox(g, 0.06, 0.4, 0.06, M.brass, -6.2 + dx, 0.2, 0.2 + dz, { receive: false });
   // VIP 사인 — 천장에서 매단다
   hallSign(g, M, 'VIP LOUNGE', '5F · INVITATION ONLY', -6.2, 2.9, 3.55);
+  // ── 상영관 2관 — 좌석 60석(관당 30석, 인스턴싱)
+  buildAuditoriums((W.floorGroups && W.floorGroups[def.id]) || scene, W, M);
   void T;
 }
 
 /* ================= B2 지하 주차장 ================= */
 function buildGarage(scene, W, def, g, M, T) {
   const bays = [];
-  // 앞(남측) 두 줄 + 북측(왼쪽) 두 줄 — 양쪽 균형
-  for (const [z0, dir] of [[3.0, 1], [10.4, -1], [-8.6, 1], [-2.2, -1]]) {
-    for (let i = 0; i < 8; i++) bays.push({ x: -10.4 + i * 2.9, z: z0, dir });
+  // 남측 두 줄 + 북측 두 줄 + 뒤편 두 줄 — 확장된 홀 폭을 꽉 채운다
+  for (const [z0, dir] of [[3.0, 1], [10.4, -1], [-8.6, 1], [-2.2, -1], [16.4, -1], [-14.8, 1]]) {
+    for (let i = 0; i < 11; i++) bays.push({ x: -14.5 + i * 2.9, z: z0, dir });
   }
   // 주차선 · 휠 스토퍼
   for (const b of bays) {
@@ -994,14 +1012,14 @@ function buildGarage(scene, W, def, g, M, T) {
     addBox(g, 1.3, 0.09, 0.22, M.steel, b.x, 0.05, b.z + (b.dir > 0 ? 1.9 : -1.9), { receive: false, cast: false });
   }
   // 기둥
-  for (const [x, z] of [[-11.6, -6.0], [-4.2, -6.0], [3.2, -6.0], [10.6, -6.0], [-11.6, 6.8], [-4.2, 6.8], [3.2, 6.8], [10.6, 6.8]]) {
+  for (const [x, z] of [[-15.0, -6.0], [-7.5, -6.0], [0, -6.0], [7.5, -6.0], [15.0, -6.0], [-15.0, 6.8], [-7.5, 6.8], [0, 6.8], [7.5, 6.8], [15.0, 6.8]]) {
     addBox(g, 0.72, 3.4, 0.72, new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.9 }), x, 1.7, z);
     addBox(g, 0.85, 0.18, 0.85, T.accent, x, 0.1, z, { receive: false });
     W.addCollider(x - 0.4, x + 0.4, z - 0.4, z + 0.4, { floor: def.code, tag: 'pillar' });
   }
   // 주차된 차량 — 양쪽 구역에 고르게
   const colors = [0x2c3a4a, 0x8a2a2a, 0xe8e8e4, 0x3a3a40, 0x5a6a7a, 0xc9b18c, 0x3c4a58];
-  const carIdx = [1, 6, 9, 14, 18, 21, 26, 30];
+  const carIdx = [1, 6, 9, 14, 18, 21, 26, 30, 36, 41, 47, 52, 58, 61];
   for (let i = 0; i < carIdx.length; i++) {
     const b = bays[carIdx[i]];
     const car = new THREE.Group(); car.position.set(b.x, 0, b.z); g.add(car);
@@ -1015,7 +1033,7 @@ function buildGarage(scene, W, def, g, M, T) {
     W.addCollider(b.x - 0.9, b.x + 0.9, b.z - 2.0, b.z + 2.0, { floor: def.code, tag: 'parked-car', active: false });
   }
   // 기둥 번호 표지 (B2-A1 …)
-  const colSigns = [[-11.6, -6.0, 'A1'], [-4.2, -6.0, 'A2'], [3.2, -6.0, 'A3'], [10.6, -6.0, 'A4'], [-11.6, 6.8, 'B1'], [-4.2, 6.8, 'B2'], [3.2, 6.8, 'B3'], [10.6, 6.8, 'B4']];
+  const colSigns = [[-15.0, -6.0, 'A1'], [-7.5, -6.0, 'A2'], [0, -6.0, 'A3'], [7.5, -6.0, 'A4'], [15.0, -6.0, 'A5'], [-15.0, 6.8, 'B1'], [-7.5, 6.8, 'B2'], [0, 6.8, 'B3'], [7.5, 6.8, 'B4'], [15.0, 6.8, 'B5']];
   for (const [x, z, lab] of colSigns) {
     const tg = signPlane(0.5, 0.22, `B2-${lab}`, null, { tone: 'light', plate: true, glow: 0.4, serif: false, px: 256 });
     tg.position.set(x, 2.3, z + 0.38); g.add(tg);
@@ -1023,13 +1041,90 @@ function buildGarage(scene, W, def, g, M, T) {
     tg2.position.set(x + 0.38, 2.3, z); tg2.rotation.y = Math.PI / 2; g.add(tg2);
   }
   // 진입로 화살표 · 사인
-  const ps = signPlane(4.0, 0.8, 'P B2', 'UNDERGROUND PARKING · 16 BAYS', { tone: 'dark', glow: 0.3 });
+  const ps = signPlane(4.4, 0.8, 'P B2', 'UNDERGROUND PARKING · 66 BAYS', { tone: 'dark', glow: 0.3 });
   ps.position.set(0, 2.7, -13.9);
   g.add(ps);
   for (let i = 0; i < 5; i++) {
     addBox(g, 1.6, 0.012, 0.28, T.accent, -6 + i * 3, 0.03, -0.2, { receive: false, cast: false });
   }
   void M;
+}
+
+/* ================= 5F 상영관 (관당 30석) ================= */
+function buildAuditoriums(host, W, M) {
+  const rooms = [
+    { cx: -8.1, w: 5.8, label: 'AUDI 1' },
+    { cx: 1.7, w: 5.8, label: 'AUDI 2' },
+  ];
+  const zFront = -14.15, zBack = -19.75;
+  const seatGeo = new THREE.BoxGeometry(0.52, 0.12, 0.5);
+  const backGeo = new THREE.BoxGeometry(0.52, 0.62, 0.12);
+  const legGeo = new THREE.BoxGeometry(0.09, 0.36, 0.09);
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x7a2230, roughness: 0.85 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.55, metalness: 0.5 });
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.9, emissive: 0x59606c, emissiveIntensity: 0.35 });
+  for (const rm of rooms) {
+    const x1 = rm.cx - rm.w / 2, x2 = rm.cx + rm.w / 2;
+    // 상영관 벽 — 입구 쪽만 열어 두고 나머지는 막는다
+    addBox(host, rm.w, 3.2, 0.18, M.wallWarm, rm.cx, 1.6, zBack - 0.09, { receive: true });
+    for (const [wx, side] of [[x1, -1], [x2, 1]]) {
+      addBox(host, 0.18, 3.2, zFront - zBack, M.wallWarm, wx, 1.6, (zFront + zBack) / 2, { receive: true });
+      W.addCollider(wx - 0.12, wx + 0.12, zBack, zFront, { floor: 5, tag: 'auditorium-wall' });
+    }
+    // 앞벽 — 문 양옆만 (문은 열어 둔다)
+    addBox(host, 1.1, 3.2, 0.16, M.wallWarm, x1 + 0.55, 1.6, zFront, { receive: true });
+    addBox(host, 1.1, 3.2, 0.16, M.wallWarm, x2 - 0.55, 1.6, zFront, { receive: true });
+    addBox(host, rm.w, 0.6, 0.16, M.wallWarm, rm.cx, 2.9, zFront, { receive: true });
+    // 천장 — 어두운 상영관 톤
+    const ac = plane(rm.w, zFront - zBack, new THREE.MeshStandardMaterial({ color: 0x241f22, roughness: 0.95 }), { rx: Math.PI / 2, receive: false });
+    ac.position.set(rm.cx, 3.15, (zFront + zBack) / 2);
+    host.add(ac);
+    // 스크린
+    const scr = plane(rm.w - 0.9, 2.05, screenMat, { receive: false });
+    scr.position.set(rm.cx, 1.9, zBack + 0.02);
+    host.add(scr);
+    addBox(host, rm.w - 0.7, 0.16, 0.16, M.charcoal, rm.cx, 0.88, zBack + 0.06, { receive: false });
+    // 경사 바닥 — 뒤로 갈수록 올라간다
+    const rake = plane(rm.w, zFront - zBack, new THREE.MeshStandardMaterial({ color: 0x3a3034, roughness: 0.95 }), { rx: -Math.PI / 2 + 0.06 });
+    rake.position.set(rm.cx, 0.28, (zFront + zBack) / 2);
+    host.add(rake);
+    // 좌석 30석 — 5열 × 6석 (InstancedMesh 3개로 draw call 억제)
+    const rows = 5, cols = 6;
+    const seatCount = rows * cols;
+    const seats = new THREE.InstancedMesh(seatGeo, seatMat, seatCount);
+    const backs = new THREE.InstancedMesh(backGeo, seatMat, seatCount);
+    const legs = new THREE.InstancedMesh(legGeo, frameMat, seatCount * 2);
+    seats.castShadow = backs.castShadow = false;
+    seats.receiveShadow = backs.receiveShadow = false;
+    const mtx = new THREE.Matrix4();
+    let li = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const k = r * cols + c;
+        const sx = rm.cx - (rm.w - 1.5) / 2 + (c * (rm.w - 1.5)) / (cols - 1);
+        const sz = zFront - 0.9 - r * 0.86;
+        const sy = 0.34 + r * 0.075;
+        mtx.makeTranslation(sx, sy, sz);
+        seats.setMatrixAt(k, mtx);
+        mtx.makeTranslation(sx, sy + 0.3, sz - 0.22);
+        backs.setMatrixAt(k, mtx);
+        for (const dx of [-0.2, 0.2]) {
+          mtx.makeTranslation(sx + dx, sy - 0.24, sz);
+          legs.setMatrixAt(li++, mtx);
+        }
+      }
+    }
+    seats.instanceMatrix.needsUpdate = true;
+    backs.instanceMatrix.needsUpdate = true;
+    legs.instanceMatrix.needsUpdate = true;
+    host.add(seats, backs, legs);
+    // 좌석 콜라이더 — 무대 쪽 통로만 남긴다
+    W.addCollider(x1 + 0.4, x2 - 0.4, zBack + 0.4, zFront - 0.7, { floor: 5, tag: 'auditorium-seats' });
+    // 입구 안내
+    const sgn = signPlane(2.2, 0.36, rm.label, '30 SEATS · SCREEN', { tone: 'light', glow: 0.5 });
+    sgn.position.set(rm.cx, 3.34, zBack + 0.12);
+    host.add(sgn);
+  }
 }
 
 /* ================= 화장실 · 수유실 · 미화실 ================= */

@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE } from './layout.js';
+import { L, STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE } from './layout.js';
 
 const DIRS = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -30,27 +30,33 @@ export class NavWorld {
 
   region(ly) {
     if (ly === 1) return { x1: L.floor.x1 + 0.4, x2: L.floor.x2 - 0.4, z1: L.floor.z1 + 0.4, z2: L.floor.slabZMax - 0.05 };
-    if (ly === 2) return { x1: L.stair.x1, x2: L.stair.x2, z1: L.stair.z1, z2: L.stair.z2 };
+    if (ly === 2) return null;   // 램프는 두 대(좌·우)라 inRegion 에서 직접 판정한다
     return null;
   }
 
   inRegion(ly, x, z) {
     if (ly === 1) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02) return true;
-      // 2F에서 계단 입구로 내려가는 목 — 이 띠가 없으면 2F에선 램프로 진입 자체가 막혔다
-      const S = L.stair;
-      if (x > S.x1 + 0.05 && x < S.x2 - 0.05 && z >= L.floor.slabZMax - 0.02 && z < S.z1 + 0.9) return true;
+      // 2F에서 에스컬레이터 승강구로 내려가는 목 — 이 띠가 없으면 2F에선 램프로 진입 자체가 막혔다
+      for (const S of STAIRS) {
+        if (x > S.x1 + 0.05 && x < S.x2 - 0.05 && z >= L.floor.slabZMax - 0.02 && z < S.z1 + 0.9) return true;
+      }
       return false;
     }
-    if (ly === 2) return x > L.stair.x1 + 0.02 && x < L.stair.x2 - 0.02 && z > L.stair.z1 - 0.02 && z < L.stair.z2 + 0.02;
+    if (ly === 2) {
+      for (const S of STAIRS) {
+        if (x > S.x1 + 0.02 && x < S.x2 - 0.02 && z > S.z1 - 0.02 && z < S.z2 + 0.02) return true;
+      }
+      return false;
+    }
     // 1F: 실내 + 정문 앞 중앙 보도·광장까지.
     //   주차 칸(차 사이 틈)과 외벽 옆 좁은 길로는 지나가지 못하게 중앙 폭만 연다.
     if (ly === 0) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
       // 정문 앞 보도 띠 — 실내와 광장을 잇는 중앙 통로
-      if (x > -6.9 && x < 6.9 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.25) return true;
+      if (x > -9.3 && x < 9.3 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.7) return true;
       // 분수 광장 — 정문 정면 중앙만 (분수대는 광장 안쪽, 손님은 그 둘레로 돈다)
-      if (x > -6.9 && x < 6.9 && z >= L.floor.z2 && z < 28.6) return true;
+      if (x > -9.3 && x < 9.3 && z >= L.floor.z2 && z < L.parking.z2 - 1.4) return true;
       return false;
     }
     // 3F~5F · B1 · B2: 같은 건물 평면 안쪽

@@ -1,14 +1,39 @@
 // 건물 배치 상수 — store.js와 game.js·floors.js가 함께 쓴다.
+/* ================= 매장 확장 배율 =================
+   2026-12-16 2단계 2트랙: 매장 평수·통로를 1.35배로 넓힌다.
+   · 홀·외벽·슬래브·에스컬레이터 같은 구조물은 아래 L 값이 이미 확장된 좌표다.
+   · 손으로 찍어 둔 가구·소품 좌표(설계 좌표)는 spreadGroup() 으로 같은 배율만큼
+     바깥으로 펼친다(크기는 그대로 두고 위치만 이동 → 통로가 넓어진다).
+   · 설계 좌표로 적힌 게임 좌표(스폰·동선 등)는 ex()/ez() 로 옮긴다. */
+export const EXP = 1.35;
+export const ex = (v) => v * EXP;
+export const ez = (v) => v * EXP;
+// 설계 좌표로 지은 그룹의 자손 위치를 모두 바깥으로 펼친다(회전은 유지, 크기는 유지).
+export function spreadGroup(root) {
+  root.traverse((o) => {
+    if (o === root) return;
+    o.position.x *= EXP;
+    o.position.z *= EXP;
+  });
+}
+// 콜라이더 사각형을 같은 규칙으로 옮긴다 — 중심은 배율만큼, 크기는 그대로.
+export function spreadRect(x1, x2, z1, z2) {
+  const cx = (x1 + x2) / 2 * EXP, cz = (z1 + z2) / 2 * EXP;
+  const hx = Math.abs(x2 - x1) / 2, hz = Math.abs(z2 - z1) / 2;
+  return [cx - hx, cx + hx, cz - hz, cz + hz];
+}
+
 export const L = {
-  floor: { x1: -13, x2: 13, z1: -15, z2: 15, h1: 4.0, h2: 7.75, slabZMax: 1.5 },
-  stair: { x1: 8.6, x2: 12.6, z1: 1.5, z2: 10.0, rise: 4.0, width: 4.0 },
-  door: { x1: -4.4, x2: 4.4, z: 15, h: 3.6 },
+  floor: { x1: -17.55, x2: 17.55, z1: -20.25, z2: 20.25, h1: 4.0, h2: 7.75, slabZMax: 2.03 },
+  // 에스컬레이터는 좌·우 양옆 대칭 두 대 — 램프는 z2(남·1F)에서 z1(북·2F)로 오른다.
+  stair: { x1: 13.0, x2: 15.0, z1: 2.03, z2: 13.5, rise: 4.0, width: 2.0 },
+  door: { x1: -5.94, x2: 5.94, z: 20.25, h: 3.6 },
   zones: {
-    starter: { x1: -12.6, x2: -3.4, z1: 1.6, z2: 10.0, name: '1F 스타터 코너' },
-    fashion: { x1: 0.6, x2: 8.3, z1: 1.6, z2: 10.0, name: '1F 명품관' },
-    food: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 0.0, name: '1F 델리·카페' },
-    floor2: { x1: -12.6, x2: 12.6, z1: -14.0, z2: 1.5, name: '2F 패션관' },
-    staffRoom: { x1: -12.6, x2: -8.8, z1: 10.2, z2: 14.6, name: '직원휴게실' },
+    starter: { x1: -17.0, x2: -4.6, z1: 2.2, z2: 13.5, name: '1F 스타터 코너' },
+    fashion: { x1: 0.8, x2: 11.2, z1: 2.2, z2: 13.5, name: '1F 명품관' },
+    food: { x1: -17.0, x2: 17.0, z1: -18.9, z2: 0.0, name: '1F 델리·카페' },
+    floor2: { x1: -17.0, x2: 17.0, z1: -18.9, z2: 2.0, name: '2F 패션관' },
+    staffRoom: { x1: -17.0, x2: -11.9, z1: 13.8, z2: 19.7, name: '직원휴게실' },
   },
   // 부스 부속 집기 규격 (부스 로컬 좌표 기준, +z가 매장 앞)
   module: {
@@ -26,30 +51,37 @@ export const L = {
     queueGap: 0.85,
     queueMax: 3,
   },
-  atrium: { x1: -4.2, x2: 2.8, z1: -8.8, z2: -2.0 },
+  atrium: { x1: -5.67, x2: 3.78, z1: -11.88, z2: -2.70 },
   parking: {
-    x1: -19.5, x2: 19.5, z1: 15.3, z2: 27.2,
-    laneZ: 26.2, roadZ: 31.5, walkZ: 15.9,
+    // 광장 앞면(건물 남벽)에서 18m 를 비우고 그 너머로 차도가 지난다 — 차가 건물을 가로지르지 않는다.
+    x1: -24.3, x2: 24.3, z1: 20.7, z2: 38.0,
+    laneZ: 34.6, roadZ: 38.7, walkZ: 21.4,
     // 정문 앞 분수 광장에는 주차 칸을 두지 않는다 — 분수대와 겹침 방지
     bays: (() => {
       const out = [];
-      const xs = [-17.1, -14.2, -11.3, -8.6, 8.6, 11.3, 14.2, 17.1];
+      const xs = [-22.4, -19.5, -16.6, -13.7, -10.8, 10.8, 13.7, 16.6, 19.5, 22.4];
       xs.forEach((x, i) => {
-        out.push({ x, z: 18.0, dir: 1, idx: i });
-        out.push({ x, z: 23.6, dir: -1, idx: i + 100 });
+        out.push({ x, z: 30.4, dir: 1, idx: i });
+        out.push({ x, z: 36.0, dir: -1, idx: i + 100 });
       });
       return out;
     })(),
   },
-  breakRoom: { x1: -12.6, x2: -8.8, z1: 10.2, z2: 14.6 },
+  breakRoom: { x1: -17.0, x2: -11.9, z1: 13.8, z2: 19.7 },
 };
+
+// 두 대의 에스컬레이터 — 좌(서)·우(동) 대칭
+export const STAIRS = [
+  { ...L.stair, x1: -L.stair.x2, x2: -L.stair.x1, side: 'L' },
+  { ...L.stair, side: 'R' },
+];
 
 /* ================= 천장 개구부 ================= */
 // 천장 조명 스트립·격자 바는 이 구멍들 위를 지나면 안 된다(허공에 뜬 막대가 된다).
 //   아트리움 보이드 · 계단(에스컬레이터) 개구부 — 모든 층 공통 좌표.
 export const CEIL_HOLES = [
-  { x1: -4.2, x2: 2.8, z1: -8.8, z2: -2.0 },   // 1F 아트리움(2F까지 뚫린 보이드)
-  { x1: 8.6, x2: 12.6, z1: 1.5, z2: 10.0 },    // 계단·에스컬레이터 개구부
+  { x1: -5.67, x2: 3.78, z1: -11.88, z2: -2.70 },     // 1F 아트리움(2F까지 뚫린 보이드)
+  ...STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 })),  // 좌·우 에스컬레이터 개구부
 ];
 
 // 축 방향 선(axis 'x' = 가로, 'z' = 세로)에서 개구부와 겹치는 구간을 빼고 남은 구간들을 돌려준다.
@@ -100,8 +132,25 @@ export function rampY(z) {
   const t = (L.stair.z2 - z) / STAIR_RUN;
   return Math.max(0, Math.min(1, t)) * STAIR_RISE;
 }
+// 좌·우 두 램프 중 어디든 안쪽이면 램프 위다.
 export function inRamp(x, z) {
-  return x > L.stair.x1 + 0.05 && x < L.stair.x2 - 0.05 && z > L.stair.z1 + 0.05 && z < L.stair.z2 - 0.05;
+  for (const s of STAIRS) {
+    // 꼭대기 쪽은 한 걸음(0.14m) 일찍 램프에서 내려 2F 로 넘긴다 —
+    //   예전엔 램프 판정과 내비 영역 사이 0.07m 틈에 발이 걸려 꼭대기에서 못 내려왔다.
+    if (x > s.x1 + 0.05 && x < s.x2 - 0.05 && z > s.z1 + 0.14 && z < s.z2 - 0.05) return true;
+  }
+  return false;
+}
+// 플레이어·AI 가 램프를 벗어날 때 어느 쪽 램프였는지 — 가장 가까운 램프를 돌려준다
+export function nearestStair(x, z) {
+  let best = STAIRS[0], bd = Infinity;
+  for (const s of STAIRS) {
+    const cx = Math.min(Math.max(x, s.x1), s.x2);
+    const cz = Math.min(Math.max(z, s.z1), s.z2);
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
 }
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
