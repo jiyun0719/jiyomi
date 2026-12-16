@@ -2719,7 +2719,8 @@ function buildTower(scene, W, M) {
   scene.add(g);
   const stone = new THREE.MeshStandardMaterial({ map: TEX.wallTex(), color: 0xd8cfbd, roughness: 0.9 });
   const stoneDark = new THREE.MeshStandardMaterial({ color: 0x8f887c, roughness: 0.92 });
-  const ribbon = new THREE.MeshStandardMaterial({ color: 0x5b6675, roughness: 0.14, metalness: 0.5, envMapIntensity: 1.35, emissive: 0x1b2028, emissiveIntensity: 0.35 });
+  // 창밴드 — 검게 죽지 않게 밝은 청회색 유리(하늘 반사 톤)
+  const ribbon = new THREE.MeshStandardMaterial({ color: 0xa8bccc, roughness: 0.18, metalness: 0.35, envMapIntensity: 1.2, emissive: 0x2b3a48, emissiveIntensity: 0.28 });
   const bronze = new THREE.MeshStandardMaterial({ color: 0xb08a48, roughness: 0.32, metalness: 0.85 });
   W.towerBands = [];
   for (let i = 0; i < TOWER.count; i++) {
