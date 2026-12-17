@@ -374,7 +374,9 @@ PRODUCTS.forEach((p) => { p.boxPrice = Math.round(p.cost * p.qty); });
 
 export const BOOTHS = [
   // ── 1F 뷰티관 — 서벽 부티크 3 (1구역 1브랜드 · 벽면 8칸 + 아일랜드 6칸)
-  { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -11.00, z: -17.50, face: 'S', w: 5.6, d: 5.4, cs: -1,
+  // 스타터(기본 해금) 구역 — 입구에서 바로 보이는 서남쪽 코너. 예전엔 북벽(z -17.5)에 있어
+  //   새 게임 1F 가 텅 빈 것처럼 보였다(사용자 제보 2026-12-17).
+  { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -8.60, z: 7.20, face: 'S', w: 5.6, d: 5.4, cs: -1,
     levels: [{ pid: 'handcream', y: 1.02, slots: 3 }, { pid: 'lipbalm', y: 1.62, slots: 3 }, { pid: 'perfume', y: 2.16, slots: 2 }],
     island: { pid: 'cleanser', slots: 6 } },
   { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -14.65, z: -9.60, face: 'E', w: 5.6, d: 5.4, cs: 1,

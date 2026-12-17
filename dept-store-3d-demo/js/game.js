@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
@@ -375,6 +375,23 @@ function applySkyTime(force) {
   if (W.cityMats) {
     const em = h >= 19.2 ? 0.62 : h >= 17.8 ? 0.3 : 0.04;
     for (const m of W.cityMats) if (m.emissiveIntensity !== em) m.emissiveIntensity = em;
+  }
+  // ── 밤에도 백화점 실내는 환하고 따뜻하게 (제보 26)
+  //    예전엔 해가 지면 실내 조명까지 같이 어두워져 매장이 갈색으로 죽었다.
+  //    해가 진 뒤 실내 조명은 오히려 조금 올린다.
+  const innerK = h >= 19.6 ? 1.18 : h >= 18.2 ? 1.08 : 1;
+  if (W.interiorK !== innerK) {
+    W.interiorK = innerK;
+    const lifts = [];
+    for (const arr of Object.values(W.floorLights || {})) if (Array.isArray(arr)) lifts.push(...arr);
+    for (const arr of Object.values(W.lights || {})) if (Array.isArray(arr)) lifts.push(...arr);
+    for (const l of lifts) {
+      const base = l.userData && (l.userData.max != null ? l.userData.max : l.userData.baseI);
+      if (base == null) continue;
+      if (l.intensity <= 0.0001) continue;     // 꺼 둔 존 조명은 그대로
+      if (l.userData.max == null) l.userData.baseI = base;
+      l.intensity = base * innerK;
+    }
   }
 }
 
@@ -787,6 +804,19 @@ function updatePlayer(dt) {
       //   (예전엔 '계단 x범위 안에서 z<1.55' 만 보고 2F로 올려버려서
       //    1F 오른쪽 복도(x 8.6~12.6)를 걷다가 2층으로 순간이동했다)
       player.floor = player.pos.z < L.stair.z1 + 1.2 ? 1 : 0;
+    }
+  }
+  // ── 지하주차장 경사로 — 광장 ↔ B2 를 걸어서 오간다
+  if (player.floor === 0 || player.floor === 6) {
+    if (inPRamp(player.pos.x, player.pos.z)) player.floor = 6;
+    else if (player.floor === 6) player.floor = player.pos.z < PRAMP.zBot + 0.45 ? -2 : 0;
+  }
+  // 경사로를 내려가는 동안 B2 내부가 보이게 (층은 1F 로 남아 있으므로 직접 켠다)
+  if (W.floorGroups && W.floorGroups['B2'] && player.floor !== -2) {
+    const show = player.floor === 6;
+    if (W.floorGroups['B2'].visible !== show && currentFloorId() !== 'B2') {
+      W.floorGroups['B2'].visible = show;
+      for (const l of W.floorLights['B2'] || []) l.visible = show;
     }
   }
   // 잠긴 2F 계단 입구에 다가가면 안내
@@ -2977,8 +3007,12 @@ function placeCamera() {
     const w = rect.x2 - rect.x1, d = rect.z2 - rect.z1;
     const aspect = Math.max(0.8, canvas.clientWidth / Math.max(1, canvas.clientHeight));
     const span = Math.max(d, w / aspect);
-    camera.fov = 46;
-    camera.position.set(cx, fy + span * 1.32 + 3.1, cz + 0.001);
+    // 화장실 전용 탑뷰 — 천장을 숨긴 채 방 바로 위(천장 높이)에서 내려다본다.
+    //   예전엔 11m 위에서 내려다봐 건물 외피·위층 구조물에 가려 화면이 어두웠다(제보 25)
+    const camY = fy + 5.2;
+    const needFov = 2 * Math.atan((span * 1.08) / (2 * 5.2)) * 180 / Math.PI;
+    camera.fov = Math.max(46, Math.min(86, needFov));
+    camera.position.set(cx, camY, cz + 0.001);
     camera.rotation.set(-Math.PI / 2 + 0.002, 0, 0);
   } else {
     camera.fov = 55;
@@ -4781,8 +4815,13 @@ function syncPopupZone() {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.35, 10), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.92, roughness: 0.22 }));
       leg.position.set(sx * 1.25, 0.67, 0); g.add(leg);
     }
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.2), new THREE.MeshStandardMaterial({ map: TEX_PHOTO_BACK(), roughness: 0.9 }));
-    back.position.set(0, 1.2, -0.12); g.add(back);
+    // 백월 — 단면 Plane 은 뒤에서 투명해 아치가 뚫려 보였다(제보 29). 두께 있는 박스로 앞뒤 모두 보이게.
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0xf2e8d4, roughness: 0.9 }));
+    back.position.set(0, 1.2, -0.16); g.add(back);
+    const backFace = new THREE.Mesh(new THREE.PlaneGeometry(2.34, 2.14),
+      new THREE.MeshStandardMaterial({ map: TEX_PHOTO_BACK(), roughness: 0.9 }));
+    backFace.position.set(0, 1.2, -0.098); g.add(backFace);
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe6b8 });
     for (let i = 0; i <= 10; i++) {
       const a = Math.PI * (i / 10);
@@ -5132,6 +5171,7 @@ function initStreet() {
     const w = new Walker(GAME, {
       x: -30 + Math.random() * 60,
       z: sidewalk ? P.roadZ - 2.2 : L.floor.z2 + 1.1 + Math.random() * 0.6,   // 보도 띠 — 주차 차량 앞을 비켜 걷는다
+      y: 0.17,                                                                // 보도 포장(0.16m) 위 — 발이 파묻히지 않게
       dir: Math.random() < 0.5 ? 1 : -1,
       min: sidewalk ? -52 : -18.0,
       max: sidewalk ? 52 : 18.0,
@@ -5153,8 +5193,9 @@ function initAmbientCrew() {
   };
   // 정문 안쪽 경비실 앞 — 손님을 맞는 보안요원
   add('sec_m_01', -4.6, 16.6, 0.35, 'idle');
-  // 로비를 천천히 순찰하는 보안요원
-  add('sec_m_01', -8.4, 18.1, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 18.1 });
+  // 로비를 천천히 순찰하는 보안요원 — 팝업 카운터(z 18.1)와 겹쳐 카운터를 뚫고 다녔다(제보 27).
+  //   로비 안쪽(z 14.4)으로 레인을 내려 팝업·포토존을 피해 걷게 한다.
+  add('sec_m_01', -8.4, 14.4, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 14.4 });
   // 창고 앞 배달·재고 담당
   add('del_m_01', -14.3, 12.7, 1.15, 'idle');
 }
@@ -5221,6 +5262,7 @@ function updateStreet(dt) {
     const sidewalk = Math.random() < 0.7;
     const w = new Walker(GAME, {
       x: -40 + Math.random() * 12, z: sidewalk ? P.roadZ - 2.2 : L.floor.z2 + 1.1 + Math.random() * 0.6,
+      y: 0.17,
       dir: 1, min: sidewalk ? -52 : -18.0, max: sidewalk ? 52 : 18.0,
     });
     G.walkers.push(w);
@@ -6267,6 +6309,21 @@ window.__DEPT__ = {
   charPanel(on) { if (on) openCustomizer(); else closeCustomizer(); return !!CHAR.open; },
   third(on) { if (player.third !== !!on) toggleThird(); return player.third; },
   cameraAt(x, y, z, lx, ly, lz) { player.third = true; camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); },
+  /* QA 전용 — 애니메이션 루프가 덮어쓰지 않는 고정 카메라 (렌더 프레임에 그대로 적용) */
+  cam(x, y, z, lx, ly, lz) { QA_CAM = [x, y, z, lx, ly, lz]; return QA_CAM; },
+  camOff() { QA_CAM = null; return true; },
+  /* QA 전용 — 그림자·톤 조회 */
+  renderInfo() {
+    return {
+      shadow: !!renderer.shadowMap.enabled, type: renderer.shadowMap.type,
+      sunBias: W.sun ? W.sun.shadow.bias : null, sunNormalBias: W.sun ? W.sun.shadow.normalBias : null,
+      sunMap: W.sun ? W.sun.shadow.mapSize.x : null, sunI: W.sun ? W.sun.intensity : null,
+      sunPos: W.sun ? W.sun.position.toArray().map((v) => +v.toFixed(1)) : null,
+      exposure: renderer.toneMappingExposure, toneMapping: renderer.toneMapping,
+      hemi: W.hemi ? W.hemi.intensity : null, outdoorAmb: W.outdoorAmb ? W.outdoorAmb.intensity : null,
+      post: usePost, quality, hour: +hourNow().toFixed(2),
+    };
+  },
   qaCam(x, y, z, lx, ly, lz) { QA_CAM = [x, y, z, lx, ly, lz]; return true; },
   qaCamOff() { QA_CAM = null; return true; },
   qaShadow(on) { if (W.sun) { W.sun.castShadow = !!on; renderer.shadowMap.needsUpdate = true; } return !!on; },

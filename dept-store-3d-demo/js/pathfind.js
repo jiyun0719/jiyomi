@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE } from './layout.js';
+import { L, STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding } from './layout.js';
 
 const DIRS = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -12,7 +12,7 @@ export class NavWorld {
     this.cell = cell;
     this.nx = Math.round((bounds.x2 - bounds.x1) / cell);
     this.nz = Math.round((bounds.z2 - bounds.z1) / cell);
-    this.layers = [...INTERIOR_LAYERS, 2];
+    this.layers = [...INTERIOR_LAYERS, 2, 6];   // 6 = 야외↔B2 지하주차장 경사로
     this.blocked = {};
     for (const ly of this.layers) this.blocked[ly] = new Uint8Array(this.nx * this.nz);
     this.colliders = [];
@@ -57,10 +57,22 @@ export class NavWorld {
       if (x > -9.3 && x < 9.3 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.7) return true;
       // 분수 광장 — 정문 정면 중앙만 (분수대는 광장 안쪽, 손님은 그 둘레로 돈다)
       if (x > -9.3 && x < 9.3 && z >= L.floor.z2 && z < L.parking.z2 - 1.4) return true;
+      // 동쪽 보도 — 광장에서 지하주차장 경사로 입구까지 (플레이어가 걸어 내려가는 길)
+      //   경사로 구덩이(x 18.3~22.7 · z 9.2~25.6)를 피해 서쪽으로 돌아 남쪽 입구로 나간다
+      if (z > L.floor.z2 + 0.2 && z < 26.6 && x > 9.0 && x < 18.25) return true;
+      if (z >= 25.55 && z < 26.6 && x >= 18.25 && x < 22.9) return true;
       return false;
     }
-    // 3F~5F · B1 · B2: 같은 건물 평면 안쪽
-    if (FLOOR_BY_CODE[ly]) return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
+    // 6 : 지하주차장으로 내려가는 경사로 위
+    if (ly === 6) {
+      return x > 18.32 && x < 22.68 && z > 8.98 && z < 25.62;
+    }
+    // 3F~5F · B1 · B2: 같은 건물 평면 안쪽 (+ B2 는 동쪽 경사로 착지대까지)
+    if (FLOOR_BY_CODE[ly]) {
+      if (FLOOR_BY_CODE[ly].id === 'B2' && inPRampLanding(x, z)) return true;
+      if (FLOOR_BY_CODE[ly].id === 'B2') return x > L.floor.x1 + 0.35 && x < 16.85 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
+      return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
+    }
     return false;
   }
 
@@ -193,7 +205,9 @@ export class NavWorld {
       // 층 전환 (램프를 통해서만): 인접 셀의 다른 레이어
       for (const ly2 of this.layers) {
         if (ly2 === ly) continue;
-        if (!((ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly2 === 1 || ly === 1) && ly2 === 2))) continue;
+        const link = (ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly === 1) && ly2 === 2)
+          || (ly === 6 && (ly2 === 0 || ly2 === -2)) || (ly2 === 6 && (ly === 0 || ly === -2));
+        if (!link) continue;
         for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const a = i + di, b = j + dj;
           if (!this.inGrid(a, b)) continue;

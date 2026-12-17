@@ -1,7 +1,7 @@
 // 사람다운 비율의 3D 휴머노이드 — 관절 그룹·얼굴·헤어·백화점 착장·직원 유니폼
 import * as THREE from 'three';
 import { bubbleTex, blobShadowTex, vipBadgeTex, textureFrom } from './textures.js';
-import { surfaceY } from './layout.js';
+import { surfaceY, inRamp, nearestStair, STAIRS } from './layout.js';
 import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } from './people.js';
 import { buildCarModel } from './carmodel.js';
 
@@ -601,9 +601,15 @@ export class Customer {
     return null;
   }
 
-  /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.62m) */
+  /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.62m) — 에스컬레이터 램프 위에서는 제자리 고정 */
   separate(dt) {
     const R = 0.62;
+    if (this.layer === 2) {
+      // 램프(폭 2m)에서는 옆으로 밀리면 난간에 끼어 멈춘다 — 한 줄로만 서고 서로 밀지 않는다(제보 22·23)
+      const S = nearestStair(this.pos.x, this.pos.z);
+      if (S) this.pos.x = Math.min(Math.max(this.pos.x, S.x1 + 0.45), S.x2 - 0.45);
+      return;
+    }
     let ax = 0, az = 0, n = 0;
     for (const o of this.game.customers) {
       if (o === this || !o.alive || o.layer !== this.layer) continue;
@@ -706,8 +712,18 @@ export class Customer {
           this._lastX = this.pos.x; this._lastZ = this.pos.z;
           if (this._stuckFor >= 1.5) {
             this._stuckFor = 0;
-            this.escapeToFreeNode();
-            if (this.dest) this.repath();
+            if (this.layer === 2) {
+              // 램프에서 멈추면 제자리에서 빼내지 말고, 지금 향하는 쪽(위/아래)으로 다시 길을 낸다
+              const goingUp = target.z < this.pos.z;
+              this.path = []; this.moving = false;
+              const dz2 = goingUp ? 1.0 : -1.0;
+              const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, 2, this.pos.x, this.pos.z + dz2 * 2.4, 2);
+              if (p2 && p2.length) { this.setPath(p2, this.onArrive, 2); }
+              else if (this.dest) this.repath();
+            } else {
+              this.escapeToFreeNode();
+              if (this.dest) this.repath();
+            }
           }
         }
         const rampBoost = ((this.layer === 2 || target.layer === 2) && this.game.G && this.game.G.transport.escalator) ? 1.45 : 1;
@@ -715,9 +731,11 @@ export class Customer {
         let nx = this.pos.x + (dx / dist) * step;
         let nz = this.pos.z + (dz / dist) * step;
         const ly = target.layer;
-        // 앞이 막혀 있으면(사람·가벽) 좌/우로 비켜 가는 간단한 스티어링
-        const av = this.avoid(nx, nz, ly);
-        if (av) { nx = av.x; nz = av.z; }
+        // 앞이 막혀 있으면(사람·가벽) 좌/우로 비켜 가는 간단한 스티어링 — 램프 위에서는 옆으로 새지 않는다
+        if (this.layer !== 2 && ly !== 2) {
+          const av = this.avoid(nx, nz, ly);
+          if (av) { nx = av.x; nz = av.z; }
+        }
         // 축 분리 이동 + 로컬 회피
         if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.24) && !this.blockedByPlayer(nx, this.pos.z, ly)) this.pos.x = nx;
         if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.24) && !this.blockedByPlayer(this.pos.x, nz, ly)) this.pos.z = nz;
@@ -763,9 +781,9 @@ export class Walker {
     this.game = game;
     this.scene = game.scene;
     this.group = makePerson({ role: 'customer', sex: opts.sex });
-    this.group.position.set(opts.x ?? 0, 0, opts.z ?? 28);
+    this.group.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 28);
     this.scene.add(this.group);
-    this.y = 0;
+    this.y = opts.y ?? 0;
     this.dir = opts.dir || 1;
     this.group.rotation.y = this.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     this.speed = rnd(0.75, 1.15);
@@ -787,8 +805,7 @@ export class Walker {
   get pos() { return this.group.position; }
   update(dt, t) {
     if (this.state === 'walk') {
-      this.pos.x += this.dir * this.speed * dt;
-      // 유턴하지 않고 끝까지 지나간 뒤 화면 밖 반대편에서 이어서 걷는다.
+      this.pos.x += this.dir * this.speed * dt;      // 유턴하지 않고 끝까지 지나간 뒤 화면 밖 반대편에서 이어서 걷는다.
       // 방향(dir)은 그대로 두고 위치만 옮긴다 — dir까지 뒤집으면 다음 프레임에
       // 반대쪽 조건이 바로 걸려 min↔max를 매 프레임 순간이동(지진 진동)한다.
       if (this.dir > 0 && this.pos.x > this.max) {
@@ -801,6 +818,8 @@ export class Walker {
       this.wait -= dt;
       if (this.wait <= 0) this.state = 'walk';
     }
+    // 바닥 높이 — 보도·광장 포장(0.16m) 위를 걷는다. 예전엔 y=0 고정이라 발이 포장 속에 파묻혔다(제보 18)
+    this.group.position.y = this.y;
     poseHuman(this.group.userData, t, this.state === 'walk' ? 'walk' : 'idle', dt);
   }
   dispose() {
@@ -912,13 +931,20 @@ export class Staff {
     this.group.position.y = surfaceY(this.pos.x, this.pos.z, this.layer);
     const mode = this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : (this.state === 'work' ? 'work' : 'idle'));
     poseHuman(this.group.userData, t, mode, dt);
+    // 상자를 들었을 때는 오른팔을 앞으로 내려 든 자세로 고정 (프리미티브 인물만 — 실사 모델은 기본 자세 유지)
+    if (this.carry && !this.group.userData.skinned && this.group.userData.shoulders) {
+      const ud = this.group.userData;
+      ud.shoulders[1].rotation.x = -0.62;
+      ud.elbows[1].rotation.x = -0.42;
+    }
     if (this.carry) {
-      // 진열 직원이 드는 상자는 엉덩이·허리가 아니라 앞쪽 가슴·양손 높이.
-      //   로컬 +z(정면) 방향으로 0.36m, 높이는 바닥 + 1.08m.
+      // 진열 직원이 드는 상자 — 예전엔 가슴 앞 1.08m 허공에 떠서 팔과 따로 놀았다(제보 20).
+      //   작은 쇼핑백으로 줄이고 허리 높이·몸 앞으로 붙여 든 것처럼 보이게 한다.
       const yaw = this.group.rotation.y;
       const fx = Math.sin(yaw), fz = Math.cos(yaw);
       const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
-      this.carry.position.set(this.pos.x + fx * 0.36, gy + 1.08, this.pos.z + fz * 0.36);
+      const bob = Math.sin(this.group.userData.phase || 0) * 0.015;
+      this.carry.position.set(this.pos.x + fx * 0.30, gy + 0.78 + bob, this.pos.z + fz * 0.30);
       this.carry.rotation.y = yaw;
     }
   }
@@ -926,7 +952,10 @@ export class Staff {
   setCarry(obj) {
     if (this.carry) { this.scene.remove(this.carry); this.carry = null; }
     this.carry = obj;
-    if (obj) this.scene.add(obj);
+    if (obj) {
+      obj.scale.setScalar(0.8);   // 팔에 들리는 크기로 줄인다(제보 20 — 몸통만 한 상자가 허공에 떴다)
+      this.scene.add(obj);
+    }
   }
 }
 

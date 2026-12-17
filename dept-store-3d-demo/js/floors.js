@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP } from './layout.js';
 
 const cache = new Map();
 function boxGeo(w, h, d) {
@@ -159,12 +159,18 @@ export function buildFloors(scene, W) {
     W.viewFloor = code;
   };
 
-  // 천장 오픈 탑뷰 — 현재 층 천장과 위층 슬래브를 숨긴다
+  // 천장 오픈 탑뷰 — 위에서 내려다보므로 모든 층의 천장과 위층 슬래브를 숨긴다.
+  //   예전엔 현재 층 천장만 숨겨, 1F 화장실 탑뷰를 위에서 보면 2F 천장(7.75m)이 덮고 있었다(제보 25)
+  //   탑뷰 위층은 통째로 숨긴다 — 2F 바닥에 선 부스가 아래층 화장실을 가린다.
   W.setTopView = (on, code) => {
+    const baseY = floorY(code == null ? 0 : code);
     for (const def of FLOORS) {
-      for (const m of W.floorCeils[def.id] || []) m.visible = !on || def.code !== code;
+      for (const m of W.floorCeils[def.id] || []) m.visible = !on;
+      const g = W.floorGroups[def.id];
+      if (g && on) g.visible = !(def.y > baseY + 0.01);
     }
     for (const m of W.topBlockers || []) m.visible = !on;
+    if (!on) W.setFloorView(code === 2 ? 2 : (code == null ? 0 : code));
   };
 
   W.setFloorView(0);
@@ -191,14 +197,40 @@ function buildFloor(scene, W, def, M) {
     // 걸레받이
     addBox(g, x2 - x1, 0.12, 0.06, T.accent, (x1 + x2) / 2, 0.06, z1 + 0.03, { receive: false });
   };
-  // 3F 이상은 아트리움 보이드가 없다(2F 천장 7.75m에서 닫힌다) — 바닥·천장 모두 꽉 채워 짓는다
-  slab(X1, X2, Z1, Z2);
+  // 3F 이상은 아트리움 보이드가 2F 천장에서 닫혔었다 — 지금은 5F 바닥까지 똑같이 뚫어
+  //   1층에서 위층까지 시원하게 올려다보이게 한다(제보 24). 둘레에는 층마다 난간을 두른다.
+  const atriumOpen = def.code >= 3;
+  const aParts = (x1, x2, z1, z2) => {
+    if (!atriumOpen) return [[x1, x2, z1, z2]];
+    const out = [];
+    const ax1 = Math.max(x1, A.x1), ax2 = Math.min(x2, A.x2);
+    const az1 = Math.max(z1, A.z1), az2 = Math.min(z2, A.z2);
+    out.push([x1, x2, z1, az1]);
+    out.push([x1, x2, az2, z2]);
+    out.push([x1, ax1, az1, az2]);
+    out.push([ax2, x2, az1, az2]);
+    return out.filter(([a, b, c, d]) => b - a > 0.05 && d - c > 0.05);
+  };
+  for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
 
   // ── 외벽 + 천장
   addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z1 - 0.11);
   addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z2 + 0.11);
   addBox(g, 0.22, H, Z2 - Z1, T.wall, X1 - 0.11, H / 2, (Z1 + Z2) / 2);
-  addBox(g, 0.22, H, Z2 - Z1, T.wall, X2 + 0.11, H / 2, (Z1 + Z2) / 2);
+  if (def.id === 'B2') {
+    // B2 동벽 — 야외 광장에서 내려오는 경사로 출입구(폭 2.7m)를 뚫는다(제보 14)
+    const dz1 = PRAMP.door.z1, dz2 = PRAMP.door.z2;
+    const seg = (za, zb) => { if (zb - za > 0.05) addBox(g, 0.22, H, zb - za, T.wall, X2 + 0.11, H / 2, (za + zb) / 2); };
+    seg(Z1, dz1);
+    seg(dz2, Z2);
+    addBox(g, 0.22, H - 2.9, dz2 - dz1, T.wall, X2 + 0.11, 2.9 + (H - 2.9) / 2, (dz1 + dz2) / 2);
+    // 문틀 마감
+    addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz1, { receive: false });
+    addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz2, { receive: false });
+    addBox(g, 0.3, 0.16, dz2 - dz1, M.brassDim, X2 + 0.11, 2.9, (dz1 + dz2) / 2, { receive: false });
+  } else {
+    addBox(g, 0.22, H, Z2 - Z1, T.wall, X2 + 0.11, H / 2, (Z1 + Z2) / 2);
+  }
   // 시네마(5F)는 검은 천장이 층을 어둡게 보이게 했다 — 밝은 로즈 그레이 천장을 따로 쓴다
   const ceilMat = def.theme === 'cinema'
     ? new THREE.MeshStandardMaterial({ color: 0x9a908c, roughness: 0.9, emissive: 0x3a3230, emissiveIntensity: 0.16 })
@@ -211,10 +243,38 @@ function buildFloor(scene, W, def, M) {
     W.floorCeils[def.id].push(p);
   };
   addCeil(X1, X2, Z1, Z2);
+  if (atriumOpen) {
+    // 천장도 같은 구멍을 뚫는다 — 이미 깔은 판을 지우고 조각으로 다시 깐다 (최상층 5F 천장은 닫아 둔다)
+    if (def.code < 5) {
+      const old = W.floorCeils[def.id].pop();
+      if (old) { g.remove(old); old.geometry.dispose(); }
+      for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) addCeil(a, b, c, d);
+    }
+    // 층 둘레 난간 (유리 + 황동 핸드레일) — 아래층에서 올려다봐도, 이 층에서 내려다봐도 안전하게
+    const railY = 0;
+    const rail = (x1, x2, z1, z2) => {
+      const w = x2 - x1, d = z2 - z1;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.04), 0.9, Math.max(d, 0.04)), M.glass);
+      glass.position.set((x1 + x2) / 2, railY + 0.52, (z1 + z2) / 2);
+      glass.castShadow = false; glass.receiveShadow = false;
+      g.add(glass);
+      addBox(g, Math.max(w, 0.06), 0.06, Math.max(d, 0.06), M.brassDim, (x1 + x2) / 2, railY + 0.99, (z1 + z2) / 2, { receive: false });
+      W.addCollider(x1 - 0.03, x2 + 0.03, z1 - 0.03, z2 + 0.03, { floor: def.code, tag: 'atrium-rail' });
+    };
+    rail(A.x1, A.x2, A.z1 - 0.07, A.z1);
+    rail(A.x1, A.x2, A.z2, A.z2 + 0.07);
+    rail(A.x1 - 0.07, A.x1, A.z1, A.z2);
+    rail(A.x2, A.x2 + 0.07, A.z1, A.z2);
+  }
 
   // ── 층 콜라이더 (외벽)
   W.addCollider(X1 - 0.3, X1 + 0.1, Z1, Z2, { floor: def.code, tag: 'wall' });
-  W.addCollider(X2 - 0.1, X2 + 0.3, Z1, Z2, { floor: def.code, tag: 'wall' });
+  if (def.id === 'B2') {
+    W.addCollider(X2 - 0.1, X2 + 0.3, Z1, PRAMP.door.z1, { floor: def.code, tag: 'wall' });
+    W.addCollider(X2 - 0.1, X2 + 0.3, PRAMP.door.z2, Z2, { floor: def.code, tag: 'wall' });
+  } else {
+    W.addCollider(X2 - 0.1, X2 + 0.3, Z1, Z2, { floor: def.code, tag: 'wall' });
+  }
   W.addCollider(X1, X2, Z1 - 0.3, Z1 + 0.1, { floor: def.code, tag: 'wall' });
   W.addCollider(X1, X2, Z2 - 0.1, Z2 + 0.3, { floor: def.code, tag: 'wall' });
 
@@ -244,6 +304,8 @@ function buildFloor(scene, W, def, M) {
     g.add(l);
     lights.push(l);
   }
+  // 밤 시간대 실내 보광(applySkyTime)이 되돌릴 수 있게 기준 세기를 남긴다
+  for (const l of lights) l.userData.baseI = l.intensity;
   // 시네마(5F) 벽면 간접조명 — 벽 상단 코브 아래에 발광 띠를 붙여 벽이 검게 죽지 않게 한다
   if (cine) {
     const wash = new THREE.MeshBasicMaterial({ color: 0xffdca8, transparent: true, opacity: 0.5, depthWrite: false });
@@ -315,11 +377,28 @@ function buildElevatorCore(scene, W, def, g, M) {
   // ── 백화점 엘리베이터 — 까만 상자가 아니라 브러시드 스틸 + 황동 프레임 양문
   const steel = new THREE.MeshStandardMaterial({ color: 0xc3c7cd, metalness: 0.88, roughness: 0.26 });
   const steelDark = new THREE.MeshStandardMaterial({ color: 0x767c85, metalness: 0.8, roughness: 0.38 });
-  // 샤프트 외벽 (스틸 패널)
-  addBox(g, 0.14, H, z2 - z1 + 0.22, steelDark, x1 - 0.07, H / 2, cz, { receive: false });
+  // ── 전망형(유리) 카 — 제보 7: 카 내부 정면 판·샤프트 뒷벽이 불투명해 바깥이 안 보였다
+  //    뒷벽(서)·옆벽(남·북)을 투명 유리 + 황동 창틀로 바꾸고, 문 안쪽도 유리로 뚫는다.
+  const shaftGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xdceaf2, roughness: 0.06, metalness: 0.06, transparent: true, opacity: 0.14,
+    side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.5,
+  });
+  // 뒷벽(서) — 유리 + 황동 창틀
+  addBox(g, 0.05, H, z2 - z1 + 0.22, shaftGlass, x1 - 0.03, H / 2, cz, { receive: false, cast: false });
+  for (const yy of [0.06, H * 0.5, H - 0.05]) addBox(g, 0.12, 0.08, z2 - z1 + 0.26, M.brassDim, x1 - 0.05, yy, cz, { receive: false });
+  for (const zz of [z1 + 0.02, cz, z2 - 0.02]) addBox(g, 0.12, H, 0.08, M.brassDim, x1 - 0.05, H / 2, zz, { receive: false });
+  // 옆벽(남·북) — 유리
+  addBox(g, x2 - x1 + 0.28, H, 0.05, shaftGlass, cx, H / 2, z1 - 0.03, { receive: false, cast: false });
+  addBox(g, x2 - x1 + 0.28, H, 0.05, shaftGlass, cx, H / 2, z2 + 0.03, { receive: false, cast: false });
+  for (const zz of [z1 - 0.04, z2 + 0.04]) {
+    for (const yy of [0.06, H - 0.05]) addBox(g, x2 - x1 + 0.3, 0.07, 0.1, M.brassDim, cx, yy, zz, { receive: false });
+    for (const xx of [x1 - 0.02, cx, x2 - 0.02]) addBox(g, 0.07, H, 0.1, M.brassDim, xx, H / 2, zz, { receive: false });
+  }
+  // 문이 서는 앞면(x2)은 스틸 패널 유지
   addBox(g, 0.14, H, z2 - z1 + 0.22, steel, x2 + 0.07, H / 2, cz, { receive: false });
-  addBox(g, x2 - x1 + 0.28, H, 0.14, steel, cx, H / 2, z1 - 0.07, { receive: false });
-  addBox(g, x2 - x1 + 0.28, H, 0.14, steel, cx, H / 2, z2 + 0.07, { receive: false });
+  // 카 안 바닥 · 천장 조명 (유리로 뚫려도 승강장으로 보이게)
+  addBox(g, x2 - x1 - 0.08, 0.06, z2 - z1 - 0.08, M.charcoal, cx, 0.03, cz, { receive: false });
+  addBox(g, x2 - x1 - 0.1, 0.1, z2 - z1 - 0.1, new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe6b8, emissiveIntensity: 1.1, roughness: 0.5 }), cx, H - 0.12, cz, { receive: false });
   // 문틀 — 황동
   const dw = 1.52, dh = 2.16;
   addBox(g, 0.12, 0.1, dw + 0.2, M.brass, x2 + 0.14, dh + 0.05, cz, { receive: false });
@@ -327,12 +406,13 @@ function buildElevatorCore(scene, W, def, g, M) {
   // ── 양문형 슬라이딩 도어 — 가운데 세로 틈(어두운 홈)이 또렷한 두 짝
   //   샤프트 외벽(스틸 판) 앞면(x2+0.14)에 문틀·문을 얹어야 판에 파묻히지 않는다.
   // 문이 열렸을 때 보이는 승강장 내부 — 발광 텍스처로 밝은 캡 안이 보이게
-  const cabTex = TEX.elevatorCabTex();
-  const recess = new THREE.Mesh(new THREE.PlaneGeometry(dw - 0.02, dh - 0.04),
-    new THREE.MeshStandardMaterial({ map: cabTex, emissive: 0xffffff, emissiveMap: cabTex, emissiveIntensity: 0.55, roughness: 0.6, metalness: 0.2 }));
+  // 문 틈 너머 — 예전엔 카 내부 사진(불투명 텍스처)으로 막혀 있었다. 지금은 투명 유리 + 황동 창틀.
+  const recess = new THREE.Mesh(new THREE.PlaneGeometry(dw - 0.02, dh - 0.04), shaftGlass);
   recess.rotation.y = Math.PI / 2;
   recess.position.set(x2 + 0.151, dh / 2, cz);
   g.add(recess);
+  for (const yy of [0.04, dh * 0.55, dh - 0.06]) addBox(g, 0.05, 0.05, dw, M.brassDim, x2 + 0.155, yy, cz, { receive: false });
+  addBox(g, 0.05, dh, 0.05, M.brassDim, x2 + 0.155, dh / 2, cz, { receive: false });
   const leafW = dw / 2 - 0.05;
   const doorGlass = new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.9 });
   // 자동 슬라이딩 도어 — 두 짝을 각각 그룹으로 묶어 좌우로 밀어 연다(손잡이 없는 자동문)
@@ -843,7 +923,9 @@ function plainColor(hex, M) {
 
 /* ================= 5F 영화관 · VIP ================= */
 function buildCinema(scene, W, def, g, M, T) {
-  const X1 = L.floor.x1 + 0.46, X2 = L.floor.x2 - 0.46;
+  // 이 홀은 빌드 후 spreadGroup(×1.35)으로 펼쳐지므로, 벽 좌표도 설계 좌표로 나눠 써야 한다
+  //   (예전엔 최종 좌표를 그대로 넣어 스콘스·벽워시가 외벽 밖 허공에 떠 있었다 — 제보 11)
+  const X1 = (L.floor.x1 + 0.46) / EXP, X2 = (L.floor.x2 - 0.46) / EXP;
   // 카펫 러너(로비 카펫)
   const runner = plane(5.2, 18, new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0x5e2a32, roughness: 0.95 }), { rx: -Math.PI / 2 });
   runner.position.set(-1.0, 0.03, 0.6); g.add(runner);
@@ -970,12 +1052,36 @@ function buildCinema(scene, W, def, g, M, T) {
     W.addCollider(sx - 1.8, sx - 0.95, doorZ - 0.1, doorZ + 0.28, { floor: def.code, tag: 'wall' });
     W.addCollider(sx + 0.95, sx + 1.8, doorZ - 0.1, doorZ + 0.28, { floor: def.code, tag: 'wall' });
   }
-  // 북벽 영화 포스터 액자 (SCREEN 입구와 겹치지 않는 자리)
+  // ── 북벽(상영관 앞벽) — 예전엔 문 패널만 있고 벽이 없어, 포스터가 허공에 떠 있었다(제보 11)
+  //    홀 폭 전체에 벽을 세우고 상영관 문 자리만 뚫는다. 포스터는 이 벽면에 밀착시킨다.
+  //    벽은 문 패널( doorZ+0.1 ) 뒤·상영관 앞벽( doorZ ) 앞에 끼워 넣어 z-fighting 을 피한다.
+  const wallH = 3.2;
+  const doorGap = 1.46;      // 문 개구부 반폭(설계 좌표)
+  const doorCx = [-6.0, 1.2];
+  const WALLZ = doorZ - 0.25;
+  const wallSpans = [];
+  {
+    let left = X1 + 0.05;
+    for (const dx of doorCx) {
+      wallSpans.push([left, dx - doorGap]);
+      left = dx + doorGap;
+    }
+    wallSpans.push([left, X2 - 0.05]);
+  }
+  for (const [a, b] of wallSpans) {
+    if (b - a < 0.05) continue;
+    addBox(g, b - a, wallH, 0.2, M.wallWarm, (a + b) / 2, wallH / 2, WALLZ, { receive: true });
+    // 상단 몰딩
+    addBox(g, b - a, 0.06, 0.26, M.brassDim, (a + b) / 2, wallH - 0.03, WALLZ, { receive: false });
+    // 하단 걸레받이
+    addBox(g, b - a, 0.12, 0.24, M.walnut, (a + b) / 2, 0.06, WALLZ, { receive: false });
+  }
+  // ── 북벽 영화 포스터 액자 (문과 겹치지 않는 자리에 벽면 밀착 — 허공에 뜨지 않게)
   const posterX = [-11.4, -9.4, -3.0, 3.4, 5.6, 7.6, 9.4];
   posterX.forEach((px, i) => {
-    addBox(g, 1.05, 1.55, 0.06, M.gold, px, 1.95, doorZ + 0.05, { receive: false });
+    addBox(g, 1.05, 1.55, 0.06, M.gold, px, 1.95, WALLZ + 0.14, { receive: false });
     const p = plane(0.92, 1.42, new THREE.MeshStandardMaterial({ map: TEX.moviePosterTex(i), roughness: 0.85 }), { receive: false });
-    p.position.set(px, 1.95, doorZ + 0.09); g.add(p);
+    p.position.set(px, 1.95, WALLZ + 0.18); g.add(p);
   });
   /* ── 로비 라운지 (중앙) — 소파 + 테이블 */
   for (const [x, z, ry] of [[-1.4, 2.2, Math.PI], [2.6, 2.2, Math.PI], [0.6, -0.8, 0]]) {

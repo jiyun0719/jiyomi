@@ -182,14 +182,16 @@ export function ceilingTex() {
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
   x.fillStyle = '#efeade'; x.fillRect(0, 0, W, H);
   const rnd = R(66);
-  for (let i = 0; i < 4000; i++) {
-    const v = 226 + rnd() * 26;
-    x.fillStyle = `rgba(${v},${v - 3},${v - 12},${0.05 + rnd() * 0.08})`;
-    x.beginPath(); x.arc(rnd() * W, rnd() * H, 0.5 + rnd() * 2.2, 0, 6.2832); x.fill();
+  // 잔 점(모래알) 무늬는 멀리서 보면 간섭무늬(무아레)로 일렁였다 — 큰 얼룩만 남기고 줄인다
+  for (let i = 0; i < 520; i++) {
+    const v = 228 + rnd() * 22;
+    x.fillStyle = `rgba(${v},${v - 3},${v - 12},${0.04 + rnd() * 0.05})`;
+    x.beginPath(); x.arc(rnd() * W, rnd() * H, 4 + rnd() * 12, 0, 6.2832); x.fill();
   }
   x.strokeStyle = 'rgba(160,150,132,0.16)'; x.lineWidth = 2;
   x.strokeRect(0, 0, W, H);
-  return textureFrom(c, { repeat: [5, 7] });
+  // 반복 횟수를 줄여 텍셀을 키운다(5×7 → 2×3) — 원거리 간섭 방지
+  return textureFrom(c, { repeat: [2, 3] });
 }
 
 

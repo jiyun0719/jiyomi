@@ -125,6 +125,28 @@ export const floorY = (code) => (FLOOR_Y[code] !== undefined ? FLOOR_Y[code] : 0
 export const floorOf = (code) => FLOOR_BY_CODE[code] || FLOOR_BY_CODE[0];
 
 export const STAIR_RISE = L.stair.rise;
+
+/* ================= 야외 광장 ↔ B2 지하주차장 경사로 (걸어서 오가는 길) =================
+   동쪽 옆면을 따라 광장(z 25.6, y 0)에서 B2 바닥(y -8)까지 내려간다.
+   레이어 6 = 램프 위. 램프 끝의 착지대는 B2 레이어(동쪽 개구부)에 붙는다. */
+export const PRAMP = {
+  x1: 18.30, x2: 22.70,
+  zTop: 25.60, zBot: 9.20,
+  yTop: 0, yBot: -8.0,
+  door: { x: L.floor.x2 - 0.5, z1: 6.40, z2: 9.10 },   // B2 동벽 개구부 중심
+  layer: 6,
+};
+export function inPRamp(x, z) {
+  return x > PRAMP.x1 && x < PRAMP.x2 && z > PRAMP.zBot - 0.05 && z < PRAMP.zTop + 0.05;
+}
+export function pRampY(z) {
+  if (z >= PRAMP.zTop) return PRAMP.yTop;
+  if (z <= PRAMP.zBot) return PRAMP.yBot;
+  const t = (PRAMP.zTop - z) / (PRAMP.zTop - PRAMP.zBot);
+  return PRAMP.yTop + t * (PRAMP.yBot - PRAMP.yTop);
+}
+// 램프 아래 착지대(= B2 바닥 높이, 동쪽 개구부 앞)
+export const inPRampLanding = (x, z) => x > 16.35 && x < PRAMP.x2 && z > PRAMP.door.z1 - 0.05 && z < PRAMP.door.z2 + 0.35;
 export const STAIR_RUN = L.stair.z2 - L.stair.z1;
 export const FACE_YAW = { S: 0, N: Math.PI, W: -Math.PI / 2, E: Math.PI / 2 };
 
@@ -154,6 +176,7 @@ export function nearestStair(x, z) {
 }
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
+  if (c === 6) return pRampY(z);
   if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
   return floorY(c);
 }
