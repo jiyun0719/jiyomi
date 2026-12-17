@@ -698,10 +698,18 @@ function buildCultureHall(scene, W, def, g, M, T) {
   const basin = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.04, radius - 0.12, 0.30, 28), new THREE.MeshStandardMaterial({ color: 0xb8a8d8, roughness: 0.95 }));
   basin.position.y = 0.15; play.add(basin);
   const ballMats = ['#e8899a', '#f2c94c', '#7fc4e8', '#9ad98a', '#c9a0e8'];
+  // 공은 볼풀 내벽 안쪽에만, 바닥(분지 상단 0.30m)에 1~2단으로 쌓아 둔다
+  //   예전엔 반경을 넉넉히 잡고 y 를 0.34~0.49 로 띄워 둠어서, 테두리 밖 허공이나 바닥 위에 뜬 공처럼 보였다.
+  const BALL_R = 0.105;
+  const pitFloor = 0.30;                       // 분지(원통) 윗면
+  const innerR = radius - 0.14;                // 내벽 안쪽
   for (let i = 0; i < 34; i++) {
-    const a = (i / 34) * Math.PI * 2 * 3.1, r = 0.25 + (i % 7) * 0.24;
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), new THREE.MeshStandardMaterial({ color: ballMats[i % 5], roughness: 0.45 }));
-    b.position.set(Math.cos(a) * Math.min(r, radius - 0.3), 0.34 + ((i % 4) * 0.05), Math.sin(a) * Math.min(r, radius - 0.3) + 0.1);
+    const layer = i % 3;                       // 0단·1단·2단
+    const a = (i / 34) * Math.PI * 2 * 3.1;
+    const maxR = Math.max(0.18, innerR - BALL_R - layer * BALL_R * 1.15);
+    const r = maxR * Math.sqrt(((i * 37) % 101) / 101);   // 가운데가 큼직하게 퍼지도록
+    const b = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 10, 8), new THREE.MeshStandardMaterial({ color: ballMats[i % 5], roughness: 0.45 }));
+    b.position.set(Math.cos(a) * r, pitFloor + BALL_R + layer * BALL_R * 1.5, Math.sin(a) * r);
     play.add(b);
   }
   W.addCollider(4.35, 8.85, 3.15, 7.65, { floor: def.code, tag: 'ballpit' });
@@ -919,10 +927,13 @@ function buildCinema(scene, W, def, g, M, T) {
     top.position.set(px, 1.06, VIPZ); g.add(top);
     W.addCollider(px - 0.2, px + 0.2, VIPZ - 0.2, VIPZ + 0.2, { floor: def.code, tag: 'stanchion' });
   }
-  // 로프 — 반원 호를 아래로 처지게(scale.y 0.26) 기둥 꼭대기(1.0m)에 건다
-  const rope = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.03, 6, 28, Math.PI), M.cloth);
-  rope.position.set((postXs[0] + postXs[1]) / 2, 1.02, VIPZ);
-  rope.scale.set(1, 0.26, 1);
+  // 로프 — 기둥 꼭대기(1.06m)에 걸고 아래로 U자 처짐. Torus 반원은 기본이 위로 볼록이라
+  //   rotation.z = π 로 뒤집지 않으면 로프가 기둥 위 허공으로 솟는 아치가 된다(5F VIP 라운지 제보).
+  const span = Math.abs(postXs[1] - postXs[0]);
+  const rope = new THREE.Mesh(new THREE.TorusGeometry(span / 2, 0.028, 6, 28, Math.PI), M.cloth);
+  rope.position.set((postXs[0] + postXs[1]) / 2, 1.06, VIPZ);
+  rope.rotation.z = Math.PI;                     // 반원을 아래로 뒤집어 매다는 방향으로
+  rope.scale.set(1, 0.2, 1);                     // 처짐 깊이 = 반지름 × 0.2 (약 0.44m)
   g.add(rope);
 
   /* ── SCREEN 1·2관 입구 — 원목 프레임 + 어두운 유리 양문 + 손잡이 + 상단 사인 + 스콘스 */

@@ -138,7 +138,7 @@ export function buildStore(scene, renderer) {
     // 자동문
     if (W.autoDoor) {
       const near = doorNear;
-      W.autoDoor.open += ((near ? 1 : 0) - W.autoDoor.open) * Math.min(1, dt * 4.5);
+      W.autoDoor.open += ((near ? 1 : 0) - W.autoDoor.open) * Math.min(1, dt * 9.5);
       for (const p of W.autoDoor.panels) {
         const dir = p.userData.dir;
         p.position.x = p.userData.baseX + dir * 1.9 * W.autoDoor.open;
@@ -320,8 +320,10 @@ export function buildStore(scene, renderer) {
         g.add(t);
         W.escalatorTreads.push({ mesh: t, stair: S, i, n: 30 });
       }
-      // 모터 하우징 · 사인
-      addBox(g, S.width, 0.35, 0.5, M.charcoal, (S.x1 + S.x2) / 2, 0.2, S.z2 - 0.1, { receive: false });
+      // 모터 하우징 — 바닥보다 높은 검은 블록은 지나가는 손님의 발을 파묻게 했다.
+      //   에스컬레이터 진입부와 같은 높이의 얇은 스테인리스 발판으로 깐다.
+      addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, (S.x1 + S.x2) / 2, 0.02, S.z2 - 0.46, { receive: false });
+      addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, (S.x1 + S.x2) / 2, 0.025, S.z2 - 0.02, { receive: false });
       const sign = signPlane(2.0, 0.5, 'ESCALATOR ↑', '2F FASHION', { tone: 'light', plate: true, glow: 0.6 });
       sign.position.set((S.x1 + S.x2) / 2, 2.32, S.z2 - 0.42);
       sign.rotation.y = Math.PI;
@@ -530,8 +532,19 @@ function buildShell(scene, W, M) {
   addBox(scene, 0.3, H, F.z2 - F.z1 + 0.6, M.wall, F.x1 - 0.15, H / 2, 0);
   addBox(scene, 0.3, H, F.z2 - F.z1 + 0.6, M.wall, F.x2 + 0.15, H / 2, 0);
   const d = L.door;
-  addBox(scene, d.x1 - F.x1, H, 0.3, M.wall, (F.x1 + d.x1) / 2, H / 2, F.z2 + 0.15);
-  addBox(scene, F.x2 - d.x2, H, 0.3, M.wall, (F.x2 + d.x2) / 2, H / 2, F.z2 + 0.15);
+  // 남벽 — 1F 쇼윈도(0.42~3.58m)와 2F 정면 통유리(5.50~7.42m) 자리는 벽을 비우고 유리만 남긴다.
+  //   예전엔 남벽이 통짜라 유리 뒤가 벽으로 막혀, 안에서는 뿌연 판처럼 보이고 밖 풍경이 전혀 비치지 않았다.
+  const win1 = { y1: 0.42, y2: 3.58 };     // 1F 양옆 쇼유리
+  const win2 = { y1: 5.50, y2: 7.42 };     // 2F 정면 통유리
+  const southWall = (x1, x2, y1, y2) => {
+    if (x2 - x1 < 0.05 || y2 - y1 < 0.03) return;
+    addBox(scene, x2 - x1, y2 - y1, 0.3, M.wall, (x1 + x2) / 2, (y1 + y2) / 2, F.z2 + 0.15);
+  };
+  for (const [xa, xb] of [[F.x1, d.x1], [d.x2, F.x2]]) {
+    southWall(xa, xb, 0, win1.y1);           // 유리 아래 걸레받이
+    southWall(xa, xb, win1.y2, win2.y1);     // 1F·2F 사이 파사드
+    southWall(xa, xb, win2.y2, H);           // 창 위 머리 벽
+  }
 
   W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, F.z2, { tag: 'wall' });
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, F.z2, { tag: 'wall' });
@@ -1870,6 +1883,9 @@ function M_INVISIBLE() {
    · 문 옆에 작은 STAFF 표식, 안쪽에 스톡 랙 6칸 */
 function buildStockRack(group, M, mod, cfg, is2F, W) {
   const R = L.module.rack;
+  // 건물 내부 가용 경계 (벽 두께 0.3 + 여유) — 확장 배율이 바뀌어도 여기만 따라가면 된다
+  const IN_X1 = L.floor.x1 + 0.62, IN_X2 = L.floor.x2 - 0.62;
+  const IN_Z1 = L.floor.z1 + 0.62, IN_Z2 = L.floor.z2 - 0.62;
   const rack = { slots: [], boxes: [] };
   const cs = mod.cs;
   const side = -cs;                            // 랙이 놓이는 쪽
@@ -1886,7 +1902,10 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
     const pts = [[cx - roomHalf, 0.06 - roomHalfD], [cx + roomHalf, 0.06 - roomHalfD], [cx - roomHalf, 0.06 + roomHalfD], [cx + roomHalf, 0.06 + roomHalfD]];
     const outside = pts.some(([lx, lz]) => {
       const wx = toWorldX(lx, lz), wz = toWorldZ(lx, lz);
-      return wx < -12.45 || wx > 12.45 || wz < -14.35 || wz > 14.35;
+      // 내부 가용 경계는 확장된 실제 건물(L.floor)에서 뽑는다.
+      //   예전엔 옛 좌표(±12.45 / ±14.35)로 판단해서, 확장 후 외벽 쪽 부스(4F TOY BOX·B1 등)의
+      //   창고가 통로 쪽으로 3m 넘게 밀려 들어와 진열대·카운터를 뚫고 홀에 튀어나왔다.
+      return wx < IN_X1 || wx > IN_X2 || wz < IN_Z1 || wz > IN_Z2;
     });
     if (!outside) break;
     // 부스 안쪽(-side) 방향으로 0.1m 씩 당긴다
@@ -3057,17 +3076,24 @@ function buildExterior(scene, W, M) {
     }
   }
   // 건물 외벽 몰딩 · 간접등 — 민무늬 베이지 벽이 밋밋하지 않게
+  //   ※ 2단계 2트랙(매장 1.35배 확장) 이후에도 이 띠만 옛 좌표(x = ±13.16)에 남아 있었다.
+  //      그 값은 확장 전 외벽(반폭 13.0) 자리라 매장 안으로 들어와 26m 검은 석재 바와
+  //      주름 패널·황동 기둥이 1F 홀을 가로질렀다. 지금 외벽(L.floor.x2) 바깥면에만 깐다.
+  const OUTW = L.floor.x2 + 0.17;
+  const bandZ1 = L.floor.z1 + 1.8, bandZ2 = L.floor.z2 - 1.8;
+  const segN = Math.max(1, Math.round((bandZ2 - bandZ1) / 4.4));
+  const segStep = (bandZ2 - bandZ1) / segN;
   for (const sx of [-1, 1]) {
-    const wx = sx * 13.16;
-    for (let i = 0; i < 7; i++) {
-      const z = -13.5 + i * 4.4;
-      addBox(scene, 0.08, 0.55, 3.4, M.marble, wx, 1.05, z, { receive: false });
-      addBox(scene, 0.1, 0.06, 3.5, M.brassDim, wx, 1.36, z, { receive: false });
-      addBox(scene, 0.08, 0.04, 3.3, M.cove, wx + sx * 0.03, 3.34, z, { cast: false, receive: false });
-      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z - 1.7, { receive: false });
-      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z + 1.7, { receive: false });
+    const wx = sx * OUTW;
+    for (let i = 0; i < segN; i++) {
+      const z = bandZ1 + segStep * (i + 0.5);
+      addBox(scene, 0.08, 0.55, segStep - 0.4, M.marble, wx, 1.05, z, { receive: false });
+      addBox(scene, 0.1, 0.06, segStep - 0.3, M.brassDim, wx, 1.36, z, { receive: false });
+      addBox(scene, 0.08, 0.04, segStep - 0.5, M.cove, wx + sx * 0.03, 3.34, z, { cast: false, receive: false });
+      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z - segStep / 2 + 0.25, { receive: false });
+      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z + segStep / 2 - 0.25, { receive: false });
     }
-    addBox(scene, 0.12, 0.22, 26, M.stoneTop, wx, 4.9, 0, { receive: false });
+    addBox(scene, 0.12, 0.22, bandZ2 - bandZ1, M.stoneTop, wx, 4.9, (bandZ1 + bandZ2) / 2, { receive: false });
   }
   // 구름
   for (let i = 0; i < 14; i++) {

@@ -5,6 +5,7 @@ import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
+import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
@@ -204,6 +205,9 @@ function drainRepath(budget = 2) {
 
 /* ================= 상태 ================= */
 const $ = (id) => document.getElementById(id);
+/* 손맛 연출 — 부유 팝업은 정해진 슬롯을 돌려 쓴다(DOM 누수·렉 방지), 콤보는 2.8초 창 */
+const popupFX = new FloatingFX($('popups'));
+const comboMeter = new ComboMeter($('comboMeter'));
 const G = {
   phase: 'title',
   time: 0,
@@ -655,6 +659,12 @@ window.addEventListener('keydown', (e) => {
 }, { capture: true });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
+/* 첫 클릭·터치·키 입력에서 AudioContext 안전 초기화(자동재생 정책 · suspended → resume) */
+function unlockAudio() { audio.unlock(); }
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('touchstart', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio);
+
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   audio.init();
@@ -930,17 +940,41 @@ function toast(html, cls = '') {
   setTimeout(() => el.remove(), 3400);
 }
 function popupText(text, cls = 'info') {
-  const el = document.createElement('div');
-  el.className = 'pop ' + cls;
-  el.textContent = text;
-  el.style.left = '50%'; el.style.top = '42%';
-  $('popups').appendChild(el);
-  setTimeout(() => el.remove(), 1400);
+  popupFX.show(text, cls);
+}
+/* 3D 좌표 → 화면 픽셀. 카메라 등 뒤(화면 밖)면 null */
+function screenPosOf(x, y, z) {
+  const cam = camera.position;
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+  if (dx * fwd.x + dy * fwd.y + dz * fwd.z <= 0.15) return null;
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
+}
+/* 계산대 카운터 위쪽 — 금액 팝업이 뜨는 자리 */
+function registerPopupSpot(reg) {
+  if (!reg || !reg.def) return null;
+  const yaw = reg.def.yaw || 0;
+  const cx = reg.def.cx ?? (reg.def.player ? reg.def.player.x : null);
+  const cz = reg.def.cz ?? (reg.def.player ? reg.def.player.z : null);
+  if (cx == null || cz == null) return null;
+  const beltY = (reg.world && reg.world.beltY) || 1.0;
+  return screenPosOf(cx - Math.sin(yaw) * 0.5, beltY + 0.55, cz - Math.cos(yaw) * 0.5);
+}
+/* 지금 내가 보고 있는 층의 계산대인가 */
+function registerInView(reg) {
+  if (!reg || !reg.def) return false;
+  const pf = player.floor, f = reg.def.floor || 0;
+  return pf === 2 ? (f === 0 || f === 1) : pf === f;
 }
 function toggleSound() {
-  audio.setEnabled(!audio.enabled);
+  settings.muted = !!audio.enabled;      // 켜져 있었으면 끄고, 꺼져 있었으면 켠다
+  audio.setEnabled(!settings.muted);
+  saveSettings();
+  const mt = $('muteToggle');
+  if (mt) mt.checked = settings.muted;
   $('soundLabel').textContent = audio.enabled ? '소리 ON' : '소리 OFF';
-  toast(audio.enabled ? '소리 켬' : '소리 끔');
+  toast(audio.enabled ? '소리 켬' : '소리 끔 — M 키로 다시 켤 수 있어요');
 }
 function toggleHelp() { $('helpPanel').classList.toggle('hidden'); }
 
@@ -1186,7 +1220,7 @@ function orderBox(pid, silent) {
   G.money -= cost;
   G.stats.daySpend = (G.stats.daySpend || 0) + cost;
   G.orders.push({ productId: pid, boothId: booth.id, at: G.time + 12 });
-  audio.pop();
+  audio.confirm();
   if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
   markSave();
@@ -1339,7 +1373,8 @@ function unifyShelf(shelf, pid, silent) {
   let filled = 0;
   for (let i = 0; i < got; i++) if (shelf.addItem(false, pid, i)) filled++;
   if (filled < got) boothAddUnits(shelf.boothId, pid, got - filled);
-  audio.fill();
+  audio.place();
+  if (filled > 0 && shelf.free() <= 0) audio.confirm();
   if (!silent) toast(`<b>${BY_ID[pid].short}</b> ${filled}칸 진열 — 같은 상품으로 정리했습니다`);
   updateHUD(true);
   markSave();
@@ -1374,9 +1409,9 @@ function fillShelf(shelf, point) {
   const order = [first, ...empties.filter((i) => i !== first)];
   const n = Math.min(order.length, G.holding.units);
   for (let i = 0; i < n; i++) {
-    (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time + i * 0.09, pid, slot: order[i] });
+    (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time + i * 0.09, pid, slot: order[i], first: i === 0 });
   }
-  audio.fill();
+  audio.place();
   popupText(`${BY_ID[pid].short} 진열`, 'info');
 }
 function processFill() {
@@ -1388,8 +1423,9 @@ function processFill() {
     if (!G.holding || G.holding.productId !== t.pid) continue;
     if (t.shelf.addItem(true, t.pid, t.slot)) {
       G.holding.units -= 1;
-      audio.fill();
+      if (t.first) audio.place(); else audio.fill();
       if (G.holding.units <= 0) { G.holding = null; heldBox.visible = false; audio.thud(); }
+      if (t.shelf.free() <= 0) audio.confirm();   // 매대가 꿉 찼을 때 짧은 확인음
       updateCarry();
     }
   }
@@ -1543,7 +1579,7 @@ function toggleWrap() {
   toast(reg.wrap ? '🎀 선물 포장 ON — 결제하면 팁을 받습니다' : '선물 포장 OFF');
 }
 function payCurrent(method) { const reg = currentRegister(); if (reg) payRegister(reg, method); }
-function payRegister(reg, method) {
+function payRegister(reg, method, byStaff = false) {
   if (!reg || !reg.customer) { toast('계산할 손님이 없습니다', 'warn'); return; }
   if (!reg.items.length) { toast('벨트에 상품이 없습니다', 'warn'); audio.error(); return; }
   if (!reg.items.every((b) => b.scanned)) {
@@ -1571,11 +1607,24 @@ function payRegister(reg, method) {
   if (wantsGift && !wrapped) { ptGain = Math.max(0, ptGain - 2); G.rep = Math.max(0, G.rep - 0.08); }
   ptGain = Math.round(ptGain * ptMul);
   G.pt += ptGain; G.stats.dayPt += ptGain; G.stats.pt += ptGain;
-  if (wantsGift && wrapped) { audio.cash(); popupText('🎀 선물 포장 +팁 ' + fmt(tip), 'gift'); }
-  else if (method === 'cash') audio.cash(); else audio.card();
-  audio.register();
-  popupText('+' + fmt(total + tip + popBonus), 'money');
-  if (popBonus) popupText('팝업 보너스 +' + fmt(popBonus), 'info');
+  // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업
+  const paid = total + tip + popBonus;
+  const spot = registerPopupSpot(reg);
+  if (byStaff) {
+    // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
+    if (spot && registerInView(reg)) {
+      popupFX.show('+' + fmt(paid), 'money mini', spot.x, spot.y, 900);
+      audio.coin();
+    }
+  } else {
+    const combo = comboMeter.hit();
+    audio.checkout(combo.step);
+    if (wantsGift && wrapped) audio.cash();
+    else if (method === 'cash') audio.cash(); else audio.card();
+    if (wantsGift && wrapped) popupText('🎀 선물 포장 +팁 ' + fmt(tip), 'gift');
+    popupFX.show('+' + fmt(paid), 'money' + (combo.step > 0 ? ' hi' + combo.step : ''), spot ? spot.x : null, spot ? spot.y : null);
+    if (popBonus) popupFX.show('팝업 보너스 +' + fmt(popBonus), 'info', spot ? spot.x : null, spot ? spot.y + 32 : null, 1100);
+  }
   if (c.vip) c.bubble('VIP 서비스 감사합니다!', 3, true);
   else if (wantsGift && wrapped) c.bubble('포장 예쁘네요. 감사합니다!', 2.8);
   else if (wantsGift && !wrapped) c.bubble('포장은 안 해주시나요…', 2.6);
@@ -2071,7 +2120,7 @@ function updateRegisters(dt) {
     if (next) {
       if (reg.autoT >= speed) { reg.autoT = 0; scanItem(next); }
     } else if (reg.items.length) {
-      if (reg.autoT >= 0.6) { reg.autoT = 0; payRegister(reg, 'card'); }
+      if (reg.autoT >= 0.6) { reg.autoT = 0; payRegister(reg, 'card', true); }
     }
   }
 }
@@ -4259,6 +4308,21 @@ function purgeCustomers() {
   G.customers = [];
   if (G.secEvent) { G.secEvent.done = true; G.secEvent = null; }
 }
+/** 마감 모달에서 바로 다음 날 준비 — 태블릿 발주 탭까지 한 번에 연다(중복 클릭 잠금) */
+let orderNowBusy = 0;
+function orderNowFromModal() {
+  const now = performance.now();
+  if (now < orderNowBusy) return false;          // 중복 클릭 잠금
+  if (G.phase !== 'modal') return false;
+  orderNowBusy = now + 700;
+  const btn = $('orderNowBtn');
+  if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+  nextDay();
+  openTablet('order');
+  if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+  toast('다음 날 준비 — <b>발주</b> 탭에서 재고를 채우세요', 'info');
+  return true;
+}
 function nextDay() {
   purgeCustomers();
   const nextQuest = (G.quest && G.quest.next) || null;
@@ -5175,6 +5239,8 @@ function applySettings() {
   if (sr) { sr.value = settings.sens; $('sensVal').textContent = Number(settings.sens).toFixed(1) + '×'; }
   if (vr) { vr.value = settings.volume; $('volVal').textContent = Math.round(settings.volume * 100) + '%'; }
   if (mt) mt.checked = !!settings.muted;
+  const sl = $('soundLabel');
+  if (sl) sl.textContent = settings.muted ? '소리 OFF' : '소리 ON';   // 저장된 음소거 상태를 HUD에도 반영
 }
 function syncSettingsUI() { applySettings(); }
 /* ===== 좌상단 HUD 1줄 접이식 ===== */
@@ -5424,7 +5490,9 @@ function animate() {
   updateElevatorDoors(dt);
   weatherFX.update(dt, player.pos);
   // 문 근처
-  const doorNear = Math.hypot(player.pos.x, player.pos.z - 15) < 4.2 || G.customers.some((c) => Math.abs(c.pos.x) < 2.6 && c.pos.z > 13.4 && c.pos.z < 16);
+  // 자동문 감지 — 문 앞 5.5m·폭 8m 안이면 미리 열린다(코앞에서 반응하던 것을 앞당김)
+  const doorNear = (Math.abs(player.pos.z - 19.6) < 5.5 && Math.abs(player.pos.x) < 8.2)
+    || G.customers.some((c) => Math.abs(c.pos.x) < 3.4 && c.pos.z > 12.5 && c.pos.z < 21.5);
   W.update(dt, G.time, player.pos, doorNear);
   hudTick += dt;
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
@@ -5844,7 +5912,7 @@ const HUD_BINDS = {
   quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
-  tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), closeSettingsBtn: () => closeSettings(),
+  tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), orderNowBtn: () => orderNowFromModal(), closeSettingsBtn: () => closeSettings(),
 };
 for (const [id, fn] of Object.entries(HUD_BINDS)) {
   const el = $(id);
@@ -5857,6 +5925,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  popupFX.resize();
   sizePost();
   placeFloorRail();
 });
@@ -5865,6 +5934,7 @@ $('menuChar')?.addEventListener('click', openCustomizer);
 $('btnView')?.addEventListener('click', toggleThird);
 buildPlayerAvatar();
 updateHUD(true);
+applySettings();          // 저장된 음소거·볼륨·화질을 시작 화면부터 반영(HUD 소리 라벨 포함)
 animate();
 
 /* ================= QA 훅 ================= */
@@ -6096,6 +6166,19 @@ window.__DEPT__ = {
   myRank() { return regionRanking().findIndex((r) => r.me) + 1; },
   dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) } }; },
   endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
+  orderNow() { const ok = orderNowFromModal(); return { ok, phase: G.phase, tab: tabletTab, modalHidden: $('dayModal').classList.contains('hidden') }; },
+  /* 손맛 패치 검증 — 팝업 풀·콤보·오디오 상태 */
+  fx() {
+    const cm = $('comboMeter');
+    return {
+      pool: popupFX.pool.length, live: popupFX.live(), spawned: popupFX.spawned, reused: popupFX.reused,
+      combo: { count: comboMeter.count, best: comboMeter.best, window: comboMeter.window, max: comboMeter.max },
+      comboShown: !!(cm && cm.classList.contains('on')), comboText: cm ? cm.textContent : '',
+      audio: { enabled: audio.enabled, muted: !!settings.muted, state: audio.ctx ? audio.ctx.state : 'none', volume: audio.volume },
+      soundLabel: $('soundLabel') ? $('soundLabel').textContent : '',
+      pops: [...$('popups').children].map((el) => ({ cls: el.className, text: el.textContent })),
+    };
+  },
   carHit(x, z) { return carBlocks(x, z); },
   models() { return peopleLibInfo ? peopleLibInfo() : null; },
   ambient() { return AMBIENT.map((a) => ({ x: +a.group.position.x.toFixed(2), z: +a.group.position.z.toFixed(2), mode: a.mode, model: a.group.userData.look && a.group.userData.look.model })); },

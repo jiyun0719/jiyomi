@@ -96,6 +96,7 @@
     <div id="hintBar"><span class="hint-ico">▸</span><span id="hintText">클릭해서 매장으로 들어가세요</span></div>
     <div id="toast"></div>
     <div id="popups"></div>
+    <div id="comboMeter" class="combo-meter hidden" aria-live="polite"></div>
   </div>
 
   <!-- ================= 태블릿 ================= -->
@@ -263,7 +264,10 @@
       <div id="mRank" class="rank-wrap"></div>
       <div id="mQuest" class="quest-pick"></div>
       <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
-      <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>
+      <div class="m-actions">
+        <button id="orderNowBtn" class="cta small ghost" title="태블릿 발주 탭까지 바로 엽니다"><span data-i18n="orderNow">바로 발주 열기</span> <small>태블릿 · 발주</small></button>
+        <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>
+      </div>
     </div>
   </div>
 </div>

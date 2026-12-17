@@ -30,6 +30,15 @@ export class GameAudio {
     this.startAmbience();
   }
 
+  /* 첫 클릭·터치·키 입력에서 안전하게 깨우기 — iOS·크롬 자동재생 정책 대응 */
+  unlock() {
+    if (!this.ctx) { this.init(); return; }
+    if (this.ctx.state === 'suspended') {
+      const p = this.ctx.resume();
+      if (p && p.catch) p.catch(() => {});
+    }
+  }
+
   click() {
     if (!this._ok()) return;
     this._tone(880, 0.05, 0.05, 'triangle');
@@ -128,6 +137,35 @@ export class GameAudio {
     this._tone(520, 0.18, 0.06, 'sine');
     this._tone(780, 0.22, 0.05, 'sine', null, 0.14);
     this._noise(0.3, 500, 0.9, 0.03);
+  }
+
+  /* ── 손맛 패치: 계산 완료 차임 · 콤보 피치 상승 · 진열 톡 · 확인음 ── */
+  _bell(freq, dur, gain, delay = 0) {
+    this._tone(freq, dur, gain, 'sine', null, delay);
+    this._tone(freq * 2.76, dur * 0.45, gain * 0.32, 'sine', null, delay);   // 종소리 배음
+  }
+  /* 계산 완료 — 경쾌한 '띠링!'. step 0~4(콤보 단계)만큼 음이 올라간다 */
+  checkout(step = 0) {
+    if (!this._ok()) return;
+    const s = Math.max(0, Math.min(4, step | 0));
+    const p = Math.pow(2, (s * 2) / 12);   // 단계마다 온음(2반음) 상승
+    this._bell(1318.5 * p, 0.24, 0.085, 0);          // E6
+    this._bell(1975.5 * p, 0.34, 0.065, 0.075);      // B6
+    if (s > 0) this._bell(2637 * p, 0.26, 0.028, 0.145);
+    this._noise(0.16, 5600, 1.6, 0.022, 'highpass');
+  }
+  /* 진열(매대 배치) — 짧고 경쾌한 '톡/착' */
+  place() {
+    if (!this._ok()) return;
+    this._tone(588, 0.055, 0.055, 'triangle', 430);
+    this._noise(0.05, 1900, 1.4, 0.045);
+    this._tone(1210, 0.05, 0.02, 'sine', null, 0.035);
+  }
+  /* 매대 정리·발주 완료 — 짧은 2음 확인 */
+  confirm() {
+    if (!this._ok()) return;
+    this._tone(784, 0.09, 0.055, 'triangle');
+    this._tone(1046.5, 0.15, 0.045, 'triangle', null, 0.075);
   }
 
   startAmbience() {
