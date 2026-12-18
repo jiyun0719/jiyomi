@@ -12,6 +12,16 @@
   --font-ui: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   /* 영문 로고·타이틀 포인트: Playfair Display (SIL Open Font License 1.1) — 영문 글리프만 사용 */
   --font-display: 'Playfair Display', 'Pretendard', 'Apple SD Gothic Neo', sans-serif;
+  /* ── Phase A 디자인 토큰 — 크림 · 딥그린 · 골드 ── */
+  --bg-cream: #f4ecdc;
+  --bg-cream-soft: #ece2cf;
+  --accent-deepgreen: #1d3b31;
+  --accent-deepgreen-soft: #2a5446;
+  --accent-gold: #c9a45c;
+  --accent-gold-bright: #e8c98a;
+  --radius-card: 14px;
+  --radius-pill: 999px;
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.38);
 }
 @font-face { font-family: 'Pretendard'; src: url('../fonts/Pretendard-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Pretendard'; src: url('../fonts/Pretendard-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: swap; }
@@ -726,4 +736,42 @@ button { font-family: inherit; cursor: pointer; }
 @media (max-width: 520px) {
   .brand-line { font-size: 15px; gap: 6px; }
   .brand-line em { font-size: 9px; letter-spacing: 0.08em; margin-left: 2px; }
+}
+
+
+/* ================= Phase A — 크림·딥그린·골드 UI 통일 ================= */
+/* 타이틀 · 세이브 슬롯 */
+#startScreen h1, .menu-panel h1, .start-title { font-family: var(--font-display); color: var(--bg-cream); letter-spacing: 0.01em; }
+#startScreen .kicker { color: var(--accent-gold-bright); letter-spacing: 0.24em; }
+#startScreen .menu-panel button, #startScreen .menu-panel .btn { border-radius: var(--radius-card); border: 1px solid rgba(201, 164, 92, 0.55); background: linear-gradient(180deg, rgba(29, 59, 49, 0.92), rgba(18, 38, 31, 0.94)); color: var(--bg-cream); }
+#startScreen .menu-panel button:hover { border-color: var(--accent-gold-bright); background: linear-gradient(180deg, rgba(42, 84, 70, 0.95), rgba(24, 50, 41, 0.96)); }
+#resumeBtn { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 4px; padding: 12px 14px; border-radius: var(--radius-card); border: 1px solid var(--accent-gold); background: linear-gradient(180deg, rgba(29, 59, 49, 0.95), rgba(16, 34, 28, 0.96)); box-shadow: var(--shadow-card); }
+#resumeBtn .save-slot-tag { font-family: var(--font-display); font-style: italic; font-size: 11px; letter-spacing: 0.18em; color: var(--accent-gold-bright); }
+#saveInfo { display: block; }
+#saveInfo .save-slot-name { display: block; font-family: var(--font-display); font-size: 18px; color: var(--bg-cream); margin: 1px 0 6px; }
+#saveInfo .save-slot-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; color: var(--ink-dim); }
+#saveInfo .save-slot-grid em { font-style: normal; color: var(--bg-cream); font-weight: 600; font-variant-numeric: tabular-nums; }
+#saveInfo .save-slot-date { display: block; margin-top: 6px; font-size: 11px; color: var(--ink-dim); }
+/* 상단 HUD · 상태 칩 — 딥그린 알약 + 골드 숫자 */
+.stat { border-radius: var(--radius-pill); border: 1px solid rgba(201, 164, 92, 0.42); background: linear-gradient(180deg, rgba(29, 59, 49, 0.88), rgba(15, 32, 26, 0.9)); }
+.stat .k { color: var(--bg-cream-soft); opacity: 0.82; letter-spacing: 0.04em; }
+.stat b, #money { color: var(--accent-gold-bright); font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+.floor-btn { border-radius: var(--radius-card); border: 1px solid rgba(201, 164, 92, 0.42); background: rgba(29, 59, 49, 0.86); color: var(--bg-cream); }
+.floor-btn.on { border-color: var(--accent-gold-bright); background: linear-gradient(180deg, var(--accent-gold-bright), var(--accent-gold)); color: #17251f; }
+/* 모달 · 태블릿 · 설정 카드 */
+.modal-card, #tablet .tablet-panel, #tablet .tablet-inner, .settings-card, #settingsPanel .panel, .day-card { border-radius: var(--radius-card); border: 1px solid rgba(201, 164, 92, 0.4); box-shadow: var(--shadow-card); }
+.modal-card h2, .modal-card h3, #tablet h2, #tablet h3 { font-family: var(--font-display); }
+/* 태블릿 2D 평면도 배지 (캔버스 범례/버튼) */
+.plan-legend .lg, .tablet-plan-badge { border-radius: var(--radius-pill); background: var(--accent-deepgreen); color: var(--bg-cream); border: 1px solid var(--accent-gold); }
+.tabs button.on { border-color: var(--accent-gold-bright); color: #17251f; background: linear-gradient(180deg, var(--accent-gold-bright), var(--accent-gold)); border-radius: var(--radius-pill); }
+
+/* 모바일 390px HUD — 층 레일과 절대 겹치지 않게 폭을 레일 앞에서 끊고 칩은 한 줄에 맞춘다 */
+@media (max-width: 900px) {
+  .hud-top { width: calc(100vw - 104px); max-width: calc(100vw - 104px); }
+  .stat-row { gap: 4px; overflow: visible; flex-wrap: nowrap; }
+  #hud .stat { min-width: 0; flex: 1 1 auto; padding: 5px 7px; border-radius: var(--radius-pill); }
+  #hud .stat.money { min-width: 0; }
+  #hud .stat .k { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud .stat b { font-size: 12.5px; white-space: nowrap; }
+  .floor-rail { top: 136px; right: 14px; }
 }

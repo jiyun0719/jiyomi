@@ -158,42 +158,43 @@ export function parquetTex() {
 }
 
 export function wallTex() {
+  // 2026-12-19 Phase A: 0.6px 세로 리넨 결(2600줄)이 실기기 원거리·비스듬한 각도에서 빗살 무아레로 깨졌다.
+  //   고주파 패턴을 빼고 아주 큰 저주파 얼룩만 남긴 매끈한 석회/스투코 톤으로 교체.
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#f4ece0'); g.addColorStop(0.55, '#e9e0d1'); g.addColorStop(1, '#dcd1be');
+  g.addColorStop(0, '#f2eadd'); g.addColorStop(0.55, '#e9e0d1'); g.addColorStop(1, '#dfd5c3');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rnd = R(17);
-  // 리넨 같은 미세 세로결
-  for (let i = 0; i < 2600; i++) {
-    const v = 196 + rnd() * 46;
-    x.strokeStyle = `rgba(${v},${v - 8},${v - 26},${0.05 + rnd() * 0.08})`;
-    x.lineWidth = 0.6;
-    x.beginPath(); x.moveTo(rnd() * W, rnd() * H); x.lineTo(rnd() * W, rnd() * H + 24); x.stroke();
+  for (let i = 0; i < 26; i++) {
+    const px = rnd() * W, py = rnd() * H, rad = 90 + rnd() * 170;
+    const rg = x.createRadialGradient(px, py, 0, px, py, rad);
+    const warm = rnd() > 0.5;
+    rg.addColorStop(0, warm ? 'rgba(214,200,176,0.10)' : 'rgba(250,246,238,0.12)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = rg; x.beginPath(); x.arc(px, py, rad, 0, 6.2832); x.fill();
   }
-  for (let i = 0; i < 1400; i++) {
-    const v = 210 + rnd() * 30;
-    x.fillStyle = `rgba(${v},${v - 6},${v - 20},${0.03 + rnd() * 0.06})`;
-    x.beginPath(); x.arc(rnd() * W, rnd() * H, 1 + rnd() * 4, 0, 6.2832); x.fill();
-  }
-  return textureFrom(c, { repeat: [3, 1] });
+  const t = textureFrom(c, { repeat: [1, 1] });
+  t.anisotropy = 4;
+  return t;
 }
 
 export function ceilingTex() {
+  // Phase A: 잔 점·테두리 반복(2×3)이 천장을 올려다볼 때 간섭무늬로 일렁였다.
+  //   반복 1×1 · 아주 큰 저주파 얼룩만 남긴다(고주파 요소 0).
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');
-  x.fillStyle = '#efeade'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#ede7da'; x.fillRect(0, 0, W, H);
   const rnd = R(66);
-  // 잔 점(모래알) 무늬는 멀리서 보면 간섭무늬(무아레)로 일렁였다 — 큰 얼룩만 남기고 줄인다
-  for (let i = 0; i < 520; i++) {
-    const v = 228 + rnd() * 22;
-    x.fillStyle = `rgba(${v},${v - 3},${v - 12},${0.04 + rnd() * 0.05})`;
-    x.beginPath(); x.arc(rnd() * W, rnd() * H, 4 + rnd() * 12, 0, 6.2832); x.fill();
+  for (let i = 0; i < 14; i++) {
+    const px = rnd() * W, py = rnd() * H, rad = 120 + rnd() * 200;
+    const rg = x.createRadialGradient(px, py, 0, px, py, rad);
+    rg.addColorStop(0, rnd() > 0.5 ? 'rgba(255,252,244,0.08)' : 'rgba(216,206,188,0.07)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = rg; x.beginPath(); x.arc(px, py, rad, 0, 6.2832); x.fill();
   }
-  x.strokeStyle = 'rgba(160,150,132,0.16)'; x.lineWidth = 2;
-  x.strokeRect(0, 0, W, H);
-  // 반복 횟수를 줄여 텍셀을 키운다(5×7 → 2×3) — 원거리 간섭 방지
-  return textureFrom(c, { repeat: [2, 3] });
+  const t = textureFrom(c, { repeat: [1, 1] });
+  t.anisotropy = 4;
+  return t;
 }
-
 
 export function brassTex() {
   const W = 512, H = 512, c = cv(W, H), x = c.getContext('2d');

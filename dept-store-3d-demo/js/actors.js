@@ -601,9 +601,9 @@ export class Customer {
     return null;
   }
 
-  /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.62m) — 에스컬레이터 램프 위에서는 제자리 고정 */
+  /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.84m) — 에스컬레이터 램프 위에서는 제자리 고정 */
   separate(dt) {
-    const R = 0.62;
+    const R = 0.84;
     if (this.layer === 2) {
       // 램프(폭 2m)에서는 옆으로 밀리면 난간에 끼어 멈춘다 — 한 줄로만 서고 서로 밀지 않는다(제보 22·23)
       const S = nearestStair(this.pos.x, this.pos.z);
@@ -639,7 +639,8 @@ export class Customer {
       if (o === this || !o.alive || o.layer !== this.layer) continue;
       nearest = Math.min(nearest, Math.hypot(this.pos.x - o.pos.x, this.pos.z - o.pos.z));
     }
-    const k = Math.min(1, dt * 6) * (nearest < 0.5 ? 1.5 : atDoor ? 0.55 : 0.9);
+    // Phase A: 문 앞이라도 서로 몸이 겹치지 않게 — 가까울수록 반발력을 키운다(뭉침 제거)
+    const k = Math.min(1, dt * 7) * (nearest < 0.55 ? 2.1 : nearest < 0.8 ? 1.2 : 0.9);
     const nx = this.pos.x + ax * k, nz = this.pos.z + az * k;
     const ly = this.layer;
     if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.2)) this.pos.x = nx;
@@ -688,7 +689,7 @@ export class Customer {
 
   update(dt, t) {
     if (!this.alive) return;
-    if (!this.moving) this.separate(dt);
+    if (!this.moving || this.layer !== 2) this.separate(dt);   // 이동 중에도(램프 제외) 서로 겹치지 않게
     if (this.moving && this.path.length) {
       const target = this.path[0];
       const dx = target.x - this.pos.x, dz = target.z - this.pos.z;

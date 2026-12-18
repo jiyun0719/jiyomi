@@ -377,28 +377,28 @@ export const BOOTHS = [
   // 스타터(기본 해금) 구역 — 입구에서 바로 보이는 서남쪽 코너. 예전엔 북벽(z -17.5)에 있어
   //   새 게임 1F 가 텅 빈 것처럼 보였다(사용자 제보 2026-12-17).
   { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -8.60, z: 7.20, face: 'S', w: 5.6, d: 5.4, cs: -1,
-    levels: [{ pid: 'handcream', y: 1.02, slots: 3 }, { pid: 'lipbalm', y: 1.62, slots: 3 }, { pid: 'perfume', y: 2.16, slots: 2 }],
-    island: { pid: 'cleanser', slots: 6 } },
+    levels: [{ pid: 'handcream', y: 1.02, slots: 7 }, { pid: 'lipbalm', y: 1.62, slots: 7 }, { pid: 'perfume', y: 2.16, slots: 7 }],
+    island: { pid: 'cleanser', slots: 8 } },
   { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -14.65, z: -9.60, face: 'E', w: 5.6, d: 5.4, cs: 1,
-    levels: [{ pid: 'haircare', y: 1.02, slots: 3 }, { pid: 'bodymist', y: 1.62, slots: 3 }, { pid: 'haircare', y: 2.16, slots: 2 }],
-    island: { pid: 'bodycream', slots: 6 } },
+    levels: [{ pid: 'haircare', y: 1.02, slots: 7 }, { pid: 'bodymist', y: 1.62, slots: 7 }, { pid: 'haircare', y: 2.16, slots: 7 }],
+    island: { pid: 'bodycream', slots: 8 } },
   { id: 'bo_chic', brand: 'chic', kind: 'boutique', x: -14.65, z: -16.20, face: 'E', w: 5.6, d: 5.4, cs: 1,
-    levels: [{ pid: 'cushion', y: 1.02, slots: 3 }, { pid: 'lipstick', y: 1.62, slots: 3 }, { pid: 'cushion', y: 2.16, slots: 2 }],
-    island: { pid: 'mascara', slots: 6 } },
+    levels: [{ pid: 'cushion', y: 1.02, slots: 7 }, { pid: 'lipstick', y: 1.62, slots: 7 }, { pid: 'cushion', y: 2.16, slots: 7 }],
+    island: { pid: 'mascara', slots: 8 } },
 
   // ── 1F 명품관 — 입구 동측 플래그십 1 + 북쪽 갤러리 3 (같은 부티크 프리팹 · 통로 더 넓게)
   { id: 'bo_atelier', brand: 'atelier', kind: 'boutique-lux', x: 7.97, z: 7.29, face: 'W', w: 5.6, d: 5.4, cs: 1,
-    levels: [{ pid: 'coat', y: 1.02, slots: 3 }, { pid: 'dress', y: 1.62, slots: 3 }, { pid: 'scarf', y: 2.16, slots: 2 }],
-    island: { pid: 'fedora', slots: 6 } },
+    levels: [{ pid: 'coat', y: 1.02, slots: 7 }, { pid: 'dress', y: 1.62, slots: 7 }, { pid: 'scarf', y: 2.16, slots: 7 }],
+    island: { pid: 'fedora', slots: 8 } },
   { id: 'bo_maisonH', brand: 'maisonH', kind: 'boutique-lux', x: 2.70, z: -17.50, face: 'S', w: 5.6, d: 5.4, cs: -1,
-    levels: [{ pid: 'suit', y: 1.02, slots: 3 }, { pid: 'shoulderbag', y: 1.62, slots: 3 }, { pid: 'loafers', y: 2.16, slots: 2 }],
-    island: { pid: 'wallet', slots: 6 } },
+    levels: [{ pid: 'suit', y: 1.02, slots: 7 }, { pid: 'shoulderbag', y: 1.62, slots: 7 }, { pid: 'loafers', y: 2.16, slots: 7 }],
+    island: { pid: 'wallet', slots: 8 } },
   { id: 'bo_ode', brand: 'ode', kind: 'boutique-lux', x: 10.80, z: -17.50, face: 'S', w: 5.6, d: 5.4, cs: -1,
-    levels: [{ pid: 'bag', y: 1.02, slots: 3 }, { pid: 'heels', y: 1.62, slots: 3 }, { pid: 'necklace', y: 2.16, slots: 2 }],
-    island: { pid: 'cardholder', slots: 6 } },
+    levels: [{ pid: 'bag', y: 1.02, slots: 7 }, { pid: 'heels', y: 1.62, slots: 7 }, { pid: 'necklace', y: 2.16, slots: 7 }],
+    island: { pid: 'cardholder', slots: 8 } },
   { id: 'bo_urban', brand: 'urban', kind: 'boutique-lux', x: -5.40, z: -17.50, face: 'S', w: 5.6, d: 5.4, cs: 1,
-    levels: [{ pid: 'denim', y: 1.02, slots: 3 }, { pid: 'sneakers', y: 1.62, slots: 3 }, { pid: 'duffel', y: 2.16, slots: 2 }],
-    island: { pid: 'crossbody', slots: 6 } },
+    levels: [{ pid: 'denim', y: 1.02, slots: 7 }, { pid: 'sneakers', y: 1.62, slots: 7 }, { pid: 'duffel', y: 2.16, slots: 7 }],
+    island: { pid: 'crossbody', slots: 8 } },
 
   // B1 푸드홀 — 외벽 둘레 배치 (가운데는 60% 식사 홀로 비운다)
   //   서벽 2 · 동벽 2 · 북벽 4

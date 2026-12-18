@@ -21,7 +21,7 @@ import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
 const AUTOMATED = navigator.webdriver === true;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.2);
+const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
@@ -91,6 +91,8 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 
 /* ================= 후처리 (은은한 블룸) ================= */
 const composer = new EffectComposer(renderer);
+// Phase A: 후처리 렌더타깃에 4x MSAA — high 품질에서 계단·먼 라인이 자글자글 떨리던 문제 완화
+try { composer.renderTarget1.samples = 4; composer.renderTarget2.samples = 4; } catch (e) {}
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * 0.55), Math.round(window.innerHeight * 0.55)), 0.18, 0.55, 0.94);
 composer.addPass(bloom);
@@ -338,6 +340,7 @@ const player = {
   vel: new THREE.Vector3(), walkPhase: 0, stepAcc: 0, bob: 0, moving: false, sprint: false,
   jumpY: 0, vy: 0, grounded: true,
   third: false,
+  crouch: false, eyeCur: 1.63,
 };
 
 
@@ -626,7 +629,8 @@ function requestLock() {
   clearTimeout(lockTimer);
   lockTimer = setTimeout(() => { if (!pointerLocked()) fallbackLook = true; }, 700);
 }
-document.addEventListener('pointerlockerror', () => { fallbackLook = true; });
+let lastLockFail = 0;
+document.addEventListener('pointerlockerror', () => { fallbackLook = true; lastLockFail = performance.now(); });
 let lookGuard = 0;
 document.addEventListener('pointerlockchange', () => {
   if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 400; }
@@ -665,6 +669,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
   if (code === 'KeyO') { e.preventDefault(); openStore(); }
   if (code === 'KeyC' && e.shiftKey) { e.preventDefault(); closeStore(); }  // 실수 마감 방지 — Shift+C 만 동작
+  if (code === 'KeyC' && !e.shiftKey) { e.preventDefault(); player.crouch = !player.crouch; }   // Phase A: C 앉기(쪼그려 앉기) 토글
   if (code === 'KeyK') { e.preventDefault(); saveGame(true); }
   if (code === 'KeyM') toggleSound();
   if (code === 'KeyF1') { e.preventDefault(); toggleHelp(); }
@@ -688,7 +693,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
   if (G.placing) return;
-  if (!pointerLocked() && !fallbackLook) requestLock();
+  if (!pointerLocked() && performance.now() - lastLockFail > 550) requestLock();   // 실패·해제 뒤에도 다음 클릭에 재시도(fallbackLook 유지 중엔 드래그 룩)
 });
 window.addEventListener('mousemove', (e) => {
   if (G.phase !== 'play') return;
@@ -726,9 +731,18 @@ function carBlocks(x, z) {
   for (const v of (G.traffic || [])) if (hit(v.x, v.z, 2.3, 1.1)) return true;
   return false;
 }
+function inFloorBounds(f, x, z) {
+  // Phase A: 실내 층(B2·B1·2F·3F~5F)은 확장된 건물 외곽(L.floor)을 넘어 허공으로 나가지 못하게 한다
+  if (f === -2 || f === -1 || f === 1 || f === 3 || f === 4 || f === 5) {
+    return x > L.floor.x1 + 0.26 && x < L.floor.x2 - 0.26 && z > L.floor.z1 + 0.26 && z < L.floor.z2 - 0.26;
+  }
+  if (f === 0) return Math.abs(x) < 34 && z > L.floor.z1 + 0.26 && z < 46;
+  return true;   // 에스컬레이터·램프(2, 6)는 inRegion 이 처리
+}
 function playerBlocked(x, z) {
   const f = player.floor;
   if (!nav.pointFree(f, x, z, 0.29)) return true;
+  if (!inFloorBounds(f, x, z)) return true;
   if (f === 0 && carBlocks(x, z)) return true;
   return false;
 }
@@ -773,7 +787,10 @@ function updatePlayer(dt) {
   if (keys.has('ArrowLeft')) player.yaw += dt * 1.7;
   if (keys.has('ArrowRight')) player.yaw -= dt * 1.7;
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const speed = sprint ? 5.6 : 3.6;
+  const speed = player.crouch ? 1.9 : (sprint ? 5.6 : 3.6);
+  // 앉기: 카메라 눈높이를 부드럽게 내린다 (1.63 → 1.00)
+  const eyeTarget = player.crouch ? 1.00 : 1.63;
+  player.eyeCur = player.eyeCur === undefined ? 1.63 : player.eyeCur + (eyeTarget - player.eyeCur) * Math.min(1, dt * 10);
   const len = Math.hypot(ix, iz);
   let moving = false;
   if (len > 0) {
@@ -1096,7 +1113,7 @@ function updateHoverUI() {
   updateHint(h);
 }
 function updateHint(h) {
-  let hint = 'WASD 이동 · Shift 달리기 · Space 점프 · E 상호작용 · Tab 태블릿';
+  let hint = G.guideOrder ? 'Tab 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요 · WASD 이동 · C 앉기 · Tab 태블릿' : 'WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿';
   const reg = currentRegister();
   if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개)`;
   if (reg && reg.customer) {
@@ -1411,6 +1428,7 @@ function unifyShelf(shelf, pid, silent) {
   return { ok: filled > 0, filled };
 }
 function fillShelf(shelf, point) {
+  G.guideOrder = false;
   if (!shelf) return;
   if (!shelf.active) return;
   if (!G.holding) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
@@ -1895,8 +1913,10 @@ function vipChance() {
 function enterStore(c) {
   c.state = 'enter';
   // 문 안쪽 좌/우 레인을 거쳐 들어온다 — 한 점에 몰려 서로 밀어내지 않게
-  const lane = c.lane || 1;
-  c.goTo(lane * 1.55, 12.9, 0, () => c.goTo(0, 11.6, 0, () => planShopping(c)));
+  const lane = c.lane || (Math.random() < 0.5 ? -1 : 1);
+  // Phase A: 모든 손님이 같은 한 점(0, 11.6)을 거치며 5~6명이 겹쳐 뭉치던 문제 → 레인·좌표를 랜덤 분산
+  const hx = (Math.random() - 0.5) * 5.2, hz = 10.4 + Math.random() * 1.6;
+  c.goTo(lane * (1.3 + Math.random() * 1.9), 12.2 + Math.random() * 1.6, 0, () => c.goTo(hx, hz, 0, () => planShopping(c)));
 }
 function planShopping(c) {
   if (!c.alive || c._leaving) return;
@@ -2093,7 +2113,7 @@ function leaveStore(c) {
   };
   const inside = () => {
     if (!c.alive) return;
-    c.goTo(lane * 1.4, 15.4, 0, toCurb);
+    c.goTo(lane * (1.1 + Math.random() * 1.6), 14.6 + Math.random() * 1.6, 0, toCurb);
     if (!c.moving) toCurb();
   };
   if (c.layer === 1) {
@@ -2759,7 +2779,7 @@ function buyExpansion(id) {
     return;
   } else if (ex.type === 'transport') {
     G.transport[ex.id] = true;
-    if (ex.id === 'escalator') { W.installEscalator(); }
+    if (ex.id === 'escalator') { W.installEscalator(); rebuildNav(); }
     else { W.installElevator(); rebuildNav(); }
     audio.door();
     toast(ex.id === 'escalator' ? '에스컬레이터 설치 — 2층 이동이 빨라집니다' : '엘리베이터 설치 — 문 앞에서 E로 즉시 이동');
@@ -2782,8 +2802,7 @@ function admitBrand(bid) {
   G.brands.add(bid);
   W.activateBooths(bid);
   rebuildNav();
-  // 신규 진열대 초기 재고
-  for (const s of W.shelves) if (s.brand === bid) for (let i = 0; i < 3; i++) s.addItem(true, s.tier);
+  // Phase A: 새 게임은 빈 매장에서 시작 — 입점 시 자동 진열하지 않는다(플레이어가 직접 발주·진열)
   audio.register();
   toast(`<b>${b.name}</b> 입점 완료 — ${b.products.length}개 상품 해금`);
   updateHUD(true);
@@ -4013,6 +4032,20 @@ let planHits = [];
 let planMeta = null;
 
 /* ================= 시작 / 하루 ================= */
+function clearAllStock() {
+  for (const sh of W.shelves) sh.clearItems();
+  for (const b of W.booths) {
+    for (const box of [...b.rack.boxes]) {
+      b.group.remove(box.group);
+      W.interactables = W.interactables.filter((o) => o !== box.mesh);
+    }
+    b.rack.boxes = [];
+  }
+  G.boxes = [];
+  G.holding = null;
+  G.fillTasks = [];
+  if (typeof heldBox !== 'undefined' && heldBox) heldBox.visible = false;
+}
 function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
@@ -4036,6 +4069,8 @@ function startGame(resume) {
   G.saveName = MASTER ? 'master · 확인용' : (typedName || '1호점 플레이').slice(0, 18);
   setStoreName('MAISON LUMIÈRE');
   applyRegion(G.region);
+  // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
+  if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = 1.63; }
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
   if (MASTER) {
@@ -4071,7 +4106,7 @@ function startGame(resume) {
   syncTower();
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
-  toast('준비 중 — <b>Tab</b>으로 발주·진열을 마친 뒤 <b>O</b>로 영업을 시작하세요');
+  toast('빈 매장 — <b>Tab</b> 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요', 'info');
 }
 
 /* ================= 마스터 확인 모드 상태 만들기 =================
@@ -5023,7 +5058,14 @@ function refreshStartScreen() {
   if (d) {
     resume.classList.remove('hidden');
     const when = new Date(d.at || Date.now());
-    info.innerHTML = `<b>${d.saveName || '1호점 플레이'}</b> · DAY ${d.day} · 잔고 ${fmt(d.money)} · ${(d.brands || [1]).length}개 브랜드 · ${DIFFICULTY[d.difficulty] ? DIFFICULTY[d.difficulty].label : '보통'}<br><span>${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 저장</span>`;
+    // Phase A — 세이브 슬롯 카드: 날짜 · 보유금 · 층 진행도
+    const ORDER7 = ['1F', '2F', '3F', '4F', '5F', 'B1', 'B2'];
+    const fl = d.floors || { '1F': true };
+    const unlocked = ORDER7.filter((k) => fl[k]);
+    const flTxt = unlocked.length ? `${unlocked.join(' · ')} (${unlocked.length}/7)` : '1F (1/7)';
+    info.innerHTML = `<span class="save-slot-tag">SAVE SLOT</span><b class="save-slot-name">${d.saveName || '1호점 플레이'}</b>`
+      + `<span class="save-slot-grid"><span>날짜</span><em>DAY ${d.day || 1}</em><span>보유금</span><em>${fmt(d.money || 0)}</em><span>층 진행</span><em>${flTxt}</em></span>`
+      + `<span class="save-slot-date">${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 저장 · ${(d.brands || ['lumiere']).length}개 브랜드 · ${DIFFICULTY[d.difficulty] ? DIFFICULTY[d.difficulty].label : '보통'}</span>`;
     if (d.difficulty) { diffChoice = d.difficulty; pickDiff(d.difficulty); }
   } else {
     resume.classList.add('hidden');
@@ -5145,36 +5187,43 @@ function initStreet() {
   G.traffic = [];
   G.walkers = [];
   const P = L.parking;
+  // Phase A: 차선 폭을 차량 폭(1.8m)보다 넓게(2.2m 간격) 잡고 상행(+x)·하행(-x)을 도로 반으로 분리.
+  //   가장자리(+1.05)는 주차장 진입·이탈 차량 전용 정차 차선.
   const lanes = [
-    { z: P.roadZ + 2.6, dir: 1 }, { z: P.roadZ + 4.0, dir: 1 },
-    { z: P.roadZ + 6.4, dir: -1 }, { z: P.roadZ + 7.8, dir: -1 },
+    { z: P.roadZ + 3.0, dir: 1 }, { z: P.roadZ + 5.2, dir: 1 },
+    { z: P.roadZ + 7.2, dir: -1 }, { z: P.roadZ + 9.4, dir: -1 },
   ];
   const colors = ['#2c3a4a', '#8a2a2a', '#e8e8e4', '#3a3a40', '#5a6a7a', '#c9b18c', '#1f2a34', '#6a2f2f'];
-  for (let i = 0; i < 9; i++) {
-    const lane = lanes[i % lanes.length];
-    const g = makeCar(colors[i % colors.length]);
-    const isTaxi = i % 7 === 3;
-    if (isTaxi) {
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.26), new THREE.MeshStandardMaterial({ color: 0xffcf4a, emissive: 0xffb020, emissiveIntensity: 0.5, roughness: 0.5 }));
-      sign.position.set(0, 1.36, 0.2);
-      g.add(sign);
+  const perLane = [3, 3, 2, 2];   // 차선별 차량 수 — 같은 차선 안에서 20m 이상 간격으로 배치
+  let ci = 0;
+  lanes.forEach((lane, li) => {
+    const n = perLane[li];
+    for (let k = 0; k < n; k++, ci++) {
+      const g = makeCar(colors[ci % colors.length]);
+      if (ci % 7 === 3) {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.26), new THREE.MeshStandardMaterial({ color: 0xffcf4a, emissive: 0xffb020, emissiveIntensity: 0.5, roughness: 0.5 }));
+        sign.position.set(0, 1.36, 0.2);
+        g.add(sign);
+      }
+      g.rotation.y = lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2;   // 차체 앞(+z)이 진행 축과 정확히 일치
+      const x0 = -56 + (k * (112 / n)) + (Math.random() - 0.5) * 8;
+      g.position.set(x0, 0, lane.z);
+      scene.add(g);
+      G.traffic.push({ group: g, x: x0, z: lane.z, lane: li, dir: lane.dir, speed: 6 + Math.random() * 4, curSpeed: 6 + Math.random() * 4 });
     }
-    g.rotation.y = lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    g.position.set(-60 + Math.random() * 120, 0, lane.z);
-    scene.add(g);
-    G.traffic.push({ group: g, x: g.position.x, z: lane.z, dir: lane.dir, speed: 6 + Math.random() * 5 });
-  }
+  });
   // 보도·광장 행인
   const walkerN = G.region === 'town' ? 8 : G.region === 'plaza' ? 14 : 12;
   for (let i = 0; i < walkerN; i++) {
     const sidewalk = i < Math.round(walkerN * 0.66);
+    // Phase A: 건너편 보도(도로 남쪽)와 광장 중앙 레인으로 분리 — 주차 칸·램프·화분을 가로지르지 않는다
     const w = new Walker(GAME, {
-      x: -30 + Math.random() * 60,
-      z: sidewalk ? P.roadZ - 2.2 : L.floor.z2 + 1.1 + Math.random() * 0.6,   // 보도 띠 — 주차 차량 앞을 비켜 걷는다
-      y: 0.17,                                                                // 보도 포장(0.16m) 위 — 발이 파묻히지 않게
+      x: sidewalk ? -40 + Math.random() * 80 : -14 + Math.random() * 28,
+      z: sidewalk ? P.roadZ + 13.2 : 22.1 + Math.random() * 0.5,
+      y: 0.17,
       dir: Math.random() < 0.5 ? 1 : -1,
-      min: sidewalk ? -52 : -18.0,
-      max: sidewalk ? 52 : 18.0,
+      min: sidewalk ? -46 : -15.2,
+      max: sidewalk ? 46 : 15.2,
     });
     G.walkers.push(w);
   }
@@ -5224,10 +5273,33 @@ function updateAmbient(dt) {
 function updateStreet(dt) {
   if (!G.traffic) return;
   for (const v of G.traffic) {
-    v.x += v.dir * v.speed * dt;
-    if (v.dir > 0 && v.x > 62) { v.x = -62; v.group.position.z = v.z; }
-    if (v.dir < 0 && v.x < -62) { v.x = 62; }
+    // 같은 차선 앞차와 최소 안전거리 유지 — 앞차가 가까우면 감속(겹침·추돌 방지)
+    let gap = 1e9, leadSpeed = v.speed;
+    for (const o of G.traffic) {
+      if (o === v || o.lane !== v.lane) continue;
+      const d = (o.x - v.x) * v.dir;
+      if (d > 0 && d < gap) { gap = d; leadSpeed = o.curSpeed; }
+    }
+    const MIN_GAP = 4.8, HARD_GAP = 3.6;
+    let want = v.speed;
+    if (gap < MIN_GAP) want = Math.max(0, leadSpeed * Math.max(0, (gap - HARD_GAP) / (MIN_GAP - HARD_GAP)));
+    v.curSpeed += (want - v.curSpeed) * Math.min(1, dt * 3.2);
+    if (v.curSpeed < 0.02) v.curSpeed = 0;
+    v.x += v.dir * v.curSpeed * dt;
+    let wrap = false;
+    if (v.dir > 0 && v.x > 62) { v.x = -62; wrap = true; }
+    if (v.dir < 0 && v.x < -62) { v.x = 62; wrap = true; }
+    if (wrap) {
+      for (const o of G.traffic) {
+        if (o === v || o.lane !== v.lane) continue;
+        const d = (o.x - v.x) * v.dir;
+        if (d > 0 && d < 7.0) v.x = o.x - v.dir * 7.2;
+      }
+      v.curSpeed = 0;
+    }
+    v.group.rotation.y = v.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     v.group.position.x = v.x;
+    v.group.position.z = v.z;
   }
   // 주차 차량 콜라이더 — 행인이 차 사이에 끼지 않게 밀어낸다
   const carBoxes = G.walkers.length ? W.colliders.filter((c) => c.tag === 'parked-car') : [];
@@ -5238,8 +5310,19 @@ function updateStreet(dt) {
       }
     }
   };
+  // 광장 행인 장애물(화분·가로수·벤치·볼라드·램프 옹벽) — 통과하지 못하게 충돌 푸시아웃
+  if (!G._plazaObs) G._plazaObs = W.colliders.filter((c) => c.floor === 0 && ['planter', 'tree', 'bench', 'table', 'bollard', 'ramp-wall', 'sign-stand', 'fountain'].includes(c.tag));
+  const pushOutOfPlazaObs = (p) => {
+    for (const b of G._plazaObs) {
+      if (p.x > b.x1 - 0.32 && p.x < b.x2 + 0.32 && p.z > b.z1 - 0.32 && p.z < b.z2 + 0.32) {
+        const dzTop = Math.abs(p.z - (b.z2 + 0.34)), dzBot = Math.abs((b.z1 - 0.34) - p.z);
+        p.z = dzTop <= dzBot ? b.z2 + 0.34 : b.z1 - 0.34;
+      }
+    }
+  };
   for (const w of G.walkers) {
     w.update(dt, G.time * 0.5);
+    if (w.pos.z < 30) { pushOutOfPlazaObs(w.pos); w.pos.z = Math.max(21.3, Math.min(23.2, w.pos.z)); }
     pushOutOfCars(w.pos);
     // 오픈 중에는 가끔 매장으로 들어온다
     if (G.open && !G.closing && w.state === 'walk' && Math.abs(w.pos.x) < 9.4 && w.pos.z < 27 && Math.random() < dt * 0.10) {
@@ -5261,9 +5344,10 @@ function updateStreet(dt) {
     const P = L.parking;
     const sidewalk = Math.random() < 0.7;
     const w = new Walker(GAME, {
-      x: -40 + Math.random() * 12, z: sidewalk ? P.roadZ - 2.2 : L.floor.z2 + 1.1 + Math.random() * 0.6,
+      x: sidewalk ? -40 + Math.random() * 10 : -14 + Math.random() * 28,
+      z: sidewalk ? P.roadZ + 13.2 : 22.1 + Math.random() * 0.5,
       y: 0.17,
-      dir: 1, min: sidewalk ? -52 : -18.0, max: sidewalk ? 52 : 18.0,
+      dir: 1, min: sidewalk ? -46 : -15.2, max: sidewalk ? 46 : 15.2,
     });
     G.walkers.push(w);
   }
@@ -5424,6 +5508,8 @@ function updateElevatorDoors(dt) {
     st.open += (target - st.open) * Math.min(1, dt * 5.5);
     if (st.open < 0.002 && target === 0) st.open = 0;
     st.group.position.z = st.closedZ + (st.openZ - st.closedZ) * st.open;
+    if (st.pocketX) st.group.position.x = -st.pocketX * st.open;   // 문틀 뒤 포켓으로 밀어 넣어 패널·프레임을 가리지 않는다
+    st.group.visible = st.open < 0.9;
   }
 }
 
@@ -5491,14 +5577,14 @@ function animate() {
     camera.rotation.x = -0.075 + Math.sin(a * 0.09) * 0.02;
     camera.rotation.z = 0;
   } else if (player.third) {
-    const eyeY = playerY() + player.eye + player.bob + player.jumpY;
+    const eyeY = playerY() + (player.eyeCur || player.eye) + player.bob + player.jumpY;
     const dist = 3.2;
     camera.position.set(player.pos.x + Math.sin(player.yaw) * dist, eyeY + 0.42, player.pos.z + Math.cos(player.yaw) * dist);
     camera.rotation.y = player.yaw;
     camera.rotation.x = player.pitch * 0.75 - 0.06;
     camera.rotation.z = 0;
   } else {
-  const eyeY = playerY() + player.eye + player.bob + player.jumpY;
+  const eyeY = playerY() + (player.eyeCur || player.eye) + player.bob + player.jumpY;
   camera.position.set(player.pos.x, eyeY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
@@ -5516,7 +5602,7 @@ function animate() {
   heldBox.visible = !!G.holding && !player.third;   // 3인칭에서는 뷰모델 상자를 끄고 아바타 손에 든 상자를 쓴다
   if (scannerVM.visible) scannerVM.position.set(0.40, -0.34 - player.bob * 0.4, -0.58);
   if (PF.active) { updateFreePlace(); updateHoverUI(); }
-  else if (G.phase === 'play') { pickHover(); updateHoverUI(); }
+  else if (G.phase === 'play') { if ((frameNo & 1) === 0 || !G.hover) pickHover(); updateHoverUI(); }
   // 진열대 하이라이트
   for (const s of W.shelves) {
     if (!s.hlMat) continue;
@@ -5873,13 +5959,8 @@ W.texModule = { drawPOS: (ctx, w, h, info) => {
 } };
 for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
 setStoreName('MAISON LUMIÈRE');
-// 초기 재고
-for (const s of W.shelves) {
-  if (!s.active) continue;
-  for (let i = 0; i < 2; i++) s.addItem(false, s.tier);
-}
-// 시작 상자 1개
-deliverBox('bo_lum', 'handcream');
+// Phase A: 새 게임은 매장이 텅 빈 상태로 시작한다 — 부팅 시 자동 진열·시작 상자 없음.
+//   (?master=1 마스터 확인 모드의 applyMasterState 가 전 층 진열을 채운다)
 $('loadNote').textContent = '백화점 준비 완료 — 매장 열기를 눌러 시작하세요';
 initLang();
 refreshStartScreen();
