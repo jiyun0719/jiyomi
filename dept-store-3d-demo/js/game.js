@@ -232,6 +232,8 @@ const G = {
   boothStaff: {},
   open: false,
   closing: false,
+  lastCall: false,
+  lastCallEmpty: false,
   closeDeadline: 0,
   lastSaveAt: 0,
   saveNote: '',
@@ -348,7 +350,7 @@ const player = {
 /* ================= 시간대 하늘 · 자연광 ================= */
 let skyDay = null, skyDusk = null, lastSkyKey = '';
 function hourNow() {
-  const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 11 * 60;
+  const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 12 * 60;
   return (Math.floor(total / 60) % 24) + (total % 60) / 60;
 }
 function applySkyTime(force) {
@@ -1041,11 +1043,11 @@ function updateHUD(force) {
   setText('prestige', '★ ' + prestigeLevel());
   setText('security', securityPct() + '%');
   setText('dayLabel', 'DAY ' + G.day);
-  const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 11 * 60;
+  const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 12 * 60;
   const hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   setText('clockLabel', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
   const _t = langTable();
-  setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.open ? _t.openNow : _t.ready);
+  setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.lastCall ? '영업 종료 · 마감 대기' : G.open ? _t.openNow : _t.ready);
   updateBizButtons();
   const chips = [
     ['1F 뷰티', true], ['명품관', G.zones.fashion], ['2F 패션', G.zones.floor2],
@@ -1151,16 +1153,17 @@ function updateBizButtons() {
   // 오픈·마감 두 버튼 모두 항상 보이게 두고, 지금 누를 수 있는 쪽을 골드로 강조한다
   open.classList.remove('hidden');
   close.classList.remove('hidden');
-  const canOpen = !G.open && !G.closing;
+  const canClose = G.open || G.closing || G.lastCall;
+  const canOpen = !G.open && !G.closing && !G.lastCall;
   open.classList.toggle('ready-open', canOpen);
   open.classList.toggle('off', !canOpen);
-  close.classList.toggle('off', !G.open && !G.closing);
-  close.disabled = !G.open && !G.closing;
-  close.classList.toggle('on-air', !!G.open);
-  close.classList.toggle('biz-btn', !!G.open);
+  close.classList.toggle('off', !canClose);
+  close.disabled = !canClose;
+  close.classList.toggle('on-air', !!G.open || !!G.lastCall);
+  close.classList.toggle('biz-btn', canClose);
   const lbl = $('closeLabel');
   const _lt = langTable();
-  if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : '■ 영업 마감';
+  if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : G.lastCall ? '■ 영업 마감 (결산)' : '■ 영업 마감';
   const saveLbl = $('saveLabel');
   if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
   // 타임세일 — 18:00 이전에는 흐리게, ON 이면 강조
@@ -1767,7 +1770,7 @@ function pickShelfFor(c, opts = {}) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 function spawnCarGroup() {
-  const bays = activeBays().filter((b) => !G.cars.some((c) => c.bay === b));
+  const bays = activeBays().filter((b) => !G.cars.some((c) => c.bay === b) && !(W.parkedBays || []).includes(b.idx));
   if (!bays.length) return false;
   const bay = bays[Math.floor(Math.random() * bays.length)];
   const group = makeCar(['#2c3a4a', '#8a2a2a', '#e8e8e4', '#3a3a40', '#5a6a7a', '#c9b18c'][Math.floor(Math.random() * 6)]);
@@ -1985,10 +1988,15 @@ function shopRounds(c, n) {
   const prefer2F = G.zones.floor2 && (c.vip ? Math.random() < 0.55 : Math.random() < 0.3 + (G.transport.elevator ? 0.08 : 0));
   const pool2 = unlockedShelfPool({ zone: 'floor2' });
   const pool1 = unlockedShelfPool({ notFood: true, maxFloor: 1 });
+  // 3F~5F·B1 등 상층/지하 매대 — 엘리베이터로 오르내릴 수 있을 때 열린 층의 진열 매대를 방문한다
+  const poolUp = G.transport.elevator ? unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) > 1 || (sh.floor ?? 0) < 0) : [];
   let shelf = null;
+  const r = Math.random();
   if (prefer2F && pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
+  else if (poolUp.length && r < 0.34) shelf = poolUp[Math.floor(Math.random() * poolUp.length)];
   else if (pool1.length) shelf = pool1[Math.floor(Math.random() * pool1.length)];
   else if (pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
+  else if (poolUp.length) shelf = poolUp[Math.floor(Math.random() * poolUp.length)];
   if (!shelf) return goCheckout(c);
   browse(c, shelf, () => shopRounds(c, n - 1));
 }
@@ -2009,29 +2017,45 @@ function browse(c, shelf, cb) {
       c.group.rotation.y = st.yaw;
       c.bubble(R(BROWSE), 2.2);
       c.playAnim = 'idle';
-      later(1.3 + Math.random() * 1.1, () => takeFromShelf(c, shelf, cb));
+      // 상층·지하에서 쇼핑을 마치면 엘리베이터로 1F에 내려와 계산·퇴장한다
+      later(1.3 + Math.random() * 1.1, () => takeFromShelf(c, shelf, () => {
+        if (!c.alive || c._leaving) return;
+        if (c.layer !== 0 && c.layer !== 2) {
+          if (G.transport.elevator) elevatorRide(c, 0, cb);
+          else { c.layer = 0; c.pos.set(0, 0, 11.6); c.group.position.set(0, 0, 11.6); cb && cb(); }
+        } else cb && cb();
+      }));
     });
   };
-  // 2층 이동: 엘리베이터 우선 (VIP/다량 구매)
-  if (Layer(c.layer) !== layer && layer === 1 && G.transport.elevator && (c.vip || c.basket.length >= 2)) {
-    elevatorRide(c, 1, go);
-  } else if (Layer(c.layer) !== layer && layer === 0 && G.transport.elevator && (c.vip || c.basket.length >= 2)) {
-    elevatorRide(c, 0, go);
+  // 층 이동: 1F↔2F는 램프(에스컬레이터)·엘리베이터, 3F~5F·B1은 엘리베이터로만 이동한다(없으면 방문 포기)
+  const curL = c.layer;
+  if (curL !== layer && curL !== 2) {
+    if (layer === 0 || layer === 1) {
+      if (G.transport.elevator && (c.vip || c.basket.length >= 2)) elevatorRide(c, layer, go);
+      else go();
+    } else if (G.transport.elevator) {
+      elevatorRide(c, layer, go);
+    } else { cb && cb(); return; }
   } else go();
 }
 function Layer(l) { return l === 1 ? 1 : 0; }
 function elevatorRide(c, floor, cb) {
-  const p = W.elevatorPad;
+  const p = W.elevatorPad || { x: -16.56, z: -2.5 };
   c.state = 'elevator';
-  const ok = c.goTo(p.x, p.z, floor === 1 ? 0 : 1, () => {
-    c.bubble('엘리베이터', 1.2);
+  const cur = c.layer;
+  if (cur === floor) { cb && cb(); return; }
+  c.bubble('엘리베이터', 1.2);
+  const arrive = () => {
     later(1.3, () => {
       c.pos.set(p.x, 0, p.z);
       c.layer = floor;
-      cb();
+      c.group.position.set(p.x, surfaceY(p.x, p.z, floor), p.z);
+      cb && cb();
     });
-  });
-  if (!ok) cb();
+  };
+  if (!nav.pointFree(cur, p.x, p.z, 0.25)) { arrive(); return; }
+  const ok = c.goTo(p.x, p.z, cur, arrive);
+  if (!ok) arrive();
 }
 function takeFromShelf(c, shelf, cb) {
   if (!c.alive || c._leaving) return;
@@ -4098,7 +4122,7 @@ function startGame(resume) {
   requestLock();
   // 시계는 10:00에 멈춰 있고(O를 눌러야 흐른다) 손님도 그때부터 입장한다
   G.open = false;
-  G.closing = false;
+  G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   G.dayElapsed = 0;
   G.quest = newDayQuest(1, null);
   syncFloor2Gate();
@@ -4314,6 +4338,7 @@ function renderQuestPick() {
 }
 
 function endDay() {
+  G.lastCall = false; G.lastCallEmpty = false;
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   const orderSpend = G.stats.daySpend || 0;
@@ -4367,7 +4392,7 @@ function endDay() {
   $('dayModal').classList.remove('hidden');
   audio.register();
   G.open = false;
-  G.closing = false;
+  G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   clearFloor();
   G.lastDaySummary = summary;
   saveGame(false);
@@ -4409,7 +4434,7 @@ function nextDay() {
   G.phase = 'play';
   $('dayModal').classList.add('hidden');
   G.open = false;
-  G.closing = false;
+  G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   G.nextCarAt = G.time + 2;
   updateHUD(true);
   requestLock();
@@ -4444,8 +4469,9 @@ function clearFloor() {
 }
 function openStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
+  if (G.lastCall) { toast('오늘 영업 시간이 끝났습니다 — <b>[영업 마감]</b> 버튼으로 결산하세요', 'info'); return; }
   if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
-  G.open = true; G.closing = false;
+  G.open = true; G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   G.sale.active = false; G.sale.until = 0;
   G.nextCarAt = G.time + 1.4;
   audio.door();
@@ -4455,8 +4481,9 @@ function openStore() {
 }
 function closeStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
-  if (!G.open && !G.closing) { toast('이미 마감했습니다 — O로 영업을 시작하세요', 'info'); return; }
+  if (!G.open && !G.closing && !G.lastCall) { toast('이미 마감했습니다 — O로 영업을 시작하세요', 'info'); return; }
   if (G.closing) { endDay(); return; }
+  if (G.lastCall) { G.lastCall = false; G.lastCallEmpty = false; }
   G.open = false;
   if (G.sale.active) setSale(false, true);
   // 매장에 남은 손님은 쇼핑을 끝내고 전부 밖으로 나가게 한다
@@ -5516,8 +5543,17 @@ function updateElevatorDoors(dt) {
 function stepSim(dt) {
   G.time += dt;
   if (G.open) G.dayElapsed += dt;
-  if (G.open && G.dayElapsed >= G.dayLength && G.phase === 'play') endDay();
-  if (G.closing && G.phase === 'play' && (G.customers.length === 0 || G.time > G.closeDeadline)) { G.closing = false; endDay(); }
+  if (G.open && G.dayElapsed >= G.dayLength && G.phase === 'play') {
+    // 22:00 영업 종료 — 시계는 22:00에 멈춘다. 신규 입장만 막고, 남은 손님은 계산 후 알아서 퇴장.
+    //   결산 모달은 플레이어가 HUD [영업 마감] 버튼(또는 Shift+C)을 직접 눌러야 열린다.
+    G.dayElapsed = G.dayLength;
+    G.open = false; G.lastCall = true;
+    if (G.sale.active) setSale(false, true);
+    toast('22:00 영업 종료 — 남은 손님 응대를 마친 뒤 <b>[영업 마감]</b> 버튼으로 결산하세요', 'info');
+    updateHUD(true); markSave();
+  }
+  if (G.lastCall && G.phase === 'play' && !G.customers.length) G.lastCallEmpty = true;
+  if (G.closing && G.phase === 'play' && !G.lastCall && (G.customers.length === 0 || G.time > G.closeDeadline)) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; endDay(); }
   // 예약 작업
   for (let i = G.timers.length - 1; i >= 0; i--) {
     if (G.time >= G.timers[i].at) { const t = G.timers.splice(i, 1)[0]; try { t.fn(); } catch (e) { console.warn(e); } }
@@ -6204,7 +6240,7 @@ window.__DEPT__ = {
       phase: G.phase, money: G.money, pt: G.pt, day: G.day, clock: $('clockLabel').textContent,
       storeName: G.storeName,
       zones: { ...G.zones }, brands: [...G.brands], popup: G.popup ? G.popup.id : null,
-      parkingCap: G.parkingCap, open: G.open, closing: G.closing,
+      parkingCap: G.parkingCap, open: G.open, closing: G.closing, lastCall: !!G.lastCall, lastCallEmpty: !!G.lastCallEmpty,
       staff: {
         cashier: Object.values(G.boothStaff).filter(Boolean).length,
         stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
@@ -6454,7 +6490,7 @@ window.__DEPT__ = {
   popup(id) { contractPopup(id); renderTablet(); },
   sale() { return toggleSale(); },
   saleState() { const w = saleWindow(); return { active: !!G.sale.active, ok: w.ok, why: w.why, hour: +hourNow().toFixed(2) }; },
-  setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 11) * G.dayLength)); applySkyTime(true); updateHUD(true); return +hourNow().toFixed(2); },
+  setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 12) * G.dayLength)); applySkyTime(true); updateHUD(true); return +hourNow().toFixed(2); },
   quest() {
     const q = G.quest; if (!q) return null;
     return { day: q.day, setId: q.setId, claimed: !!q.claimed, next: q.next,

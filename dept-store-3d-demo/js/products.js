@@ -542,27 +542,55 @@ export function buildItemMesh(p) {
 
   switch (p.kind) {
     case 'smallbox': case 'wallet': {
+      if (Math.abs(w0 - h0) < 0.015) {
+        // 바디크림 — 둥근 단지 + 골드 뚜껑 + 라벨 밴드 (단순 정육면체 → 실제 화장품 단지)
+        const r = w0 * 0.5, h = h0;
+        const jar = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.93, h * 0.62, 20), plain(shadeHex(p.color, 0.98), 0.5, 0.02)));
+        jar.position.y = h * 0.31;
+        const band = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.01, r * 0.995, h * 0.26, 20), labelMat(p, 0.55)));
+        band.position.y = h * 0.3;
+        const lid = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.05, r * 1.05, h * 0.2, 20), plain(p.accent || '#b08d57', 0.24, 0.78)));
+        lid.position.y = h * 0.73;
+        const knob = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.95, h * 0.07, 20), plain(shadeHex(p.accent || '#b08d57', 1.15), 0.2, 0.85)));
+        knob.position.y = h * 0.865;
+        const tag = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.56, h * 0.24), labelMat(p, 0.8)));
+        tag.position.set(0, h * 0.32, r * 0.99);
+        break;
+      }
       const g = new THREE.BoxGeometry(w0, h0, d0); boxUV(g);
       const m = add(new THREE.Mesh(g, labelMat(p, 0.5))); m.position.y = h0 / 2;
       break;
     }
     case 'tube': {
+      // 핸드크림 등 짜는 튜브 — 캡(아래) + 납작한 튜브 몸통(라벨) + 주름 크림프(위)
       const r = w0 / 2, h = h0;
-      const body = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.96, h, 14), labelMat(p, 0.42)));
-      body.position.y = h / 2;
-      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.62, h * 0.14, 12), plain('#d9d2c4', 0.4)));
-      cap.position.y = h + h * 0.02;
+      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.02, h * 0.15, 14), plain(p.accent || '#b08d57', 0.35, 0.3)));
+      cap.position.y = h * 0.075;
+      const body = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.78, h * 0.76, 14), labelMat(p, 0.48)));
+      body.scale.z = 0.62;
+      body.position.y = h * 0.15 + h * 0.38;
+      const crimp = add(new THREE.Mesh(new THREE.BoxGeometry(r * 1.62, h * 0.055, r * 1.08), plain(shadeHex(p.color, 0.9), 0.55)));
+      crimp.position.y = h * 0.955;
       break;
     }
     case 'flacon': {
+      // 향수 — 투명 유리병 + 내용액 + 앞면 라벨 + 골드 칼라 + 스프레이 노즐 + 캡
       const r = w0 / 2, h = h0;
-      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h * 0.8, w0 * 0.8),
-        new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color), roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.72, envMapIntensity: 1.6 })));
-      body.position.y = h * 0.4;
-      const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.24, r * 0.3, h * 0.1, 10), plain(p.accent, 0.4, 0.4)));
-      neck.position.y = h * 0.84;
-      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.34, r * 0.34, h * 0.1, 10), plain('#8a6b33', 0.35, 0.6)));
-      cap.position.y = h * 0.92;
+      const glassMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color), roughness: 0.07, metalness: 0.12, transparent: true, opacity: 0.5, envMapIntensity: 1.8 });
+      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h * 0.64, w0 * 0.72), glassMat));
+      body.position.y = h * 0.32;
+      const liquid = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.84, h * 0.4, w0 * 0.56), new THREE.MeshStandardMaterial({ color: new THREE.Color(p.accent || p.color), roughness: 0.2, metalness: 0.08, transparent: true, opacity: 0.78 })));
+      liquid.position.y = h * 0.24;
+      const label = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.68, h * 0.3), labelMat(p, 0.7)));
+      label.position.set(0, h * 0.35, w0 * 0.362);
+      const collar = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.32, r * 0.38, h * 0.08, 12), plain(p.accent || '#c9a45c', 0.28, 0.8)));
+      collar.position.y = h * 0.66;
+      const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.26, h * 0.1, 10), plain('#d8dce0', 0.2, 0.65)));
+      neck.position.y = h * 0.75;
+      const nozzle = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.11, r * 0.15, h * 0.07, 8), plain(p.accent || '#c9a45c', 0.3, 0.7)));
+      nozzle.position.y = h * 0.835;
+      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.42, r * 0.42, h * 0.16, 12), plain(shadeHex(p.accent || '#c9a45c', 0.9), 0.24, 0.72)));
+      cap.position.y = h * 0.94;
       break;
     }
     case 'haircare': case 'bodymist': case 'wine': {
@@ -589,20 +617,58 @@ export function buildItemMesh(p) {
       break;
     }
     case 'lipstick': {
+      // 립스틱 — 블랙 케이스 + 골드 링/슬리브 + 컬러 립 팁(사선)
       const r = w0 / 2, h = h0;
-      const base = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h * 0.7, 12), plain('#1f1f22', 0.3, 0.5)));
-      base.position.y = h * 0.35;
-      const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, h * 0.36, 12), plain(p.color, 0.35)));
-      cap.position.y = h * 0.9;
+      const base = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.03, h * 0.5, 14), plain('#1f1f22', 0.3, 0.55)));
+      base.position.y = h * 0.25;
+      const ring = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.04, r * 1.04, h * 0.06, 14), plain(p.accent || '#e8c98a', 0.2, 0.9)));
+      ring.position.y = h * 0.52;
+      const sleeve = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r * 0.92, h * 0.22, 14), plain(p.accent || '#e8c98a', 0.22, 0.88)));
+      sleeve.position.y = h * 0.65;
+      const tip = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.76, h * 0.22, 12), plain(p.color, 0.34, 0.08)));
+      tip.position.y = h * 0.86;
+      const slant = add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 10, 6), plain(p.color, 0.32, 0.08)));
+      slant.scale.set(1, 0.5, 1);
+      slant.position.y = h * 0.97;
       break;
     }
     case 'bag': {
-      const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0 * 0.78, d0), plain(p.color, 0.55, 0.05)));
-      body.position.y = h0 * 0.42;
-      const handle = add(new THREE.Mesh(new THREE.TorusGeometry(w0 * 0.26, 0.011, 6, 16, Math.PI), plain('#3d2a18', 0.5)));
-      handle.position.y = h0 * 0.8;
-      const clasp = add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.028, 0.012), plain(p.accent, 0.3, 0.7)));
-      clasp.position.set(0, h0 * 0.5, d0 / 2 + 0.008);
+      // 명품 가방 — 슬림 세로형 바디 + 앞면 플랩 + 골드 버클/로고 + 가죽 손잡이·체인 스트랩 + 바닥 스터드
+      const main = plain(p.color, 0.46, 0.06);
+      const dark = plain(shadeHex(p.color, 0.76), 0.5, 0.08);
+      const gold = plain(p.accent || '#c9a45c', 0.22, 0.92);
+      const leather = plain(shadeHex(p.color, 0.62), 0.55, 0.05);
+      const bodyW = Math.min(w0 * 0.7, h0 * 0.72), bodyH = h0 * 0.66, thick = d0 * 0.5;
+      const body = add(new THREE.Mesh(new THREE.BoxGeometry(bodyW, bodyH, thick), main));
+      body.position.y = h0 * 0.34;
+      // 옆판 보강 스트랩 (얇은 사다리꼴 실루엣)
+      const side = add(new THREE.Mesh(new THREE.BoxGeometry(bodyW + 0.008, bodyH * 0.94, thick + 0.004), dark));
+      side.position.y = h0 * 0.34;
+      // 앞면 플랩(덮개)
+      const flap = add(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.99, bodyH * 0.46, 0.02), main));
+      flap.position.set(0, h0 * 0.5, thick / 2 + 0.007);
+      flap.rotation.x = 0.07;
+      // 골드 버클/로고 잠금장치
+      const buckle = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.14, w0 * 0.14, 0.014), gold));
+      buckle.position.set(0, h0 * 0.45, thick / 2 + 0.024);
+      const lock = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.06, w0 * 0.06, 0.018), dark));
+      lock.position.set(0, h0 * 0.45, thick / 2 + 0.026);
+      // 바닥 스터드 4개
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const stud = add(new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 4), gold));
+        stud.position.set(sx * bodyW * 0.38, h0 * 0.02, sz * thick * 0.34);
+      }
+      // 가죽 손잡이 아치 2겹
+      const handle = add(new THREE.Mesh(new THREE.TorusGeometry(bodyW * 0.27, 0.009, 6, 18, Math.PI), leather));
+      handle.position.y = h0 * 0.67;
+      const handle2 = add(new THREE.Mesh(new THREE.TorusGeometry(bodyW * 0.2, 0.006, 6, 16, Math.PI), leather));
+      handle2.position.set(0, h0 * 0.67, 0.012);
+      // 측면 체인 스트랩 (골드 링크 5개)
+      for (let i = 0; i < 5; i++) {
+        const link = add(new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0035, 5, 10), gold));
+        link.position.set(bodyW / 2 + 0.008, h0 * (0.3 + i * 0.075), 0);
+        link.rotation.y = Math.PI / 2;
+      }
       break;
     }
     case 'fold': {

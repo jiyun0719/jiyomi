@@ -945,7 +945,7 @@ export class Staff {
       const fx = Math.sin(yaw), fz = Math.cos(yaw);
       const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
       const bob = Math.sin(this.group.userData.phase || 0) * 0.015;
-      this.carry.position.set(this.pos.x + fx * 0.30, gy + 0.78 + bob, this.pos.z + fz * 0.30);
+      this.carry.position.set(this.pos.x + fx * 0.33, gy + 0.96 + bob, this.pos.z + fz * 0.33);
       this.carry.rotation.y = yaw;
     }
   }
@@ -954,7 +954,7 @@ export class Staff {
     if (this.carry) { this.scene.remove(this.carry); this.carry = null; }
     this.carry = obj;
     if (obj) {
-      obj.scale.setScalar(0.8);   // 팔에 들리는 크기로 줄인다(제보 20 — 몸통만 한 상자가 허공에 떴다)
+      obj.scale.setScalar(0.72);   // 소형 택배 크기(0.30×0.22×0.24m) — 가슴 앞 높이에 밀착
       this.scene.add(obj);
     }
   }

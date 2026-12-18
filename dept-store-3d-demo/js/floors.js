@@ -127,15 +127,16 @@ export function buildFloors(scene, W) {
   // (예전 위치 x 9.0~12.5 · z 10.75~14.15 는 계단 입구 z=10 바로 앞을 통째로 가로막았다)
   // 1F 화장실 — 동쪽 외벽을 따라 뒤쪽 서비스 라인으로 내렸다. (CELINNE 매장 정면을 가리지 않게)
   //   수유실·미화실은 유닛 남쪽(1F 남측 로비)에 붙여 두고, 에스컬레이터 승강구(z=1.5)와는 떼어 둔다.
-  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 13.55, x2: 17.2, z1: -6.6, z2: -0.2, id: '1F', label: '1F',
-    nursingRect: { x1: 13.55, x2: 15.3, z1: -0.12, z2: 1.5 }, janitorRect: { x1: 15.5, x2: 17.1, z1: 0.0, z2: 1.5 } });
-  W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 13.65, x2: 17.15, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
-    nursingRect: { x1: 13.65, x2: 15.3, z1: -2.58, z2: -1.0 }, janitorRect: { x1: 15.5, x2: 17.1, z1: -2.5, z2: -1.0 } });
+  // 1F~5F·B1 화장실 본체 — 동쪽 외벽(x=17.55) 안쪽에 x2=17.5 로 밀착 매립해 복도로 튀어나오지 않는다(남/여 구역·수유실·미화실 포함)
+  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 14.0, x2: 17.5, z1: -6.6, z2: -0.2, id: '1F', label: '1F',
+    nursingRect: { x1: 14.0, x2: 15.7, z1: -0.12, z2: 1.5 }, janitorRect: { x1: 15.9, x2: 17.45, z1: 0.0, z2: 1.5 } });
+  W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 14.0, x2: 17.5, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
+    nursingRect: { x1: 14.0, x2: 15.65, z1: -2.58, z2: -1.0 }, janitorRect: { x1: 15.85, x2: 17.45, z1: -2.5, z2: -1.0 } });
   for (const [id, z1] of [['3F', 4.0], ['4F', 4.0]]) {
-    W.restrooms[id] = buildRestroomUnit(scene, W, { floor: FLOOR_BY_ID[id].code, x1: 13.65, x2: 17.15, z1, z2: z1 + 6.2, id, label: id });
+    W.restrooms[id] = buildRestroomUnit(scene, W, { floor: FLOOR_BY_ID[id].code, x1: 14.0, x2: 17.5, z1, z2: z1 + 6.2, id, label: id });
   }
-  W.restrooms['5F'] = buildRestroomUnit(scene, W, { floor: 5, x1: 13.65, x2: 17.15, z1: 6.2, z2: 12.2, id: '5F', label: '5F' });
-  W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 13.65, x2: 17.15, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
+  W.restrooms['5F'] = buildRestroomUnit(scene, W, { floor: 5, x1: 14.0, x2: 17.5, z1: 6.2, z2: 12.2, id: '5F', label: '5F' });
+  W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 14.0, x2: 17.5, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
 
   // 1F·2F 는 메인 월드라 층그룹 Y가 0 이지만, 엘리베이터 코어는 7개 층 모두 같은 위치에 있어야 한다
   buildElevatorCore(scene, W, FLOOR_BY_ID['1F'], W.floorGroups['1F'], M);
@@ -143,7 +144,7 @@ export function buildFloors(scene, W) {
   buildElevatorCore(scene, W, FLOOR_BY_ID['2F'], g2f, M);
 
   // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표) — 유닛 서쪽 문 앞
-  W.restroom = { x: 13.1, z: -3.4, door: { x: 13.1, z: -3.4 }, floor: 0 };
+  W.restroom = { x: 13.35, z: -3.4, door: { x: 13.35, z: -3.4 }, floor: 0 };
 
   W.floorByName = (code) => FLOORS.find((f) => f.code === code) || FLOORS[2];
 
@@ -1368,13 +1369,25 @@ export function buildRestroomUnit(scene, W, opts) {
 
   // 출입문 — 복도에서 내부가 보이지 않게 불투명 프로스트 패널 + 문 상부 벽
   const doorMat = new THREE.MeshStandardMaterial({ color: 0xdfe6e8, roughness: 0.45, metalness: 0.08 });
-  for (const [dz] of [[doorZm], [doorZw]]) {
-    addBox(g, 0.07, 2.06, 0.88, doorMat, x1, 1.05, dz, { receive: false });
+  const doorMatMen = new THREE.MeshStandardMaterial({ color: 0x8fb9d8, roughness: 0.42, metalness: 0.08 });
+  const doorMatWomen = new THREE.MeshStandardMaterial({ color: 0xe0a3b8, roughness: 0.42, metalness: 0.08 });
+  for (const [dz, which] of [[doorZm, 'MEN'], [doorZw, 'WOMEN']]) {
+    // 남자(MEN)=블루 도어 / 여자(WOMEN)=로즈 도어 + 각각 영문 표지판·심볼
+    addBox(g, 0.07, 2.06, 0.88, which === 'MEN' ? doorMatMen : doorMatWomen, x1, 1.05, dz, { receive: false });
     addBox(g, 0.11, 0.05, 0.92, M.brassDim, x1, 2.10, dz, { receive: false });
     addBox(g, 0.11, 0.05, 0.92, M.brassDim, x1, 0.03, dz, { receive: false });
     addBox(g, 0.05, 0.9, 0.03, M.brassDim, x1 - 0.05, 1.05, dz + 0.34, { receive: false });
     // 문 위 벽 (문틈으로 안이 보이지 않게)
     addBox(g, 0.12, 0.8, 1.12, tileDark, x1 - 0.06, 2.52, dz);
+    // 도어 명판 — MEN / WOMEN (♑ 심볼 포함, 정면 = 서쪽)
+    const plqTex = TEX.signTexAspect(which, which === 'MEN' ? '♂ RESTROOM' : '♀ RESTROOM', 0.86 / 0.32, { tone: 'light', px: 512, glow: 0.8 });
+    const plq = plane(0.8, 0.3, signMat(plqTex, 0.8), { ry: -Math.PI / 2, receive: false });
+    plq.position.set(x1 - 0.04, 1.74, dz);
+    g.add(plq);
+    // 문 앞 바닥 색 띠 (남=파랑 / 여=분홍)
+    const matStrip = plane(0.7, 0.86, new THREE.MeshBasicMaterial({ color: which === 'MEN' ? 0x4f8fd0 : 0xd06696 }), { rx: -Math.PI / 2, receive: false });
+    matStrip.position.set(x1 - 0.42, 0.03, dz);
+    g.add(matStrip);
   }
   // 복도 안내 — 밝은 회색 벽에 흰 글씨라 안 보이던 문제.
   //   어두운 대리석 판을 뒤에 대고 금색 글씨를 올려 어느 조명에서도 읽히게 한다.
@@ -1442,6 +1455,26 @@ export function buildRestroomUnit(scene, W, opts) {
       sg.visible = false;
       const scol = W.addCollider(x1, x1 + 0.62, sz - 0.42, sz + 0.42, { floor, tag: 'sink', active: false });
       sinks.push({ group: sg, parts: [counter, basin, tap], mirror: mir, pos: { x: x1 + 0.36, z: sz }, collider: scol });
+    }
+    // 탑뷰용 상시 바닥 가이드 — 남/여 방 색 타일과 변기 칸 경계선(어두운 줄눈). 설치 전에도 탑뷰에서 또렷이 보인다.
+    {
+      const roomTint = new THREE.MeshStandardMaterial({ color: which === 'men' ? 0x5fa8e0 : 0xe07aa6, transparent: true, opacity: 0.2, roughness: 0.75, depthWrite: false });
+      const tf = plane(w - 0.24, rz2 - rz1, roomTint, { rx: -Math.PI / 2, receive: false });
+      tf.position.set((x1 + x2) / 2, 0.031, rzc);
+      g.add(tf);
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0x39434d });
+      for (let i = 0; i < 3; i++) {
+        const sz = rz1 + (rz2 - rz1) * (0.19 + i * 0.27);
+        for (const sg2 of [-1, 1]) {
+          const ln = plane(stallDepth, 0.05, lineMat, { rx: -Math.PI / 2, receive: false });
+          ln.position.set(x2 - stallDepth / 2 - 0.06, 0.036, sz + sg2 * (rz2 - rz1) * 0.135);
+          g.add(ln);
+        }
+      }
+      // 세면대 앞 경계선
+      const sl = plane(0.05, rz2 - rz1 - 0.1, lineMat, { rx: -Math.PI / 2, receive: false });
+      sl.position.set(x1 + 0.66, 0.036, rzc);
+      g.add(sl);
     }
     // 핸드드라이기 (벽걸이)
     const dryer = new THREE.Group(); g.add(dryer);

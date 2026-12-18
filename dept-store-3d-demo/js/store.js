@@ -175,7 +175,8 @@ export function buildStore(scene, renderer) {
       W.escOffset = ((W.escOffset || 0) + dt * 0.55) % 1;
       for (const rec of W.escalatorTreads) {
         const S = rec.stair, tr = rec.mesh;
-        const t = ((rec.i / rec.n) + (1 - W.escOffset)) % 1;
+        // 상행은 북쪽(2F)으로 올라가고(t 감소), 하행은 남쪽(1F)으로 내려간다(t 증가)
+        const t = ((rec.i / rec.n) + (rec.stair && rec.stair.isUp === false ? W.escOffset : (1 - W.escOffset))) % 1;
         const z = S.z1 + (S.z2 - S.z1) * t;
         tr.position.z = z;
         tr.position.y = rampY(z) + 0.045;
@@ -298,6 +299,8 @@ export function buildStore(scene, renderer) {
     scene.add(g);
     W.escalatorTreads = [];
     for (const S of STAIRS) {
+      // 상행(UP)·하행(DOWN) 분리 — 좌측(L)은 1F→2F 상행, 우측(R)은 2F→1F 하행
+      S.isUp = S.side === 'L';
       const run = Math.hypot(S.z2 - S.z1, S.rise);
       const ang = Math.atan2(S.rise, S.z2 - S.z1);
       // 측면 패널
@@ -343,10 +346,16 @@ export function buildStore(scene, renderer) {
       //   에스컬레이터 진입부와 같은 높이의 얇은 스테인리스 발판으로 깐다.
       addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, (S.x1 + S.x2) / 2, 0.02, S.z2 - 0.46, { receive: false });
       addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, (S.x1 + S.x2) / 2, 0.025, S.z2 - 0.02, { receive: false });
-      const sign = signPlane(2.0, 0.5, 'ESCALATOR ↑', '2F FASHION', { tone: 'light', plate: true, glow: 0.75 });
+      const sign = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'TO 2F FASHION' : 'TO 1F LOBBY', { tone: 'light', plate: true, glow: 0.8 });
       sign.position.set((S.x1 + S.x2) / 2, 2.32, S.z2 - 0.42);
       sign.rotation.y = Math.PI;
+      sign.material.side = THREE.DoubleSide;
       scene.add(sign);
+      // 반대편(위층 승강구) 안내판 — 양면으로 읽히게
+      const signTop = signPlane(2.1, 0.52, S.isUp ? '▲ UP · 2F ARRIVAL' : '▼ DOWN · FROM 2F', S.isUp ? 'ESCALATOR UP' : 'ESCALATOR DOWN', { tone: 'light', plate: true, glow: 0.75 });
+      signTop.position.set((S.x1 + S.x2) / 2, 4.0 + 2.2, S.z1 + 0.24);
+      signTop.material.side = THREE.DoubleSide;
+      scene.add(signTop);
     }
     W.escalator = g;
     // 정적 계단 발판은 숨긴다 — 움직이는 트레드와 교차하며 떨리는 원인이었다(제보 21)
@@ -2450,15 +2459,21 @@ function buildPopup(scene, W, M) {
   // 카운터
   addBox(g, S.w, 0.9, 0.5, M.cream, 0, 0.57, -S.d / 2 + 0.3);
   addBox(g, S.w + 0.04, 0.05, 0.56, M.brass, 0, 1.04, -S.d / 2 + 0.3, { receive: false });
-  // 진열 소품 (컬러 박스 · 스탠드)
+  // 진열 기둥(스탠드) + 상단 소품 — 박스가 기둥 윗면 중앙에 안착하도록 로컬 좌표를 맞춘다(허공 부유 제거)
   const cols = ['#d98a9a', '#e8c98a', '#8ab0c8', '#b0d0a0'];
-  for (let i = 0; i < 6; i++) {
-    const b = addBox(g, 0.22, 0.2, 0.22, new THREE.MeshStandardMaterial({ color: cols[i % 4], roughness: 0.6 }), -S.w * 0.35 + (i % 3) * 0.3, 1.18, -S.d * 0.1 + Math.floor(i / 3) * 0.3, { receive: false });
-    b.rotation.y = i * 0.4;
-  }
+  const standZ = S.d * 0.12;
   for (let i = 0; i < 2; i++) {
-    const stand = addBox(g, 0.5, 0.9, 0.5, M.ivory, -S.w * 0.3 + i * S.w * 0.55, 0.6, S.d * 0.1, { receive: false });
-    addBox(g, 0.42, 0.06, 0.42, M.brass, -S.w * 0.3 + i * S.w * 0.55, 1.07, S.d * 0.1, { receive: false });
+    const sx = -S.w * 0.28 + i * S.w * 0.56;
+    addBox(g, 0.52, 0.92, 0.5, M.ivory, sx, 0.58, standZ, { receive: false });
+    addBox(g, 0.46, 0.06, 0.44, M.brass, sx, 1.07, standZ, { receive: false });
+    // 기둥 윗면(1.10) 위에 소형 패키지 2개씩 나란히 안착
+    for (let k = 0; k < 2; k++) {
+      const b = addBox(g, 0.17, 0.16, 0.17, new THREE.MeshStandardMaterial({ color: cols[(i * 2 + k) % 4], roughness: 0.6 }), sx + (k ? 0.1 : -0.1), 1.10 + 0.08, standZ, { receive: false });
+      b.rotation.y = 0.18 * (k ? 1 : -1);
+    }
+    // 작은 디저트 돔 1개
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: '#fbf4ec', roughness: 0.45, transparent: true, opacity: 0.85 }));
+    dome.position.set(sx, 1.10 + 0.075, standZ + 0.16); g.add(dome);
   }
   // 후광 스트립
   addBox(g, S.w * 0.9, 0.05, 0.06, M.cove, 0, 2.55, -S.d / 2 + 0.4, { cast: false, receive: false });
@@ -2802,9 +2817,12 @@ function buildParking(scene, W, M) {
   };
   const parkColors = ['#dedad2', '#2a3038', '#7a2a30', '#3c4a58', '#b9b2a2'];
   const bayList = L.parking.bays;
+  W.parkedBays = [];
   [0, 3, 5, 8, 10, 13, 16, 19].forEach((idx, i) => {
+    if (W.parkedBays.includes(idx)) return;   // 같은 칸 중복 스폰 방지
     const b = bayList[idx % bayList.length];
     if (!b) return;
+    W.parkedBays.push(idx);
     parkedCar(b.x, b.z, parkColors[i % parkColors.length], b.dir < 0);
   });
   // 주차장 사인 — 바닥 기둥에 붙는 표지 (얇은 블레이드)
