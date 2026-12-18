@@ -1013,7 +1013,7 @@ function buildCultureHall(scene, W, def, g, M, T) {
 function hallSign(g, M, main, sub, x, z, ceilY) {
   const y = 2.72, h = 0.62, w = 4.2;
   const tex = TEX.signTexAspect(main, sub, w / h, { tone: 'dark', px: 1024, glow: 0.3 });
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.55, metalness: 0.08, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.55, metalness: 0.08, side: THREE.FrontSide });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   panel.position.set(x, y, z);
   g.add(panel);
