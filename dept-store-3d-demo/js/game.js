@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
@@ -635,8 +635,15 @@ let lastLockFail = 0;
 document.addEventListener('pointerlockerror', () => { fallbackLook = true; lastLockFail = performance.now(); });
 let lookGuard = 0;
 document.addEventListener('pointerlockchange', () => {
-  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 400; }
+  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 500; dragging = false; dragDist = 0; }
 });
+// HUD·버튼·모달 등 UI 요소 클릭은 카메라 드래그/포인터 잠금 재요청으로 넘기지 않는다
+let uiDownAt = -9999;
+const UI_SEL = 'button, a, input, select, textarea, label, option, #hud, #tablet, #startScreen, #modePicker, #settingsPanel, #dayModal, #helpPanel, #placeBar, #floorPicker, #floorRail, .modal, .panel';
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest(UI_SEL)) { uiDownAt = performance.now(); dragging = false; }
+}, true);
 
 function handleTabKey() {
   if (G.phase === 'tablet') { closeTablet(); return true; }
@@ -670,8 +677,12 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyG') { e.preventDefault(); toggleWrap(); }
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
   if (code === 'KeyO') { e.preventDefault(); openStore(); }
-  if (code === 'KeyC' && e.shiftKey) { e.preventDefault(); closeStore(); }  // 실수 마감 방지 — Shift+C 만 동작
-  if (code === 'KeyC' && !e.shiftKey) { e.preventDefault(); player.crouch = !player.crouch; }   // Phase A: C 앉기(쪼그려 앉기) 토글
+  // C 는 오직 앉기만 — 영업 마감은 Shift+C 로만 (키 조합·반복 입력을 확실히 분리)
+  if (code === 'KeyC') {
+    e.preventDefault();
+    if (e.shiftKey) { if (!e.repeat) closeStore(); }
+    else if (!e.repeat) { player.crouch = !player.crouch; }
+  }
   if (code === 'KeyK') { e.preventDefault(); saveGame(true); }
   if (code === 'KeyM') toggleSound();
   if (code === 'KeyF1') { e.preventDefault(); toggleHelp(); }
@@ -692,6 +703,7 @@ window.addEventListener('keydown', unlockAudio);
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   audio.init();
+  if (performance.now() - uiDownAt < 350) return;   // HUD 클릭 직후의 잔여 캔버스 클릭 무시
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
   if (G.placing) return;
@@ -701,6 +713,7 @@ window.addEventListener('mousemove', (e) => {
   if (G.phase !== 'play') return;
   if (G.placing) return;
   if (performance.now() < lookGuard) return;
+  if (performance.now() - uiDownAt < 350) return;   // HUD 클릭 직후의 큰 movementX/Y 무시(카메라 튐 방지)
   let dx = e.movementX || 0, dy = e.movementY || 0;
   dx = Math.max(-70, Math.min(70, dx)); dy = Math.max(-70, Math.min(70, dy));
   if (dragging) dragDist += Math.abs(dx) + Math.abs(dy);
@@ -712,6 +725,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   if (!dragging) return;
   dragging = false;
+  if (performance.now() - uiDownAt < 350) return;
   if (G.phase !== 'play') return;
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
@@ -823,6 +837,22 @@ function updatePlayer(dt) {
       //   (예전엔 '계단 x범위 안에서 z<1.55' 만 보고 2F로 올려버려서
       //    1F 오른쪽 복도(x 8.6~12.6)를 걷다가 2층으로 순간이동했다)
       player.floor = player.pos.z < L.stair.z1 + 1.2 ? 1 : 0;
+    }
+  }
+  // ── 1F ↔ B1 푸드홀 에스컬레이터 램프 — 걸어서 오르내린다
+  if (player.floor === 0 || player.floor === -1 || player.floor === 7) {
+    if (inB1Ramp(player.pos.x, player.pos.z)) {
+      player.floor = 7;
+    } else if (player.floor === 7) {
+      player.floor = player.pos.z < B1_STAIRS[0].z1 + 0.45 ? -1 : 0;
+    }
+  }
+  // B1 램프를 오르내리는 동안 B1 내부가 보이게 (층은 7 로 남아 있으므로 직접 켠다)
+  if (W.floorGroups && W.floorGroups['B1'] && player.floor !== -1) {
+    const show = player.floor === 7;
+    if (W.floorGroups['B1'].visible !== show && currentFloorId() !== 'B1') {
+      W.floorGroups['B1'].visible = show;
+      for (const l of W.floorLights['B1'] || []) l.visible = show;
     }
   }
   // ── 지하주차장 경사로 — 광장 ↔ B2 를 걸어서 오간다
@@ -979,13 +1009,18 @@ function setPrice(pid, v) {
 const sleepers = [];
 function later(sec, fn) { G.timers.push({ at: G.time + sec, fn }); }
 
+let lastToastHtml = '', lastToastAt = -9999;
 function toast(html, cls = '') {
+  const now = performance.now();
+  // 같은 안내가 짧은 간격으로 중복되면 한 번만 보여 준다
+  if (html === lastToastHtml && now - lastToastAt < 1600) return;
+  lastToastHtml = html; lastToastAt = now;
   const el = document.createElement('div');
   el.className = 'toast-item ' + cls;
   el.innerHTML = html;
   const box = $('toast');
   box.appendChild(el);
-  while (box.children.length > 4) box.removeChild(box.firstChild);
+  while (box.children.length > 3) box.removeChild(box.firstChild);
   setTimeout(() => el.remove(), 3400);
 }
 function popupText(text, cls = 'info') {
@@ -1930,12 +1965,15 @@ function planShopping(c) {
     const shelf = pickShelfFor(c, { food: true });
     c.ate = true;
     browse(c, shelf, () => {
-      // 푸드코트 테이블에 잠깐 앉기
-      const table = W.tables[Math.floor(Math.random() * W.tables.length)];
-      if (!table) return afterFood(c);
-      const seat = table.seats[0];
+      // 푸드코트 테이블에 잠깐 앉기 — 현재 있는 층(B1 등)의 테이블을 고르고 같은 레이어로 간다
+      if (!W.tables.length) return afterFood(c);
+      const sameFloor = W.tables.filter((t) => (t.floor ?? 0) === c.layer);
+      const pool = sameFloor.length ? sameFloor : W.tables;
+      const table = pool[Math.floor(Math.random() * pool.length)];
+      const seat = table.seats[Math.floor(Math.random() * table.seats.length)];
+      const tLayer = table.floor ?? 0;
       c.state = 'sit';
-      c.goTo(seat.x, seat.z, 0, () => {
+      c.goTo(seat.x, seat.z, tLayer, () => {
         c.group.rotation.y = seat.yaw;
         c.bubble('음~ 맛있다', 2.6);
         audio.pop();
@@ -1988,12 +2026,14 @@ function shopRounds(c, n) {
   const prefer2F = G.zones.floor2 && (c.vip ? Math.random() < 0.55 : Math.random() < 0.3 + (G.transport.elevator ? 0.08 : 0));
   const pool2 = unlockedShelfPool({ zone: 'floor2' });
   const pool1 = unlockedShelfPool({ notFood: true, maxFloor: 1 });
-  // 3F~5F·B1 등 상층/지하 매대 — 엘리베이터로 오르내릴 수 있을 때 열린 층의 진열 매대를 방문한다
-  const poolUp = G.transport.elevator ? unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) > 1 || (sh.floor ?? 0) < 0) : [];
+  // 3F~5F 매대 — 엘리베이터가 있을 때 · B1 푸드홀 매대 — 1F↔B1 에스컬레이터로 걸어서 오간다
+  const poolUp = unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) > 1);
+  const poolB1 = unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) === -1);
   let shelf = null;
   const r = Math.random();
   if (prefer2F && pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
-  else if (poolUp.length && r < 0.34) shelf = poolUp[Math.floor(Math.random() * poolUp.length)];
+  else if (poolB1.length && r < 0.18) shelf = poolB1[Math.floor(Math.random() * poolB1.length)];
+  else if (poolUp.length && G.transport.elevator && r < 0.42) shelf = poolUp[Math.floor(Math.random() * poolUp.length)];
   else if (pool1.length) shelf = pool1[Math.floor(Math.random() * pool1.length)];
   else if (pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
   else if (poolUp.length) shelf = poolUp[Math.floor(Math.random() * poolUp.length)];
@@ -2020,17 +2060,18 @@ function browse(c, shelf, cb) {
       // 상층·지하에서 쇼핑을 마치면 엘리베이터로 1F에 내려와 계산·퇴장한다
       later(1.3 + Math.random() * 1.1, () => takeFromShelf(c, shelf, () => {
         if (!c.alive || c._leaving) return;
-        if (c.layer !== 0 && c.layer !== 2) {
+        if (c.layer !== 0 && c.layer !== 2 && c.layer !== 7) {
           if (G.transport.elevator) elevatorRide(c, 0, cb);
+          else if (c.layer === 1 || c.layer === -1) cb && cb();   // 2F·B1 은 에스컬레이터 계단으로 내려가 계산·식사한다
           else { c.layer = 0; c.pos.set(0, 0, 11.6); c.group.position.set(0, 0, 11.6); cb && cb(); }
         } else cb && cb();
       }));
     });
   };
-  // 층 이동: 1F↔2F는 램프(에스컬레이터)·엘리베이터, 3F~5F·B1은 엘리베이터로만 이동한다(없으면 방문 포기)
+  // 층 이동: 1F↔2F·1F↔B1 은 램프(에스컬레이터)·엘리베이터, 3F~5F 는 엘리베이터로만 이동한다(없으면 방문 포기)
   const curL = c.layer;
-  if (curL !== layer && curL !== 2) {
-    if (layer === 0 || layer === 1) {
+  if (curL !== layer && curL !== 2 && curL !== 7) {
+    if (layer === 0 || layer === 1 || layer === -1) {
       if (G.transport.elevator && (c.vip || c.basket.length >= 2)) elevatorRide(c, layer, go);
       else go();
     } else if (G.transport.elevator) {
@@ -2152,7 +2193,7 @@ function updateCustomers(dt, t) {
   // 애니메이션 LOD — 카메라에서 먼 손님·다른 층 손님은 포즈 갱신을 줄인다
   const cx = player.pos.x, cz = player.pos.z, cf = player.floor;
   for (const c of G.customers) {
-    c.group.userData.near = (c.layer === cf || c.layer === 2) && Math.hypot(c.pos.x - cx, c.pos.z - cz) < 26;
+    c.group.userData.near = (c.layer === cf || c.layer === 2 || c.layer === 7) && Math.hypot(c.pos.x - cx, c.pos.z - cz) < 26;
   }
   for (const c of [...G.customers]) {
     if (c.alive && !c.moving) unstickCustomer(c);
@@ -2860,9 +2901,10 @@ function gotoFloor(id, opts = {}) {
   }
   if (G.placing) cancelPlacement();
   player.floor = def.code;
-  // 도착 지점 — 벽·엘리베이터 코어·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
+  // 도착 지점 — 벽·엘리베이터 코어·기둥·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
+  //   B2: 기둥(-15/-7.5/0/7.5/15, z 6.8)과 주차차량 사이 통로(기둥 간 중간 x ±3.75/±11.25, z 6.8)
   const byFloor = {
-    '-2': [[0, 5], [0, -1], [-4, 5], [4, 5]],
+    '-2': [[3.75, 6.8], [-3.75, 6.8], [11.25, 6.8], [-11.25, 6.8], [3.75, -6.2], [-3.75, -6.2]],
     '-1': [[0, 1], [0, 5], [-3, 1], [3, 1]],
     1: [[0, 0.5], [0, -1], [-3, 0.5], [3, 0.5]],
     3: [[0, -3], [0, 1], [-3, -3], [3, -3]],
@@ -5348,6 +5390,8 @@ function updateStreet(dt) {
     }
   };
   for (const w of G.walkers) {
+    // 발 높이 — 광장 포장(0.16m) / 건너편 인도(0.03m) / 차로·주차장(0.005m) 위에 정확히 밀착
+    w.y = w.pos.z < 23.0 ? 0.17 : (w.pos.z > 49.5 ? 0.035 : 0.02);
     w.update(dt, G.time * 0.5);
     if (w.pos.z < 30) { pushOutOfPlazaObs(w.pos); w.pos.z = Math.max(21.3, Math.min(23.2, w.pos.z)); }
     pushOutOfCars(w.pos);
@@ -6266,6 +6310,14 @@ window.__DEPT__ = {
   startGame, openTablet, closeTablet, toggleTablet,
   setQuality(q) { return setQuality(q); },
   navFree(x, z, floor = 0) { return nav.pointFree(floor, x, z, 0.29); },
+  crouch() { return !!player.crouch; },
+  shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },
+  navPath(x0, z0, l0, x1, z1, l1) { const p = nav.findPath(x0, z0, l0, x1, z1, l1); return p ? p.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2), l: q.layer })) : null; },
+  tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
+  b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), hole: B1_HOLE }; },
+  carsInfo() { return G.cars.map((c) => ({ state: c.state, x: +c.group.position.x.toFixed(2), z: +c.group.position.z.toFixed(2), bay: c.bay ? { x: c.bay.x, z: c.bay.z } : null, hasCol: !!c.collider, colActive: c.collider ? c.collider.active !== false : null })); },
+  trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },
+  setCarsN(n) { return G.cars.length; },
   navInfo() { return { bounds: nav.b, colliders: W.colliders.filter(c => c.active !== false).length }; },
   settings() { return { ...settings }; },
   setSetting(k, v) { settings[k] = v; applySettings(); saveSettings(); return { ...settings }; },

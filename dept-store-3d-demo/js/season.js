@@ -133,7 +133,8 @@ export class WeatherFX {
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x53402f, roughness: 0.95, flatShading: true });
     // 주차 칸(x -19.5~19.5) 밖·주변 상가 건물(x 21~·z 7~19, x -34~·z 22~)을 뚫지 않는 자리.
     //   예전 좌표(±22.6, 17.4~23.4)는 상가 벽 안쪽이라 나무가 건물을 관통했다.
-    const spots = [[-20.9, 21.2], [-20.9, 26.2], [20.9, 21.2], [20.9, 26.2]];
+    // 동쪽 (20.9, 21.2)·(20.9, 26.2)는 지하주차장 램프 입구 한가운데를 막고 있어 서쪽 화단으로 옮겼다
+    const spots = [[-20.9, 21.2], [-20.9, 26.2], [-23.0, 21.4], [-23.0, 26.0]];
     for (let i = 0; i < Math.min(n, spots.length); i++) {
       const [x, z] = spots[i];
       const tr = new THREE.Group();

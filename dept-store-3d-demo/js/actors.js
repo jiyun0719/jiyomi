@@ -1,7 +1,8 @@
 // 사람다운 비율의 3D 휴머노이드 — 관절 그룹·얼굴·헤어·백화점 착장·직원 유니폼
 import * as THREE from 'three';
 import { bubbleTex, blobShadowTex, vipBadgeTex, textureFrom } from './textures.js';
-import { surfaceY, inRamp, nearestStair, STAIRS } from './layout.js';
+import { surfaceY, inRamp, nearestStair, STAIRS, B1_STAIRS, nearestB1Stair } from './layout.js';
+const isRampLayer = (l) => l === 2 || l === 7;
 import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } from './people.js';
 import { buildCarModel } from './carmodel.js';
 
@@ -603,10 +604,12 @@ export class Customer {
 
   /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.84m) — 에스컬레이터 램프 위에서는 제자리 고정 */
   separate(dt) {
-    const R = 0.84;
-    if (this.layer === 2) {
+    // 1F 출입구 통로에서는 밀어내기 반경·세기를 낮춰 두 손님이 서로 길을 막고 빙빙 돌지 않게
+    const doorZone = this.layer === 0 && Math.abs(this.pos.z - 13.5) < 4.8 && Math.abs(this.pos.x) < 6.0;
+    const R = doorZone ? 0.5 : 0.84;
+    if (isRampLayer(this.layer)) {
       // 램프(폭 2m)에서는 옆으로 밀리면 난간에 끼어 멈춘다 — 한 줄로만 서고 서로 밀지 않는다(제보 22·23)
-      const S = nearestStair(this.pos.x, this.pos.z);
+      const S = this.layer === 7 ? nearestB1Stair(this.pos.x, this.pos.z) : nearestStair(this.pos.x, this.pos.z);
       if (S) this.pos.x = Math.min(Math.max(this.pos.x, S.x1 + 0.45), S.x2 - 0.45);
       return;
     }
@@ -640,7 +643,7 @@ export class Customer {
       nearest = Math.min(nearest, Math.hypot(this.pos.x - o.pos.x, this.pos.z - o.pos.z));
     }
     // Phase A: 문 앞이라도 서로 몸이 겹치지 않게 — 가까울수록 반발력을 키운다(뭉침 제거)
-    const k = Math.min(1, dt * 7) * (nearest < 0.55 ? 2.1 : nearest < 0.8 ? 1.2 : 0.9);
+    const k = Math.min(1, dt * 7) * (doorZone ? 0.4 : (nearest < 0.55 ? 2.1 : nearest < 0.8 ? 1.2 : 0.9));
     const nx = this.pos.x + ax * k, nz = this.pos.z + az * k;
     const ly = this.layer;
     if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.2)) this.pos.x = nx;
@@ -689,12 +692,12 @@ export class Customer {
 
   update(dt, t) {
     if (!this.alive) return;
-    if (!this.moving || this.layer !== 2) this.separate(dt);   // 이동 중에도(램프 제외) 서로 겹치지 않게
+    if (!this.moving || !isRampLayer(this.layer)) this.separate(dt);   // 이동 중에도(램프 제외) 서로 겹치지 않게
     if (this.moving && this.path.length) {
       const target = this.path[0];
       const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.13) {
+      if (dist < 0.45) {
         this.layer = target.layer;
         this.path.shift();
         if (!this.path.length) {
@@ -713,13 +716,17 @@ export class Customer {
           this._lastX = this.pos.x; this._lastZ = this.pos.z;
           if (this._stuckFor >= 1.5) {
             this._stuckFor = 0;
-            if (this.layer === 2) {
+            // 다른 손님·플레이어에 막혀 제자리면 다음 웨이포인트로 넘긴다 (빙글빙글 방지)
+            if (!isRampLayer(this.layer) && this.path.length > 1) { this.path.shift(); this._stuckT = 0; }
+            if (isRampLayer(this.layer)) {
               // 램프에서 멈추면 제자리에서 빼내지 말고, 지금 향하는 쪽(위/아래)으로 다시 길을 낸다
-              const goingUp = target.z < this.pos.z;
+              //   2F 램프: 위(2F) = z 감소 · B1 램프: 위(1F) = z 증가
+              const goingUp = this.layer === 7 ? target.z > this.pos.z : target.z < this.pos.z;
+              const ly0 = this.layer;
               this.path = []; this.moving = false;
               const dz2 = goingUp ? 1.0 : -1.0;
-              const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, 2, this.pos.x, this.pos.z + dz2 * 2.4, 2);
-              if (p2 && p2.length) { this.setPath(p2, this.onArrive, 2); }
+              const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, ly0, this.pos.x, this.pos.z + dz2 * 2.4, ly0);
+              if (p2 && p2.length) { this.setPath(p2, this.onArrive, ly0); }
               else if (this.dest) this.repath();
             } else {
               this.escapeToFreeNode();
@@ -727,13 +734,13 @@ export class Customer {
             }
           }
         }
-        const rampBoost = ((this.layer === 2 || target.layer === 2) && this.game.G && this.game.G.transport.escalator) ? 1.45 : 1;
+        const rampBoost = ((isRampLayer(this.layer) || isRampLayer(target.layer)) && this.game.G && (this.game.G.transport.escalator || this.layer === 7 || target.layer === 7)) ? 1.45 : 1;
         const step = Math.min(dist, this.speed * dt * this.game.speedScale * rampBoost);
         let nx = this.pos.x + (dx / dist) * step;
         let nz = this.pos.z + (dz / dist) * step;
         const ly = target.layer;
         // 앞이 막혀 있으면(사람·가벽) 좌/우로 비켜 가는 간단한 스티어링 — 램프 위에서는 옆으로 새지 않는다
-        if (this.layer !== 2 && ly !== 2) {
+        if (!isRampLayer(this.layer) && !isRampLayer(ly)) {
           const av = this.avoid(nx, nz, ly);
           if (av) { nx = av.x; nz = av.z; }
         }
@@ -744,7 +751,7 @@ export class Customer {
         let diff = wantYaw - this.group.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.group.rotation.y += diff * Math.min(1, dt * 9);
+        this.group.rotation.y += diff * Math.min(1, dt * 6);   // 완만한 회전 보간
         this.group.userData.phase += dt * this.speed * 6.4;
         this.group.userData.phase2 = this.group.userData.phase;
       }

@@ -2,7 +2,19 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE } from './layout.js';
+
+// 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
+export function rectMinusHole(x1, x2, z1, z2, h) {
+  if (!h || h.x2 <= x1 || h.x1 >= x2 || h.z2 <= z1 || h.z1 >= z2) return [[x1, x2, z1, z2]];
+  const hx1 = Math.max(x1, h.x1), hx2 = Math.min(x2, h.x2), hz1 = Math.max(z1, h.z1), hz2 = Math.min(z2, h.z2);
+  const out = [];
+  if (hz1 - z1 > 0.05) out.push([x1, x2, z1, hz1]);
+  if (z2 - hz2 > 0.05) out.push([x1, x2, hz2, z2]);
+  if (hx1 - x1 > 0.05) out.push([x1, hx1, hz1, hz2]);
+  if (x2 - hx2 > 0.05) out.push([hx2, x2, hz1, hz2]);
+  return out;
+}
 
 const cache = new Map();
 function boxGeo(w, h, d) {
@@ -104,7 +116,6 @@ export function buildFloors(scene, W) {
   const M = W.M;
   W.floorGroups = {};
   W.floorCeils = {};
-  if (W.ceil2F) W.floorCeils['2F'] = W.ceil2F.slice();
   W.floorLights = {};
   W.floorDefs = FLOOR_BY_ID;
   W.restrooms = {};
@@ -118,6 +129,9 @@ export function buildFloors(scene, W) {
     W.floorCeils[def.id] = [];
     W.floorLights[def.id] = [];
   }
+  // 2F 천장(ceil2F)은 반드시 배열 초기화 뒤에 넣는다 — 앞에 넣으면 아래 루프가 [] 로 덮어써
+  //   2F 화장실 탑뷰에서 천장이 그대로 남아 베이지색으로 가려졌다.
+  if (W.ceil2F && W.ceil2F.length) W.floorCeils['2F'] = W.ceil2F.slice();
 
   for (const id of ['B2', 'B1', '3F', '4F', '5F']) buildFloor(scene, W, FLOOR_BY_ID[id], M);
 
@@ -181,14 +195,21 @@ export function buildFloors(scene, W) {
   //   예전엔 현재 층 천장만 숨겨, 1F 화장실 탑뷰를 위에서 보면 2F 천장(7.75m)이 덮고 있었다(제보 25)
   //   탑뷰 위층은 통째로 숨긴다 — 2F 바닥에 선 부스가 아래층 화장실을 가린다.
   W.setTopView = (on, code) => {
-    const baseY = floorY(code == null ? 0 : code);
+    const c = code == null ? 0 : code;
+    const baseY = floorY(c);
     for (const def of FLOORS) {
       for (const m of W.floorCeils[def.id] || []) m.visible = !on;
       const g = W.floorGroups[def.id];
       if (g && on) g.visible = !(def.y > baseY + 0.01);
     }
-    for (const m of W.topBlockers || []) m.visible = !on;
-    if (!on) W.setFloorView(code === 2 ? 2 : (code == null ? 0 : code));
+    // 2F 슬래브(층간 바닥)는 1F·B1 탑뷰에서는 가림막이지만, 2F 이상 탑뷰에서는 지금 내려다보는 바닥이라 남긴다
+    for (const m of W.topBlockers || []) m.visible = !(on && baseY < floorY(1) - 0.01);
+    // 상층부 외관 타워(밴드·옥상)는 탑뷰 카메라 위/주변을 덮으므로 통째로 숨겼다가 복구
+    if (W.tower && W.tower.group) {
+      if (on) W.tower.group.visible = false;
+      else { W.tower.group.visible = true; if (W.setTowerHeight) W.setTowerHeight(W.towerCount || 0); }
+    }
+    if (!on) W.setFloorView(c === 2 ? 2 : (c == null ? 0 : c));
   };
 
   W.setFloorView(0);
@@ -229,7 +250,12 @@ function buildFloor(scene, W, def, M) {
     out.push([ax2, x2, az1, az2]);
     return out.filter(([a, b, c, d]) => b - a > 0.05 && d - c > 0.05);
   };
-  for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
+  if (def.id === 'B1') {
+    // B1 바닥 — 1F↔B1 에스컬레이터가 내려오는 구멍(B1_HOLE)을 뚫는다
+    for (const [a, b, c, d] of rectMinusHole(X1, X2, Z1, Z2, B1_HOLE)) slab(a, b, c, d);
+  } else {
+    for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
+  }
 
   // ── 외벽 + 천장
   addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z1 - 0.11);
@@ -287,7 +313,12 @@ function buildFloor(scene, W, def, M) {
     g.add(p);
     W.floorCeils[def.id].push(p);
   };
-  addCeil(X1, X2, Z1, Z2);
+  if (def.id === 'B1') {
+    // B1 천장 — 에스컬레이터 구멍 자리를 비워 1F에서 내려다볼 때 램프가 보이게
+    for (const [a, b, c, d] of rectMinusHole(X1, X2, Z1, Z2, B1_HOLE)) addCeil(a, b, c, d);
+  } else {
+    addCeil(X1, X2, Z1, Z2);
+  }
   if (atriumOpen) {
     // 천장도 같은 구멍을 뚫는다 — 이미 깔은 판을 지우고 조각으로 다시 깐다 (최상층 5F 천장은 닫아 둔다)
     if (def.code < 5) {
@@ -540,11 +571,12 @@ function buildFoodHall(scene, W, def, g, M, T) {
   const y = def.y;
   // 카운터 뒤 주방 벽
   addBox(g, 20, 2.7, 0.18, M.walnut, -0.4, 1.35, -14.15);
-  // 식당 테이블 6 — 2열 푸드 부스(z -9.0)와 북쪽 부스(z -13.1) 사이 통로를 비운다.
-  // (예전의 z -12.2 테이블 2개는 부스 본체와 겹쳐 있어 뺐다)
-  const spots = [[-9.6, -3.4], [-5.6, -3.4], [-1.6, -3.4], [2.4, -3.4], [6.4, -3.4], [10.4, -3.4]];
+  // 푸드홀 식탁 12세트 — 카운터·대기줄 앞을 비우고 넓은 중앙 홀(x ±4.9 · z -8.2~3.2 설계 좌표)에 여유 있게 펼친다.
+  //   world 기준: x -6.6 / 0 / 6.6 · z -11.1 / -5.9 / -0.8 / 4.3 (세트 간 5m 이상). W.tables 에 등록해 손님이 앉아 먹는다.
+  const spots = [];
+  for (const x of [-4.9, 0, 4.9]) for (const z of [-8.2, -4.4, -0.6, 3.2]) spots.push([x, z]);
   for (const [x, z] of spots) {
-    // ── 푸드코트 식탁 — 상판 0.74m, 다리 4개(중심 기둥 하나였을 때보다 제 높이로 서게)
+    // ── 푸드코트 식탁 — 상판 1.1m, 다리 4개
     addBox(g, 1.1, 0.06, 1.1, M.walnutLight, x, 0.74, z);
     addBox(g, 1.14, 0.02, 1.14, M.brass, x, 0.765, z, { receive: false });
     for (const [dx, dz] of [[-0.46, -0.46], [0.46, -0.46], [-0.46, 0.46], [0.46, 0.46]]) {
@@ -563,16 +595,22 @@ function buildFoodHall(scene, W, def, g, M, T) {
     cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
     addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
     addBox(g, 0.14, 0.06, 0.14, M.ivory, x + 0.06, 0.79, z - 0.28, { receive: false });
-    // ── 의자 2개 — 좌판 0.45m + 등판 + 다리 4개
+    // ── 의자 2개 — 테이블을 향해 마주 앉게 배치(등판이 바깥쪽) + 등록용 좌석 좌표
+    const seats = [];
     for (const s of [-1, 1]) {
-      const cx = x + s * 0.86;
-      addBox(g, 0.44, 0.05, 0.42, M.walnutLight, cx, 0.45, z, { receive: false });
-      addBox(g, 0.44, 0.46, 0.06, M.walnutLight, cx, 0.70, z + s * 0.2, { receive: false });
+      const cx = x + s * 0.92;
+      const yaw = s < 0 ? Math.PI / 2 : -Math.PI / 2;   // 왼쪽 의자 = +x(테이블) 쪽, 오른쪽 의자 = -x 쪽
+      const ch = new THREE.Group(); ch.position.set(cx, 0, z); ch.rotation.y = yaw; g.add(ch);
+      addBox(ch, 0.44, 0.05, 0.42, M.walnutLight, 0, 0.45, 0, { receive: false });
+      addBox(ch, 0.44, 0.46, 0.06, M.walnutLight, 0, 0.70, -0.2, { receive: false });
       for (const [ox, oz] of [[-0.17, -0.16], [0.17, -0.16], [-0.17, 0.16], [0.17, 0.16]]) {
-        addBox(g, 0.04, 0.45, 0.04, M.darkMetal, cx + ox, 0.225, z + oz, { receive: false });
+        addBox(ch, 0.04, 0.45, 0.04, M.darkMetal, ox, 0.225, oz, { receive: false });
       }
+      seats.push({ x: cx * EXP, z: z * EXP, yaw });
     }
     W.addCollider(x - 0.56, x + 0.56, z - 0.56, z + 0.56, { floor: def.code, tag: 'table' });
+    // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
+    W.tables.push({ x: x * EXP, z: z * EXP, floor: def.code, seats, booth: 'b1' });
   }
   // 시장 진열 (중앙 아일랜드) — 민무늬 벽돌 상자 대신 나무 바구니 + 과일·채소 + 가격 팻말
   const FRUIT_COLORS = [0xd9532e, 0xe8b23a, 0x7ba23a, 0x8a3b6a, 0xc94a4a, 0x5a8a4a];
@@ -979,6 +1017,10 @@ function hallSign(g, M, main, sub, x, z, ceilY) {
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   panel.position.set(x, y, z);
   g.add(panel);
+  // 뒤쪽에서 봐도 글자가 뒤집히지 않게 반대면 판을 따로 붙인다(예: 5F VIP LOUNGE)
+  const panelBack = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  panelBack.position.set(x, y, z - 0.012); panelBack.rotation.y = Math.PI;
+  g.add(panelBack);
   addBox(g, w + 0.06, 0.05, 0.05, M.brassDim, x, y + h / 2 + 0.03, z, { receive: false });
   addBox(g, w + 0.06, 0.05, 0.05, M.brassDim, x, y - h / 2 - 0.03, z, { receive: false });
   for (const s of [-1, 1]) addBox(g, 0.035, Math.max(0.15, ceilY - y - h / 2), 0.035, M.brassDim, x + s * (w / 2 - 0.18), (ceilY + y + h / 2) / 2, z, { receive: false });
@@ -1022,13 +1064,14 @@ function buildCinema(scene, W, def, g, M, T) {
   // 상영 시간표 보드 (매표소 뒤 벽) — 벽(카운터 뒤 0.9m)에 붙인다
   const schedTex = TEX.signTexAspect('NOW SHOWING', 'SCREEN 1  10:30 · 13:10 · 16:40 · 19:50\nSCREEN 2  11:20 · 14:00 · 17:30 · 20:40', 1.9 / 0.9, { tone: 'dark', bar: true, px: 1024, glow: 0.2 });
   const sched = plane(1.9, 0.9, new THREE.MeshStandardMaterial({ map: schedTex, emissive: 0xffffff, emissiveMap: schedTex, emissiveIntensity: 0.3, roughness: 0.7 }), { receive: false });
-  sched.position.set(-9.6, 1.95, TKZ - 0.62); g.add(sched);
+  // 손님 동선은 엘리베이터 쪽(북쪽 · -z)에서 오므로 시간표는 북쪽을 향하게 돌린다
+  sched.position.set(-9.6, 1.95, TKZ - 0.64); sched.rotation.y = Math.PI; g.add(sched);
   // TICKET 간판 — 카운터 페시아 앞으로 0.07m 띄워 z-fighting 없이
   addBox(g, 3.3, 0.6, 0.14, M.charcoal, -9.6, 2.58, TKZ - 0.34, { receive: false });
   const tsign = signPlane(3.0, 0.46, 'TICKET BOX', 'BOX OFFICE · SHOWTIMES', { tone: 'light', plate: true, glow: 0.85 });
-  tsign.position.set(-9.6, 2.58, TKZ - 0.26); g.add(tsign);
+  tsign.position.set(-9.6, 2.58, TKZ - 0.42); tsign.rotation.y = Math.PI; g.add(tsign);          // 손님 정면(북쪽 · 엘리베이터 쪽 · 판 앞면 7.89m 밖)
   const tsignB = signPlane(3.0, 0.46, 'TICKET BOX', 'BOX OFFICE · SHOWTIMES', { tone: 'light', plate: true, glow: 0.85 });
-  tsignB.position.set(-9.6, 2.58, TKZ - 0.42); tsignB.rotation.y = Math.PI; g.add(tsignB);   // 반대쪽(손님 정면)에서도 읽히게 양면
+  tsignB.position.set(-9.6, 2.58, TKZ - 0.26); g.add(tsignB);                                    // 반대쪽(남쪽 로비)에서도 읽히게
 
   /* ── 팝콘 · 스낵 바 — 매표소와 나란히 뒤로 물린다 */
   const PCZ = 8.5;
@@ -1060,12 +1103,12 @@ function buildCinema(scene, W, def, g, M, T) {
   }
   addBox(g, 3.1, 0.6, 0.14, M.charcoal, -5.4, 2.58, PCZ - 0.42, { receive: false });
   const psign = signPlane(2.8, 0.46, 'SNACK BAR', 'POPCORN · DRINKS', { tone: 'light', plate: true, glow: 0.85 });
-  psign.position.set(-5.4, 2.58, PCZ - 0.34); g.add(psign);
+  psign.position.set(-5.4, 2.58, PCZ - 0.50); psign.rotation.y = Math.PI; g.add(psign);          // 손님 정면(북쪽 · 판 앞면 8.01m 밖)
   const psignB = signPlane(2.8, 0.46, 'SNACK BAR', 'POPCORN · DRINKS', { tone: 'light', plate: true, glow: 0.85 });
-  psignB.position.set(-5.4, 2.58, PCZ - 0.50); psignB.rotation.y = Math.PI; g.add(psignB);
-  // 매점 메뉴 보드 (정면에서 잘 보이게 카운터 위에 별도 메뉴판)
+  psignB.position.set(-5.4, 2.58, PCZ - 0.34); g.add(psignB);                                    // 남쪽 로비에서도 보이게
+  // 매점 메뉴 보드 — 손님(북쪽)을 향해 회전
   const menuB = signPlane(1.5, 0.5, 'MENU', 'POPCORN 5,000 · COLA 3,000\nCOMBO 8,000', { tone: 'light', glow: 0.6 });
-  menuB.position.set(-4.15, 1.85, PCZ - 0.74); g.add(menuB);
+  menuB.position.set(-4.15, 1.85, PCZ - 0.78); menuB.rotation.y = Math.PI; g.add(menuB);
   // 카운터 앞 대기선 (황동 바닥 인레이)
   for (const z of [TKZ + 1.1, PCZ + 1.1]) {
     const line = plane(6.2, 0.05, new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.4, metalness: 0.5 }), { rx: -Math.PI / 2, receive: false });
@@ -1221,7 +1264,7 @@ function buildGarage(scene, W, def, g, M, T) {
       wheel.rotation.z = Math.PI / 2; wheel.position.set(wx, 0.3, wz); car.add(wheel);
     }
     if (b.dir < 0) car.rotation.y = Math.PI;
-    W.addCollider(b.x - 0.9, b.x + 0.9, b.z - 2.0, b.z + 2.0, { floor: def.code, tag: 'parked-car', active: false });
+    W.addCollider(b.x - 0.9, b.x + 0.9, b.z - 2.0, b.z + 2.0, { floor: def.code, tag: 'parked-car', active: true });
   }
   // 기둥 번호 표지 (B2-A1 …)
   const colSigns = [[-15.0, -6.0, 'A1'], [-7.5, -6.0, 'A2'], [0, -6.0, 'A3'], [7.5, -6.0, 'A4'], [15.0, -6.0, 'A5'], [-15.0, 6.8, 'B1'], [-7.5, 6.8, 'B2'], [0, 6.8, 'B3'], [7.5, 6.8, 'B4'], [15.0, 6.8, 'B5']];

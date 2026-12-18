@@ -59,7 +59,8 @@ export const L = {
     // 정문 앞 분수 광장에는 주차 칸을 두지 않는다 — 분수대와 겹침 방지
     bays: (() => {
       const out = [];
-      const xs = [-22.4, -19.5, -16.6, -13.7, -10.8, 10.8, 13.7, 16.6, 19.5, 22.4];
+      // 동쪽 19.5·22.4 칸은 지하주차장 램프 입구(x 18.3~22.7) 정면 진입로를 막아 제거 — 램프 앞은 완전히 뚫어 둔다
+      const xs = [-22.4, -19.5, -16.6, -13.7, -10.8, 10.8, 13.7, 16.6];
       xs.forEach((x, i) => {
         out.push({ x, z: 30.4, dir: 1, idx: i });
         out.push({ x, z: 36.0, dir: -1, idx: i + 100 });
@@ -72,8 +73,8 @@ export const L = {
 
 // 두 대의 에스컬레이터 — 좌(서)·우(동) 대칭
 export const STAIRS = [
-  { ...L.stair, x1: -L.stair.x2, x2: -L.stair.x1, side: 'L' },
-  { ...L.stair, side: 'R' },
+  { ...L.stair, x1: -L.stair.x2, x2: -L.stair.x1, side: 'L', isUp: true },   // 좌측 = 1F→2F 상행(UP)
+  { ...L.stair, side: 'R', isUp: false },                                      // 우측 = 2F→1F 하행(DOWN)
 ];
 
 /* ================= 천장 개구부 ================= */
@@ -174,9 +175,41 @@ export function nearestStair(x, z) {
   }
   return best;
 }
+/* ================= 1F ↔ B1 푸드홀 에스컬레이터 (걸어서 오르내리는 통로) =================
+   1F 북동쪽 라운지(x 9.3~13.7 · z -14.6~-7.4) 바닥을 뚫고 B1(y -4)까지 내려간다.
+   왼쪽(x 9.3~11.3) = 1F→B1 하행(DOWN), 오른쪽(x 11.7~13.7) = B1→1F 상행(UP).
+   (1F↔2F 에스컬레이터 맞은편·화장실 북쪽 빈 홀 — 남쪽 로비 입구와 2F 에스컬레이터 출구를 막지 않는다)
+   레이어 7 = B1 램프 위. */
+export const B1_STAIR = { x1: 9.3, x2: 13.7, z1: -14.6, z2: -7.4, rise: 4.0, width: 2.0, layer: 7 };
+export const B1_STAIRS = [
+  { ...B1_STAIR, x1: 9.3, x2: 11.3, side: 'L', isUp: false },
+  { ...B1_STAIR, x1: 11.7, x2: 13.7, side: 'R', isUp: true },
+];
+export const B1_HOLE = { x1: 9.2, x2: 13.8, z1: -14.7, z2: -7.3 };
+export function inB1Ramp(x, z) {
+  for (const s of B1_STAIRS) {
+    if (x > s.x1 + 0.06 && x < s.x2 - 0.06 && z > s.z1 - 0.25 && z < s.z2 + 0.3) return true;
+  }
+  return false;
+}
+export function nearestB1Stair(x, z) {
+  let best = B1_STAIRS[0], bd = Infinity;
+  for (const s of B1_STAIRS) {
+    const cx = Math.min(Math.max(x, s.x1), s.x2);
+    const cz = Math.min(Math.max(z, s.z1), s.z2);
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+export function b1RampY(z) {
+  const t = (z - B1_STAIR.z1) / (B1_STAIR.z2 - B1_STAIR.z1);
+  return -B1_STAIR.rise + Math.max(0, Math.min(1, t)) * B1_STAIR.rise;
+}
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
   if (c === 6) return pRampY(z);
+  if (c === 7) return b1RampY(z);
   if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
   return floorY(c);
 }

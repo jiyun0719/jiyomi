@@ -1,5 +1,19 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding } from './layout.js';
+import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding } from './layout.js';
+
+// 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
+// 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
+// end: 'z1' = 램프 꼭대기(2F · B1 쪽 승강구) · 'z2' = 램프 밑(1F 쪽 승강구)
+function onStair(list, x, z, wantUp, end) {
+  for (const s of list) {
+    if (!!s.isUp !== !!wantUp) continue;
+    if (!(x > s.x1 && x < s.x2 && z > s.z1 - 0.7 && z < s.z2 + 0.7)) continue;
+    if (end === 'z1' && z > s.z1 + 0.95) continue;
+    if (end === 'z2' && z < s.z2 - 0.95) continue;
+    return true;
+  }
+  return false;
+}
 
 const DIRS = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -12,7 +26,7 @@ export class NavWorld {
     this.cell = cell;
     this.nx = Math.round((bounds.x2 - bounds.x1) / cell);
     this.nz = Math.round((bounds.z2 - bounds.z1) / cell);
-    this.layers = [...INTERIOR_LAYERS, 2, 6];   // 6 = 야외↔B2 지하주차장 경사로
+    this.layers = [...INTERIOR_LAYERS, 2, 7, 6];   // 2 = 1F↔2F 램프 · 7 = 1F↔B1 램프 · 6 = 야외↔B2 지하주차장 경사로
     this.blocked = {};
     for (const ly of this.layers) this.blocked[ly] = new Uint8Array(this.nx * this.nz);
     this.colliders = [];
@@ -61,6 +75,13 @@ export class NavWorld {
       //   경사로 구덩이(x 18.3~22.7 · z 9.2~25.6)를 피해 서쪽으로 돌아 남쪽 입구로 나간다
       if (z > L.floor.z2 + 0.2 && z < 26.6 && x > 9.0 && x < 18.25) return true;
       if (z >= 25.55 && z < 26.6 && x >= 18.25 && x < 22.9) return true;
+      return false;
+    }
+    // 7 : 1F↔B1 푸드홀 에스컬레이터 램프 위 (승강구 앞 0.65m 완충 — 한 걸음에 레이어가 넘어가게)
+    if (ly === 7) {
+      for (const S of B1_STAIRS) {
+        if (x > S.x1 + 0.02 && x < S.x2 - 0.02 && z > S.z1 - 0.65 && z < S.z2 + 0.65) return true;
+      }
       return false;
     }
     // 6 : 지하주차장으로 내려가는 경사로 위
@@ -202,16 +223,36 @@ export class NavWorld {
         }
         neigh.push([ly, a, b, cost]);
       }
-      // 층 전환 (램프를 통해서만): 인접 셀의 다른 레이어
+      // 층 전환 (램프를 통해서만): 인접 셀의 다른 레이어 — 상행/하행 계단 방향을 지킨다
       for (const ly2 of this.layers) {
         if (ly2 === ly) continue;
-        const link = (ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly === 1) && ly2 === 2)
-          || (ly === 6 && (ly2 === 0 || ly2 === -2)) || (ly2 === 6 && (ly === 0 || ly === -2));
-        if (!link) continue;
+        const link2F = (ly === 2 && (ly2 === 0 || ly2 === 1)) || ((ly === 0 || ly === 1) && ly2 === 2);
+        const linkB1 = (ly === 7 && (ly2 === 0 || ly2 === -1)) || ((ly === 0 || ly === -1) && ly2 === 7);
+        const link6 = (ly === 6 && (ly2 === 0 || ly2 === -2)) || (ly2 === 6 && (ly === 0 || ly === -2));
+        if (!link2F && !linkB1 && !link6) continue;
         for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const a = i + di, b = j + dj;
           if (!this.inGrid(a, b)) continue;
           if (this.blocked[ly2][this.idx(a, b)]) continue;
+          if (link2F) {
+            const rx = this.cx(a), rz = this.cz(b), curX = this.cx(i), curZ = this.cz(j);
+            let ok = true;
+            // 1F 는 남쪽(z2) 승강구 · 2F 는 북쪽(z1) 승강구에서만 타고 내린다
+            if (ly === 0 && ly2 === 2) ok = onStair(STAIRS, rx, rz, true, 'z2');        // 1F→2F: UP 계단 아래끝
+            else if (ly === 1 && ly2 === 2) ok = onStair(STAIRS, rx, rz, false, 'z1'); // 2F→1F: DOWN 계단 위끝
+            else if (ly === 2 && ly2 === 1) ok = onStair(STAIRS, curX, curZ, true, 'z1');
+            else if (ly === 2 && ly2 === 0) ok = onStair(STAIRS, curX, curZ, false, 'z2');
+            if (!ok) continue;
+          } else if (linkB1) {
+            const rx = this.cx(a), rz = this.cz(b), curX = this.cx(i), curZ = this.cz(j);
+            let ok = true;
+            // 1F 는 남쪽(z2) 승강구 · B1 은 북쪽(z1) 승강구에서만 타고 내린다
+            if (ly === 0 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, false, 'z2');        // 1F→B1: DOWN 계단 1F 입구
+            else if (ly === -1 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, true, 'z1');  // B1→1F: UP 계단 B1 입구
+            else if (ly === 7 && ly2 === 0) ok = onStair(B1_STAIRS, curX, curZ, true, 'z2');
+            else if (ly === 7 && ly2 === -1) ok = onStair(B1_STAIRS, curX, curZ, false, 'z1');
+            if (!ok) continue;
+          }
           neigh.push([ly2, a, b, 0.45]);
         }
       }
