@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
@@ -179,7 +179,7 @@ function warmupShadersStep() {
 }
 const weatherFX = new WeatherFX(scene);
 const audio = new GameAudio();
-const nav = new NavWorld({ x1: -26.0, x2: 26.0, z1: -21.5, z2: 40.5 }, 0.5);
+const nav = new NavWorld({ x1: -26.0, x2: 26.0, z1: -36.0, z2: 40.5 }, 0.5);
 nav.rebuild(W.colliders);
 const GAME = {
   scene, G: null, nav,
@@ -765,7 +765,12 @@ function carBlocks(x, z) {
 }
 function inFloorBounds(f, x, z) {
   // Phase A: 실내 층(B2·B1·2F·3F~5F)은 확장된 건물 외곽(L.floor)을 넘어 허공으로 나가지 못하게 한다
-  if (f === -2 || f === -1 || f === 1 || f === 3 || f === 4 || f === 5) {
+  if (f === -2) {
+    // d35: B2 지하주차장은 별도 확장 외곽(L.b2) + 동쪽 램프 착지대
+    if (inPRampLanding(x, z)) return true;
+    return x > L.b2.x1 + 0.26 && x < L.b2.x2 - 0.26 && z > L.b2.z1 + 0.26 && z < L.b2.z2 - 0.26;
+  }
+  if (f === -1 || f === 1 || f === 3 || f === 4 || f === 5) {
     // d20: 엘리베이터 카 내부(서벽에 매립)까지는 들어갈 수 있게 허용 — 카 벽·포켓은 콜라이더가 막는다
     if (x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25 && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
     return x > L.floor.x1 + 0.26 && x < L.floor.x2 - 0.26 && z > L.floor.z1 + 0.26 && z < L.floor.z2 - 0.26;
@@ -822,9 +827,12 @@ function updatePlayer(dt) {
   if (keys.has('ArrowRight')) player.yaw -= dt * 1.7;
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const speed = player.crouch ? 1.9 : (sprint ? 5.6 : 3.6);
-  // 앉기: 카메라 눈높이를 부드럽게 내린다 (1.63 → 1.00)
-  const eyeTarget = player.crouch ? 1.00 : 1.63;
+  // 앉기: 카메라 눈높이를 부드럽게 내린다 (1.63 → 0.90). d34: 바닥면(0)에 닿거나 뚫지 않도록
+  //   floorY + CROUCH_EYE(0.90) 위로 항상 유지한다 — 바닥/천장 면을 뚫고 아래층이 보이는 일을 막는다.
+  const CROUCH_EYE = 0.90;
+  const eyeTarget = player.crouch ? CROUCH_EYE : 1.63;
   player.eyeCur = player.eyeCur === undefined ? 1.63 : player.eyeCur + (eyeTarget - player.eyeCur) * Math.min(1, dt * 10);
+  if (player.eyeCur < CROUCH_EYE - 0.001) player.eyeCur = CROUCH_EYE;
   const len = Math.hypot(ix, iz);
   let moving = false;
   if (len > 0) {
@@ -873,8 +881,8 @@ function updatePlayer(dt) {
       for (const l of W.floorLights['B1'] || []) l.visible = show;
     }
   }
-  // ── 지하주차장 경사로 — 광장 ↔ B2 를 걸어서 오간다
-  if (player.floor === 0 || player.floor === 6) {
+  // ── 지하주차장 경사로 — 광장 ↔ B2 를 걸어서 오간다 (d35: B2 안에서도 경사로로 올라가게)
+  if (player.floor === 0 || player.floor === 6 || player.floor === -2) {
     if (inPRamp(player.pos.x, player.pos.z)) player.floor = 6;
     else if (player.floor === 6) player.floor = player.pos.z < PRAMP.zBot + 0.45 ? -2 : 0;
   }
@@ -3022,9 +3030,9 @@ function gotoFloor(id, opts = {}) {
   if (PF.active) cancelFreePlace(true);
   player.floor = def.code;
   // 도착 지점 — 벽·엘리베이터 코어·기둥·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
-  //   B2: 기둥(-15/-7.5/0/7.5/15, z 6.8)과 주차차량 사이 통로(기둥 간 중간 x ±3.75/±11.25, z 6.8)
+  //   B2: d35 — 램프 입구 정면 진입 차로(z 7.75)는 기둥·주차차량이 없는 빈 통로
   const byFloor = {
-    '-2': [[3.75, 6.8], [-3.75, 6.8], [11.25, 6.8], [-11.25, 6.8], [3.75, -6.2], [-3.75, -6.2]],
+    '-2': [[0, 7.75], [-6, 7.75], [6, 7.75], [-11, 7.75], [11, 7.75], [0, -9.5]],
     '-1': [[0, 1], [0, 5], [-3, 1], [3, 1]],
     1: [[0, 0.5], [0, -1], [-3, 0.5], [3, 0.5]],
     3: [[0, -3], [0, 1], [-3, -3], [3, -3]],
@@ -5848,14 +5856,16 @@ function animate() {
     camera.rotation.x = -0.075 + Math.sin(a * 0.09) * 0.02;
     camera.rotation.z = 0;
   } else if (player.third) {
-    const eyeY = playerY() + (player.eyeCur || player.eye) + player.bob + player.jumpY;
+    const eyeY = playerY() + Math.max(0.85, player.eyeCur || player.eye) + player.bob + player.jumpY;
     const dist = 3.2;
     camera.position.set(player.pos.x + Math.sin(player.yaw) * dist, eyeY + 0.42, player.pos.z + Math.cos(player.yaw) * dist);
     camera.rotation.y = player.yaw;
     camera.rotation.x = player.pitch * 0.75 - 0.06;
     camera.rotation.z = 0;
   } else {
-  const eyeY = playerY() + (player.eyeCur || player.eye) + player.bob + player.jumpY;
+  // d34: 앉아도 시선 높이는 항상 현재 층 바닥(floorY) 위로 0.85m 이상 확보
+  const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
+  const eyeY = playerY() + eyeOff + player.bob + player.jumpY;
   camera.position.set(player.pos.x, eyeY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;

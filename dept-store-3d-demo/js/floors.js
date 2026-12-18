@@ -222,7 +222,10 @@ function buildFloor(scene, W, def, M) {
   const g = W.floorGroups[def.id];
   g.position.y = y; // 층 높이만큼 그룹을 올리고 내부는 로컬 좌표로 짓는다
   const T = themeMaterials(def, M);
-  const X1 = L.floor.x1 + 0.4, X2 = L.floor.x2 - 0.4, Z1 = L.floor.z1 + 0.4, Z2 = L.floor.z2 + 0.9;
+  // d35: B2 지하주차장은 건물 외곽과 별도로 지하에 훨씬 넓은 전용 외곽을 쓴다.
+  const FB = def.id === 'B2' ? L.b2 : L.floor;
+  const X1 = def.id === 'B2' ? FB.x1 : FB.x1 + 0.4, X2 = def.id === 'B2' ? FB.x2 : FB.x2 - 0.4;
+  const Z1 = def.id === 'B2' ? FB.z1 : FB.z1 + 0.4, Z2 = def.id === 'B2' ? FB.z2 : FB.z2 + 0.9;
   const H = 3.55;
   const isBasement = def.code < 0;
   const A = L.atrium;
@@ -264,22 +267,34 @@ function buildFloor(scene, W, def, M) {
     addBox(g, X2 - X1, sill, 0.22, wallS, 0, sill / 2, Z2 + 0.11, { receive: true });
     addBox(g, X2 - X1, H - head, 0.22, wallS, 0, (H + head) / 2, Z2 + 0.11, { receive: true });
     const winMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe6f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.6 });
-    const paneXs = [-13.4, -6.7, 0, 6.7, 13.4];
-    const paneW = 5.9;
-    // 벽 기둥(창 사이)
+    // 벽 기둥(창 사이) — d31: 개구부 폭을 기둥 안쪽 경계에서 정확히 계산해 창틀(상·하·좌·우)이
+    //   개구부 끝 벽면까지 꼭 닿게 한다(예전엔 paneW 5.9 고정이라 끝에서 0.07~0.2m씩 모자라고
+    //   프레임이 벽면보다 0.07m 안쪽에 박혀 원근상 끊겨 보였다).
+    const pierW = 0.66;
     const pierXs = [-16.9, -10.05, -3.35, 3.35, 10.05, 16.9];
-    for (const px of pierXs) addBox(g, 0.66, head - sill, 0.26, wallS, px, (sill + head) / 2, Z2 + 0.11, { receive: true });
-    for (const px of paneXs) {
-      const pane = plane(paneW, head - sill, winMat, { receive: false });
-      pane.position.set(px, (sill + head) / 2, Z2 + 0.12);
+    for (const px of pierXs) addBox(g, pierW, head - sill, 0.26, wallS, px, (sill + head) / 2, Z2 + 0.11, { receive: true });
+    const openings = [];
+    for (let i = 0; i < pierXs.length - 1; i++) {
+      const a = pierXs[i] + pierW / 2, b = pierXs[i + 1] - pierW / 2;
+      if (b - a > 0.2) openings.push([a, b]);
+    }
+    // 창틀은 벽·기둥 안쪽 면(Z2-0.02)보다 살짝 앞으로 나오게(Z2-0.02 중심, 깊이 0.14) 둔다.
+    const frameZ = Z2 - 0.02, frameD = 0.14, frameT = 0.07;
+    for (const [x1, x2] of openings) {
+      const w = x2 - x1, cx = (x1 + x2) / 2;
+      const pane = plane(w, head - sill, winMat, { receive: false });
+      pane.position.set(cx, (sill + head) / 2, Z2 + 0.06);
       pane.castShadow = false;
       g.add(pane);
-      // 황동 창틀(가로대 1 + 세로 몰리언 2)
-      addBox(g, paneW, 0.06, 0.1, M.brassDim, px, sill + 0.03, Z2 + 0.1, { receive: false, cast: false });
-      addBox(g, paneW, 0.06, 0.1, M.brassDim, px, head - 0.03, Z2 + 0.1, { receive: false, cast: false });
-      for (const ox of [-paneW / 4, paneW / 4]) addBox(g, 0.05, head - sill, 0.1, M.brassDim, px + ox, (sill + head) / 2, Z2 + 0.1, { receive: false, cast: false });
-      // 창턱 선반
-      addBox(g, paneW + 0.1, 0.05, 0.3, M.marblePlain, px, sill - 0.025, Z2 + 0.02, { receive: false, cast: false });
+      // 황동 창틀 — 상·하 가로대는 개구부 폭 그대로, 좌·우 세로대는 개구부 양끝에 정확히 붙인다
+      addBox(g, w, frameT, frameD, M.brassDim, cx, sill + frameT / 2, frameZ, { receive: false, cast: false });
+      addBox(g, w, frameT, frameD, M.brassDim, cx, head - frameT / 2, frameZ, { receive: false, cast: false });
+      addBox(g, frameT, head - sill, frameD, M.brassDim, x1 + frameT / 2, (sill + head) / 2, frameZ, { receive: false, cast: false });
+      addBox(g, frameT, head - sill, frameD, M.brassDim, x2 - frameT / 2, (sill + head) / 2, frameZ, { receive: false, cast: false });
+      // 내부 세로 몰리언 2개 — 개구부를 3등분
+      for (const t of [1 / 3, 2 / 3]) addBox(g, 0.05, head - sill - frameT * 2, frameD * 0.8, M.brassDim, x1 + w * t, (sill + head) / 2, frameZ, { receive: false, cast: false });
+      // 창턱 선반 — 개구부 폭 + 양끝 기둥 안쪽까지
+      addBox(g, w + 0.12, 0.05, 0.34, M.marblePlain, cx, sill - 0.025, Z2 - 0.05, { receive: false, cast: false });
     }
   } else {
     addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z2 + 0.11);
@@ -361,7 +376,7 @@ function buildFloor(scene, W, def, M) {
       addBox(g, 0.08, 0.05, zb - za, T.cove, x, H - 0.1, (za + zb) / 2, { cast: false, receive: false });
     }
   }
-  for (const z of [-9.0, -3.0, 3.0, 9.0]) {
+  for (const z of (def.id === 'B2' ? [-27.0, -21.0, -15.0, -9.0, -3.0, 3.0, 9.0, 15.0, 21.0, 27.0] : [-9.0, -3.0, 3.0, 9.0])) {
     for (const [xa, xb] of stripSpans('x', z, -(X2 - X1 - 3.0) / 2, (X2 - X1 - 3.0) / 2, 0.08, coveHoles)) {
       addBox(g, xb - xa, 0.05, 0.08, T.cove, (xa + xb) / 2, H - 0.1, z, { cast: false, receive: false });
     }
@@ -403,8 +418,11 @@ function buildFloor(scene, W, def, M) {
     }
   }
   W.floorLights[def.id] = lights;
-  // 천장 라이트 패널(발광) — 어두운 층이 검게 죽지 않게
-  for (const [px, pz] of [[-6.5, -6.0], [6.5, -6.0], [-6.5, 6.0], [6.5, 6.0], [0, 0]]) {
+  // 천장 라이트 패널(발광) — 어두운 층이 검게 죽지 않게 (d35: B2는 확장 구역 전체에 추가)
+  const panelSpots = def.id === 'B2'
+    ? [[-9, -27], [9, -27], [-9, -15], [9, -15], [-9, -3], [9, -3], [-9, 9], [9, 9], [-9, 21], [9, 21], [0, 7.75]]
+    : [[-6.5, -6.0], [6.5, -6.0], [-6.5, 6.0], [6.5, 6.0], [0, 0]];
+  for (const [px, pz] of panelSpots) {
     addBox(g, 2.2, 0.04, 0.5, M.lightPanel, px, H - 0.06, pz, { cast: false, receive: false });
   }
 
@@ -1050,9 +1068,11 @@ function buildCinema(scene, W, def, g, M, T) {
   // 이 홀은 빌드 후 spreadGroup(×1.35)으로 펼쳐지므로, 벽 좌표도 설계 좌표로 나눠 써야 한다
   //   (예전엔 최종 좌표를 그대로 넣어 스콘스·벽워시가 외벽 밖 허공에 떠 있었다 — 제보 11)
   const X1 = (L.floor.x1 + 0.46) / EXP, X2 = (L.floor.x2 - 0.46) / EXP;
-  // 카펫 러너(로비 카펫)
-  const runner = plane(5.2, 18, new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0x5e2a32, roughness: 0.95 }), { rx: -Math.PI / 2 });
-  runner.position.set(-1.0, 0.03, 0.6); g.add(runner);
+  // 카펫 러너(로비 카펫) — d33: 5F 바닥 아트리움 개구부(z -11.88~-2.70 · x -5.67~3.78)를 덮지 않게
+  //   남쪽 로비 쪽으로 물린다. 예전엔 이 러너가 보이드 위를 그대로 가로질러, 아래층(3F·4F)에서 올려다보면
+  //   젖은 빨강 판 같은 "큰 검은 판"으로 아트리움을 가로막았다.
+  const runner = plane(5.2, 12, new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0x5e2a32, roughness: 0.95 }), { rx: -Math.PI / 2 });
+  runner.position.set(-1.0, 0.03, 4.6); g.add(runner);
   const lobbyRug = plane(7.0, 4.0, new THREE.MeshStandardMaterial({ color: 0x6a5850, roughness: 0.98 }), { rx: -Math.PI / 2 });
   lobbyRug.position.set(0.6, 0.028, 1.0); g.add(lobbyRug);
   // 벽 사콘
@@ -1246,33 +1266,55 @@ function buildCinema(scene, W, def, g, M, T) {
 }
 
 /* ================= B2 지하 주차장 ================= */
+// d35: 지윤 님 "주차장 넓게해줘" · 램프 입구 앞 기둥 막힘 · 차로 간격 좁음.
+//   외곽: x -17.15~17.15, z -35.25~33.65 (약 34m × 69m) — 위층 건물보다 지하로 길게 넓힌다.
+//   차칸 줄: 차길이 5.0m(앞쪽 2.5m), 차로는 모두 7m 이상 확보. 램프 출입문(z 6.40~9.10) 정면
+//   z 4.25~11.25 는 통째로 빈 진입 차로로 두어 차가 들어와 바로 주차할 수 있게 한다.
+//   기둥은 차로가 아닌 줄과 줄이 등지는 선(맞닿은 차칸 뒤쪽)과 차선 경계 위에만 둔다.
+const B2_ROWS = [
+  [-32.25, 1], [-20.25, -1], [-15.25, 1], [-3.25, -1], [1.75, 1],   // 북쪽 블록
+  [13.75, -1], [18.75, 1], [30.75, -1],                                 // 남쪽 블록 (사이 z 4.25~11.25 = 진입 차로)
+];
+const B2_BAY_XS = Array.from({ length: 10 }, (_, i) => -13.5 + i * 3.0);  // -13.5 … 13.5 (폭 3.0m)
+const B2_PILLAR_Z = [-17.75, -0.75, 16.25];                               // 줄과 줄이 맞닥뜨리는 선
+const B2_PILLAR_X = [-15, -9, -3, 3, 9, 15];                              // 차칸 경계선 위
+const H_PILLAR = 3.55;                                                    // B2 층고(천장까지)
+
 function buildGarage(scene, W, def, g, M, T) {
   const bays = [];
-  // 남측 두 줄 + 북측 두 줄 + 뒤편 두 줄 — 확장된 홀 폭을 꽉 채운다
-  for (const [z0, dir] of [[3.0, 1], [10.4, -1], [-8.6, 1], [-2.2, -1], [16.4, -1], [-14.8, 1]]) {
-    for (let i = 0; i < 11; i++) bays.push({ x: -14.5 + i * 2.9, z: z0, dir });
+  for (const [z0, dir] of B2_ROWS) {
+    for (const x of B2_BAY_XS) bays.push({ x, z: z0, dir });
   }
   // 주차선 · 휠 스토퍼
   for (const b of bays) {
-    const front = b.z + (b.dir > 0 ? 2.3 : -2.3);
-    addBox(g, 2.5, 0.012, 0.1, M.ivory, b.x, 0.02, front, { receive: false, cast: false });
-    addBox(g, 0.1, 0.012, 4.4, M.ivory, b.x - 1.25, 0.02, b.z, { receive: false, cast: false });
-    addBox(g, 0.1, 0.012, 4.4, M.ivory, b.x + 1.25, 0.02, b.z, { receive: false, cast: false });
-    addBox(g, 1.3, 0.09, 0.22, M.steel, b.x, 0.05, b.z + (b.dir > 0 ? 1.9 : -1.9), { receive: false, cast: false });
+    const front = b.z + (b.dir > 0 ? 2.5 : -2.5);
+    addBox(g, 2.7, 0.012, 0.1, M.ivory, b.x, 0.02, front, { receive: false, cast: false });
+    addBox(g, 0.1, 0.012, 5.0, M.ivory, b.x - 1.4, 0.02, b.z, { receive: false, cast: false });
+    addBox(g, 0.1, 0.012, 5.0, M.ivory, b.x + 1.4, 0.02, b.z, { receive: false, cast: false });
+    addBox(g, 1.3, 0.09, 0.22, M.steel, b.x, 0.05, b.z + (b.dir > 0 ? 2.2 : -2.2), { receive: false, cast: false });
   }
-  // 기둥
-  for (const [x, z] of [[-15.0, -6.0], [-7.5, -6.0], [0, -6.0], [7.5, -6.0], [15.0, -6.0], [-15.0, 6.8], [-7.5, 6.8], [0, 6.8], [7.5, 6.8], [15.0, 6.8]]) {
-    addBox(g, 0.72, 3.4, 0.72, new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.9 }), x, 1.7, z);
+  // 기둥 — 차로 밖(맞닿은 차칸 뒤쪽 경계)에만 배치. 램프 입구 앞 진입 차로(z 4.25~11.25) 안에는 기둥이 없다.
+  const pillars = [];
+  for (const z of B2_PILLAR_Z) for (const x of B2_PILLAR_X) pillars.push([x, z]);
+  const colSigns = [];
+  let lab = 0;
+  for (const [x, z] of pillars) {
+    addBox(g, 0.72, H_PILLAR, 0.72, new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.9 }), x, H_PILLAR / 2, z);
     addBox(g, 0.85, 0.18, 0.85, T.accent, x, 0.1, z, { receive: false });
+    // 천장까지 닿는 머리띠
+    addBox(g, 0.86, 0.14, 0.86, T.accent, x, 3.55 - 0.07, z, { receive: false, cast: false });
     W.addCollider(x - 0.4, x + 0.4, z - 0.4, z + 0.4, { floor: def.code, tag: 'pillar' });
+    colSigns.push([x, z, String.fromCharCode(65 + (lab % 3)) + (Math.floor(lab / 3) + 1)]);
+    lab++;
   }
-  // 주차된 차량 — 양쪽 구역에 고르게
+  // 주차된 차량 — 줄마다 고르게(진입 차로·기둥 자리는 피한다)
   const colors = [0x2c3a4a, 0x8a2a2a, 0xe8e8e4, 0x3a3a40, 0x5a6a7a, 0xc9b18c, 0x3c4a58];
-  const carIdx = [1, 6, 9, 14, 18, 21, 26, 30, 36, 41, 47, 52, 58, 61];
+  const carIdx = [1, 6, 9, 14, 18, 21, 26, 30, 36, 41, 47, 52, 58, 61, 66, 72, 77, 79];
   for (let i = 0; i < carIdx.length; i++) {
     const b = bays[carIdx[i]];
+    if (!b) continue;
     const car = new THREE.Group(); car.position.set(b.x, 0, b.z); g.add(car);
-    addBox(car, 1.7, 0.62, 3.9, new THREE.MeshStandardMaterial({ color: colors[i], roughness: 0.35, metalness: 0.4 }), 0, 0.62, 0);
+    addBox(car, 1.7, 0.62, 3.9, new THREE.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.35, metalness: 0.4 }), 0, 0.62, 0);
     addBox(car, 1.55, 0.5, 2.0, new THREE.MeshStandardMaterial({ color: 0x1a2028, roughness: 0.15, metalness: 0.3 }), 0, 1.14, -0.2, { receive: false });
     for (const [wx, wz] of [[-0.85, 1.3], [0.85, 1.3], [-0.85, -1.3], [0.85, -1.3]]) {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.18, 14), M.black);
@@ -1281,20 +1323,30 @@ function buildGarage(scene, W, def, g, M, T) {
     if (b.dir < 0) car.rotation.y = Math.PI;
     W.addCollider(b.x - 0.9, b.x + 0.9, b.z - 2.0, b.z + 2.0, { floor: def.code, tag: 'parked-car', active: true });
   }
-  // 기둥 번호 표지 (B2-A1 …)
-  const colSigns = [[-15.0, -6.0, 'A1'], [-7.5, -6.0, 'A2'], [0, -6.0, 'A3'], [7.5, -6.0, 'A4'], [15.0, -6.0, 'A5'], [-15.0, 6.8, 'B1'], [-7.5, 6.8, 'B2'], [0, 6.8, 'B3'], [7.5, 6.8, 'B4'], [15.0, 6.8, 'B5']];
-  for (const [x, z, lab] of colSigns) {
-    const tg = signPlane(0.5, 0.22, `B2-${lab}`, null, { tone: 'light', plate: true, glow: 0.4, serif: false, px: 256 });
+  // 기둥 번호 표지
+  for (const [x, z, name] of colSigns) {
+    const tg = signPlane(0.5, 0.22, `B2-${name}`, null, { tone: 'light', plate: true, glow: 0.4, serif: false, px: 256 });
     tg.position.set(x, 2.3, z + 0.38); g.add(tg);
-    const tg2 = signPlane(0.5, 0.22, `B2-${lab}`, null, { tone: 'light', plate: true, glow: 0.4, serif: false, px: 256 });
+    const tg2 = signPlane(0.5, 0.22, `B2-${name}`, null, { tone: 'light', plate: true, glow: 0.4, serif: false, px: 256 });
     tg2.position.set(x + 0.38, 2.3, z); tg2.rotation.y = Math.PI / 2; g.add(tg2);
   }
-  // 진입로 화살표 · 사인
-  const ps = signPlane(4.4, 0.8, 'P B2', 'UNDERGROUND PARKING · 66 BAYS', { tone: 'dark', glow: 0.3 });
-  ps.position.set(0, 2.7, -13.9);
+  // 진입로 화살표 · 사인 — 램프에서 들어와 바로 서쪽으로 빠지는 진입 차로(z 7.75)에 그린다
+  for (let i = 0; i < 9; i++) {
+    addBox(g, 1.6, 0.012, 0.28, T.accent, 10 - i * 3, 0.03, 7.75, { receive: false, cast: false });
+  }
+  const ps = signPlane(5.2, 0.9, 'P B2', 'UNDERGROUND PARKING · 80 BAYS', { tone: 'dark', glow: 0.3 });
+  ps.position.set(0, 2.7, -34.4);
   g.add(ps);
-  for (let i = 0; i < 5; i++) {
-    addBox(g, 1.6, 0.012, 0.28, T.accent, -6 + i * 3, 0.03, -0.2, { receive: false, cast: false });
+  const ps2 = signPlane(4.2, 0.7, 'P B2', 'EXIT → RAMP', { tone: 'dark', glow: 0.3 });
+  ps2.position.set(0, 2.7, 32.9); ps2.rotation.y = Math.PI;
+  g.add(ps2);
+  // 확장 구역 보광 — W.floorLights['B2']에 넣어 층 전환·밤 보정이 함께 동작
+  const lights = W.floorLights[def.id] || (W.floorLights[def.id] = []);
+  for (const [x, z] of [[-8, -27], [8, -27], [-8, -15], [8, -15], [-8, -4], [8, 0], [-8, 10], [8, 10], [-8, 22], [8, 22], [8, 30], [-8, 30]]) {
+    const l = new THREE.PointLight(0xffeed6, 46, 34, 2);
+    l.position.set(x, 3.0, z);
+    g.add(l); lights.push(l);
+    l.userData.baseI = l.intensity;
   }
   void M;
 }

@@ -91,14 +91,17 @@ export class NavWorld {
       }
       return false;
     }
-    // 6 : 지하주차장으로 내려가는 경사로 위
+    // 6 : 지하주차장으로 내려가는 경사로 위 (d35: 꼭대기에서 1F 광장으로 넘어가게 0.18m 겹침)
     if (ly === 6) {
-      return x > 18.32 && x < 22.68 && z > 8.98 && z < 25.62;
+      return x > 18.32 && x < 22.68 && z > 8.98 && z < 25.78;
     }
     // 3F~5F · B1 · B2: 같은 건물 평면 안쪽 (+ B2 는 동쪽 경사로 착지대까지)
     if (FLOOR_BY_CODE[ly]) {
-      if (FLOOR_BY_CODE[ly].id === 'B2' && inPRampLanding(x, z)) return true;
-      if (FLOOR_BY_CODE[ly].id === 'B2') return x > L.floor.x1 + 0.35 && x < 16.85 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
+      if (FLOOR_BY_CODE[ly].id === 'B2') {
+        // d35: B2는 확장 외곽(L.b2) + 동쪽 램프 착지대
+        if (inPRampLanding(x, z)) return true;
+        return x > L.b2.x1 + 0.35 && x < L.b2.x2 - 0.35 && z > L.b2.z1 + 0.35 && z < L.b2.z2 - 0.35;
+      }
       return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
     }
     return false;

@@ -592,14 +592,16 @@ function buildShell(scene, W, M) {
 
   // 서벽 — 엘리베이터 카가 매립된 자리(ELEV_CAB z 범위)는 비워 둔다(d20).
   //   이 벽 콜라이더는 전 층(floor:null)이라 카 문 개구부까지 막고 있었다 그 자리는 엘리베이터 코어가 자기 벽 콜라이더로 막는다.
-  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, ELEV_CAB.z1 - 0.16, { tag: 'wall' });
-  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, ELEV_CAB.z2 + 0.16, F.z2, { tag: 'wall' });
+  // d35: 이 외곽 벽 콜라이더는 1F 전용이다(floor 0). 예전엔 floor 미지정=전 층이라
+  //   지하로 넓힌 B2 안(z ±20 부근)에 보이지 않는 벽 사각형이 생겨 주차장을 가로질러 막았다.
+  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, ELEV_CAB.z1 - 0.16, { floor: 0, tag: 'wall' });
+  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, ELEV_CAB.z2 + 0.16, F.z2, { floor: 0, tag: 'wall' });
   // 동벽 — B2 지하주차장 경사로 출입구 자리(z 6.4~9.1)는 비워 둔다(제보 14)
-  W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, PRAMP.door.z1, { tag: 'wall' });
-  W.addCollider(F.x2 - 0.35, F.x2 + 0.5, PRAMP.door.z2, F.z2, { tag: 'wall' });
-  W.addCollider(F.x1, F.x2, F.z1 - 0.5, F.z1 + 0.35, { tag: 'wall' });
-  W.addCollider(F.x1, d.x1, F.z2 - 0.25, F.z2 + 0.3, { tag: 'wall' });
-  W.addCollider(d.x2, F.x2, F.z2 - 0.25, F.z2 + 0.3, { tag: 'wall' });
+  W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, PRAMP.door.z1, { floor: 0, tag: 'wall' });
+  W.addCollider(F.x2 - 0.35, F.x2 + 0.5, PRAMP.door.z2, F.z2, { floor: 0, tag: 'wall' });
+  W.addCollider(F.x1, F.x2, F.z1 - 0.5, F.z1 + 0.35, { floor: 0, tag: 'wall' });
+  W.addCollider(F.x1, d.x1, F.z2 - 0.25, F.z2 + 0.3, { floor: 0, tag: 'wall' });
+  W.addCollider(d.x2, F.x2, F.z2 - 0.25, F.z2 + 0.3, { floor: 0, tag: 'wall' });
 
   // 하단 우드 베이스 · 상단 크라운
   for (const yy of [0.09]) {
@@ -657,15 +659,19 @@ function buildShell(scene, W, M) {
     const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
     addBox(g, 0.66, 0.16, 0.66, M.charcoal, 0, 0.08, 0);
     addBox(g, 0.58, 0.24, 0.58, M.stoneTop, 0, 0.28, 0, { receive: false });
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, gy - 1.0, 20), M.marble);
-    col.position.y = (gy - 1.0) / 2 + 0.4; col.castShadow = true; col.receiveShadow = true; g.add(col);
+    // d36: 기동은 베이스(0.40m)부터 천장(gy)까지 끊김 없이 닿게 쌓는다 — 예전엔 3.55m 기준으로 지어
+    //   천장이 3.91m 로 내려온 뒤 상단 캐피탈 위 0.34m 가 허공에 끊겨 보였다.
+    const shaftTop = gy - 0.16;                      // 캐피탈이 앉을 높이
+    const shaftH = shaftTop - 0.40;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, shaftH, 20), M.marble);
+    col.position.y = 0.40 + shaftH / 2; col.castShadow = true; col.receiveShadow = true; g.add(col);
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.05, 20), M.brass);
     band.position.y = 0.42; g.add(band);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.26, 0.16, 20), M.brassDim);
-    cap.position.y = gy - 0.42; g.add(cap);
-    // 기둥 상단 업라이트 링 — 천장에 빛이 번진다
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.26, 0.18, 20), M.brassDim);
+    cap.position.y = gy - 0.08; g.add(cap);            // 0.16~0.18m 두께 — 윗면이 천장 gy 에 딱 닿는다
+    // 기동 상단 업라이트 링 — 천장에 빛이 번진다
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.02, 6, 28), M.cove);
-    ring.rotation.x = Math.PI / 2; ring.position.y = gy - 0.5; g.add(ring);
+    ring.rotation.x = Math.PI / 2; ring.position.y = gy - 0.22; g.add(ring);
     // 1F 기둥 — floor 를 비우면 2F~5F·B1 내비까지 막아 '투명 벽'이 된다
     W.addCollider(x - 0.35, x + 0.35, z - 0.35, z + 0.35, { floor: 0, tag: 'pillar' });
   }
@@ -1014,8 +1020,8 @@ function buildShaft(scene, W, M) {
     W.addCollider(S.x1 - 0.2, S.x2 + 0.2, S.z1 - 0.22, S.z1 + 0.02, { floor: 0, tag: 'wall' });
     // 2F 잠금 게이트 — 2F 계약 전에는 램프 입구를 완전히 막는다 (계약하면 비활성)
     W.floor2Gate.push(
-      W.addCollider(S.x1 - 0.02, S.x2 + 0.02, S.z2 - 0.16, S.z2 + 0.16, { tag: 'floor2-gate' }),
-      W.addCollider(S.x1, S.x2, S.z1 - 0.02, S.z1 + 0.22, { tag: 'floor2-gate' }),
+      W.addCollider(S.x1 - 0.02, S.x2 + 0.02, S.z2 - 0.16, S.z2 + 0.16, { floor: 0, tag: 'floor2-gate' }),
+      W.addCollider(S.x1, S.x2, S.z1 - 0.02, S.z1 + 0.22, { floor: 1, tag: 'floor2-gate' }),
     );
     // 램프 머리 위 헤더 + 층 안내 사인 (2F 올라가는 입구)
     const headY = 3.55, headW = S.x2 - S.x1, headZ = S.z2 - 0.14;
@@ -1108,6 +1114,7 @@ function buildAtrium(scene, W, M, A) {
     addBox(scene, axis === 'x' ? len : 0.05, 0.05, axis === 'x' ? 0.05 : len, M.cove, (x1 + x2) / 2, y2 + 0.96, (z1 + z2) / 2, { cast: false, receive: false });
     W.addCollider(x1 - 0.04, x2 + 0.04, z1 - 0.04, z2 + 0.04, { floor: 1, tag: 'atrium-rail' });
   };
+  // d33: 2F 난간은 아트리움 개구부 둘레에 두른다.
   rail(A.x1, A.x2, A.z1 - 0.06, A.z1, 'x');
   rail(A.x1, A.x2, A.z2, A.z2 + 0.06, 'x');
   rail(A.x1 - 0.06, A.x1, A.z1, A.z2, 'z');
@@ -2861,7 +2868,7 @@ function buildParkingRamp(scene, W, M) {
   addBox(g, 3.72, 0.06, 0.18, M.brass, cx, 3.64, R.zTop - 0.12, { receive: false });
   addBox(g, 3.72, 0.06, 0.18, M.brass, cx, 2.52, R.zTop - 0.12, { receive: false });
   for (const sx of [-1, 1]) addBox(g, 0.1, 3.06, 0.1, M.darkMetal, cx + sx * 1.5, 1.53, R.zTop - 0.12, { receive: false });
-  const mouthSign = signPlane(3.4, 0.92, 'PARKING B2', 'ENTRANCE · UNDERGROUND · 66 BAYS', { tone: 'light', glow: 0.95 });
+  const mouthSign = signPlane(3.4, 0.92, 'PARKING B2', 'ENTRANCE · UNDERGROUND · 80 BAYS', { tone: 'light', glow: 0.95 });
   mouthSign.position.set(cx, 3.08, R.zTop - 0.12 + 0.08);
   g.add(mouthSign);
   const mouthSign2 = signPlane(3.4, 0.92, 'PARKING B2', 'DOWN RAMP · EXIT', { tone: 'light', glow: 0.95 });
