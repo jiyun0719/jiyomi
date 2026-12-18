@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding } from './layout.js';
+import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB } from './layout.js';
 
 // 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
 // 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
@@ -49,6 +49,11 @@ export class NavWorld {
   }
 
   inRegion(ly, x, z) {
+    // 엘리베이터 카 내부(d20) — 서벽에 매립된 카 안까지 걸어 들어갈 수 있게 허용.
+    //   카 벽·포켓은 콜라이더가, 닫힌 문은 가동 콜라이더(elevator-door)가 막는다.
+    if (INTERIOR_LAYERS.includes(ly)
+      && x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25
+      && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
     if (ly === 1) {
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02) return true;
       // 2F에서 에스컬레이터 승강구로 내려가는 목 — 이 띠가 없으면 2F에선 램프로 진입 자체가 막혔다
@@ -58,8 +63,10 @@ export class NavWorld {
       return false;
     }
     if (ly === 2) {
+      // 1F↔2F 에스컬레이터 램프 — 측면 콜라이더 안쪽 폭으로 inRamp 와 같은 경계.
+      //   z 는 승강구 전환 지점(꼭대기 z1+0.14 · 바닥 z2-0.05) 밖으로 한 걸음 더 여유를 둔다.
       for (const S of STAIRS) {
-        if (x > S.x1 + 0.02 && x < S.x2 - 0.02 && z > S.z1 - 0.02 && z < S.z2 + 0.02) return true;
+        if (x > S.x1 + 0.42 && x < S.x2 - 0.42 && z > S.z1 + 0.02 && z < S.z2 + 0.16) return true;
       }
       return false;
     }
@@ -283,17 +290,21 @@ export class NavWorld {
     cells.reverse();
     // 마지막 목표를 정확한 좌표로 (막힌 지점이면 스냅 셀 유지)
     if (this.pointFree(bly, bx, bz, 0.2)) cells[cells.length - 1] = { ...cells[cells.length - 1], x: bx, z: bz };
-    // 스무딩 (같은 레이어 안에서만)
+    // 스무딩 (같은 레이어 안에서만) — 레이어가 바뀌는 전환 노드(에스컬레이터 램프↔층)는
+    //   절대 건너뛰지 않는다. 예전엔 램프(layer 2) 노드에서 바로 2F(layer 1) 먼 셀로 건너뛰어,
+    //   손님이 램프 위에서 다음 레이어 판정으로 막혀 멈추는 버그가 있었다(에스컬레이터 위 정지 NPC).
     const out = [];
     let k = 0;
     while (k < cells.length) {
       let m = cells.length - 1;
       while (m > k) {
-        if (cells[m].layer === cells[k].layer && this.lineFree(cells[k].layer, cells[k].x, cells[k].z, cells[m].x, cells[m].z)) break;
+        let sameRun = cells[m].layer === cells[k].layer;
+        if (sameRun) for (let q = k + 1; q < m; q++) if (cells[q].layer !== cells[k].layer) { sameRun = false; break; }
+        if (sameRun && this.lineFree(cells[k].layer, cells[k].x, cells[k].z, cells[m].x, cells[m].z)) break;
         m--;
       }
       out.push(cells[m]);
-      if (m === k) k++; else k = m;
+      k = m + 1;
     }
     return out;
   }

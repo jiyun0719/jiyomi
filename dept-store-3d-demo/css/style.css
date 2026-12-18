@@ -775,3 +775,24 @@ button { font-family: inherit; cursor: pointer; }
   #hud .stat b { font-size: 12.5px; white-space: nowrap; }
   .floor-rail { top: 136px; right: 14px; }
 }
+
+/* d21: 마스터 모드 계절 전환 바 (좌하단) */
+.master-season { position: absolute; left: 18px; bottom: 34px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; background: rgba(18, 22, 20, 0.72); border: 1px solid rgba(201, 164, 92, 0.45); backdrop-filter: blur(8px); pointer-events: auto; z-index: 6; }
+.master-season.hidden { display: none; }
+.master-season .ms-label { font-size: 11px; letter-spacing: .14em; color: rgba(240, 230, 210, 0.75); padding: 0 4px 0 6px; }
+.master-season .ms-btn { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px; padding: 5px 8px 4px; border-radius: 9px; border: 1px solid rgba(201, 164, 92, 0.35); background: rgba(255, 255, 255, 0.06); color: #f3ecdc; cursor: pointer; font: inherit; line-height: 1.15; }
+.master-season .ms-btn b { font-size: 12px; font-weight: 700; }
+.master-season .ms-btn em { font-size: 9px; font-style: normal; letter-spacing: .08em; opacity: .65; text-transform: uppercase; }
+.master-season .ms-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.master-season .ms-btn.on { background: linear-gradient(180deg, #e7c885, #c9a45c); color: #1d1a14; border-color: #f0d79f; }
+.master-season .ms-btn.on em { opacity: .8; }
+.master-season-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.master-season-row .ms-pick.on { background: linear-gradient(180deg, #e7c885, #c9a45c); color: #1d1a14; border-color: #f0d79f; font-weight: 700; }
+.master-season-row .ms-pick em { font-style: normal; font-size: 10px; opacity: .65; letter-spacing: .06em; }
+@media (max-width: 900px) {
+  .master-season { left: 8px; right: 84px; bottom: 8px; padding: 4px 6px; gap: 4px; overflow-x: auto; }
+  .master-season .ms-label { display: none; }
+  .master-season .ms-btn { min-width: 52px; padding: 4px 6px; }
+  .master-season .ms-btn b { font-size: 11px; }
+  .master-season .ms-btn em { display: none; }
+}

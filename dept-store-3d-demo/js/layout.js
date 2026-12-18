@@ -23,6 +23,10 @@ export function spreadRect(x1, x2, z1, z2) {
   return [cx - hx, cx + hx, cz - hz, cz + hz];
 }
 
+/* 엘리베이터 카(전 층 공통 위치) — 서벽에 매립된 카 내부와 문 개구부.
+   floors.js(코어 건축·콜라이더) · store.js(서벽 콜라이더 비우기) · pathfind.js(카 내부 통행 허용)가 함께 쓴다. */
+export const ELEV_CAB = { x1: -18.29, x2: -16.69, z1: -3.30, z2: -1.70, cz: -2.5, dw: 1.52 };
+
 export const L = {
   floor: { x1: -17.55, x2: 17.55, z1: -20.25, z2: 20.25, h1: 4.0, h2: 7.75, slabZMax: 2.03 },
   // 에스컬레이터는 좌·우 양옆 대칭 두 대 — 램프는 z2(남·1F)에서 z1(북·2F)로 오른다.
@@ -158,9 +162,10 @@ export function rampY(z) {
 // 좌·우 두 램프 중 어디든 안쪽이면 램프 위다.
 export function inRamp(x, z) {
   for (const s of STAIRS) {
-    // 꼭대기 쪽은 한 걸음(0.14m) 일찍 램프에서 내려 2F 로 넘긴다 —
-    //   예전엔 램프 판정과 내비 영역 사이 0.07m 틈에 발이 걸려 꼭대기에서 못 내려왔다.
-    if (x > s.x1 + 0.05 && x < s.x2 - 0.05 && z > s.z1 + 0.14 && z < s.z2 - 0.05) return true;
+    // d20: 판정 폭을 에스컬레이터 측면 콜라이더 안쪽(플레이어 반경 포함)과 같게 맞춘다 —
+    //   예전엔 가장자리(x1+0.05~)에서 inRamp 가 꺼져 발밑 높이가 1F 로 떨어졌다(발판 밑 추락).
+    //   꼭대기 쪽은 한 걸음(0.14m) 일찍 램프에서 내려 2F 로 넘긴다(기존 동작 유지).
+    if (x > s.x1 + 0.40 && x < s.x2 - 0.40 && z > s.z1 + 0.14 && z < s.z2 - 0.05) return true;
   }
   return false;
 }

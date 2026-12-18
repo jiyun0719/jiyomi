@@ -402,7 +402,8 @@ export const BOOTHS = [
 
   // B1 푸드홀 — 외벽 둘레 배치 (가운데는 60% 식사 홀로 비운다)
   //   서벽 2 · 동벽 2 · 북벽 4
-  { id: 'bo_cafe', brand: 'cafe', kind: 'food', x: -17.00, z: -6.0, face: 'E', floor: -1, w: 4.2, d: 1.1, cs: 1,
+  // cs: -1 + counterSide: 1 → 창고(랙)만 반대쪽(북)으로 돌린다. 예전엔 창고가 엘리베이터 문 앞(z≈-2.7)을 막았다(d20)
+  { id: 'bo_cafe', brand: 'cafe', kind: 'food', x: -17.00, z: -6.0, face: 'E', floor: -1, w: 4.2, d: 1.1, cs: -1, counterSide: 1,
     levels: [{ pid: 'americano', y: 1.12, slots: 8 }, { pid: 'croissant', y: 1.44, slots: 9 }, { pid: 'cake', y: 1.68, slots: 5 }] },
   { id: 'bo_trat', brand: 'trattoria', kind: 'food', x: -17.00, z: 1.6, face: 'E', floor: -1, w: 4.2, d: 1.1, cs: 1,
     levels: [{ pid: 'pasta', y: 1.12, slots: 7 }, { pid: 'risotto', y: 1.44, slots: 7 }] },

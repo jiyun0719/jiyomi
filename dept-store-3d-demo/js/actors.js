@@ -720,11 +720,11 @@ export class Customer {
             if (!isRampLayer(this.layer) && this.path.length > 1) { this.path.shift(); this._stuckT = 0; }
             if (isRampLayer(this.layer)) {
               // 램프에서 멈추면 제자리에서 빼내지 말고, 지금 향하는 쪽(위/아래)으로 다시 길을 낸다
-              //   2F 램프: 위(2F) = z 감소 · B1 램프: 위(1F) = z 증가
+              //   2F 램프(layer 2): 위(2F) = z 감소 · B1 램프(layer 7): 위(1F) = z 증가
               const goingUp = this.layer === 7 ? target.z > this.pos.z : target.z < this.pos.z;
               const ly0 = this.layer;
               this.path = []; this.moving = false;
-              const dz2 = goingUp ? 1.0 : -1.0;
+              const dz2 = this.layer === 7 ? (goingUp ? 1.0 : -1.0) : (goingUp ? -1.0 : 1.0);
               const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, ly0, this.pos.x, this.pos.z + dz2 * 2.4, ly0);
               if (p2 && p2.length) { this.setPath(p2, this.onArrive, ly0); }
               else if (this.dest) this.repath();

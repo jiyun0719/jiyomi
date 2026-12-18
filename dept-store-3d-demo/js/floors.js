@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, ELEV_CAB } from './layout.js';
 
 // 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
 export function rectMinusHole(x1, x2, z1, z2, h) {
@@ -250,12 +250,9 @@ function buildFloor(scene, W, def, M) {
     out.push([ax2, x2, az1, az2]);
     return out.filter(([a, b, c, d]) => b - a > 0.05 && d - c > 0.05);
   };
-  if (def.id === 'B1') {
-    // B1 바닥 — 1F↔B1 에스컬레이터가 내려오는 구멍(B1_HOLE)을 뚫는다
-    for (const [a, b, c, d] of rectMinusHole(X1, X2, Z1, Z2, B1_HOLE)) slab(a, b, c, d);
-  } else {
-    for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
-  }
+  // B1 바닥은 구멍 없이 꽉 찬 나무 마루로 깐다(지윤 님 제보: 에스컬레이터 밑에 허연 회색 구멍이 보였다).
+  //   개구부(B1_HOLE)는 1F 바닥과 B1 천장에만 뚫려 있다.
+  for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
 
   // ── 외벽 + 천장
   addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z1 - 0.11);
@@ -343,8 +340,11 @@ function buildFloor(scene, W, def, M) {
     rail(A.x2, A.x2 + 0.07, A.z1, A.z2);
   }
 
-  // ── 층 콜라이더 (외벽)
-  W.addCollider(X1 - 0.3, X1 + 0.1, Z1, Z2, { floor: def.code, tag: 'wall' });
+  // ── 층 콜라이더 (외벽) — 서벽은 엘리베이터 카 자리(ELEV_CAB z 범위)를 비워 둔다(d20).
+  //   예전엔 서벽 한 줄이 카 문 개구부까지 막아 문이 열려도 들어갈 수 없었다.
+  const EZ1 = ELEV_CAB.z1 - 0.16, EZ2 = ELEV_CAB.z2 + 0.16;
+  W.addCollider(X1 - 0.3, X1 + 0.1, Z1, EZ1, { floor: def.code, tag: 'wall' });
+  W.addCollider(X1 - 0.3, X1 + 0.1, EZ2, Z2, { floor: def.code, tag: 'wall' });
   if (def.id === 'B2') {
     W.addCollider(X2 - 0.1, X2 + 0.3, Z1, PRAMP.door.z1, { floor: def.code, tag: 'wall' });
     W.addCollider(X2 - 0.1, X2 + 0.3, PRAMP.door.z2, Z2, { floor: def.code, tag: 'wall' });
@@ -452,7 +452,7 @@ function buildElevatorCore(scene, W, def, g, M) {
   // Phase A — 엘리베이터 카 내부를 불투명 마감(미러·대리석·조명)으로 닫고, 자동문은 문틀 뒤 포켓으로 수납한다.
   //   · 예전: 카 벽이 투명 유리(opacity 0.14)라 홀 반대편까지 뚫려 보였고(제보), 문짝이 열리며 층 선택 패널을 덮었다.
   const DX = -6.24;
-  const x1 = -12.05 + DX, x2 = -10.45 + DX, z1 = -3.30, z2 = -1.70;  // 카 내부 z 폭 1.6m
+  const x1 = -12.05 + DX, x2 = -10.45 + DX, z1 = ELEV_CAB.z1, z2 = ELEV_CAB.z2;  // 카 내부 z 폭 1.6m (ELEV_CAB와 동일)
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const H = 3.55;
   const steel = new THREE.MeshStandardMaterial({ color: 0xc3c7cd, metalness: 0.88, roughness: 0.26 });
@@ -560,8 +560,18 @@ function buildElevatorCore(scene, W, def, g, M) {
   g.add(btn);
   // 상인방 위 캐노피
   addBox(g, 0.34, 0.06, dw + 0.3, M.brass, x2 + 0.24, dh + 0.86, cz, { receive: false, cast: false });
-  // 카 통행 불가 콜라이더
-  W.addCollider(x1 - 0.16, x2 + 0.16, openingZ1 - pocketSpan - 0.05, openingZ2 + pocketSpan + 0.25, { floor: def.code, tag: 'elevator' });
+  // ── 카 콜라이더 분할 (d20) — 예전엔 샤프트 전체(문 앞 포함)를 한 덩어리로 막아
+  //    문이 열려도 플레이어·NPC 가 들어가지 못했다. 이제 벽·포켓 패널만 막고 문 개구부와 카 내부는 통행 가능.
+  //    닫힌 문은 가동 콜라이더(elevator-door)가 막고, 문이 열리면 updateElevatorDoors 가 active=false 로 풀어 준다.
+  const CT = 0.16;
+  W.addCollider(x1 - CT, x1 + 0.04, z1 - CT, z2 + CT, { floor: def.code, tag: 'elevator' });                                          // 뒤벽(미러)
+  W.addCollider(x1 - CT, x2 + CT, z1 - CT, z1 + 0.05, { floor: def.code, tag: 'elevator' });                                          // 북측 벽
+  W.addCollider(x1 - CT, x2 + CT, z2 - 0.05, z2 + CT, { floor: def.code, tag: 'elevator' });                                          // 남측 벽
+  W.addCollider(x2 - 0.02, x2 + CT, openingZ1 - pocketSpan - 0.05, openingZ1 - 0.02, { floor: def.code, tag: 'elevator' });        // 북측 포켓(스틸 벽)
+  W.addCollider(x2 - 0.02, x2 + CT, openingZ2 + 0.02, openingZ2 + pocketSpan + 0.25, { floor: def.code, tag: 'elevator' });        // 남측 포켓(스틸 벽)
+  const doorCol = W.addCollider(x2 + 0.12, x2 + 0.26, openingZ1 - 0.04, openingZ2 + 0.04, { floor: def.code, tag: 'elevator-door' });
+  W.elevatorDoorCols = W.elevatorDoorCols || [];
+  W.elevatorDoorCols.push({ floor: def.code, col: doorCol });
   // 1F/2F 기존 월드의 엘리베이터 좌표와 맞춘다
   if (!W.elevatorPad) W.elevatorPad = { x: -16.4, z: -2.5 };
 }
@@ -569,8 +579,11 @@ function buildElevatorCore(scene, W, def, g, M) {
 /* ================= B1 푸드코트 · 식품관 ================= */
 function buildFoodHall(scene, W, def, g, M, T) {
   const y = def.y;
-  // 카운터 뒤 주방 벽
-  addBox(g, 20, 2.7, 0.18, M.walnut, -0.4, 1.35, -14.15);
+  // 카운터 뒤 주방 벽 — 예전 배치(설계 z -14.15 → 확장 후 월드 z -19.1)가 북벽 부스(베이커리·델리·그로서·스시)의
+  //   진열대를 뚫고 지나가, 진열 상품(치즈 등)이 이 월넛 벽에 가려 보이지 않았다(지윤 님 제보).
+  //   부스 뒤 백패널·북벽이 이미 마감을 하므로 이 잘못 놓인 벽은 뺐다.
+  void y;
+  void T;
   // 푸드홀 식탁 12세트 — 카운터·대기줄 앞을 비우고 넓은 중앙 홀(x ±4.9 · z -8.2~3.2 설계 좌표)에 여유 있게 펼친다.
   //   world 기준: x -6.6 / 0 / 6.6 · z -11.1 / -5.9 / -0.8 / 4.3 (세트 간 5m 이상). W.tables 에 등록해 손님이 앉아 먹는다.
   const spots = [];
@@ -662,14 +675,16 @@ function buildLivingHall(scene, W, def, g, M, T) {
   const rug = plane(6.2, 4.2, M.carpet, { rx: -Math.PI / 2 });
   rug.position.set(-7.4, 0.03, 3.0);
   g.add(rug);
-  const sofa = new THREE.Group(); sofa.position.set(-7.4, 0, 2.0); g.add(sofa);
+  const sofa = new THREE.Group(); sofa.position.set(-7.4, 0, 2.0); sofa.rotation.y = Math.PI; g.add(sofa);
+  // 3F 리빙 거실 — 소파가 커피 테이블(z 0.5, 북쪽)을 바라보게 180° 돌렸다(지윤 님 제보).
   addBox(sofa, 2.6, 0.42, 0.95, M.cloth, 0, 0.3, 0);
   addBox(sofa, 2.6, 0.6, 0.22, M.cloth, 0, 0.62, -0.38);
   for (const s of [-1, 1]) addBox(sofa, 0.22, 0.55, 0.95, M.cloth, s * 1.2, 0.55, 0);
   for (let i = 0; i < 3; i++) addBox(sofa, 0.74, 0.15, 0.85, M.ivory, -0.84 + i * 0.84, 0.52, 0, { receive: false });
   W.addCollider(-8.7, -6.1, 1.5, 2.5, { floor: def.code, tag: 'sofa' });
   addBox(g, 1.5, 0.06, 0.8, M.walnutLight, -7.4, 0.42, 0.5);
-  for (const [dx, dz] of [[-0.6, -0.3], [0.6, -0.3], [-0.6, 0.3], [0.6, 0.3]]) addBox(g, 0.05, 0.42, 0.05, M.darkMetal, -7.4 + dx, 0.21, 0.5 + dz, { receive: false });
+  // 다리를 상판 모서리 안쪽에 딱 붙게
+  for (const [dx, dz] of [[-0.69, -0.34], [0.69, -0.34], [-0.69, 0.34], [0.69, 0.34]]) addBox(g, 0.05, 0.42, 0.05, M.darkMetal, -7.4 + dx, 0.21, 0.5 + dz, { receive: false });
   W.addCollider(-8.2, -6.6, 0.1, 0.9, { floor: def.code, tag: 'table' });
   // TV 월 — 서쪽 벽에 납작하게(두께 0.12m) 붙인다. 벽 필라스터(z=-9·-3·3·9)를 피해 z=6.2 로 옮겼다.
   //   (예전엔 가로·세로가 뒤바뀌어 벽에서 2.9m 튀어나와 포스터를 뚫었다)
@@ -1209,7 +1224,7 @@ function buildCinema(scene, W, def, g, M, T) {
     W.addCollider(x - 0.7, x + 0.7, z - 0.45, z + 0.45, { floor: def.code, tag: 'sofa' });
   }
   addBox(g, 1.2, 0.07, 0.7, M.marbleDark, 0.6, 0.42, 0.7);
-  for (const [dx, dz] of [[-0.5, -0.28], [0.5, -0.28], [-0.5, 0.28], [0.5, 0.28]]) addBox(g, 0.06, 0.4, 0.06, M.brass, 0.6 + dx, 0.2, 0.7 + dz, { receive: false });
+  for (const [dx, dz] of [[-0.55, -0.31], [0.55, -0.31], [-0.55, 0.31], [0.55, 0.31]]) addBox(g, 0.06, 0.4, 0.06, M.brass, 0.6 + dx, 0.2, 0.7 + dz, { receive: false });
   W.addCollider(0.0, 1.2, 0.3, 1.1, { floor: def.code, tag: 'table' });
   /* ── VIP 라운지 */
   const rug = plane(6.4, 4.0, new THREE.MeshStandardMaterial({ color: 0x2e3a34, roughness: 0.98 }), { rx: -Math.PI / 2 });
@@ -1222,7 +1237,7 @@ function buildCinema(scene, W, def, g, M, T) {
     W.addCollider(x - 0.7, x + 0.7, z - 0.45, z + 0.45, { floor: def.code, tag: 'sofa' });
   }
   addBox(g, 1.2, 0.06, 0.7, M.marbleDark, -6.2, 0.42, 0.2);
-  for (const [dx, dz] of [[-0.5, -0.28], [0.5, -0.28], [-0.5, 0.28], [0.5, 0.28]]) addBox(g, 0.06, 0.4, 0.06, M.brass, -6.2 + dx, 0.2, 0.2 + dz, { receive: false });
+  for (const [dx, dz] of [[-0.55, -0.31], [0.55, -0.31], [-0.55, 0.31], [0.55, 0.31]]) addBox(g, 0.06, 0.4, 0.06, M.brass, -6.2 + dx, 0.2, 0.2 + dz, { receive: false });
   // VIP 사인 — 천장에서 매단다
   hallSign(g, M, 'VIP LOUNGE', '5F · INVITATION ONLY', -6.2, 2.9, 3.55);
   // ── 상영관 2관 — 좌석 60석(관당 30석, 인스턴싱)

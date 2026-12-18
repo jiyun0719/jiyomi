@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, b1RampY } from './layout.js';
+import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, b1RampY, ELEV_CAB } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
 import { buildFloors, applyRestroomState, rectMinusHole } from './floors.js';
 import { buildCarModel } from './carmodel.js';
@@ -590,7 +590,10 @@ function buildShell(scene, W, M) {
     southWall(xa, xb, win2.y2, H);           // 창 위 머리 벽
   }
 
-  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, F.z2, { tag: 'wall' });
+  // 서벽 — 엘리베이터 카가 매립된 자리(ELEV_CAB z 범위)는 비워 둔다(d20).
+  //   이 벽 콜라이더는 전 층(floor:null)이라 카 문 개구부까지 막고 있었다 그 자리는 엘리베이터 코어가 자기 벽 콜라이더로 막는다.
+  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, ELEV_CAB.z1 - 0.16, { tag: 'wall' });
+  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, ELEV_CAB.z2 + 0.16, F.z2, { tag: 'wall' });
   // 동벽 — B2 지하주차장 경사로 출입구 자리(z 6.4~9.1)는 비워 둔다(제보 14)
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, PRAMP.door.z1, { tag: 'wall' });
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, PRAMP.door.z2, F.z2, { tag: 'wall' });
@@ -1395,12 +1398,14 @@ function buildBoothCounters(scene, W, M) {
     addBox(g, 0.18, 0.24, 0.03, M.paper, 0.4, 1.06, 0.03, { receive: false });
     // 매다는 사인 — 예전엔 글자만 허공에 떠 있어 간판으로 보이지 않았다(제보 31).
     //   카운터 위 판자에 레터링을 앉히고 황동 지지대로 받친다.
-    for (const sx of [-1, 1]) addBox(g, 0.04, 0.62, 0.04, M.brassDim, sx * (CW / 2 - 0.10), 1.24, -0.20, { receive: false });
-    addBox(g, CW * 1.02, 0.36, 0.05, M.walnut, 0, 1.74, -0.20, { receive: false });
-    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 1.93, -0.20, { receive: false });
-    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 1.55, -0.20, { receive: false });
+    //   Y(지윤 님 제보): 판자가 낮아(1.56~1.92m) 뒤에 선 캐셔 NPC 의 얼굴을 통째로 가렸다 →
+    //   지지대를 길게 올려 판자를 2.15m 위로 올렸다(캐셔 얼굴·상반신이 정면에서 또렷이 보임).
+    for (const sx of [-1, 1]) addBox(g, 0.04, 1.34, 0.04, M.brassDim, sx * (CW / 2 - 0.10), 1.58, -0.20, { receive: false });
+    addBox(g, CW * 1.02, 0.34, 0.05, M.walnut, 0, 2.32, -0.20, { receive: false });
+    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.51, -0.20, { receive: false });
+    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.13, -0.20, { receive: false });
     const sgn = signPlane(CW * 0.88, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.4 });
-    sgn.position.set(0, 1.74, -0.172);
+    sgn.position.set(0, 2.32, -0.172);
     g.add(sgn);
     // 벨트(카운터 위 스캔 자리)
     const belt = [];
@@ -1456,6 +1461,13 @@ function buildBooths(scene, W, M) {
     // 백패널 · 브랜드 플레이트 — 브랜드별 꾸미기를 위해 재질을 부스마다 따로 둔다
     const brand = BY_ID[cfg.levels[0].pid];
     const panelMat = (cfg.kind === 'food' ? M.walnut : M.cream).clone();
+    // 푸드홀(62 B1) — 예전엔 백패널이 짙은 월넛+무광이라 진열대 안이 새까맸다.(지윤 님 제보)
+    //   밝은 크림-오크 톤 + 약한 자체발광으로 진열 상품이 또렷이 보이게.
+    if (cfg.kind === 'food') {
+      panelMat.color.setHex(0xe6d3b0);
+      panelMat.emissive = new THREE.Color(0xfff0d8);
+      panelMat.emissiveIntensity = 0.42;
+    }
     addBox(group, w, h, 0.12, panelMat, 0, h / 2, -d / 2 + 0.06);
     const baseMat = (cfg.kind === 'fashion' ? M.walnut : cfg.kind === 'food' ? M.walnut : M.ivory).clone();
     // 브랜드 톤 스트립 (기본은 숨김 — 꾸미기에서 색을 고르면 켜진다)
@@ -1555,8 +1567,11 @@ function buildBooths(scene, W, M) {
       for (const lv of cfg.levels) {
         addBox(group, w - 0.2, 0.05, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02, { receive: false });
         addBox(group, w - 0.2, 0.05, 0.03, M.brass, 0, lv.y - 0.03, d * 0.35, { receive: false });
+        // 단 받침 앞쪽 밑면 조명 스트립 — 상품 앞을 비추고 시선을 가리지 않게 얇게(0.02m)
+        addBox(group, w - 0.34, 0.022, 0.03, M.lightStrip, 0, lv.y - 0.085, d * 0.30, { cast: false, receive: false });
       }
-      addBox(group, w * 0.7, 0.04, 0.05, M.cove, 0, 1.68, 0.16, { cast: false, receive: false });
+      // 상단 코브 조명 — 맨 위 선반의 치즈·베이커리 앞을 바로 비춘다(예전 1.68m 띄우고 상품을 가리던 막대는 뺐다)
+      addBox(group, w - 0.34, 0.035, 0.05, M.cove, 0, 2.02, 0.02, { cast: false, receive: false });
       addBox(group, w * 0.6, 0.03, 0.04, M.cove, 0, h - 0.5, -d / 2 + 0.17, { cast: false, receive: false });
       // 메뉴 보드 — 최상단 선반(1.68m) 위·브랜드 헤더 아래 높이로 줄여 붙인다.
       //   (예전엔 0.9m 높이로 선반 조명 막대와 진열 상품을 덮었다)
@@ -1596,7 +1611,7 @@ function buildBooths(scene, W, M) {
       const locals = [];
       for (let i = 0; i < lv.slots; i++) {
         const t = (i + 0.5) / lv.slots;
-        const local = new THREE.Vector3(sx1 + span * t, lv.y + 0.008, cfg.kind === 'beauty' && lv.y > 1.2 ? -0.05 : 0.02);
+        const local = new THREE.Vector3(sx1 + span * t, lv.y + 0.008, cfg.kind === 'food' ? 0.20 : cfg.kind === 'beauty' && lv.y > 1.2 ? -0.05 : 0.02);
         const world = group.localToWorld(local.clone());
         world.y = group.position.y + local.y;
         slots.push(world);
@@ -1779,8 +1794,14 @@ function buildBoutique(scene, W, M, cfg) {
   // 하부 스톡 캐비닛 (앞면 열림)
   addBox(group, wDisp, 0.10, D, M.walnut, 0, 0.05, zB + D / 2);
   addBox(group, wDisp, 0.06, D - 0.02, M.brassDim, 0, 0.95, zB + D / 2);
-  addBox(group, wDisp - 0.10, 0.86, 0.03, M.walnutLight, 0, 0.52, zB + 0.11, flat);
+  // S1: 캐비닛 안이 너무 어두워 상자가 안 보이던 문제 — 밝은 우드 백판(약한 자체발광) + 중간 조명 스트립 추가
+  const cabBackMat = M.walnutLight.clone();
+  cabBackMat.color.setHex(0xb9986c);
+  cabBackMat.emissive = new THREE.Color(0xfff0d8);
+  cabBackMat.emissiveIntensity = 0.32;
+  addBox(group, wDisp - 0.10, 0.86, 0.03, cabBackMat, 0, 0.52, zB + 0.11, flat);
   addBox(group, wDisp - 0.26, 0.02, 0.03, M.lightStrip, 0, 0.86, zB + D - 0.06, flat);
+  addBox(group, wDisp - 0.26, 0.02, 0.03, M.lightStrip, 0, 0.50, zB + D - 0.07, flat);
   for (const sx of [-0.66, 0.66]) addBox(group, 0.035, 0.84, D - 0.08, M.brassDim, sx, 0.52, zB + D / 2 - 0.02, flat);
 
   // ── 벽면 진열 선반 3단 — 단의 상품이 옷걸이형(garment)이면 선반 판을 빼고 행거 봉만 둔다
@@ -1868,8 +1889,8 @@ function buildBoutique(scene, W, M, cfg) {
 
   // ── 스톡 캐비닛 6칸 (진열장 하부)
   const rack = { slots: [], boxes: [] };
-  const rackYs = [0.12, 0.58];
-  for (const y of rackYs) for (const sx of [-1.2, 0, 1.2]) rack.slots.push({ local: new THREE.Vector3(sx, y, zB + 0.31) });
+  const rackYs = [0.58, 0.12];   // S1: 위 칸(손닿는 높이)부터 채운다 — 예전엔 맨 아래 0.12m 부터 차서 어두운 바닥 쪽 상자가 안 보였다
+  for (const y of rackYs) for (const sx of [-1.2, 0, 1.2]) rack.slots.push({ local: new THREE.Vector3(sx, y, zB + 0.34) });
   rack.group = group;
   rack.shelfYs = rackYs;
   mod.boxStand = localToWorld(cfg, 0, zF + 0.92);
@@ -2056,7 +2077,7 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   const cs = mod.cs;
   const side = -cs;                            // 랙이 놓이는 쪽
   const edge = side * (cfg.w / 2);             // 부스 옆면
-  const bw = 1.24, bd = cfg.d + 0.5, bh = 2.28;
+  const bw = 1.40, bd = cfg.d + 0.5, bh = 2.28;   // d20/S1: 폭 1.24→1.40 — 창고 안 동선이 좁아 벽에 끼던 문제
   let cx = edge + side * (bw / 2);             // 스톡룸 중심
   // 부스가 외벽에 붙어 있으면 창고가 벽 밖으로 삐져나가 상자가 안 보인다 → 안쪽으로 당긴다
   const yawW = group.rotation.y;
@@ -2103,9 +2124,10 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   addBox(g, bw, bh, 0.07, roomWall, 0, bh / 2, -halfD);
   // 부스 쪽 가벽
   addBox(g, 0.07, bh, bd, roomWall, -c * half, bh / 2, 0);
-  // 앞면 가벽 — 바깥 모서리 0.95m는 출입구로 비운다 (좁아서 랙이 가려지던 문제)
-  addBox(g, bw - 0.95, bh, 0.07, M.marble, -c * (half - (bw - 0.95) / 2), bh / 2, halfD);
-  addBox(g, bw - 0.93, 0.05, 0.11, M.brassDim, -c * (half - (bw - 0.95) / 2), bh - 0.03, halfD, { receive: false });
+  // 앞면 가벽 — 출입구 1.24m 를 비운다 (예전 0.95m — 문폭이 좁아 상자를 들고 들어가다 벽에 끼었다)
+  const DOOR_GAP = 1.24;
+  addBox(g, bw - DOOR_GAP, bh, 0.07, M.marble, -c * (half - (bw - DOOR_GAP) / 2), bh / 2, halfD);
+  addBox(g, bw - DOOR_GAP + 0.02, 0.05, 0.11, M.brassDim, -c * (half - (bw - DOOR_GAP) / 2), bh - 0.03, halfD, { receive: false });
   // 문 안쪽 가림벽은 없앴다 — 문으로 들어서면 상자가 보여야 집을 수 있다
   // 상단 캡
   addBox(g, bw + 0.02, 0.05, bd + 0.02, M.walnutLight, 0, bh, 0, { receive: false });
@@ -2125,9 +2147,11 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   stockSign.position.set(0, rh + 0.06, 0.26);
   rg.add(stockSign);
   const rackZ = lz - halfD + 0.30;
-  for (let r = 0; r < shelfYs.length; r++) {
+  // 상자 자리 — 눈높이(위 칸)부터 채운다. 예전엔 맨 아래 칸(0.24m)부터 차서 어두운 바닥 쪽 상자가 안 보였다.
+  //   높이는 선반 판 윗면에 딱 닿게(+0.02), 앞쪽으로 살짝 내밀어 문 앞에서도 보이게(rackZ+0.04).
+  for (let r = shelfYs.length - 1; r >= 0; r--) {
     for (const sx of [-1, 1]) {
-      rack.slots.push({ local: new THREE.Vector3(cx + sx * 0.27, shelfYs[r] + 0.15, rackZ + 0.02) });
+      rack.slots.push({ local: new THREE.Vector3(cx + sx * 0.27, shelfYs[r] + 0.02, rackZ + 0.04) });
     }
   }
   rack.group = rg;
@@ -2162,10 +2186,10 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
       const [x1, x2, z1, z2] = worldRect(lx1, lx2, lz1, lz2);
       W.addCollider(x1, x2, z1, z2, { floor: cfg.floor || 0, tag: 'stock-wall' });
     };
-    wall(cx + c * half - 0.05, cx + c * half + 0.05, lz - halfD, lz + halfD);
+    wall(cx + c * half - 0.035, cx + c * half + 0.035, lz - halfD, lz + halfD);
     wall(cx - half, cx + half, lz - halfD - 0.04, lz - halfD + 0.05);
-    wall(cx - c * half - 0.05, cx - c * half + 0.05, -halfD, halfD);
-    const fx1 = -c * half, fx2 = c * (half - 0.95);
+    wall(cx - c * half - 0.035, cx - c * half + 0.035, -halfD, halfD);
+    const fx1 = -c * half, fx2 = c * (half - DOOR_GAP);
     wall(cx + Math.min(fx1, fx2), cx + Math.max(fx1, fx2), halfD - 0.05, halfD + 0.05);
   }
   return rack;
@@ -2384,7 +2408,8 @@ function buildFloor2(scene, W, M) {
   // 러그가 검은 판처럼 보이던 문제 — 밝은 웜그레이 톤으로 (제보 28 '우측 검은 바')
   const rug = plane(5.0, 3.6, new THREE.MeshStandardMaterial({ color: 0x9b8a76, roughness: 0.98 }), { rx: -Math.PI / 2, receive: true });
   rug.position.set(lx, F.h1 + 0.035, lz); scene.add(rug);
-  const sofa = new THREE.Group(); sofa.position.set(lx, F.h1, lz + 1.1); scene.add(sofa);
+  const sofa = new THREE.Group(); sofa.position.set(lx, F.h1, lz + 1.1); sofa.rotation.y = Math.PI; scene.add(sofa);
+  // 2F 라운지 소파 — 좌판(쿠션)이 북쪽 커피 테이블(lz-0.1)을 바라보고 등받이가 바깥(남)을 향하게 180° 돌렸다(지윤 님 제보).
   // 소파 조립 — 예전엔 쿠션 사이·팔걸이 밑이 벌어져 부품이 뜬 것처럼 보였다(제보 28)
   addBox(sofa, 2.4, 0.36, 0.95, M.walnut, 0, 0.18, 0);                      // 베이스(바닥까지)
   addBox(sofa, 2.36, 0.12, 0.9, M.cloth, 0, 0.42, 0);                       // 좌판 프레임
@@ -2397,7 +2422,8 @@ function buildFloor2(scene, W, M) {
   W.addCollider(lx - 1.25, lx + 1.25, lz + 0.62, lz + 1.58, { floor: 1, tag: 'sofa' });
   const table = new THREE.Group(); table.position.set(lx, F.h1, lz - 0.1); scene.add(table);
   addBox(table, 1.3, 0.06, 0.7, M.walnutLight, 0, 0.42, 0);
-  for (const [dx, dz] of [[-0.55, -0.25], [0.55, -0.25], [-0.55, 0.25], [0.55, 0.25]]) addBox(table, 0.05, 0.42, 0.05, M.darkMetal, dx, 0.21, dz, { receive: false });
+  // 다리를 상판 모서리 안쪽에 딱 붙게(바깥면이 상판 끝과 거의 일치)
+  for (const [dx, dz] of [[-0.60, -0.30], [0.60, -0.30], [-0.60, 0.30], [0.60, 0.30]]) addBox(table, 0.05, 0.42, 0.05, M.darkMetal, dx, 0.21, dz, { receive: false });
   W.addCollider(lx - 0.7, lx + 0.7, lz - 0.4, lz + 0.2, { floor: 1, tag: 'table' });
   // MODE M 진열대 정면을 가리던 화분은 빼고, 통로를 비키는 동쪽 구석에만 둔다
   for (const [x, z] of [[12.0, -12.6]]) {
@@ -3091,7 +3117,18 @@ function buildExterior(scene, W, M) {
     add(X1, vx1 - step, vz1, vz2);
     add(vx2 + step, X2, vz1, vz2);
   };
-  planeHole(320, 320, 0, 8, -0.06, new THREE.MeshBasicMaterial({ color: 0x3a3d38 }), HOLE);
+  // 지면 — 지하주차장 램프 구멍(HOLE)과 1F↔B1 에스컬레이터 개구부(B1_HOLE) 자리를 모두 비운다.
+  //   예전엔 이 아스팔트 판(y -0.06)이 에스컬레이터 구멍을 그대로 덮어, 1F 에스컬레이터 입구에서 검은 판만 보였다(지윤 님 제보).
+  const B1_GAP = { x1: B1_HOLE.x1 - 0.12, x2: B1_HOLE.x2 + 0.12, z1: B1_HOLE.z1 - 0.12, z2: B1_HOLE.z2 + 0.12 };
+  for (const [a, b, c, d] of rectMinusHole(-160, 160, -152, 168, HOLE)) {
+    for (const [a2, b2, c2, d2] of rectMinusHole(a, b, c, d, B1_GAP)) {
+      if (b2 - a2 < 0.02 || d2 - c2 < 0.02) continue;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(b2 - a2, d2 - c2), new THREE.MeshBasicMaterial({ color: 0x3a3d38 }));
+      p.rotation.x = -Math.PI / 2;
+      p.position.set((a2 + b2) / 2, -0.055, (c2 + d2) / 2);
+      scene.add(p);
+    }
+  }
   // 앞 광장 — 건물 남벽(20.25)에서 도로 앞(38.25)까지 18m 를 비운다
   const plazaMid = (L.floor.z2 + L.parking.roadZ) / 2;
   planeHole(320, L.parking.roadZ - L.floor.z2, 0, plazaMid, -0.03,

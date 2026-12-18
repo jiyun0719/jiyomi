@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
@@ -239,6 +239,7 @@ const G = {
   saveNote: '',
   loungeLevel: 1,
   cctvUnits: [], cctvStock: 0, props: [], propStock: {}, brandStyle: {},
+  seasonForce: null,   // d21: 마스터 모드 4계절 즉시 전환 — 강제할 계절 id(없으면 날짜 기준 계절)
   decor: new Set(),
   cctv: new Set(),
   popup: null,
@@ -634,8 +635,11 @@ function requestLock() {
 let lastLockFail = 0;
 document.addEventListener('pointerlockerror', () => { fallbackLook = true; lastLockFail = performance.now(); });
 let lookGuard = 0;
+let lockGuardMoves = 0;      // 포인터락 직후 첫몇 mousemove 의 movement 스파이크(카메라 천장 튐) 무시용
+let lastUnlockAt = -9999;    // 포인터락 해제 시각 — Esc 로 잠금이 풀릴 때 설정창이 같이 열리지 않게
 document.addEventListener('pointerlockchange', () => {
-  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 500; dragging = false; dragDist = 0; }
+  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 500; lockGuardMoves = 3; dragging = false; dragDist = 0; }
+  else { dragging = false; dragDist = 0; lastUnlockAt = performance.now(); }
 });
 // HUD·버튼·모달 등 UI 요소 클릭은 카메라 드래그/포인터 잠금 재요청으로 넘기지 않는다
 let uiDownAt = -9999;
@@ -662,6 +666,9 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === 'Escape') {
+    // 포인터락 중의 Esc 는 '잠금 해제' 전용 — 같은 순간 설정창(일시정지=시계 정지)을 열지 않는다.
+    //   (예전엔 Esc 로 잠금을 풀면 설정창이 따라 열려 게임이 일시정지되고, HUD 첫 클릭이 설정창에 먹혔다)
+    if (pointerLocked() || performance.now() - lastUnlockAt < 400) return;
     if (G.placing) { cancelPlacement(); return; }
     if (PF.active) { cancelFreePlace(); return; }
     if (G.phase === 'tablet') { closeTablet(); return; }
@@ -682,6 +689,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.shiftKey) { if (!e.repeat) closeStore(); }
     else if (!e.repeat) { player.crouch = !player.crouch; }
+  }
+  // d21: 마스터 모드 — 숫자 1·2·3·4 로 봄/여름/가을/겨울 즉시 전환
+  if (MASTER && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4')) {
+    e.preventDefault(); setMasterSeason(SEASONS[Number(code.slice(-1)) - 1].id);
   }
   if (code === 'KeyK') { e.preventDefault(); saveGame(true); }
   if (code === 'KeyM') toggleSound();
@@ -715,12 +726,17 @@ window.addEventListener('mousemove', (e) => {
   if (performance.now() < lookGuard) return;
   if (performance.now() - uiDownAt < 350) return;   // HUD 클릭 직후의 큰 movementX/Y 무시(카메라 튐 방지)
   let dx = e.movementX || 0, dy = e.movementY || 0;
-  dx = Math.max(-70, Math.min(70, dx)); dy = Math.max(-70, Math.min(70, dy));
+  // 포인터락 직후 첫몇 이벤트의 비정상 스파이크(수백~수천 픽셀)는 시선을 천장으로 튀게 한다 — 버린다
+  if (pointerLocked() && lockGuardMoves > 0) {
+    lockGuardMoves--;
+    if (Math.abs(dx) > 55 || Math.abs(dy) > 55) return;
+  }
+  dx = Math.max(-45, Math.min(45, dx)); dy = Math.max(-45, Math.min(45, dy));
   if (dragging) dragDist += Math.abs(dx) + Math.abs(dy);
   const sens = settings.sens || 1;
   if (pointerLocked()) { player.yaw -= dx * 0.0022 * sens; player.pitch -= dy * 0.0022 * sens; }
   else if (dragging) { player.yaw -= dx * 0.0028 * sens; player.pitch -= dy * 0.0028 * sens; }
-  player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch));
+  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
 });
 window.addEventListener('mouseup', (e) => {
   if (!dragging) return;
@@ -750,6 +766,8 @@ function carBlocks(x, z) {
 function inFloorBounds(f, x, z) {
   // Phase A: 실내 층(B2·B1·2F·3F~5F)은 확장된 건물 외곽(L.floor)을 넘어 허공으로 나가지 못하게 한다
   if (f === -2 || f === -1 || f === 1 || f === 3 || f === 4 || f === 5) {
+    // d20: 엘리베이터 카 내부(서벽에 매립)까지는 들어갈 수 있게 허용 — 카 벽·포켓은 콜라이더가 막는다
+    if (x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25 && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
     return x > L.floor.x1 + 0.26 && x < L.floor.x2 - 0.26 && z > L.floor.z1 + 0.26 && z < L.floor.z2 - 0.26;
   }
   if (f === 0) return Math.abs(x) < 34 && z > L.floor.z1 + 0.26 && z < 46;
@@ -896,7 +914,8 @@ function jump() {
 
 /* ================= 상호작용 ================= */
 const raycaster = new THREE.Raycaster();
-raycaster.far = 3.6;
+raycaster.far = 4.6;   // S1: 상자 집기 사거리(4.2m)까지 레이캐스트 — 나머지 상호작용은 아래에서 3.6m 로 거른다
+const BOX_PICK_RANGE = 4.2;
 const center2 = new THREE.Vector2(0, 0);
 let beltMeshes = [];
 
@@ -924,6 +943,36 @@ function boxLineClear(obj) {
   }
   return true;
 }
+// 상자가 플레이어와 같은 층에 있는지 (램프 위 2/7 은 1F=0 으로 본다)
+function boxOnPlayerFloor(obj) {
+  const b = obj.userData && obj.userData.box;
+  if (!b) return false;
+  const bf = b.booth ? (b.booth.floor === undefined ? 0 : b.booth.floor) : 0;
+  return bf === player.floor || ((player.floor === 2 || player.floor === 7) && bf === 0);
+}
+// 관대한 상자 조준 — 정중앙 광선이 살짝 빗나가도 시야 10° 안의 가장 잘 보이는 상자를 잡는다
+function findBoxAimAssist() {
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  const cam = camera.position;
+  const v = new THREE.Vector3();
+  let best = null, bestScore = -1;
+  for (const o of W.interactables) {
+    const ud = o.userData;
+    if (!ud || ud.kind !== 'box' || !ud.box) continue;
+    if (ud.box.booth && !ud.box.booth.group.visible) continue;
+    if (!boxOnPlayerFloor(o)) continue;
+    o.getWorldPosition(v);
+    const dx = v.x - cam.x, dy = v.y - cam.y, dz = v.z - cam.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > BOX_PICK_RANGE || d < 0.05) continue;
+    const dot = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / d;
+    if (dot < 0.985) continue;   // 약 10° 이내
+    if (!boxLineClear(o)) continue;
+    const score = dot - d * 0.02;
+    if (score > bestScore) { bestScore = score; best = { object: o, distance: d, point: v.clone() }; }
+  }
+  return best;
+}
 function pickHover() {
   if (G.phase !== 'play') { G.hover = null; return; }
   raycaster.setFromCamera(center2, camera);
@@ -936,15 +985,20 @@ function pickHover() {
     }
   }
   const hits = raycaster.intersectObjects(activeInteractables(), false);
-  if (hits.length) {
-    // 창고 가벽(stock-wall) 뒤에 있는 상자는 보이지도 않는데 '상자 집기'가 떴다
-    //   → 플레이어와 상자 사이에 가벽이 있으면 그 히트는 무시한다
-    const first = hits.find((h) => h.object.userData.kind !== 'box' || boxLineClear(h.object));
-    if (first) hits[0] = first; else hits.length = 0;
+  // 사거리: 상자는 4.2m, 나머지는 기존 3.6m
+  let first = hits.find((h) => (h.object.userData.kind === 'box'
+    ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
+    : h.distance <= 3.6));
+  if (!first) first = findBoxAimAssist();   // 상자만 관대 조준 허용
+  // 빈손으로 진열대 하단(캐비닛 상자)을 내려다볼 때, 진열대의 투명 조준판이 상자보다 먼저 잡히면 상자를 우선한다
+  if (first && !G.holding && first.object.userData.kind === 'shelf') {
+    const ab = findBoxAimAssist();
+    if (ab && ab.distance <= first.distance + 0.9) first = ab;
   }
+  if (hits.length && first) hits[0] = first; else hits.length = 0;
   if (hits.length) {
     const ud = hits[0].object.userData;
-    G.hover = { kind: ud.kind, ud, object: hits[0].object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: hits[0].point };
+    G.hover = { kind: ud.kind, ud, object: hits[0].object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: hits[0].point, dist: hits[0].distance };
     return;
   }
   G.hover = null;
@@ -985,9 +1039,11 @@ function interact() {
     const rec = h.ud.rec;
     const kind = rec.kind;
     const name = FREE_ITEMS[kind] ? FREE_ITEMS[kind].name : '소품';
-    removeFreeItem(rec);
-    toast(`<b>${name}</b> 회수 — 원하는 곳에 다시 놓으세요`, 'info');
-    startFreePlace(kind);
+    // 바닥에서 집어 ‘이동’ 모드로 — 보유분으로 바꾸지 않고 원래 자리를 기억한다.
+    //   Esc/취소를 누르면 원래 자리로 되돌아가고, 확정하면 새 자리에 놓인다(추가 차감 없음).
+    const saved = pickupFreeForMove(rec);
+    if (saved) startFreePlace(kind, saved);
+    toast(`<b>${name}</b> 이동 — 놓을 위치를 클릭 · <b>Esc</b> 취소하면 원래 자리로 돌아갑니다`, 'info');
     return;
   }
 }
@@ -1067,7 +1123,7 @@ function prestigeLevel() {
   for (const id of G.decor) { const d = DECOR.find((x) => x.id === id); if (d) p += d.prestige; }
   return p;
 }
-function securityPct() { return Math.min(100, Math.round(((G.cctvUnits ? G.cctvUnits.length : 0) / 5) * 100)); }
+function securityPct() { return Math.min(100, Math.round((((G.cctvUnits ? G.cctvUnits.length : 0) + (G.cctv ? G.cctv.size : 0)) / 5) * 100)); }
 function cctvZones() { const s = new Set(); for (const id of G.cctv) { const c = CCTV_SPOTS.find((x) => x.id === id); if (c) s.add(c.zone); } return s; }
 function unlockedZones() { return ['starter', ...(G.zones.fashion ? ['fashion'] : []), ...(G.zones.food ? ['food'] : []), ...(G.zones.floor2 ? ['floor2'] : [])]; }
 
@@ -1130,11 +1186,13 @@ function updateHoverUI() {
     tag.classList.add('hidden'); cross.classList.remove('hot'); updateHint(null); return;
   }
   let action = '', note = '';
-  if (h.kind === 'box') { action = '상자 집기'; note = BY_ID[h.box.productId].short + ' · ' + h.box.units + '개'; }
+  if (h.kind === 'box') { action = '상자 집기'; note = BY_ID[h.box.productId].short + ' · ' + h.box.units + '개' + (h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''); }
   else if (h.kind === 'shelf') {
-    const s = h.shelf; const need = BY_ID[s.productId].short;
+    const s = h.shelf;
+    const _sp = BY_ID[s.productId] || BY_ID[s.tier];   // 빈 선반은 productId 가 null — 기본 상품명으로 안전하게
+    const need = _sp ? _sp.short : '상품';
     if (!G.holding) { action = '진열대'; note = need + ' 상자 필요'; }
-    else if (G.holding.productId === s.productId) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
+    else if (G.holding.productId === (s.productId || s.tier)) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
     else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
     if (s.free() <= 0) { action = '가득 참'; note = need + ' 진열 완료'; }
   } else if (h.kind === 'pos') { action = 'POS · 태블릿'; note = 'E'; }
@@ -1159,7 +1217,7 @@ function updateHint(h) {
     else hint = '스캔 완료 — F2 현금 / F3 카드 (G 선물 포장)';
   }
   if (h) {
-    if (h.kind === 'box') hint = '클릭해 상자를 들어보세요';
+    if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
     else if (h.kind === 'shelf') hint = '클릭해 상품을 진열합니다';
     else if (h.kind === 'belt') hint = '클릭하면 바코드가 찍힙니다';
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
@@ -1320,7 +1378,11 @@ function makeBoxMesh(p) {
   const label = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(p.color || '#f7f1e4') }));
   label.position.set(0, 0.16, 0.176);
   g.add(label);
-  return { g, m };
+  // S1: 상자 하이라이트 광택 껍질 — 어두운 창고 안에서도 어떤 상자를 집을 수 있는지 한눈에 보이게
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false });
+  const halo = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.42), haloMat);
+  halo.position.y = 0.16; halo.renderOrder = 4; g.add(halo);
+  return { g, m, halo, haloMat };
 }
 function addBoxToBooth(b, pid, units = null) {
   const p = BY_ID[pid];
@@ -1328,7 +1390,7 @@ function addBoxToBooth(b, pid, units = null) {
   const used = new Set(rack.boxes.map((x) => x.slot));
   let slot = -1;
   for (let i = 0; i < rack.slots.length; i++) if (!used.has(i)) { slot = i; break; }
-  const { g, m } = makeBoxMesh(p);
+  const { g, m, haloMat } = makeBoxMesh(p);
   if (slot < 0) {
     // 자리가 없으면 랙 아래 바닥에 쌓는다
     const base = rack.slots[rack.boxes.length % rack.slots.length].local;
@@ -1342,7 +1404,7 @@ function addBoxToBooth(b, pid, units = null) {
   b.group.add(g);
   const mod = b.mod;
   const sp = mod.boxStand || localToWorldPublic(b, mod.rackLocal.x, b.d / 2 + 0.95);
-  const box = { group: g, mesh: m, productId: pid, units: units == null ? p.qty : units, label: p.name, booth: b, slot, stand: sp };
+  const box = { group: g, mesh: m, haloMat: haloMat || null, productId: pid, units: units == null ? p.qty : units, label: p.name, booth: b, slot, stand: sp };
   m.userData = { kind: 'box', box };
   W.interactables.push(m);
   rack.boxes.push(box);
@@ -2554,25 +2616,33 @@ const FREE_ITEMS = {
   stand: { name: '안내 스탠드', price: 13000, kind: 'stand', mount: 'floor', size: [0.8, 1.8, 0.4] },
   chandelier: { name: '샹들리에', price: 48000, kind: 'chandelier', mount: 'ceiling', size: [1.3, 1.2, 1.3] },
 };
-const PF = { active: false, kind: null, fromStock: false, preview: null, valid: false, pos: new THREE.Vector3(), yaw: 0, floor: 0 };
+const PF = { active: false, kind: null, fromStock: false, preview: null, valid: false, pos: new THREE.Vector3(), yaw: 0, floor: 0, moving: null, hint: '' };
 const freeMat = new THREE.MeshBasicMaterial({ color: 0x5cff9a, transparent: true, opacity: 0.42, depthWrite: false });
 const freeMatBad = new THREE.MeshBasicMaterial({ color: 0xff5c5c, transparent: true, opacity: 0.42, depthWrite: false });
 let freeRay = new THREE.Raycaster();
 
 function propStockOf(kind) { return (G.propStock && G.propStock[kind]) || 0; }
 
-function startFreePlace(kind) {
+/* 꾸미기 소품 자유 배치 — 돈은 오직 ‘설치 확정(commitFreePlace)’ 때만 차감한다.
+   · 구매·배치 클릭 → 프리뷰만 띄운다(잔고 변동 없음)
+   · Esc·취소 버튼 → 차감 없음. E로 집어 옮기던 소품은 원래 자리로 되돌린다(소품·돈 모두 그대로).
+   · moving: E로 바닥에서 집어 올린 소품의 원래 위치(되돌리기용). */
+function startFreePlace(kind, moving = null) {
   const it = FREE_ITEMS[kind];
   if (!it) return;
-  if (kind === 'cctv' && (G.cctvStock || 0) <= 0 && G.money < it.price) { toast('CCTV를 먼저 구매하세요', 'warn'); return; }
-  if (kind !== 'cctv' && propStockOf(kind) <= 0 && G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+  if (!moving) {
+    if (kind === 'cctv' && (G.cctvStock || 0) <= 0 && G.money < it.price) { toast('CCTV를 먼저 구매하세요', 'warn'); return; }
+    if (kind !== 'cctv' && propStockOf(kind) <= 0 && G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+  }
   if (G.phase === 'tablet') closeTablet();
   if (document.pointerLockElement) document.exitPointerLock();
-  cancelFreePlace(true);
+  cancelFreePlace(true);                       // 이전 이동 중 소품이 있으면 원래 자리로 되돌린다
   PF.active = true;
   PF.kind = kind;
-  PF.floor = player.floor;
-  PF.fromStock = kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0;
+  PF.floor = moving ? (moving.floor ?? player.floor) : player.floor;
+  PF.fromStock = moving ? false : (kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0);
+  PF.moving = moving ? { ...moving } : null;
+  PF.hint = '';
   const g = W.buildProp(it.kind);
   g.traverse((o) => { if (o.isMesh) { o.material = freeMat; o.castShadow = false; } });
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.46, 24), freeMat);
@@ -2583,19 +2653,33 @@ function startFreePlace(kind) {
   scene.add(g);
   $('placeBar').classList.remove('hidden');
   $('placeName').textContent = it.name;
-  $('placePrice').textContent = PF.fromStock ? '보유분 사용' : fmt(it.price);
+  $('placeHint').textContent = it.mount === 'floor' ? '바닥을 조준해 설치' : it.mount === 'ceiling' ? '천장을 조준해 부착' : '벽면을 조준해 부착';
+  $('placePrice').textContent = PF.moving ? '이동 (추가 요금 없음)' : (PF.fromStock ? '보유분 사용' : fmt(it.price) + ' · 설치 확정 시 차감');
   $('hud').classList.add('placing');
-  toast(`<b>${it.name}</b> — 조준한 곳에 초록 프리뷰 · <b>클릭/E</b> 설치 · <b>Esc</b> 취소`, 'info');
+  toast(PF.moving
+    ? `<b>${it.name}</b> 이동 — 조준한 곳에 <b>클릭/E</b> · <b>Esc</b> 취소하면 원래 자리로 돌아갑니다`
+    : `<b>${it.name}</b> — 조준한 곳에 초록 프리뷰 · <b>클릭/E</b> 설치(확정 시 차감) · <b>Esc</b> 취소(무료)`, 'info');
   markSave();
 }
 
 function cancelFreePlace(silent) {
   if (!PF.active) return;
+  const moving = PF.moving;
   if (PF.preview) { scene.remove(PF.preview); PF.preview = null; }
-  PF.active = false; PF.kind = null;
+  PF.active = false; PF.kind = null; PF.moving = null; PF.hint = '';
   $('placeBar').classList.add('hidden');
   $('hud').classList.remove('placing');
-  if (!silent) toast('배치를 취소했습니다', 'info');
+  if (moving) {
+    // 이동 중 취소 — 원래 자리로 되돌린다. 잔고·보유분 변동 없음
+    const back = placeFreeItem(moving.kind, moving.x, moving.y, moving.z, moving.yaw, moving.floor);
+    if (moving.region) back.region = moving.region;
+    syncPlacedRegion();
+    updateHUD(true);
+    markSave();
+    if (!silent) toast(`<b>${FREE_ITEMS[moving.kind] ? FREE_ITEMS[moving.kind].name : '소품'}</b> 이동 취소 — 원래 자리로 돌아갔습니다`, 'info');
+    return;
+  }
+  if (!silent) toast('배치를 취소했습니다 — 잔고는 차감되지 않았습니다', 'info');
 }
 
 function freeItemHit() {
@@ -2646,6 +2730,14 @@ function updateFreePlace() {
     PF.preview.traverse((o) => { if (o.isMesh && o.material !== freeMatBad && o.material !== freeMat) o.material = ok ? freeMat : freeMatBad; });
     PF.preview.traverse((o) => { if (o.isMesh && (o.material === freeMat || o.material === freeMatBad)) o.material = ok ? freeMat : freeMatBad; });
   }
+  // 배치 바 안내 — 설치 가능/불가 사유를 바로 보여 준다
+  const hintEl = $('placeHint');
+  const msg = !hit
+    ? (it.mount === 'floor' ? '바닥을 조준하세요' : it.mount === 'ceiling' ? '천장을 조준하세요' : '벽면을 조준하세요')
+    : ok
+      ? (PF.moving ? '이동 위치로 설치 가능 — 클릭 (추가 요금 없음)' : it.mount === 'floor' ? '설치 가능 — 클릭 (확정 시 차감)' : it.mount === 'ceiling' ? '천장 부착 가능 — 클릭' : '벽면 부착 가능 — 클릭')
+      : (it.mount === 'floor' ? '바닥을 조준하세요 (7.5m 이내)' : it.mount === 'ceiling' ? '천장만 부착할 수 있습니다' : '벽·기둥 면만 부착할 수 있습니다');
+  if (hintEl && PF.hint !== msg) { PF.hint = msg; hintEl.textContent = msg; }
 }
 
 function itemMeshFrom(kind, floor) {
@@ -2697,25 +2789,50 @@ function removeFreeItem(rec) {
   markSave();
 }
 
+/* E로 바닥 소품을 집어 옮길 때 — 보유분(propStock)으로 바꾸지 않고 원래 자리만 기억한다.
+   이동 취소(Esc)하면 cancelFreePlace가 원래 자리로 되돌리고, 확정하면 새 자리에 놓는다(추가 요금 없음). */
+function pickupFreeForMove(rec) {
+  if (!rec) return null;
+  const saved = { kind: rec.kind, x: rec.x, y: rec.y, z: rec.z, yaw: rec.yaw, floor: rec.floor, region: rec.region || G.region || 'city' };
+  const gi = G.cctvUnits.indexOf(rec), pi = G.props.indexOf(rec);
+  if (gi >= 0) G.cctvUnits.splice(gi, 1);
+  if (pi >= 0) G.props.splice(pi, 1);
+  if (rec.ref) scene.remove(rec.ref);
+  if (rec.proxy) {
+    scene.remove(rec.proxy);
+    const ix = W.interactables.indexOf(rec.proxy);
+    if (ix >= 0) W.interactables.splice(ix, 1);
+  }
+  W.cctvs = W.cctvs.filter((c) => c.group !== rec.ref);
+  return saved;
+}
+
 function commitFreePlace() {
   if (!PF.active) return;
-  if (!PF.valid) { toast('여기에 놓을 수 없습니다 — 벽/바닥을 조준하세요', 'warn'); return; }
+  if (!PF.valid) { toast('여기에 놓을 수 없습니다 — 바닥·벽·천장을 조준하세요', 'warn'); return; }
   const it = FREE_ITEMS[PF.kind];
   const kind = PF.kind;
-  if (PF.fromStock) {
-    if (kind === 'cctv') G.cctvStock = Math.max(0, (G.cctvStock || 0) - 1);
-    else G.propStock[kind] = Math.max(0, propStockOf(kind) - 1);
-  } else {
-    if (G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
-    G.money -= it.price;
+  const moving = PF.moving;
+  // 잔고 차감은 오직 이 ‘설치 확정’ 지점에서만 한다(이동은 추가 요금 없음).
+  if (!moving) {
+    if (PF.fromStock) {
+      if (kind === 'cctv') G.cctvStock = Math.max(0, (G.cctvStock || 0) - 1);
+      else G.propStock[kind] = Math.max(0, propStockOf(kind) - 1);
+    } else {
+      if (G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+      G.money -= it.price;
+    }
   }
+  PF.moving = null;                            // 확정 — cancelFreePlace가 원래 자리로 되돌리지 않게 먼저 비운다
   placeFreeItem(kind, PF.pos.x, PF.pos.y, PF.pos.z, PF.yaw, PF.floor);
   audio.pop();
-  toast(`<b>${it.name}</b> 설치 완료 — 조준 후 <b>E</b>로 회수·이동할 수 있어요`);
+  toast(moving
+    ? `<b>${it.name}</b> 이동 완료`
+    : `<b>${it.name}</b> 설치 완료 — ${fmt(it.price)} 차감 · 조준 후 <b>E</b>로 회수·이동할 수 있어요`);
   updateHUD(true);
   markSave();
-  // 연속 설치: 같은 종류가 남아 있으면 계속
-  const more = kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0;
+  // 연속 설치: 같은 종류가 남아 있으면 계속 (이동은 한 번만)
+  const more = !moving && (kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0);
   if (more) { PF.active = false; if (PF.preview) { scene.remove(PF.preview); PF.preview = null; } startFreePlace(kind); }
   else cancelFreePlace(true);
 }
@@ -2768,7 +2885,9 @@ function clearFreeItems() {
   G.cctvStock = 0;
   G.propStock = {};
   if (PF.preview) { scene.remove(PF.preview); PF.preview = null; }
-  PF.active = false; PF.kind = null;
+  PF.active = false; PF.kind = null; PF.moving = null; PF.hint = '';
+  $('placeBar').classList.add('hidden');
+  $('hud').classList.remove('placing');
 }
 
 function upgradeLounge(level) {
@@ -2900,6 +3019,7 @@ function gotoFloor(id, opts = {}) {
     return false;
   }
   if (G.placing) cancelPlacement();
+  if (PF.active) cancelFreePlace(true);
   player.floor = def.code;
   // 도착 지점 — 벽·엘리베이터 코어·기둥·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
   //   B2: 기둥(-15/-7.5/0/7.5/15, z 6.8)과 주차차량 사이 통로(기둥 간 중간 x ±3.75/±11.25, z 6.8)
@@ -2925,7 +3045,7 @@ function gotoFloor(id, opts = {}) {
   flash.classList.add('on');
   setTimeout(() => flash.classList.remove('on'), 360);
   audio.door();
-  const info = seasonInfo(G.day);
+  const info = seasonInfoNow();
   toast(`<b>${def.id} ${def.kr}</b> · ${info.icon} ${info.kr} ${WEATHER[G.weather] ? WEATHER[G.weather].kr : ''}`);
   if (id !== '1F' && !restState(id).open) toast('이 층 화장실은 아직 휴무입니다 — 태블릿 > 화장실에서 유료 개방', 'info');
   updateHUD(true);
@@ -3348,9 +3468,33 @@ function updateFloorSales() {
 }
 
 /* ================= 사계절 ================= */
+// d21: 마스터 모드 계절 강제 전환 — G.seasonForce 가 있으면 날짜(G.day) 대신 그 계절로 외관·광장·조명·날씨를 바꾼다
+const MASTER_SEASON_WEATHER = { spring: 'petals', summer: 'clear', autumn: 'leaves', winter: 'snow' };
+function seasonInfoNow() { return G.seasonForce ? (SEASONS.find((s) => s.id === G.seasonForce) || seasonInfo(G.day)) : seasonInfo(G.day); }
+function seasonWeatherNow(info) { return G.seasonForce ? (MASTER_SEASON_WEATHER[G.seasonForce] || 'clear') : weatherOf(G.day, info.id); }
+function setMasterSeason(id) {
+  if (!MASTER) return false;
+  if (!SEASONS.some((s) => s.id === id)) return false;
+  G.seasonForce = id;
+  applySeason(true);
+  updateHUD(true);
+  if (G.phase === 'tablet') renderTablet();
+  const info = seasonInfoNow();
+  toast(`${info.icon} <b>${info.kr}</b> 시즌으로 전환 — 외관·광장·조명·날씨를 바로 확인해 보세요`);
+  return true;
+}
+function renderMasterSeason() {
+  const bar = $('masterSeason');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !MASTER);
+  if (!MASTER) return;
+  const cur = seasonInfoNow().id;
+  bar.innerHTML = `<span class="ms-label">계절</span>` + SEASONS.map((s) => `<button class="ms-btn ${s.id === cur ? 'on' : ''}" data-mseason="${s.id}"><b>${s.icon} ${s.kr}</b><em>${s.en}</em></button>`).join('');
+  bar.querySelectorAll('button[data-mseason]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setMasterSeason(b.dataset.mseason); }));
+}
 function applySeason(force) {
-  const info = seasonInfo(G.day);
-  const w = weatherOf(G.day, info.id);
+  const info = seasonInfoNow();
+  const w = seasonWeatherNow(info);
   if (!force && G.season === info.id && G.weather === w) return;
   G.season = info.id;
   G.weather = w;
@@ -3361,6 +3505,7 @@ function applySeason(force) {
     chip.innerHTML = `<b>${info.icon} ${info.kr}</b><span>${wi.icon} ${wi.kr}</span><em>시즌 상품 수요 +42%</em>`;
   }
   renderFloorRail();
+  renderMasterSeason();
 }
 
 
@@ -3369,6 +3514,7 @@ let tabletTab = 'order';
 function toggleTablet() { if (G.phase === 'tablet') closeTablet(); else openTablet(tabletTab); }
 function openTablet(tab) {
   if (G.phase === 'title' || G.phase === 'modal') return;
+  if (PF.active) cancelFreePlace(true);   // 배치 중 태블릿을 열면 배치 취소(이동 중이던 소품은 원래 자리로)
   tabletTab = tab || tabletTab;
   G.phase = 'tablet';
   $('tablet').classList.remove('hidden');
@@ -3673,6 +3819,8 @@ function viewDecor() {
   const themeBtn = (id, name, desc) => `<button class="theme-btn ${G.theme === id ? 'on' : ''}" data-theme="${id}"><b>${name}</b><span>${desc}</span></button>`;
   // ── 자유 소품 배치 (심즈식)
   const propKeys = ['plant', 'tree', 'lamp', 'bench', 'sofa', 'rug', 'vase', 'stand', 'chandelier'];
+  const mSeasonRow = MASTER ? `<div class="sec-title">계절 전환 <span>마스터 모드 — 외관·광장·조명·날씨 즉시 변경</span></div>
+    <div class="master-season-row">${SEASONS.map((s) => `<button class="mini-btn ms-pick ${seasonInfoNow().id === s.id ? 'on' : ''}" data-mseason="${s.id}">${s.icon} ${s.kr} <em>${s.en}</em></button>`).join('')}</div>` : '';
   const props = propKeys.map((k) => {
     const it = FREE_ITEMS[k];
     const stock = propStockOf(k);
@@ -3695,7 +3843,7 @@ function viewDecor() {
     const sw = palettes.map((p) => `<button class="pal ${cur.panel === p.panel ? 'on' : ''}" data-brandstyle="${b.id}:${p.id}" title="${p.name}" style="background:${p.panel};border-color:${p.tint}"></button>`).join('');
     return `<div class="brand-row"><b>${brandName(b.brand)}</b><span>${b.floorId || '1F'} · ${b.id}</span><div class="pal-row">${sw}</div></div>`;
   }).join('');
-  return `<div class="sec-title">자유 배치 <span>화분 · 샹들리에 · 조명 · 벤치 · 러그</span></div>
+  return `${mSeasonRow}<div class="sec-title">자유 배치 <span>화분 · 샹들리에 · 조명 · 벤치 · 러그</span></div>
     <div class="cards">${props}</div>
     <div class="sec-title">브랜드별 꾸미기 <span>부스 1개씩 패널 컬러 · 톤 조명</span></div>
     <div class="brand-list">${brandRows}</div>
@@ -4024,6 +4172,7 @@ function bindTabBody() {
     unifyShelf(sh, sel && sel.value);
     renderTablet();
   }));
+  document.querySelectorAll('[data-mseason]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setMasterSeason(b.dataset.mseason); }));
   body.querySelectorAll('button[data-pminus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pminus; setPrice(id, priceOf(id) - 100); renderTablet(); }));
   body.querySelectorAll('button[data-pplus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pplus; setPrice(id, priceOf(id) + 100); renderTablet(); }));
   body.querySelectorAll('input[data-pinput]').forEach((inp) => {
@@ -4150,6 +4299,7 @@ function startGame(resume) {
     G.pt = Math.max(G.pt, 999);
   }
   G.restrooms = {};
+  G.seasonForce = null;   // d21: 새 게임은 날짜 기준 계절부터 (마스터 모드에서 버튼으로 전환)
   clearFreeItems();
   restState('1F');
   syncRestroom('1F');
@@ -4229,6 +4379,26 @@ function applyMasterState() {
   rebuildNav();
   renderFloorRail();
   syncFloor2Gate();
+  // 8) d21: 보안요원 만렙(Lv.2) + 전 CCTV 스팟 100% 가동 → HUD 보안 100%
+  G.security = 2;
+  for (const spot of CCTV_SPOTS) {
+    if (!G.cctv.has(spot.id)) G.cctv.add(spot.id);
+    W.installCCTV(spot.id);
+  }
+  // 9) d21: 전 층 화장실 자동 개방 (1F·2F·3F·4F·5F·B1 — B2 주차장은 화장실 없음)
+  for (const fid of ['1F', '2F', '3F', '4F', '5F', 'B1']) {
+    const st = restState(fid);
+    st.open = true;
+    st.men = Math.max(st.men || 0, 1);
+    st.women = Math.max(st.women || 0, 1);
+    syncRestroom(fid);
+  }
+  // 10) d21: 계절 전환 버튼(봄 기준) 표시 + 조명
+  //   newGame 에서 구역을 미리 켜 둔 탓에 buyExpansion 의 조명 토글이 건너뛰어져 1F 패션관·2F 조명이 꺼져 있었다
+  for (const z of ['starter', 'fashion', 'food']) W.setZoneLights(z, true);
+  W.setFloor2Lights(true);
+  if (!G.seasonForce) G.seasonForce = 'spring';
+  applySeason(true);
   updateHUD(true);
   pushAlert('ok', '마스터 확인 모드 — 전 층·전 브랜드·전 캐셔 해금', 14);
   toast('<b>마스터 확인 모드</b> — 전 층·전 브랜드 해금 · 일반 세이브는 건드리지 않습니다', 'ok');
@@ -5314,8 +5484,14 @@ function initAmbientCrew() {
   // 로비를 천천히 순찰하는 보안요원 — 팝업 카운터(z 18.1)와 겹쳐 카운터를 뚫고 다녔다(제보 27).
   //   로비 안쪽(z 14.4)으로 레인을 내려 팝업·포토존을 피해 걷게 한다.
   add('sec_m_01', -8.4, 14.4, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 14.4 });
-  // 창고 앞 배달·재고 담당
-  add('del_m_01', -14.3, 12.7, 1.15, 'idle');
+  // 창고 앞 배달·재고 담당 — d20: 예전 좌표(-14.3, 12.7)는 1F→2F 상행 에스컬레이터 발판( x -15~-13 · z 2.03~13.5 ) 한가운데라
+  //   무릎 아래가 계단에 파묻힌 채 서 있었다(지으면 님 제보 사진의 빨간 체크셔츠 남자). 에스컬레이터 왼쪽 통로로 옮겼다.
+  add('del_m_01', -16.3, 12.7, Math.PI / 2, 'idle');
+  // 안전장치: 혹시라도 에스컬레이터 램프 위에 서게 된 앰비언트 NPC 는 통로 밖으로 비켜 세운다
+  for (const a of AMBIENT) {
+    const px = a.group.position.x, pz = a.group.position.z;
+    if (inRamp(px, pz) || inB1Ramp(px, pz)) a.group.position.x = px > 0 ? 16.4 : -16.4;
+  }
 }
 function updateAmbient(dt) {
   if (!AMBIENT.length) return;
@@ -5562,7 +5738,8 @@ function pickMode(mode) {
 const clock = new THREE.Clock();
 let hudTick = 0;
 let frameNo = 0;
-/* 엘리베이터 자동 슬라이딩 도어 — 플레이어·손님이 문 앞(2.6m)에 오면 열리고, 멀어지면 닫힌다 */
+/* 엘리베이터 자동 슬라이딩 도어 — 플레이어·손님이 문 앞(2.6m)에 오면 열리고, 멀어지면 닫힌다
+   d20: 닫힌 문은 가동 콜라이더(elevator-door)가 막고, 문이 열리면 풀어서 카 안으로 걸어 들어갈 수 있게 한다. */
 function updateElevatorDoors(dt) {
   const sets = W.elevatorDoorSets;
   if (!sets || !sets.length) return;
@@ -5581,6 +5758,17 @@ function updateElevatorDoors(dt) {
     st.group.position.z = st.closedZ + (st.openZ - st.closedZ) * st.open;
     if (st.pocketX) st.group.position.x = -st.pocketX * st.open;   // 문틀 뒤 포켓으로 밀어 넣어 패널·프레임을 가리지 않는다
     st.group.visible = st.open < 0.9;
+  }
+  const cols = W.elevatorDoorCols;
+  if (cols && cols.length) {
+    const openByFloor = {};
+    for (const st of sets) openByFloor[st.floor] = Math.max(openByFloor[st.floor] || 0, st.open);
+    let changed = false;
+    for (const dc of cols) {
+      const act = !((openByFloor[dc.floor] || 0) > 0.35);
+      if (dc.col.active !== act) { dc.col.active = act; changed = true; }
+    }
+    if (changed) rebuildNav();
   }
 }
 
@@ -5633,7 +5821,10 @@ function stepSim(dt) {
 }
 let QA_CAM = null;
 function animate() {
-  const dt = Math.min(0.1, clock.getDelta());
+  const rawDt = clock.getDelta();
+  const dt = Math.min(0.1, rawDt);
+  // 저프레임(헤드리스·저사양)에서도 영업 시계는 실제 시간만큼 흐른다 — dt 상한(0.1s)에 잘려 10:00 에 멈춘 듯 보이던 문제 보완
+  if (G.open && rawDt > dt && rawDt < 1.2 && (G.phase === 'play' || G.phase === 'tablet')) G.dayElapsed = Math.min(G.dayLength, G.dayElapsed + (rawDt - dt));
   if (G.phase === 'play' || G.phase === 'tablet' || G.phase === 'modal' || G.phase === 'paused') {
   if (G.phase === 'play' || G.phase === 'tablet') { drainRepath(2); stepSim(dt); }
   }
@@ -5688,13 +5879,19 @@ function animate() {
     if (!s.hlMat) continue;
     let target = 0;
     if (!s.active) target = 0;
-    else if (G.hover && G.hover.kind === 'shelf' && G.hover.shelf === s) target = G.holding && G.holding.productId === s.productId ? 0.45 : 0.2;
-    else if (G.holding && G.holding.productId === s.productId && s.free() > 0) target = 0.14;
+    else if (G.hover && G.hover.kind === 'shelf' && G.hover.shelf === s) target = G.holding && G.holding.productId === (s.productId || s.tier) ? 0.45 : 0.2;
+    else if (G.holding && G.holding.productId === (s.productId || s.tier) && s.free() > 0) target = 0.14;
     else if (!G.holding && s.free() > 0) target = 0.06 + Math.sin(G.time * 2 + s.slots[0].z) * 0.02;
     s.hlMat.opacity += (target - s.hlMat.opacity) * Math.min(1, dt * 8);
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
   }
   if (G.phase !== 'title') { updateStreet(dt); updateAmbient(dt); }
+  // S1: 상자 하이라이트 껍질 숨쉬기 — 조준 중인 상자는 더 밝게
+  for (const b of G.boxes) {
+    if (!b.haloMat) continue;
+    const t = (G.hover && G.hover.box === b) ? 0.38 : 0.15 + Math.sin(G.time * 2.6) * 0.045;
+    b.haloMat.opacity += (t - b.haloMat.opacity) * Math.min(1, dt * 8);
+  }
   updateElevatorDoors(dt);
   weatherFX.update(dt, player.pos);
   // 문 근처
@@ -5702,7 +5899,7 @@ function animate() {
   const doorNear = (Math.abs(player.pos.z - 19.6) < 5.5 && Math.abs(player.pos.x) < 8.2)
     || G.customers.some((c) => Math.abs(c.pos.x) < 3.4 && c.pos.z > 12.5 && c.pos.z < 21.5);
   W.update(dt, G.time, player.pos, doorNear);
-  hudTick += dt;
+  hudTick += rawDt;
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
   if (G.phase === 'play' && !WARMUP.done && frameNo % 30 === 0) warmupShadersStep();
   updatePlayerAvatar(dt);
@@ -6050,7 +6247,7 @@ syncRestroom('1F');
 W.setFloorView(0);
 renderFloorRail();
 applySeason(false);
-$('placeCancel').addEventListener('click', cancelPlacement);
+$('placeCancel').addEventListener('click', () => { if (G.placing) cancelPlacement(); else if (PF.active) cancelFreePlace(); });
 $('floorRail').addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -6267,7 +6464,7 @@ window.__DEPT__ = {
     return { x: p.x, y: p.y, z: p.z };
   },
   setWeather(w) { G.weather = w; weatherFX.set(scene, W, G.season, w); return G.weather; },
-  season() { const i = seasonInfo(G.day); return { season: G.season, info: i, weather: G.weather, w: WEATHER[G.weather], products: SEASON_PRODUCTS[G.season] }; },
+  season() { const i = seasonInfoNow(); return { season: G.season, info: i, forced: G.seasonForce || null, weather: G.weather, w: WEATHER[G.weather], products: SEASON_PRODUCTS[G.season] }; },
   setDay(n) { G.day = n; applySeason(true); updateHUD(true); return G.day; },
   seatView(name) { this.screenshotPose(name); },
   trouble() { spawnTrouble(); return !!G.trouble; },
@@ -6319,6 +6516,46 @@ window.__DEPT__ = {
   trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },
   setCarsN(n) { return G.cars.length; },
   navInfo() { return { bounds: nav.b, colliders: W.colliders.filter(c => c.active !== false).length }; },
+  // S1 QA: 창고 상자 월드 좌표·수량·거리 (집기 테스트용)
+  boxInfo() {
+    const v = new THREE.Vector3();
+    return G.boxes.map((b, i) => {
+      b.mesh.getWorldPosition(v);
+      return { i, pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, floor: b.booth ? (b.booth.floor || 0) : 0, slot: b.slot,
+        x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), dist: +Math.hypot(v.x - camera.position.x, v.y - camera.position.y, v.z - camera.position.z).toFixed(2) };
+    });
+  },
+  // QA: 진열대에 올라간 상품 메시의 월드 좌표·스케일 (보이지 않는 상품 추적용)
+  shelfItems(pid) {
+    const out = [];
+    for (const sh of W.shelves) {
+      if (!sh.active) continue;
+      for (const m of sh.items) {
+        if (pid && m.userData.pid !== pid) continue;
+        const p = m.getWorldPosition(new THREE.Vector3());
+        out.push({ shelf: sh.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), sc: +m.scale.x.toFixed(2), vis: m.visible });
+      }
+    }
+    return out;
+  },
+  // QA: 손님·직원 위치/상태 목록 (에스컬레이터 막힘 추적용)
+  customerList() {
+    return G.customers.map((c, i) => ({ i, x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), layer: c.layer, state: c.state, moving: !!c.moving, y: +c.group.position.y.toFixed(2), dest: c.dest ? [+c.dest.x.toFixed(1), +c.dest.z.toFixed(1), c.dest.layer] : null, np: (c.path || []).length, p0: c.path && c.path[0] ? [+c.path[0].x.toFixed(2), +c.path[0].z.toFixed(2), c.path[0].layer] : null }));
+  },
+  // QA: 엘리베이터 도어 열림·가동 콜라이더 상태 (d20 문턱 검수)
+  elevatorInfo() {
+    const doors = {};
+    for (const st of (W.elevatorDoorSets || [])) doors[st.floor] = +Math.max(doors[st.floor] || 0, st.open).toFixed(2);
+    const cols = {};
+    for (const c of (W.elevatorDoorCols || [])) cols[c.floor] = c.col.active;
+    return { pad: W.elevatorPad, doors, doorColliderActive: cols };
+  },
+  // QA: 특정 영역을 막고 있는 콜라이더 조회 (문턱·벽 막힘 원인 확인용)
+  collidersNear(x, z, r = 1.5, floor = player.floor) {
+    return W.colliders.filter((c) => c.active !== false && (c.floor === null || c.floor === undefined || c.floor === floor)
+      && c.x1 < x + r && c.x2 > x - r && c.z1 < z + r && c.z2 > z - r)
+      .map((c) => ({ tag: c.tag, x1: +c.x1.toFixed(2), x2: +c.x2.toFixed(2), z1: +c.z1.toFixed(2), z2: +c.z2.toFixed(2), floor: c.floor }));
+  },
   settings() { return { ...settings }; },
   setSetting(k, v) { settings[k] = v; applySettings(); saveSettings(); return { ...settings }; },
   frames() { return frameNo; },
@@ -6435,6 +6672,11 @@ window.__DEPT__ = {
       stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
       money: G.money, pt: Math.round(G.pt), rating: G.rating, parkingCap: G.parkingCap,
       transport: { ...G.transport },
+      // d21: 보안 만렙·전 층 화장실 개방·계절 강제 상태
+      security: G.security, securityPct: securityPct(), cctvSpots: G.cctv ? G.cctv.size : 0,
+      restrooms: Object.fromEntries(['1F', '2F', '3F', '4F', '5F', 'B1'].map((f) => [f, { open: !!(G.restrooms[f] && G.restrooms[f].open), men: G.restrooms[f] ? G.restrooms[f].men : 0, women: G.restrooms[f] ? G.restrooms[f].women : 0 }])),
+      seasonForce: G.seasonForce, season: G.season, weather: G.weather,
+      seasonButtons: document.querySelectorAll('#masterSeason [data-mseason]').length,
     };
   },
   boothPos(id) {
@@ -6458,6 +6700,16 @@ window.__DEPT__ = {
     }));
   },
   playerFloor() { return player.floor; },
+  // QA: 화면 중앙 레이캐스트 — 오브젝트 이름·계층까지 (가림 원인 추적)
+  probeDetail() {
+    const rc = new THREE.Raycaster(); rc.far = 40;
+    rc.setFromCamera(new THREE.Vector2(0, 0), camera);
+    return rc.intersectObjects(scene.children, true).slice(0, 8).map((h) => {
+      const o = h.object; const names = []; let p = o; for (let i = 0; i < 5 && p; i++) { if (p.name) names.push(p.name); p = p.parent; }
+      const gp = o.getWorldPosition(new THREE.Vector3());
+      return { d: +h.distance.toFixed(2), t: o.geometry && o.geometry.type, names: names.join(' < '), col: o.material && o.material.color ? o.material.color.getHexString() : null, map: !!(o.material && o.material.map), wp: [+gp.x.toFixed(2), +gp.y.toFixed(2), +gp.z.toFixed(2)], sc: o.scale ? +o.scale.x.toFixed(2) : null };
+    });
+  },
   playerPos() { return { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), floor: player.floor, y: +playerY().toFixed(2) }; },
   tick(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { stepSim(dt); if (G.phase === 'play') updatePlayer(dt); } return this.playerPos(); },
   staffCount() { return { kids: G.customers.filter((c) => c.child).length, total: G.customers.length }; },
