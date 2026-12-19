@@ -85,6 +85,37 @@ export const GLB = {
   'egg-carton': { file: 'egg-carton.glb', src: [1.896, 1.158, 1.544] },
   'grab3d-salad-bowl': { file: 'grab3d-salad-bowl.glb', src: [0.256, 0.147, 0.256] },
   'sesame-bagel': { file: 'sesame-bagel.glb', src: [1.9, 0.774, 1.902] },
+  // ── B1 식품관 인테리어 (g9 실사형 CC0 교체 — 진열대·쇼케이스·주류 백바) ──
+  //   텍스처는 기존 규칙 그대로: fixture 512px · 상품 256px 축소 + ImageBitmap.close()
+  'deli-counter': { file: 'deli-counter.glb', src: [1.25, 1.306, 0.964], fixture: true },
+  'refrigerated-display': { file: 'refrigerated-display.glb', src: [1.501, 2.201, 0.826], fixture: true },
+  'bread-shelf-bakery': { file: 'bread-shelf-bakery.glb', src: [1.25, 1.84, 0.482], fixture: true },
+  'upright-freezer': { file: 'upright-freezer.glb', src: [0.816, 2.02, 0.912], fixture: true },
+  'drink-cooler-outdoor': { file: 'drink-cooler-outdoor.glb', src: [0.928, 1.946, 0.832], fixture: true },
+  'produce-display': { file: 'produce-display.glb', src: [2.5, 1.32, 1.02], fixture: true },
+  'vegetable-crate': { file: 'vegetable-crate.glb', src: [0.5, 0.359, 0.35], fixture: true },
+  'apple-crate': { file: 'apple-crate.glb', src: [0.525, 0.394, 0.442], fixture: true },
+  'dovetail-wooden-crate': { file: 'dovetail-wooden-crate.glb', src: [0.529, 0.464, 1.166], fixture: true },
+  'wicker_basket_01_1k': { file: 'wicker_basket_01_1k.glb', src: [0.383, 0.117, 0.295], fixture: true },
+  'pastry-case': { file: 'pastry-case.glb', src: [1.201, 1.389, 0.791], fixture: true },
+  'cake-showcase': { file: 'cake-showcase.glb', src: [0.7, 1.6, 0.69], fixture: true },
+  'bread-display-bay': { file: 'bread-display-bay.glb', src: [1.0, 1.45, 0.53], fixture: true },
+  'wicker-basket-display': { file: 'wicker-basket-display.glb', src: [0.8, 1.049, 0.44], fixture: true },
+  'bar-back-spirit': { file: 'bar-back-spirit.glb', src: [1.2, 2.2, 0.42], fixture: true },
+  'bar-bottle-steps': { file: 'bar-bottle-steps.glb', src: [1.2, 2.2, 0.42], fixture: true },
+  'bar-wine-rack': { file: 'bar-wine-rack.glb', src: [1.027, 1.4, 0.36], fixture: true },
+  'bar-glass-run': { file: 'bar-glass-run.glb', src: [1.2, 2.2, 0.42], fixture: true },
+  'bar-mirrored-bay': { file: 'bar-mirrored-bay.glb', src: [1.2, 2.2, 0.42], fixture: true },
+  'bar-fridge-bay': { file: 'bar-fridge-bay.glb', src: [1.208, 2.2, 0.436], fixture: true },
+  'espresso-machine': { file: 'espresso-machine.glb', src: [0.78, 0.64, 0.62], fixture: true },
+  // B1 주류·선물 상품 (실사형 GLB)
+  'glass-whiskey-bottle': { file: 'glass-whiskey-bottle.glb', src: [1.017, 1.887, 0.803] },
+  'brown-beer-bottle': { file: 'brown-beer-bottle.glb', src: [0.492, 1.897, 0.491] },
+  'champagne-flute': { file: 'champagne-flute.glb', src: [0.576, 1.899, 0.574] },
+  'gold-gift-box': { file: 'gold-gift-box.glb', src: [1.412, 1.919, 1.405] },
+  'grab3d-champagne-ice-bucket': { file: 'grab3d-champagne-ice-bucket.glb', src: [0.246, 0.311, 0.257] },
+  'green-wine-bottle': { file: 'green-wine-bottle.glb', src: [0.518, 1.888, 0.517] },
+  'new-year-champagne-bottle': { file: 'new-year-champagne-bottle.glb', src: [0.637, 1.905, 0.637] },
 };
 
 export const FIXTURE_KEYS = Object.keys(GLB).filter((k) => GLB[k].fixture);

@@ -156,7 +156,7 @@ export const PRODUCTS = [
   P('mug', 'kitchen', '세라믹 머그 4종', '머그세트', 'STONEWARE · 350ml', '주방용품', 46000, 27000, 4, '#efe8dc', '#8a6a4a', 'tableware', 'tableware', 0.26, 0.1, 0.26),
 
   /* 4F */
-  P('poetry', 'pageone', '시집 컬렉션', '시집', '현대 시선 · 양장', '도서', 14000, 8800, 6, '#2b3a4a', '#c9a45c', 'book', 'smallbox', 0.14, 0.2, 0.04),
+  P('poetry', 'pageone', '시집 컬렉션', '시집', '모던 시선 · 양장', '도서', 14000, 8800, 6, '#2b3a4a', '#c9a45c', 'book', 'smallbox', 0.14, 0.2, 0.04),
   P('travelguide', 'pageone', '여행 가이드북', '가이드북', '2027 EDITION', '도서', 22000, 13000, 5, '#3a6a5a', '#e8e2c8', 'book', 'smallbox', 0.16, 0.22, 0.05),
   P('puzzle', 'toybox', '1000피스 퍼즐', '퍼즐', 'LANDSCAPE · 1000p', '토이', 28000, 16000, 4, '#4a6a8a', '#e8c98a', 'smallbox', 'smallbox', 0.28, 0.06, 0.22),
   P('diecast', 'toybox', '다이캐스트 카', '다이캐스트', '1:32 · METAL', '토이', 18000, 10000, 5, '#c4442f', '#2a2a2e', 'smallbox', 'smallbox', 0.16, 0.08, 0.07),
@@ -371,8 +371,9 @@ export const PRODUCT_GLB = {
   sashimi: ['sushi-set', { mode: 'contain' }],
   ramen: ['ramen-bowl', { mode: 'contain' }],
   udon: ['ramen-bowl', { mode: 'contain' }],
-  wine: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
-  sparkling: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
+  wine: ['green-wine-bottle', { mode: 'height', maxW: 0.13, maxD: 0.13 }],
+  sparkling: ['new-year-champagne-bottle', { mode: 'height', maxW: 0.13, maxD: 0.13 }],
+  gift_set: ['gold-gift-box', { mode: 'contain' }],
   /* ── 2차 교체: 3F 리빙 · 주방 · 가전 · 가구 · 오브제 ── */
   lamp: ['modern-floor-lamp', { mode: 'height', maxW: 0.26, maxD: 0.26 }],
   candle: ['glass-candle-jar', { mode: 'contain' }],

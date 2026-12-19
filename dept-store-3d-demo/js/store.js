@@ -549,19 +549,7 @@ function buildGLBFixtures(scene, W, M) {
     mountGLB(g, 'steel_frame_shelves_03_1k', { position: [0, 0, 0], size: [2.2, 2.3, 0.7], mode: 'height', maxW: 2.2, castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
     W.addCollider(-1.32, 0.92, -19.92, -19.18, { floor: 1, tag: 'glb-shelf-2f' });
   }
-  // B1 북동쪽 벽면 — 모던 원목 캐비닛 (앞면 +z · 원목 선반장 옆)
-  //   ※ 서벽 갭(z -3.9~-0.5)은 엘리베이터 카 자리라 세우지 않는다
-  {
-    const g = new THREE.Group(); g.position.set(10.9, floorY(-1), -19.64); scene.add(g);
-    mountGLB(g, 'modern_wooden_cabinet_1k', { position: [0, 0, 0], size: [2.44, 0.68, 0.52], mode: 'stretch', castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
-    W.addCollider(9.64, 12.16, -19.9, -19.34, { floor: -1, tag: 'glb-cabinet-b1' });
-  }
-  // B1 북동쪽 벽면 — 원목 진열 선반장 (앞면 +z)
-  {
-    const g = new THREE.Group(); g.position.set(13.6, floorY(-1), -19.66); g.rotation.y = -Math.PI / 2; scene.add(g);
-    mountGLB(g, 'wooden_display_shelves_01_1k', { position: [0, 0, 0], size: [1.1, 1.56, 0.4], mode: 'height', maxW: 1.1, castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
-    W.addCollider(13.0, 14.2, -19.9, -19.36, { floor: -1, tag: 'glb-shelf-b1' });
-  }
+  // B1 북동쪽 벽면 캐비닛·원목 선반장은 g9 WINE & LIQUOR 코너(floors.js buildB1Modern)로 교체됨
 }
 
 /* ================= 재질 ================= */
@@ -1691,6 +1679,194 @@ function buildBoothCounters(scene, W, M) {
 }
 
 
+/* ================= B1 식품관 — 부스 ID별 전용 집기 (g9) =================
+   cfg.kind === 'food' 인 B1 부스를 부스 ID별로 차별화한다.
+   · 기존 3단 진열 레벨(lv.y) · 슬롯 좌표(z=0.31) · 수용량은 그대로 보존한다.
+   · 선반 판 윗면을 상품 바닥(lv.y + 0.026)에 정확히 맞춰 상품이 뜨거나 파묻히지 않게 한다.
+   · 블랙 스틸 #262626 · 우드 #A47C52 · 웜화이트 #F3E5CF 팔레트 통일, 하단 웜 LED 라인. */
+let _fbMat = null;
+function foodBoothMats(M) {
+  if (_fbMat) return _fbMat;
+  _fbMat = {
+    oak: new THREE.MeshStandardMaterial({ map: TEX.woodTex('#a47c52', [1.3, 1.3], 53), roughness: 0.55, metalness: 0.02 }),
+    oakLight: new THREE.MeshStandardMaterial({ map: TEX.woodTex('#b68d5f', [1.4, 1.4], 61), roughness: 0.58, metalness: 0.02 }),
+    darkWood: new THREE.MeshStandardMaterial({ map: TEX.woodTex('#3f2b1d', [1.2, 1.2], 31), roughness: 0.52, metalness: 0.03 }),
+    black: new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.42, metalness: 0.7, envMapIntensity: 0.9 }),
+    white: new THREE.MeshPhysicalMaterial({ color: 0xf3e5cf, roughness: 0.25, metalness: 0.02, clearcoat: 0.5, clearcoatRoughness: 0.2, envMapIntensity: 0.85 }),
+    marble: new THREE.MeshPhysicalMaterial({ map: M.marblePlain.map, color: 0xeee8dc, roughness: 0.28, metalness: 0.02, clearcoat: 0.55, clearcoatRoughness: 0.16, envMapIntensity: 0.9 }),
+    steel: M.steel,
+    led: new THREE.MeshStandardMaterial({ color: 0xffe1b0, emissive: 0xffcc88, emissiveIntensity: 1.85, roughness: 0.5 }),
+    ledCool: new THREE.MeshStandardMaterial({ color: 0xe8f3ff, emissive: 0xcfe4ff, emissiveIntensity: 1.6, roughness: 0.5 }),
+    glass: M.glassCase,
+    tile: new THREE.MeshStandardMaterial({ color: 0xf1eadc, roughness: 0.55, metalness: 0.02 }),
+    panelWarm: new THREE.MeshStandardMaterial({ color: 0xf1e6d0, emissive: 0xffe2b8, emissiveIntensity: 0.32, roughness: 0.8 }),
+    panelDark: new THREE.MeshStandardMaterial({ color: 0x2b2620, emissive: 0x4a3826, emissiveIntensity: 0.4, roughness: 0.8 }),
+    panelCool: new THREE.MeshStandardMaterial({ color: 0xeef4f6, emissive: 0xd8ecff, emissiveIntensity: 0.5, roughness: 0.8 }),
+    panelWine: new THREE.MeshStandardMaterial({ color: 0x2f2a24, emissive: 0x6a4a26, emissiveIntensity: 0.45, roughness: 0.78 }),
+    kDark: new THREE.MeshStandardMaterial({ color: 0x2d241c, roughness: 0.8, emissive: 0xffb86a, emissiveIntensity: 0.25 }),
+  };
+  return _fbMat;
+}
+
+function buildFoodBooth(group, cfg, M, w, d, h) {
+  const F = foodBoothMats(M);
+  const flat = { cast: false, receive: false };
+  const STYLE = { bo_cafe: 'cafe', bo_trat: 'trattoria', bo_green: 'produce', bo_gift: 'wine', bo_bakery: 'bakery', bo_deli: 'deli', bo_grocer: 'dairy', bo_sushi: 'sushi' }[cfg.id] || 'generic';
+  const backPanel = cfg._backPanel;
+  // 스타일별 백패널 톤
+  if (backPanel) {
+    if (STYLE === 'wine') { backPanel.color.setHex(0x2f2a24); backPanel.emissive.setHex(0x6a4a26); backPanel.emissiveIntensity = 0.32; }
+    else if (STYLE === 'dairy') { backPanel.color.setHex(0xeef2f4); backPanel.emissive.setHex(0xd8ecff); backPanel.emissiveIntensity = 0.4; }
+    else if (STYLE === 'trattoria' || STYLE === 'sushi') { backPanel.color.setHex(0xeae2d2); backPanel.emissive.setHex(0xffe6c2); backPanel.emissiveIntensity = 0.3; }
+    else { backPanel.color.setHex(0xf0e3c8); backPanel.emissive.setHex(0xffe4b8); backPanel.emissiveIntensity = 0.36; }
+  }
+  const baseMatx = {
+    bakery: F.oak, cafe: F.marble, trattoria: F.steel, produce: F.black, wine: F.black, deli: F.steel, dairy: F.white, sushi: F.oak, generic: F.oak,
+  }[STYLE];
+  const topMatx = (STYLE === 'trattoria' || STYLE === 'deli') ? F.steel : (STYLE === 'wine' || STYLE === 'produce') ? F.darkWood : F.white;
+  const shelfMatx = (STYLE === 'trattoria' || STYLE === 'deli' || STYLE === 'dairy') ? F.steel : (STYLE === 'wine') ? F.oak : (STYLE === 'bakery' || STYLE === 'cafe' || STYLE === 'sushi') ? F.oak : F.oakLight;
+  const ledStrip = (STYLE === 'dairy') ? F.ledCool : F.led;
+
+  // ── 하부 캐비닛 (블랙 스틸 킥 + 음식별 하부장 + 상판 + 하단 웜 LED)
+  addBox(group, w - 0.06, 0.08, d - 0.04, F.black, 0, 0.04, 0, flat);
+  addBox(group, w - 0.1, 0.88, d - 0.08, baseMatx, 0, 0.52, 0);
+  addBox(group, w, 0.06, d, topMatx, 0, 1.0, 0.0);
+  addBox(group, w - 0.2, 0.03, 0.025, F.led, 0, 0.115, d / 2 + 0.005, flat);          // 하단 간접 LED
+  addBox(group, w - 0.14, 0.028, 0.025, F.led, 0, 0.955, d / 2 + 0.008, flat);       // 상판 아래 웜 LED 라인
+  // 하부장 표면 디테일 (스타일별)
+  if (STYLE === 'bakery' || STYLE === 'cafe' || STYLE === 'sushi') {
+    for (let i = 0; i < 9; i++) addBox(group, 0.035, 0.80, 0.02, STYLE === 'cafe' ? F.oakLight : F.oakLight, -w / 2 + 0.36 + i * ((w - 0.72) / 8), 0.52, d / 2 - 0.035, flat);
+    addBox(group, w - 0.16, 0.045, 0.03, F.black, 0, 0.93, d / 2 - 0.025, flat);
+  } else if (STYLE === 'wine' || STYLE === 'produce') {
+    for (let i = 0; i < 6; i++) addBox(group, 0.9 - 0.05 * (i % 2), 0.02, 0.02, F.oak, 0, 0.31 + i * 0.10, d / 2 - 0.035, flat);
+    for (const sx of [-1, 1]) addBox(group, 0.045, 0.86, 0.035, F.black, sx * (w / 2 - 0.12), 0.52, d / 2 - 0.03, flat);
+  } else if (STYLE === 'trattoria' || STYLE === 'deli' || STYLE === 'dairy') {
+    for (let i = 0; i < 4; i++) {
+      const dx = -w / 2 + 0.5 + i * ((w - 0.7) / 3);
+      addBox(group, (w - 0.7) / 3 - 0.1, 0.6, 0.025, STYLE === 'dairy' ? F.white : F.tile, dx, 0.54, d / 2 - 0.035, flat);
+      addBox(group, (w - 0.7) / 3 - 0.3, 0.025, 0.04, F.steel, dx, 0.76, d / 2 - 0.015, flat);
+    }
+  }
+
+  // ── 진열 단 받침판 — 윗면을 상품 바닥(lv.y + 0.026)에 정확히 맞춘다
+  for (const lv of cfg.levels) {
+    const topY = lv.y + 0.026;
+    addBox(group, w - 0.22, 0.05, d * 0.84, shelfMatx, 0, topY - 0.025, 0.08);
+    addBox(group, w - 0.22, 0.045, 0.03, STYLE === 'dairy' ? F.white : (STYLE === 'wine' ? F.black : F.oakLight), 0, topY + 0.012, 0.50, flat);   // 앞 턱
+    addBox(group, w - 0.30, 0.025, 0.03, ledStrip, 0, topY - 0.062, 0.44, flat);    // 단별 조명 스트립
+  }
+
+  // ── 스타일별 상부 구조 (유리 쇼케이스 · 경사 유리 냉장 쇼케이스 · 냉장고 도어 · 와인 선반)
+  const yTop = (cfg.levels[cfg.levels.length - 1].y || 1.68) + 0.42;
+  if (STYLE === 'bakery' || STYLE === 'cafe' || STYLE === 'deli' || STYLE === 'trattoria' || STYLE === 'sushi') {
+    // 경사 유리 쇼케이스 (앞면이 위로 기우는 슬랜트 유리 + 블랙/스틸 프레임)
+    const gw = w - 0.26, gh = 1.14, y0 = 1.03, yc = y0 + gh / 2;
+    const back = plane(gw, gh, F.glass, { receive: false }); back.position.set(0, yc, -0.14); group.add(back);
+    const slant = plane(gw, 1.12, F.glass, { receive: false }); slant.rotation.x = -0.347; slant.position.set(0, yc, d / 2 - 0.29); group.add(slant);
+    for (const sx of [-1, 1]) addBox(group, 0.025, gh, d - 0.30, F.glass, sx * (gw / 2), yc, 0.02, flat);
+    addBox(group, gw, 0.022, d - 0.5, F.glass, 0, yTop, 0.0, flat);
+    const frameM = (STYLE === 'trattoria' || STYLE === 'deli') ? F.steel : F.black;
+    for (const dx of [-gw / 2, 0, gw / 2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.12, 0.04), frameM);
+      post.position.set(dx, yc, d / 2 - 0.29); post.rotation.x = -0.347; post.castShadow = false; group.add(post);
+    }
+    addBox(group, gw + 0.06, 0.05, 0.05, frameM, 0, yTop + 0.02, d / 2 - 0.47);
+    addBox(group, gw + 0.06, 0.05, 0.05, frameM, 0, y0, d / 2 - 0.11);
+    addBox(group, gw + 0.06, 0.05, 0.05, frameM, 0, yTop + 0.02, -0.14);
+    // 상단 내부 코브 조명
+    addBox(group, w - 0.4, 0.03, 0.05, ledStrip, 0, yTop - 0.05, -0.02, flat);
+  } else if (STYLE === 'wine') {
+    // 블랙 스틸 세로 기둥 + 원목 선반 + 간접조명 (와인 셀러)
+    for (const sx of [-1, -0.36, 0.36, 1]) addBox(group, 0.045, 1.75, 0.045, F.black, sx * (w / 2 - 0.14), 1.86, d / 2 - 0.06, flat);
+    addBox(group, w - 0.2, 0.05, 0.05, F.black, 0, 2.72, d / 2 - 0.06, flat);
+    addBox(group, w - 0.2, 0.05, 0.05, F.black, 0, 2.02, d / 2 - 0.06, flat);
+    addBox(group, w - 0.3, 0.03, 0.04, F.led, 0, 2.66, d / 2 - 0.02, flat);
+    addBox(group, w - 0.3, 0.03, 0.04, F.led, 0, 1.97, d / 2 - 0.02, flat);
+    // 상단 와인잔 걸이
+    for (let i = 0; i < 6; i++) {
+      const gx = -w / 2 + 0.55 + i * ((w - 1.1) / 5);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 6), F.steel); stem.position.set(gx, 2.42, 0.16); stem.castShadow = false; group.add(stem);
+      const bowl = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.13, 10), F.glass); bowl.position.set(gx, 2.30, 0.16); bowl.castShadow = false; group.add(bowl);
+    }
+  } else if (STYLE === 'dairy') {
+    // 세로형 유리 도어 냉장 진열장 (화이트 프레임 + 유리 도어 + 쿨 LED 내부 조명)
+    const y0 = 1.03, gh = 1.75, yc = y0 + gh / 2;
+    addBox(group, w - 0.2, 0.07, d - 0.1, F.white, 0, y0 + 0.02, 0.02);
+    addBox(group, w - 0.2, 0.07, d - 0.1, F.white, 0, y0 + gh, 0.02);
+    for (const sx of [-1, 1]) {
+      addBox(group, 0.07, gh, d - 0.1, F.white, sx * (w / 2 - 0.14), yc, 0.02);
+      addBox(group, 0.025, gh - 0.14, 0.025, F.ledCool, sx * (w - 0.2) / 2 * 0.9, yc, -0.30, flat);   // 내부 LED 바
+    }
+    for (const sx of [-1, 1]) {
+      const door = plane((w - 0.3) / 2 - 0.02, gh - 0.12, F.glass, { receive: false });
+      door.position.set(sx * ((w - 0.3) / 4), yc, d / 2 - 0.02); group.add(door);
+      addBox(group, 0.04, gh - 0.1, 0.04, F.steel, sx * 0.06, yc, d / 2 - 0.01, flat);   // 도어 손잡이/중앙 기둥
+      addBox(group, 0.035, 0.55, 0.035, F.steel, sx * 0.16, yc + 0.1, d / 2 + 0.02, flat);
+    }
+    addBox(group, w - 0.26, 0.05, 0.05, F.white, 0, y0 + gh + 0.03, d / 2 - 0.04, flat);
+    addBox(group, w - 0.36, 0.03, 0.05, F.ledCool, 0, y0 + gh - 0.06, 0.06, flat);
+  } else if (STYLE === 'produce') {
+    // 원목 경사형 농산물 진열대: 블랙 스틸 하부 + 단별 경사 원목 크레이트 + 하단 LED
+    for (const lv of cfg.levels) {
+      const fy = lv.y + 0.10;
+      addBox(group, w - 0.24, 0.16, 0.04, F.oak, 0, lv.y - 0.01, d / 2 - 0.04);          // 크레이트 앞판
+      addBox(group, w - 0.24, 0.16, 0.04, F.oak, 0, lv.y + 0.10, -0.28);                   // 뒷판
+      addBox(group, w - 0.3, 0.03, 0.04, F.led, 0, fy - 0.15, d / 2 - 0.02, flat);
+    }
+    for (const sx of [-1, 1]) addBox(group, 0.05, 1.78, 0.05, F.black, sx * (w / 2 - 0.13), 1.90, d / 2 - 0.04, flat);
+    addBox(group, w - 0.2, 0.05, 0.05, F.black, 0, 2.78, d / 2 - 0.04, flat);
+    addBox(group, w - 0.3, 0.035, 0.04, F.led, 0, 2.72, d / 2 - 0.02, flat);
+  }
+
+  // ── 스타일별 조리·소품 집기
+  if (STYLE === 'cafe') {
+    // 에스프레소 머신 (실사형 GLB) — 진열 span 바깥 오른쪽 카운터 쪽
+    mountGLB(group, 'espresso-machine', { position: [w / 2 - 0.66, 1.03, -0.02], size: [0.72, 0.6, 0.56], mode: 'fitXH', castShadow: false, receiveShadow: false });
+    for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.11, 10), F.white); c.position.set(w / 2 - 1.32 + (i % 2) * 0.1, 1.09 + Math.floor(i / 2) * 0.11, 0.06); c.castShadow = false; group.add(c); }
+    addBox(group, 0.42, 0.045, 0.3, F.oakLight, w / 2 - 1.3, 1.06, 0.24, flat);
+  } else if (STYLE === 'trattoria') {
+    for (const sx of [-1, 1]) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.17, 12), F.steel); pot.position.set(sx * (w / 2 - 0.55), 1.115, 0.18); pot.castShadow = false; group.add(pot);
+    }
+    addBox(group, 0.46, 0.035, 0.26, F.oakLight, 0, 1.05, 0.2, flat);
+    for (const sx of [-0.9, 0.9]) addBox(group, 0.04, 0.36, 0.04, F.steel, sx, 2.14, -d / 2 + 0.16, flat);
+    addBox(group, 2.0, 0.04, 0.04, F.steel, 0, 2.32, -d / 2 + 0.16, flat);
+    for (let i = 0; i < 3; i++) { const ln = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.085, 0.03, 12), F.steel); ln.rotation.x = Math.PI / 2; ln.position.set(-0.5 + i * 0.5, 2.2, -d / 2 + 0.19); ln.castShadow = false; group.add(ln); }
+  } else if (STYLE === 'sushi') {
+    // 오픈키친 창 (웜 조명 recess) + 스테인리스 조리대 + 원목 카운터
+    addBox(group, w * 0.6, 0.5, 0.05, F.kDark, 0, 2.40, -d / 2 + 0.14, flat);
+    addBox(group, w * 0.6 + 0.08, 0.05, 0.07, F.black, 0, 2.68, -d / 2 + 0.15, flat);
+    addBox(group, w * 0.6 + 0.08, 0.05, 0.07, F.black, 0, 2.14, -d / 2 + 0.15, flat);
+    for (const sx of [-1, 1]) { const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.16, 12), F.steel); pot.position.set(sx * 0.55, 1.11, 0.2); pot.castShadow = false; group.add(pot); }
+    addBox(group, 0.5, 0.03, 0.25, F.oakLight, 0, 1.045, 0.18, flat);
+    for (let i = 0; i < 4; i++) addBox(group, 0.03, 0.14, 0.03, F.steel, -0.45 + i * 0.3, 1.12, -0.2, flat);
+  } else if (STYLE === 'deli') {
+    // 스테인리스 조리 공간 — 웜홀드 팬 2개 + 집게 거치대
+    for (const sx of [-0.8, 0.8]) addBox(group, 0.5, 0.07, 0.32, F.steel, sx * (w / 5), 1.06, 0.16);
+    for (let i = 0; i < 3; i++) addBox(group, 0.035, 0.3, 0.035, F.steel, 1.4 + i * 0.1, 1.13, 0.05, flat);
+  } else if (STYLE === 'dairy') {
+    // 우유팩·병 실루엣 (냉장고 안쪽 위쪽)
+    for (let i = 0; i < 5; i++) { const bx = -w / 2 + 0.7 + i * 0.62; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.2, 10), F.white); b.position.set(bx, 1.73, -0.06); b.castShadow = false; group.add(b); }
+  } else if (STYLE === 'produce') {
+    // 바구니 소품
+    for (const sx of [-1, 1]) { const bk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.16, 12), F.oakLight); bk.position.set(sx * (w / 2 - 0.65), 2.86, 0.1); bk.castShadow = false; group.add(bk); }
+  } else if (STYLE === 'wine') {
+    // 상단 선반 위 와인박스·버킷 실루엣
+    addBox(group, 0.5, 0.26, 0.26, F.oakLight, -w / 2 + 0.7, 2.85, 0.05);
+    addBox(group, 0.42, 0.22, 0.24, F.darkWood, w / 2 - 0.7, 2.83, 0.05);
+  }
+  // ── 메뉴 보드 (기존 규격 유지)
+  const b0 = BY_ID[cfg.levels[0].pid];
+  const menuW = Math.min(w * 0.6, 2.3), menuH = 0.46;
+  const menuMap = TEX.menuBoardTex(b0.brandName, b0.deptName, cfg.levels.map((l) => [BY_ID[l.pid].shortEn || BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()]));
+  const menu = plane(menuW, menuH, new THREE.MeshStandardMaterial({ map: menuMap, roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.12, emissiveMap: menuMap }), { receive: false });
+  menu.position.set(0, 2.22, -d / 2 + 0.19);
+  group.add(menu);
+  addBox(group, menuW + 0.06, 0.035, 0.03, F.black, 0, 2.22 + menuH / 2 + 0.02, -d / 2 + 0.19, flat);
+  // 냅킨·집게 통
+  addBox(group, 0.2, 0.1, 0.16, F.ivory || F.white, -w * 0.28, 1.06, 0.38, flat);
+}
+
 /* ================= 부스 ================= */
 function buildBooths(scene, W, M) {
   for (const cfg of BOOTHS) {
@@ -1819,36 +1995,9 @@ function buildBooths(scene, W, M) {
       addBox(group, w * 0.5, 0.05, d * 0.4, M.brass, w * 0.2, cfg.levels[0].y - 0.02, 0.02, { receive: false });
       for (const s of [-1, 1]) addBox(group, 0.05, h - 0.3, 0.05, M.brassDim, s * (w / 2 - 0.12), h / 2, d / 2 - 0.05, { receive: false });
     } else if (cfg.kind === 'food') {
-      addBox(group, w - 0.1, 1.0, d - 0.1, M.walnut, 0, 0.5, 0);
-      addBox(group, w, 0.06, d, M.brass, 0, 1.03, 0, { receive: false });
-      // 유리 진열 케이스
-      const caseGlass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 0.55, d * 0.6), M.glassCase);
-      caseGlass.position.set(0, 1.34, 0.05);
-      group.add(caseGlass);
-      addBox(group, w - 0.3, 0.04, d * 0.6, M.steel, 0, 1.08, 0.05, { receive: false });
-      addBox(group, w - 0.3, 0.04, d * 0.6, M.steel, 0, 1.66, 0.05, { receive: false });
-      // 각 진열 단의 받침 판 + 앞쪽 황동 턱 (타르트·빵이 뜨지 않게)
-      for (const lv of cfg.levels) {
-        addBox(group, w - 0.2, 0.05, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02, { receive: false });
-        addBox(group, w - 0.2, 0.03, 0.025, M.brass, 0, lv.y - 0.04, d * 0.36, { receive: false });   // 낮은 황동 턱(2.5cm) — 상품을 가리지 않게
-        // 단 받침 앞쪽 밑면 조명 스트립 — 상품 앞을 비추고 시선을 가리지 않게 얇게(0.02m)
-        addBox(group, w - 0.34, 0.022, 0.03, M.lightStrip, 0, lv.y - 0.085, d * 0.30, { cast: false, receive: false });
-      }
-      // 상단 코브 조명 — 맨 위 선반의 치즈·베이커리 앞을 바로 비춘다(예전 1.68m 띄우고 상품을 가리던 막대는 뺐다)
-      addBox(group, w - 0.34, 0.035, 0.05, M.cove, 0, 2.02, 0.02, { cast: false, receive: false });
-      addBox(group, w * 0.6, 0.03, 0.04, M.cove, 0, h - 0.5, -d / 2 + 0.17, { cast: false, receive: false });
-      // 메뉴 보드 — 최상단 선반(1.68m) 위·브랜드 헤더 아래 높이로 줄여 붙인다.
-      //   (예전엔 0.9m 높이로 선반 조명 막대와 진열 상품을 덮었다)
-      const menuW = Math.min(w * 0.62, 2.4), menuH = 0.52;
-      const menuMap = TEX.menuBoardTex(BY_ID[cfg.levels[0].pid].brandName, BY_ID[cfg.levels[0].pid].deptName, cfg.levels.map((l) => [BY_ID[l.pid].shortEn || BY_ID[l.pid].short, BY_ID[l.pid].price.toLocaleString()]));
-      const menu = plane(menuW, menuH, new THREE.MeshStandardMaterial({ map: menuMap, roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.12, emissiveMap: menuMap }), { receive: false });
-      // 백패널 앞면(d/2-0.12)에서 5cm 떼어 z-fighting(덜덜 떨림)을 없앤다
-      menu.position.set(0, 2.24, -d / 2 + 0.19);
-      group.add(menu);
-      addBox(group, menuW + 0.06, 0.035, 0.03, M.brassDim, 0, 2.24 + menuH / 2 + 0.02, -d / 2 + 0.19, { receive: false });
-      // 트레이 · 냅킨
-      addBox(group, 0.4, 0.04, 0.3, M.steel, w * 0.3, 1.08, d * 0.3, { receive: false });
-      addBox(group, 0.2, 0.08, 0.2, M.ivory, -w * 0.24, 1.07, d * 0.28, { receive: false });
+      // g9: B1 식품관 — 부스 ID별 전용 집기 (베이커리·케이크 쇼케이스 / 델리 냉장 쇼케이스 / 과일 원목 진열 / 음료 냉장고 / 와인 셀러 / 오픈키친)
+      cfg._backPanel = panelMat;
+      buildFoodBooth(group, cfg, M, w, d, h);
     } else if (cfg.kind === 'living') {
       addBox(group, w, 0.14, d, M.walnutLight, 0, 0.07, 0, { receive: false });
       for (const lv of cfg.levels) {

@@ -644,5 +644,315 @@
   "mb": 1.54,
   "tris": 16275,
   "extensions": []
+ },
+ {
+  "file": "deli-counter.glb",
+  "source": "3dassets",
+  "title": "Deli counter module with tray racks (Butcher's Shop and Deli Counter)",
+  "url": "https://3dassets.dev/assets/butchers-shop-and-deli-counter-deli-counter-module-384013c3",
+  "license": "CC0 1.0",
+  "mb": 0.07,
+  "tris": 1640,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "refrigerated-display.glb",
+  "source": "3dassets",
+  "title": "Open Chiller (Supermarket Operations)",
+  "url": "https://3dassets.dev/assets/supermarket-operations-open-chiller-95bac66b",
+  "license": "CC0 1.0",
+  "mb": 0.01,
+  "tris": 96,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bread-shelf-bakery.glb",
+  "source": "grab3d",
+  "title": "Bakery Bread Shelf",
+  "url": "https://grab3d.com/models/furniture/bread-shelf-bakery/",
+  "license": "CC0 1.0",
+  "mb": 1.62,
+  "tris": 36580,
+  "extensions": []
+ },
+ {
+  "file": "upright-freezer.glb",
+  "source": "grab3d",
+  "title": "Upright Glass Door Freezer",
+  "url": "https://grab3d.com/models/furniture/upright-freezer/",
+  "license": "CC0 1.0",
+  "mb": 3.24,
+  "tris": 13899,
+  "extensions": [
+   "KHR_materials_emissive_strength"
+  ]
+ },
+ {
+  "file": "drink-cooler-outdoor.glb",
+  "source": "grab3d",
+  "title": "Retro Soda Cooler",
+  "url": "https://grab3d.com/models/props/drink-cooler-outdoor/",
+  "license": "CC0 1.0",
+  "mb": 1.31,
+  "tris": 18432,
+  "extensions": []
+ },
+ {
+  "file": "produce-display.glb",
+  "source": "grab3d",
+  "title": "Produce Display",
+  "url": "https://grab3d.com/models/furniture/produce-display/",
+  "license": "CC0 1.0",
+  "mb": 3.24,
+  "tris": 30481,
+  "extensions": []
+ },
+ {
+  "file": "vegetable-crate.glb",
+  "source": "grab3d",
+  "title": "Vegetable Crate",
+  "url": "https://grab3d.com/models/food/vegetable-crate/",
+  "license": "CC0 1.0",
+  "mb": 1.37,
+  "tris": 19664,
+  "extensions": []
+ },
+ {
+  "file": "apple-crate.glb",
+  "source": "grab3d",
+  "title": "Apple Crate",
+  "url": "https://grab3d.com/models/food/apple-crate/",
+  "license": "CC0 1.0",
+  "mb": 1.52,
+  "tris": 14933,
+  "extensions": []
+ },
+ {
+  "file": "dovetail-wooden-crate.glb",
+  "source": "mint",
+  "title": "Dovetail Wooden Crate",
+  "url": "https://mint.gg/free-3d-models/dovetail-wooden-crate",
+  "license": "CC0 1.0",
+  "mb": 0.41,
+  "tris": 5176,
+  "extensions": [
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "wicker_basket_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Wicker Basket 01",
+  "url": "https://polyhaven.com/a/wicker_basket_01",
+  "license": "CC0 1.0",
+  "mb": 2.6,
+  "tris": 22276,
+  "extensions": []
+ },
+ {
+  "file": "pastry-case.glb",
+  "source": "3dassets",
+  "title": "Refrigerated curved pastry case (Cafe, Bakery and Coffee Bar)",
+  "url": "https://3dassets.dev/assets/bakery-and-cafe-pastry-case-curved-refrigerated-e6eb3203",
+  "license": "CC0 1.0",
+  "mb": 0.11,
+  "tris": 2664,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "cake-showcase.glb",
+  "source": "3dassets",
+  "title": "Refrigerated cake display cabinet (Cafe, Bakery and Coffee Bar)",
+  "url": "https://3dassets.dev/assets/bakery-and-cafe-cake-display-refrigerated-a04e6421",
+  "license": "CC0 1.0",
+  "mb": 0.08,
+  "tris": 1740,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bread-display-bay.glb",
+  "source": "3dassets",
+  "title": "Bread display bay (Cafe, Bakery and Coffee Bar)",
+  "url": "https://3dassets.dev/assets/bakery-and-cafe-bread-display-bay-b3d8b906",
+  "license": "CC0 1.0",
+  "mb": 0.05,
+  "tris": 1120,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "wicker-basket-display.glb",
+  "source": "3dassets",
+  "title": "Wicker basket display stand (Cafe, Bakery and Coffee Bar)",
+  "url": "https://3dassets.dev/assets/bakery-and-cafe-wicker-basket-display-6195b24a",
+  "license": "CC0 1.0",
+  "mb": 0.14,
+  "tris": 2944,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-back-spirit.glb",
+  "source": "3dassets",
+  "title": "Back bar spirit shelf run (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-back-bar-spirit-shelf-run-6d07bb41",
+  "license": "CC0 1.0",
+  "mb": 0.15,
+  "tris": 3312,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-bottle-steps.glb",
+  "source": "3dassets",
+  "title": "Back bar bottle steps bay (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-back-bar-bottle-steps-24130f4e",
+  "license": "CC0 1.0",
+  "mb": 0.16,
+  "tris": 3556,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-wine-rack.glb",
+  "source": "3dassets",
+  "title": "Wine display rack (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-wine-display-rack-a0b85a44",
+  "license": "CC0 1.0",
+  "mb": 0.04,
+  "tris": 928,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-glass-run.glb",
+  "source": "3dassets",
+  "title": "Back bar glass shelf run (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-back-bar-glass-shelf-run-e3f9b54c",
+  "license": "CC0 1.0",
+  "mb": 0.14,
+  "tris": 2992,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-mirrored-bay.glb",
+  "source": "3dassets",
+  "title": "Back bar mirrored bay (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-back-bar-mirrored-bay-763bd24a",
+  "license": "CC0 1.0",
+  "mb": 0.13,
+  "tris": 2788,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "bar-fridge-bay.glb",
+  "source": "3dassets",
+  "title": "Back bar bottle fridge bay (Bar, Pub and Brewery Taproom)",
+  "url": "https://3dassets.dev/assets/bar-pub-and-brewery-taproom-back-bar-fridge-bay-3b482c21",
+  "license": "CC0 1.0",
+  "mb": 0.16,
+  "tris": 3578,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "glass-whiskey-bottle.glb",
+  "source": "mint",
+  "title": "Glass Whiskey Bottle",
+  "url": "https://mint.gg/free-3d-models/glass-whiskey-bottle",
+  "license": "CC0 1.0",
+  "mb": 1.25,
+  "tris": 19468,
+  "extensions": []
+ },
+ {
+  "file": "brown-beer-bottle.glb",
+  "source": "mint",
+  "title": "Brown Beer Bottle",
+  "url": "https://mint.gg/free-3d-models/brown-beer-bottle",
+  "license": "CC0 1.0",
+  "mb": 1.13,
+  "tris": 19488,
+  "extensions": []
+ },
+ {
+  "file": "champagne-flute.glb",
+  "source": "mint",
+  "title": "Champagne Flute",
+  "url": "https://mint.gg/free-3d-models/champagne-flute",
+  "license": "CC0 1.0",
+  "mb": 1.63,
+  "tris": 19974,
+  "extensions": []
+ },
+ {
+  "file": "gold-gift-box.glb",
+  "source": "mint",
+  "title": "Gold Gift Box",
+  "url": "https://mint.gg/free-3d-models/gold-gift-box",
+  "license": "CC0 1.0",
+  "mb": 1.31,
+  "tris": 19570,
+  "extensions": []
+ },
+ {
+  "file": "grab3d-champagne-ice-bucket.glb",
+  "source": "grab3d",
+  "title": "Champagne Ice Bucket",
+  "url": "https://grab3d.com/models/props/champagne-ice-bucket/",
+  "license": "CC0 1.0",
+  "mb": 0.91,
+  "tris": 14820,
+  "extensions": []
+ },
+ {
+  "file": "green-wine-bottle.glb",
+  "source": "mint",
+  "title": "Green Wine Bottle",
+  "url": "https://mint.gg/free-3d-models/green-wine-bottle",
+  "license": "CC0 1.0",
+  "mb": 0.97,
+  "tris": 19144,
+  "extensions": []
+ },
+ {
+  "file": "new-year-champagne-bottle.glb",
+  "source": "mint",
+  "title": "New Year Champagne Bottle",
+  "url": "https://mint.gg/free-3d-models/new-year-champagne-bottle",
+  "license": "CC0 1.0",
+  "mb": 1.24,
+  "tris": 19136,
+  "extensions": []
+ },
+ {
+  "file": "espresso-machine.glb",
+  "source": "3dassets",
+  "title": "Two group espresso machine (Cafe, Bakery and Coffee Bar)",
+  "url": "https://3dassets.dev/assets/bakery-and-cafe-espresso-machine-2-group-60882cf3",
+  "license": "CC0 1.0",
+  "mb": 0.29,
+  "tris": 6230,
+  "extensions": [
+   "KHR_mesh_quantization"
+  ]
  }
 ]

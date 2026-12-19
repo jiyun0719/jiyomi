@@ -1403,3 +1403,78 @@ export function warnTex() {
   x.fillText('!', S/2, S/2 + 8);
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
+
+/* ================= B1 식품관 (g9) — 적벽돌 · 그레이 스톤 타일 · 메시 ================= */
+/* 적벽돌 — 기준 팔레트 #925747. 1m×1m 에 벽돌 4장(0.25m) × 13줄. 줄눈은 밝은 모르타르. */
+export function brickTex() {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(913);
+  x.fillStyle = '#c9b9a8'; x.fillRect(0, 0, S, S);           // 모르타르 바탕
+  const rows = 13, bw = S / 4, bh = S / rows, gap = 4;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? -bw / 2 : 0;
+    for (let k = -1; k <= 4; k++) {
+      const bx = k * bw + off, by = r * bh;
+      const t = 0.82 + rnd() * 0.34;
+      const R0 = Math.round(0x92 * t), G0 = Math.round(0x57 * t), B0 = Math.round(0x47 * t);
+      x.fillStyle = `rgb(${Math.min(255, R0)},${Math.min(255, G0)},${Math.min(255, B0)})`;
+      x.fillRect(bx + gap / 2, by + gap / 2, bw - gap, bh - gap);
+      // 벽돌 표면 얼룩·소성 결
+      for (let i = 0; i < 5; i++) {
+        x.fillStyle = rnd() > 0.5 ? `rgba(60,28,20,${0.05 + rnd() * 0.1})` : `rgba(232,196,168,${0.04 + rnd() * 0.08})`;
+        x.fillRect(bx + gap + rnd() * (bw - gap * 3), by + gap + rnd() * (bh - gap * 2.4), 10 + rnd() * 26, 3 + rnd() * 6);
+      }
+      x.strokeStyle = 'rgba(52,24,16,0.42)'; x.lineWidth = 1.4;
+      x.strokeRect(bx + gap / 2, by + gap / 2, bw - gap, bh - gap);
+    }
+  }
+  const t = textureFrom(c, { repeat: [1, 1] });
+  t.anisotropy = 8;
+  return t;
+}
+
+/* 대형 그레이 스톤 바닥 타일 — 기준 #92918D · 타일 약 0.9×0.9m (캔버스 1장 = 2×2 타일 = 1.8m) */
+export function stoneTileTex() {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(527);
+  x.fillStyle = '#83827e'; x.fillRect(0, 0, S, S);           // 줄눈 바탕
+  const n = 2, tw = S / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const px = i * tw, py = j * tw;
+    const t = 0.92 + rnd() * 0.16;
+    x.fillStyle = `rgb(${Math.round(0x92 * t)},${Math.round(0x91 * t)},${Math.round(0x8d * t)})`;
+    x.fillRect(px + 3, py + 3, tw - 6, tw - 6);
+    // 석재 무늬 — 옅은 구름 결 + 미세 반점
+    for (let k = 0; k < 10; k++) {
+      const gx = px + rnd() * tw, gy = py + rnd() * tw, rad = 24 + rnd() * 70;
+      const rg = x.createRadialGradient(gx, gy, 0, gx, gy, rad);
+      rg.addColorStop(0, rnd() > 0.5 ? 'rgba(214,212,206,0.07)' : 'rgba(70,68,64,0.07)');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = rg; x.beginPath(); x.arc(gx, gy, rad, 0, 6.2832); x.fill();
+    }
+    for (let k = 0; k < 70; k++) {
+      x.fillStyle = rnd() > 0.5 ? 'rgba(60,58,56,0.10)' : 'rgba(230,228,222,0.08)';
+      x.fillRect(px + 4 + rnd() * (tw - 8), py + 4 + rnd() * (tw - 8), 1 + rnd() * 2.4, 1 + rnd() * 2.4);
+    }
+    x.strokeStyle = 'rgba(48,47,45,0.5)'; x.lineWidth = 2.4; x.strokeRect(px + 3, py + 3, tw - 6, tw - 6);
+    x.strokeStyle = 'rgba(206,204,198,0.22)'; x.lineWidth = 1; x.strokeRect(px + 5, py + 5, tw - 10, tw - 10);
+  }
+  const t = textureFrom(c, { repeat: [19, 22] });
+  t.anisotropy = 8;
+  return t;
+}
+
+/* 블랙 철제 메쉬 (푸드코트 상부 선반 패널용) — 알파 컷아웃 */
+export function meshTex() {
+  const S = 128, c = cv(S, S), x = c.getContext('2d');
+  x.clearRect(0, 0, S, S);
+  x.strokeStyle = '#1b1b1e'; x.lineWidth = 4;
+  for (let i = 0; i <= 8; i++) {
+    const p = i * (S / 8);
+    x.beginPath(); x.moveTo(p, 0); x.lineTo(p, S); x.stroke();
+    x.beginPath(); x.moveTo(0, p); x.lineTo(S, p); x.stroke();
+  }
+  const t = textureFrom(c, { repeat: [3, 2] });
+  t.anisotropy = 4;
+  return t;
+}
