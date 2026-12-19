@@ -27,6 +27,23 @@
 - HUD 매장 이름에 `MASTER ·` 가 붙어 마스터 모드임을 알 수 있습니다.
 - 검사용 디버그: `__DEPT__.masterInfo()`(해금 상태) , `__DEPT__.npcAnim()`(모든 NPC의 mixer 시간·팔 본·손 위치) , `__DEPT__.boothPos(id)`.
 
+## 최근 업데이트 (2026-12-20 · 실사형 CC0 `.glb` 1차 교체 — 진열대·핵심 상품 + B1 BAKERY 트레이 파묻힘 수정)
+- **실사형 GLB 자산 `assets/glb/` 33개 · 47.8MB (전부 CC0)** — `/workspace/work/glb-assets/realistic/`의 280개 중 웹 최적화 1차분만 복사. 출처·라이선스·원본 URL은 `assets/glb/credits.json`. 템플릿은 첫 로드 때 **1K→진열대 512px · 상품 256px** 로 줄이고 `KHR_materials_transmission`/`MeshPhysicalMaterial`은 일반 알파 투명 `MeshStandardMaterial`로 바꿔 전사(transmission) 렌더 패스·무거운 셰이더를 없앴다(모든 인스턴스가 지오메트리·재질·텍스처를 공유, `SkeletonUtils.clone`).
+- **로딩(`js/glb.js`)**: 게임 시작(타이틀 해제) 후 진열대(11종) → 상품(22종) 순으로 **한 개씩 백그라운드 순차 로딩**. `GLTFLoader` + `MeshoptDecoder` 캐시, `onGLB(key, cb)` 콜백으로 준비되는 즉시 교체하고, **로딩 중/실패 시 기존 코드 메시가 그대로 폴백**(게임이 멈추지 않음). 검수 훅 `__DEPT__.glbInfo()`(loaded/failed/instances/productSwaps/texShrunk), 디버그용 `?noglb=1`·`__DEPT__.glbPreload(keys)`.
+- **진열대·쇼케이스·행거·거울·마네킹 (1차)**:
+  - 1F 부티크 7곳 중앙 아일랜드: 뷰티 3곳 = `island-display-table.glb`(전자제품 더미 부품 제거), 명품 4곳 = `glass-jewelry-display-case.glb` — 기존 아일랜드 좌표 `[2.0 × 0.98 × 1.08]`, 상판 0.98m(상품 슬롯 0.995·기존 상판 0.98 정합)에 맞춰 비균등 정규화, 브랜드 명판·TESTER 표기를 새 앞면(+0.54)으로 이동. 명품 아일랜드 앞 띠에 `sunglasses.glb` 소품 2점.
+  - 1F 부티크 벽면 진열장 양옆 대리석 아트 패널에 `ornate_mirror_01_1k.glb` 벽걸이 거울(높이 1.0m).
+  - 2F 패션 부스(`bo_mode`·`bo_street`·`bo_little`)의 가장 낮은 옷걸이 단: 기존 황동 봉·조명 스트립 → `open-clothes-rail.glb`(바닥 플린스 0.12 위, 높이 = 기존 봉 높이 `lv.y+0.60`, 너비는 진열 span) — 옷걸이 상품이 그대로 봉에 걸린 모양.
+  - 2F 라운지(설계 좌표): `grab3d-clothes-rack.glb` · `full-length-floor-mirror.glb` · `dressing-table-mirror.glb`(드레싱 테이블) · 마네킹 — 콜라이더 함께 추가.
+  - `makeMannequin()` 은 자동으로 `dress-form-mannequin.glb`(높이 1.9m)로 교체(기존 코드 마네킹은 폴백). 
+  - 2F 북벽 갭(bo_street↔bo_sport) `steel_frame_shelves_03_1k.glb`, B1 북동 벽면 `wooden_display_shelves_01_1k.glb` + `modern_wooden_cabinet_1k.glb`(콜라이더 포함).
+  - ※ brief의 `round-brass-mirror`/`leaning-oak-floor-mirror`(tevy)는 `EXT_meshopt_compression`+`KHR_texture_basisu`(KTX2)라 리포에 KTX2 트랜스코더가 없어 제외하고 Poly Haven/Mint/INNERSCENE 무확장 GLB로 대체.
+- **1F 뷰티·패션 & B1 푸드 핵심 상품 (pid→GLB 매핑 `PRODUCT_GLB`)**: `perfume-bottle`(perfume) · `lipstick`(lipstick·mascara) · `cosmetic-jar`(cushion·bodycream) · `pump-bottle`(bodymist·roomspray) · `shampoo-bottle`(haircare·shampoo) · `cosmetic-squeeze-tube`(handcream·cleanser·sunessence) · `handbag`(shoulderbag·bag·duffel·sportbag·kidbag·crossbody·tote) · `high-heels`(heels) · `sneaker`(sneakers·trainer) · `shoe`(loafers·oxford·sandal·boots·loafer·kidsshoe) · `wristwatch`(necklace·cufflinks·bangle) · `croissant_1k`(croissant) · `strawberry-layer-cake`(cake) · `pasta-plate`(pasta·risotto) · `sushi-set`(sushi_set·sashimi) · `ramen-bowl`(ramen·udon) · `wine_bottles_01_1k`(wine·sparkling, height 모드 maxW 0.62) · **베이커리 추가**: `crusty-bread-loaf`(baguette=stretch·sourdough=fitXH) · `apple-pie`(tart) · `cheesecake-slice`(muffin).
+  - 모든 상품은 `buildItemMesh()` 루트 그룹 **바닥 y=0 · x/z 중심** 기준으로 정규화(`contain`/`fitXH`/`height`/`stretch`)하고 기존 `size[w,h,d]`·선반 Y 높이·`fitScaleToSlots()`(실제 정규화 크기 `productEffSize`)에 맞춘다. 벨트·계산대·손님 진열 모두 같은 루트를 쓰므로 자동 적용.
+- **B1 BAKERY 트레이 파묻힘 수정(사용자 제보)**: 푸드홀 남쪽 스탠드 4곳 트레이·바구니 윗면을 flush(트레이 0.80 · 바구니 0.915)로 맞추고, **모든 진열품을 로컬 바운딩박스 `min.y` 기준으로 정렬해 `box.min.y == 표면 Y`** 에 정확히 얹는다(기존 고정 baseY 는 과일·크루아상이 최대 7cm 파묻혔음). PATISSERIE/BAKERY 스탠드 과자·빵도 실사형 GLB(`croissant_1k`·`crusty-bread-loaf`·`bread-roll`·`apple-pie`·`cheesecake-slice`·`strawberry-layer-cake`)로 교체(코드 메시는 폴백).
+- **₩ 가로선 보강(뮤즈 검수)**: `textures.js drawWon()` 두 가로선 두께 `0.085→0.12×size(최소 3.4px)`, 좌우 돌출 `3%→11%`, 가격 행·합계 레이아웃 폭 계산도 함께 보정 — 3D 모니터에서 `₩`가 `W`로 보이지 않게.
+- **검증**: 헤드리스 Chromium(Playwright, SwiftShader) — `glbInfo` 전 33종 loaded 318 인스턴스/241 스왑 failed 0 · pageerror 0 · 390px HUD 겹침 0px(normal·master) · 스크린샷 `/workspace/downloads/glb1_*.png`.
+
 ## 최근 업데이트 (2026-12-19 · 계산대 스캔·POS·디자인 패치)
 - **계산대 응대 판정 완화**: `currentRegister()` 반경을 계산원 자리 3.4m → 카운터 중심 4.4m 로 넓혀 부스 안(카운터 뒤 계산 위치)·밖(손님 쪽 카운터 앞) 어느 쪽에 서서도 계산 바가 뜹니다. 손님이 계산대·줄에 있는데 플레이어가 계산대 밖이면 하단 안내 칩(`#checkoutGuide`) — `💳 LUMIÈRE 카운터 — 손님 계산 대기 · Nm 이동 · 바닥 '계산 위치' 마커에 서서 스캔·결제` — 가 뜨고, 계산 바가 뜨면 숨겨집니다.
 - **바닥 마커**: 레지스터마다 서야 할 자리(`mod.player`)에 황금 원형 글로우 + 점선 링 + 발자국 디스크와 머리 위 `계산 위치 · 여기에 서서 계산` 표지를 달았습니다. 마커 1.35m 안에 서면 머리 위 표지는 시야를 가리지 않게 숨고, 손님이 오면 마커가 더 밝게 펄스합니다.

@@ -1,0 +1,343 @@
+// 실사형(Realistic PBR) CC0 .glb 자산 로더 — 1차 교체 (진열대·쇼케이스·행거·거울·마네킹 + 1F/B1 핵심 상품)
+// · assets/glb/ 에 있는 웹 최적화 GLB 를 한 번만 받아 템플릿으로 캐시하고, 사용처마다 clone(지오메트리·재질 공유)해서 쓴다.
+// · 로딩 중/실패 시에는 호출한 쪽의 기존 코드 메시가 그대로 남는다(폴백) — 게임이 멈추지 않는다.
+// · 모든 인스턴스는 [w,h,d] 목표 크기로 정규화하고 바닥 y=0 · x/z 중심 기준으로 맞춘다.
+import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
+import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
+
+const BASE = './assets/glb/';
+
+/* key = assets/glb/{key}.glb — src = 원본 바운딩박스(m) 근사치(로드 전 크기 계산용, 로드 후 실측값으로 대체) */
+export const GLB = {
+  // ── 진열대 · 쇼케이스 · 행거 · 거울 · 마네킹 (1차 우선)
+  'island-display-table': { file: 'island-display-table.glb', src: [1.8, 0.9, 0.9], exclude: [/Device.?screens/i, /Dummy.?devices/i, /Security.?stands/i, /Blank.?sign/i], fixture: true },
+  'glass-jewelry-display-case': { file: 'glass-jewelry-display-case.glb', src: [1.386, 1.012, 0.655], fixture: true },
+  'wooden_display_shelves_01_1k': { file: 'wooden_display_shelves_01_1k.glb', src: [0.372, 1.556, 1.078], fixture: true },
+  'steel_frame_shelves_03_1k': { file: 'steel_frame_shelves_03_1k.glb', src: [2.351, 2.312, 0.721], fixture: true },
+  'modern_wooden_cabinet_1k': { file: 'modern_wooden_cabinet_1k.glb', src: [2.44, 0.68, 0.52], fixture: true },
+  'open-clothes-rail': { file: 'open-clothes-rail.glb', src: [1.34, 1.672, 0.48], fixture: true },
+  'grab3d-clothes-rack': { file: 'grab3d-clothes-rack.glb', src: [1.17, 1.675, 0.46], fixture: true },
+  'ornate_mirror_01_1k': { file: 'ornate_mirror_01_1k.glb', src: [0.486, 0.744, 0.026], fixture: true },
+  'dressing-table-mirror': { file: 'dressing-table-mirror.glb', src: [0.949, 1.903, 0.852], fixture: true },
+  'full-length-floor-mirror': { file: 'full-length-floor-mirror.glb', src: [0.626, 1.894, 0.477], fixture: true },
+  'dress-form-mannequin': { file: 'dress-form-mannequin.glb', src: [0.495, 1.906, 0.531], fixture: true },
+  // ── 1F 뷰티 · 패션 & B1 푸드 핵심 상품
+  'perfume-bottle': { file: 'perfume-bottle.glb', src: [0.092, 0.112, 0.058] },
+  'lipstick': { file: 'lipstick.glb', src: [0.098, 0.09, 0.09] },
+  'cosmetic-jar': { file: 'cosmetic-jar.glb', src: [0.149, 0.046, 0.093] },
+  'pump-bottle': { file: 'pump-bottle.glb', src: [0.06, 0.164, 0.067] },
+  'shampoo-bottle': { file: 'shampoo-bottle.glb', src: [0.068, 0.212, 0.043] },
+  'cosmetic-squeeze-tube': { file: 'cosmetic-squeeze-tube.glb', src: [0.832, 1.891, 0.531] },
+  'handbag': { file: 'handbag.glb', src: [0.299, 0.38, 0.138] },
+  'high-heels': { file: 'high-heels.glb', src: [0.243, 0.137, 0.265] },
+  'sneaker': { file: 'sneaker.glb', src: [0.285, 0.127, 0.331] },
+  'shoe': { file: 'shoe.glb', src: [0.249, 0.101, 0.318] },
+  'sunglasses': { file: 'sunglasses.glb', src: [0.159, 0.053, 0.139] },
+  'wristwatch': { file: 'wristwatch.glb', src: [0.042, 0.01, 0.255] },
+  'croissant_1k': { file: 'croissant_1k.glb', src: [0.2, 0.062, 0.076] },
+  'strawberry-layer-cake': { file: 'strawberry-layer-cake.glb', src: [1.894, 1.314, 1.869] },
+  'pasta-plate': { file: 'pasta-plate.glb', src: [0.263, 0.07, 0.263] },
+  'sushi-set': { file: 'sushi-set.glb', src: [0.3, 0.063, 0.14] },
+  'ramen-bowl': { file: 'ramen-bowl.glb', src: [0.208, 0.118, 0.23] },
+  'wine_bottles_01_1k': { file: 'wine_bottles_01_1k.glb', src: [0.676, 0.331, 0.081] },
+  // B1 베이커리·디저트 (사용자 제보: BAKERY 트레이 파묻힘 → 실사형 베이커리 GLB 로 교체)
+  'crusty-bread-loaf': { file: 'crusty-bread-loaf.glb', src: [1.898, 1.0, 1.887] },
+  'bread-roll': { file: 'bread-roll.glb', src: [1.9, 1.223, 1.905] },
+  'apple-pie': { file: 'apple-pie.glb', src: [1.892, 0.59, 1.893] },
+  'cheesecake-slice': { file: 'cheesecake-slice.glb', src: [1.608, 1.071, 1.892] },
+};
+
+export const FIXTURE_KEYS = Object.keys(GLB).filter((k) => GLB[k].fixture);
+export const PRODUCT_KEYS = Object.keys(GLB).filter((k) => !GLB[k].fixture);
+
+/* 원본 [bw,bh,bd] 를 목표 [w,h,d] 에 맞출 때의 배율과 실제 크기
+   mode: contain(박스 안에 균등 축소) · fitXH(너비·높이만 맞추고 깊이는 자연 비율) ·
+         height(높이 기준, maxW/maxD 상한) · width(너비 기준) · stretch(박스에 비균등 맞춤) */
+export function fitDims(bw, bh, bd, target, opts = {}) {
+  const [w, h, d] = target || [bw, bh, bd];
+  const mode = opts.mode || 'contain';
+  if (mode === 'stretch') return { kx: w / bw, ky: h / bh, kz: d / bd, dims: [w, h, d] };
+  let k;
+  if (mode === 'height') {
+    k = h / bh;
+    if (opts.maxW) k = Math.min(k, opts.maxW / bw);
+    if (opts.maxD) k = Math.min(k, opts.maxD / bd);
+  } else if (mode === 'width') {
+    k = w / bw;
+    if (opts.maxH) k = Math.min(k, opts.maxH / bh);
+    if (opts.maxD) k = Math.min(k, opts.maxD / bd);
+  } else if (mode === 'fitXH') {
+    k = Math.min(w / bw, h / bh);
+    if (opts.maxD) k = Math.min(k, opts.maxD / bd);
+  } else {
+    k = Math.min(w / bw, h / bh, d / bd);
+  }
+  k = Math.max(k, 1e-5);
+  return { kx: k, ky: k, kz: k, dims: [bw * k, bh * k, bd * k] };
+}
+
+/* 로드 전에도 계산 가능한 정규화 크기(products.js 의 칸 간격 맞춤용) */
+export function glbEffectiveSize(key, target, opts = {}) {
+  const def = GLB[key];
+  const t = templates.get(key);
+  const src = t ? [t.size.x, t.size.y, t.size.z] : (def ? def.src : null);
+  if (!src) return target;
+  return fitDims(src[0], src[1], src[2], target, opts).dims;
+}
+
+/* ================= 상태 · 로더 ================= */
+const templates = new Map();     // key -> { key, scene, size, min, center, srcSize }
+const inflight = new Map();      // key -> Promise
+const failed = new Set();
+const pending = new Map();       // key -> Set<cb>
+let _loader = null;
+const stats = { loaded: [], failed: [], loadedBytes: 0, instances: 0, productSwaps: 0, texShrunk: 0 };
+
+function getLoader() {
+  if (!_loader) {
+    _loader = new GLTFLoader();
+    try { _loader.setMeshoptDecoder(MeshoptDecoder); } catch (e) { /* noop */ }
+  }
+  return _loader;
+}
+
+export function isGLBLoaded(key) { return templates.has(key); }
+export function glbTemplate(key) { return templates.get(key) || null; }
+
+/* 템플릿이 준비되면 cb(template) 호출. 이미 있으면 즉시, 실패한 키는 호출 안 함(폴백 유지) */
+export function onGLB(key, cb) {
+  if (templates.has(key)) { try { cb(templates.get(key)); } catch (e) { console.warn('[glb] cb', key, e); } return; }
+  if (failed.has(key) || !GLB[key]) return;
+  if (!pending.has(key)) pending.set(key, new Set());
+  pending.get(key).add(cb);
+  // 주의: 여기서 자동으로 loadGLB 를 부르지 않는다 — 로딩은 preloadGLBs() 가 한 개씩 순서대로 담당한다
+  //   (상품 메시를 만들 때마다 즉시 받으면 동시 요청·메모리 급증으로 모바일/소프트웨어 렌더러가 버티지 못한다)
+}
+
+export function loadGLB(key) {
+  if (templates.has(key)) return Promise.resolve(templates.get(key));
+  if (failed.has(key) || !GLB[key]) return Promise.resolve(null);
+  if (inflight.has(key)) return inflight.get(key);
+  const def = GLB[key];
+  const p = new Promise((resolve) => {
+    getLoader().load(
+      BASE + def.file,
+      (gltf) => {
+        try {
+          const scene = gltf.scene;
+          // 쓰지 않는 부속(전자제품 더미 등)은 템플릿 단계에서 제거
+          if (def.exclude && def.exclude.length) {
+            const rm = [];
+            scene.traverse((o) => { if (o.name && def.exclude.some((r) => r.test(o.name))) rm.push(o); });
+            for (const o of rm) if (o.parent) o.parent.remove(o);
+          }
+          // 재질 경량화 — KHR_materials_transmission(유리 쇼케이스·와인병)과 MeshPhysicalMaterial 은
+          //   전사(transmission) 렌더 패스·무거운 셰이더를 유발해 모바일/소프트웨어 렌더러에서 프레임을 갉아먹는다.
+          //   템플릿 단계에서 MeshStandardMaterial + 일반 알파 투명으로 바꿔 같은 유리 느낌을 유지한다(모든 인스턴스 공유).
+          {
+            const seen = new Map();
+            const convert = (m) => {
+              if (!m || !m.isMaterial) return m;
+              if (seen.has(m)) return seen.get(m);
+              let out = m;
+              if (m.isMeshPhysicalMaterial) {
+                const glassy = (m.transmission || 0) > 0.05 || (m.opacity !== undefined && m.opacity < 0.98 && m.transparent);
+                out = new THREE.MeshStandardMaterial({
+                  name: m.name, color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+                  roughness: glassy ? Math.min(m.roughness, 0.12) : m.roughness, metalness: m.metalness,
+                  map: m.map || null, normalMap: m.normalMap || null, roughnessMap: m.roughnessMap || null, metalnessMap: m.metalnessMap || null,
+                  aoMap: m.aoMap || null, aoMapIntensity: m.aoMapIntensity, emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0x000000),
+                  emissiveMap: m.emissiveMap || null, emissiveIntensity: m.emissiveIntensity,
+                  alphaMap: m.alphaMap || null, side: m.side, transparent: glassy ? true : m.transparent, opacity: glassy ? Math.min(m.opacity, 0.42) : m.opacity,
+                  depthWrite: glassy ? false : m.depthWrite, envMapIntensity: m.envMapIntensity,
+                });
+                if (m.normalScale) out.normalScale.copy(m.normalScale);
+                if (glassy) { out.roughness = Math.min(out.roughness, 0.1); }
+              } else if ((m.transmission || 0) > 0.05) {
+                m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, 0.42); m.depthWrite = false; m.roughness = Math.min(m.roughness, 0.1);
+                out = m;
+              }
+              seen.set(m, out);
+              return out;
+            };
+            // 텍스처 메모리 절약 — GLB 텍스처를 진열대 512px · 상품 256px 로 한 번만 줄여 GPU 메모리·모바일 로딩을 가볍게
+            const TEX_MAX = def.fixture ? 512 : 256;
+            const shrunk = new Map();
+            const shrink = (tex, max = TEX_MAX) => {
+              if (!tex || !tex.image) return tex;
+              if (shrunk.has(tex)) return shrunk.get(tex);
+              const img = tex.image;
+              const iw = img.width || 0, ih = img.height || 0;
+              if (!iw || !ih || Math.max(iw, ih) <= max) { shrunk.set(tex, tex); return tex; }
+              try {
+                const sc = max / Math.max(iw, ih);
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(iw * sc)); c.height = Math.max(1, Math.round(ih * sc));
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                const nt = new THREE.Texture(c);
+                nt.name = tex.name; nt.flipY = tex.flipY; nt.colorSpace = tex.colorSpace;
+                nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT; nt.magFilter = tex.magFilter; nt.minFilter = THREE.LinearMipmapLinearFilter;
+                nt.generateMipmaps = true; nt.anisotropy = Math.min(tex.anisotropy, 4); nt.channel = tex.channel;
+                nt.offset.copy(tex.offset); nt.repeat.copy(tex.repeat); nt.rotation = tex.rotation; nt.center.copy(tex.center);
+                nt.needsUpdate = true;
+                stats.texShrunk++;
+                shrunk.set(tex, nt);
+                return nt;
+              } catch (e) { shrunk.set(tex, tex); return tex; }
+            };
+            const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'];
+            scene.traverse((o) => {
+              if (!o.isMesh || !o.material) return;
+              const conv = (m) => {
+                const out = convert(m);
+                if (out && out.isMaterial) for (const k of TEX_KEYS) if (out[k]) out[k] = shrink(out[k]);
+                return out;
+              };
+              o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+            });
+          }
+          scene.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(scene);
+          const size = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          const t = { key, scene, size, min: box.min.clone(), center };
+          if (!(size.x > 0 && size.y > 0 && size.z > 0)) throw new Error('빈 바운딩박스');
+          templates.set(key, t);
+          stats.loaded.push(key);
+          const cbs = pending.get(key); pending.delete(key);
+          if (cbs) for (const cb of [...cbs]) { try { cb(t); } catch (e) { console.warn('[glb] cb', key, e); } }
+          resolve(t);
+        } catch (e) {
+          failed.add(key); stats.failed.push(key);
+          console.warn('[glb] 처리 실패', key, e && e.message || e);
+          resolve(null);
+        }
+      },
+      undefined,
+      (err) => {
+        failed.add(key); stats.failed.push(key);
+        console.warn('[glb] 로드 실패', key, err && err.message || err);
+        resolve(null);
+      },
+    );
+  });
+  inflight.set(key, p);
+  return p;
+}
+
+/* 게임 진입 후 백그라운드 순차 로딩 — 진열대(우선) → 상품. 하나씩 받아 준비되는 대로 즉시 교체된다.
+   preloadGLBs(keys) 로 원하는 키만 뒤에 덧붙일 수도 있다(예: 특정 층 진입 시). */
+let _queue = [], _running = false, _preload = null;
+export function preloadGLBs(keys) {
+  const list = (keys && keys.length ? keys : [...FIXTURE_KEYS, ...PRODUCT_KEYS]);
+  for (const k of list) if (GLB[k] && !_queue.includes(k) && !templates.has(k) && !failed.has(k)) _queue.push(k);
+  if (!_running) {
+    _running = true;
+    _preload = (async () => {
+      while (_queue.length) {
+        const key = _queue.shift();
+        try { await loadGLB(key); } catch (e) { /* warn inside */ }
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      _running = false;
+      return stats;
+    })();
+  }
+  return _preload;
+}
+
+/* ================= 인스턴스 생성 ================= */
+/* 템플릿 clone — 지오메트리·재질·텍스처는 공유하고 노드/트랜스폼만 복제한다.
+   반환: 바닥 y=0, x/z 중심, 목표 크기로 스케일된 Group. 템플릿이 아직 없으면 null. */
+export function makeGLBInstance(key, opts = {}) {
+  const t = templates.get(key);
+  if (!t) return null;
+  const obj = SkeletonUtils.clone(t.scene);
+  const f = fitDims(t.size.x, t.size.y, t.size.z, opts.size, opts);
+  obj.scale.set(f.kx, f.ky, f.kz);
+  obj.position.set(-t.center.x * f.kx, -t.min.y * f.ky, -t.center.z * f.kz);
+  const holder = new THREE.Group();
+  holder.name = 'glb:' + key;
+  holder.add(obj);
+  const cast = !!opts.castShadow, receive = !!opts.receiveShadow;
+  const maxTris = opts.shadowMaxTris === undefined ? 8000 : opts.shadowMaxTris;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = cast;
+    o.receiveShadow = receive;
+    // 아주 무거운 장식 메시는 그림자 패스에서 제외(프레임 보호)
+    if (cast && o.geometry) {
+      const n = o.geometry.index ? o.geometry.index.count : (o.geometry.attributes.position ? o.geometry.attributes.position.count : 0);
+      if (n / 3 > maxTris) o.castShadow = false;
+    }
+    // 상품 메시에 붙던 불필요한 이름표(재질 name)는 유지, transparent 정렬은 그대로 둔다
+  });
+  holder.userData.glb = { key, dims: f.dims.map((v) => +v.toFixed(4)), src: [t.size.x, t.size.y, t.size.z].map((v) => +v.toFixed(4)) };
+  stats.instances++;
+  return holder;
+}
+
+/* 부모 밑에 고정 장식(진열대·거울·행거 등)을 바로 마운트한다.
+   · opts.position [x,y,z] · opts.yaw · opts.size [w,h,d] · opts.mode · opts.castShadow/receiveShadow
+   · opts.onApplied(inst, holder) — GLB 가 실제로 붙은 순간에만 호출(기존 코드 메시 숨김 등)
+   반환: placeholder Group (부모에 이미 추가됨) */
+export function mountGLB(parent, key, opts = {}) {
+  const holder = new THREE.Group();
+  holder.name = 'glbMount:' + key;
+  if (opts.position) {
+    const p = opts.position;
+    if (Array.isArray(p)) holder.position.set(p[0], p[1], p[2]); else holder.position.copy(p);
+  }
+  if (opts.yaw) holder.rotation.y = opts.yaw;
+  parent.add(holder);
+  const apply = () => {
+    if (holder.userData.glbApplied) return true;
+    const inst = makeGLBInstance(key, opts);
+    if (!inst) return false;
+    // inst 자체도 바닥 y=0 기준이므로 holder 위치가 곧 받침 높이
+    holder.add(inst);
+    holder.userData.glbApplied = true;
+    try { if (opts.onApplied) opts.onApplied(inst, holder); } catch (e) { console.warn('[glb] onApplied', key, e); }
+    return true;
+  };
+  if (!apply()) onGLB(key, () => { if (!holder.userData.glbApplied) apply(); });
+  return holder;
+}
+
+/* 검수용 통계 */
+export function glbInfo() {
+  return {
+    total: Object.keys(GLB).length,
+    loaded: [...stats.loaded],
+    failed: [...stats.failed],
+    pending: [...pending.keys()].filter((k) => !templates.has(k)),
+    inflight: [...inflight.keys()].filter((k) => !templates.has(k) && !failed.has(k)),
+    instances: stats.instances,
+    productSwaps: stats.productSwaps,
+    texShrunk: stats.texShrunk,
+    fixtureKeys: FIXTURE_KEYS,
+    productKeys: PRODUCT_KEYS,
+  };
+}
+export function noteProductSwap() { stats.productSwaps++; }
+
+/* 상품용 — 루트 Group(기존 buildItemMesh 결과) 안을 GLB 인스턴스로 교체한다.
+   로드 전/실패 시 기존 코드 메시가 그대로 남고, 로드되면 그때 한 번 갈아 끼운다. */
+export function attachProductGLB(root, key, target, opts = {}) {
+  const apply = () => {
+    if (root.userData.glbApplied) return true;
+    const inst = makeGLBInstance(key, { ...opts, size: target, castShadow: false, receiveShadow: false });
+    if (!inst) return false;
+    for (const c of [...root.children]) root.remove(c);
+    root.add(inst);
+    root.userData.glbApplied = true;
+    root.userData.glbKey = key;
+    noteProductSwap();
+    return true;
+  };
+  if (apply()) return true;
+  onGLB(key, () => { apply(); });
+  return false;
+}

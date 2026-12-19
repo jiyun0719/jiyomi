@@ -1,0 +1,340 @@
+[
+ {
+  "file": "glass-jewelry-display-case.glb",
+  "source": "innerscene",
+  "title": "GEM - Jewelry Display Case",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/gem-jewelry-display-case-9405030a",
+  "license": "CC0 1.0",
+  "mb": 2.36,
+  "tris": 17452,
+  "extensions": [
+   "KHR_materials_clearcoat",
+   "KHR_materials_transmission",
+   "KHR_materials_ior"
+  ]
+ },
+ {
+  "file": "wooden_display_shelves_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Wooden Display Shelves 01",
+  "url": "https://polyhaven.com/a/wooden_display_shelves_01",
+  "license": "CC0 1.0",
+  "mb": 0.45,
+  "tris": 3174,
+  "extensions": []
+ },
+ {
+  "file": "steel_frame_shelves_03_1k.glb",
+  "source": "polyhaven",
+  "title": "Steel Frame Shelves 03",
+  "url": "https://polyhaven.com/a/steel_frame_shelves_03",
+  "license": "CC0 1.0",
+  "mb": 3.39,
+  "tris": 8396,
+  "extensions": []
+ },
+ {
+  "file": "modern_wooden_cabinet_1k.glb",
+  "source": "polyhaven",
+  "title": "Modern Wooden Cabinet",
+  "url": "https://polyhaven.com/a/modern_wooden_cabinet",
+  "license": "CC0 1.0",
+  "mb": 2.72,
+  "tris": 24976,
+  "extensions": []
+ },
+ {
+  "file": "island-display-table.glb",
+  "source": "innerscene",
+  "title": "Island display table with dummy phones and tablets, 1800 x 900 mm",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/island-display-table-with-dummy-phones-and-tablets-1800-x-90-4d6fc2e6",
+  "license": "CC0 1.0",
+  "mb": 3.18,
+  "tris": 4332,
+  "extensions": [
+   "KHR_materials_specular"
+  ]
+ },
+ {
+  "file": "open-clothes-rail.glb",
+  "source": "innerscene",
+  "title": "Open clothes rail - Original Interior Furnishing",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/open-clothes-rail-original-interior-furnishing-911481fb",
+  "license": "CC0 1.0",
+  "mb": 0.24,
+  "tris": 1804,
+  "extensions": []
+ },
+ {
+  "file": "grab3d-clothes-rack.glb",
+  "source": "grab3d",
+  "title": "Clothes Rack",
+  "url": "https://grab3d.com/models/furniture/clothes-rack/",
+  "license": "CC0 1.0",
+  "mb": 0.98,
+  "tris": 16244,
+  "extensions": []
+ },
+ {
+  "file": "ornate_mirror_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Ornate Mirror 01",
+  "url": "https://polyhaven.com/a/ornate_mirror_01",
+  "license": "CC0 1.0",
+  "mb": 0.64,
+  "tris": 14246,
+  "extensions": []
+ },
+ {
+  "file": "dressing-table-mirror.glb",
+  "source": "mint",
+  "title": "Dressing Table Mirror",
+  "url": "https://mint.gg/free-3d-models/dressing-table-mirror",
+  "license": "CC0 1.0",
+  "mb": 1.25,
+  "tris": 19764,
+  "extensions": []
+ },
+ {
+  "file": "full-length-floor-mirror.glb",
+  "source": "mint",
+  "title": "Full Length Floor Mirror",
+  "url": "https://mint.gg/free-3d-models/full-length-floor-mirror",
+  "license": "CC0 1.0",
+  "mb": 1.4,
+  "tris": 18948,
+  "extensions": []
+ },
+ {
+  "file": "dress-form-mannequin.glb",
+  "source": "mint",
+  "title": "Dress Form Mannequin",
+  "url": "https://mint.gg/free-3d-models/dress-form-mannequin",
+  "license": "CC0 1.0",
+  "mb": 1.33,
+  "tris": 19054,
+  "extensions": []
+ },
+ {
+  "file": "perfume-bottle.glb",
+  "source": "grab3d",
+  "title": "Perfume Bottle",
+  "url": "https://grab3d.com/models/props/perfume-bottle/",
+  "license": "CC0 1.0",
+  "mb": 0.75,
+  "tris": 10768,
+  "extensions": []
+ },
+ {
+  "file": "lipstick.glb",
+  "source": "grab3d",
+  "title": "Lipstick",
+  "url": "https://grab3d.com/models/props/lipstick/",
+  "license": "CC0 1.0",
+  "mb": 1.8,
+  "tris": 6252,
+  "extensions": []
+ },
+ {
+  "file": "cosmetic-jar.glb",
+  "source": "grab3d",
+  "title": "Cosmetic Jar",
+  "url": "https://grab3d.com/models/props/cosmetic-jar/",
+  "license": "CC0 1.0",
+  "mb": 0.82,
+  "tris": 11292,
+  "extensions": []
+ },
+ {
+  "file": "pump-bottle.glb",
+  "source": "grab3d",
+  "title": "Pump Bottle",
+  "url": null,
+  "license": "CC0 1.0",
+  "mb": 0.78,
+  "tris": 11436,
+  "extensions": []
+ },
+ {
+  "file": "shampoo-bottle.glb",
+  "source": "grab3d",
+  "title": "Shampoo Bottle",
+  "url": null,
+  "license": "CC0 1.0",
+  "mb": 0.69,
+  "tris": 7520,
+  "extensions": []
+ },
+ {
+  "file": "cosmetic-squeeze-tube.glb",
+  "source": "mint",
+  "title": "Cosmetic Squeeze Tube",
+  "url": "https://mint.gg/free-3d-models/cosmetic-squeeze-tube",
+  "license": "CC0 1.0",
+  "mb": 1.12,
+  "tris": 19672,
+  "extensions": []
+ },
+ {
+  "file": "handbag.glb",
+  "source": "grab3d",
+  "title": "Handbag",
+  "url": "https://grab3d.com/models/props/handbag/",
+  "license": "CC0 1.0",
+  "mb": 0.58,
+  "tris": 8348,
+  "extensions": []
+ },
+ {
+  "file": "high-heels.glb",
+  "source": "grab3d",
+  "title": "High Heels",
+  "url": "https://grab3d.com/models/props/high-heels/",
+  "license": "CC0 1.0",
+  "mb": 0.92,
+  "tris": 13432,
+  "extensions": []
+ },
+ {
+  "file": "sneaker.glb",
+  "source": "grab3d",
+  "title": "Sneakers",
+  "url": "https://grab3d.com/models/props/sneaker/",
+  "license": "CC0 1.0",
+  "mb": 1.45,
+  "tris": 19838,
+  "extensions": []
+ },
+ {
+  "file": "shoe.glb",
+  "source": "grab3d",
+  "title": "Shoe",
+  "url": null,
+  "license": "CC0 1.0",
+  "mb": 1.53,
+  "tris": 19744,
+  "extensions": []
+ },
+ {
+  "file": "sunglasses.glb",
+  "source": "grab3d",
+  "title": "Sunglasses",
+  "url": "https://grab3d.com/models/props/sunglasses/",
+  "license": "CC0 1.0",
+  "mb": 0.91,
+  "tris": 10128,
+  "extensions": []
+ },
+ {
+  "file": "wristwatch.glb",
+  "source": "innerscene",
+  "title": "Dress watch 38 mm on leather strap",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/dress-watch-38-mm-on-leather-strap-30442261",
+  "license": "CC0 1.0",
+  "mb": 0.36,
+  "tris": 4356,
+  "extensions": []
+ },
+ {
+  "file": "croissant_1k.glb",
+  "source": "polyhaven",
+  "title": "Croissant",
+  "url": "https://polyhaven.com/a/croissant",
+  "license": "CC0 1.0",
+  "mb": 2.0,
+  "tris": 1990,
+  "extensions": []
+ },
+ {
+  "file": "strawberry-layer-cake.glb",
+  "source": "mint",
+  "title": "Strawberry Layer Cake",
+  "url": "https://mint.gg/free-3d-models/strawberry-layer-cake",
+  "license": "CC0 1.0",
+  "mb": 1.43,
+  "tris": 19038,
+  "extensions": []
+ },
+ {
+  "file": "pasta-plate.glb",
+  "source": "grab3d",
+  "title": "Pasta Plate",
+  "url": "https://grab3d.com/models/food/pasta-plate/",
+  "license": "CC0 1.0",
+  "mb": 1.42,
+  "tris": 19832,
+  "extensions": []
+ },
+ {
+  "file": "sushi-set.glb",
+  "source": "grab3d",
+  "title": "Sushi Set",
+  "url": "https://grab3d.com/models/food/sushi-set/",
+  "license": "CC0 1.0",
+  "mb": 0.88,
+  "tris": 12420,
+  "extensions": []
+ },
+ {
+  "file": "ramen-bowl.glb",
+  "source": "grab3d",
+  "title": "Ramen Bowl",
+  "url": "https://grab3d.com/models/food/ramen-bowl/",
+  "license": "CC0 1.0",
+  "mb": 1.19,
+  "tris": 17152,
+  "extensions": []
+ },
+ {
+  "file": "wine_bottles_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Wine Bottles 01",
+  "url": "https://polyhaven.com/a/wine_bottles_01",
+  "license": "CC0 1.0",
+  "mb": 3.82,
+  "tris": 28848,
+  "extensions": [
+   "KHR_materials_transmission"
+  ]
+ },
+ {
+  "file": "crusty-bread-loaf.glb",
+  "source": "mint",
+  "title": "Crusty Bread Loaf",
+  "url": "https://mint.gg/free-3d-models/crusty-bread-loaf",
+  "license": "CC0 1.0",
+  "mb": 2.19,
+  "tris": 19566,
+  "extensions": []
+ },
+ {
+  "file": "bread-roll.glb",
+  "source": "mint",
+  "title": "Bread Roll",
+  "url": "https://mint.gg/free-3d-models/bread-roll",
+  "license": "CC0 1.0",
+  "mb": 2.11,
+  "tris": 19742,
+  "extensions": []
+ },
+ {
+  "file": "apple-pie.glb",
+  "source": "mint",
+  "title": "Apple Pie",
+  "url": "https://mint.gg/free-3d-models/apple-pie",
+  "license": "CC0 1.0",
+  "mb": 1.87,
+  "tris": 19100,
+  "extensions": []
+ },
+ {
+  "file": "cheesecake-slice.glb",
+  "source": "mint",
+  "title": "Cheesecake Slice",
+  "url": "https://mint.gg/free-3d-models/cheesecake-slice",
+  "license": "CC0 1.0",
+  "mb": 1.18,
+  "tris": 19878,
+  "extensions": []
+ }
+]

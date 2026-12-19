@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import * as TEX from './textures.js';
 import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID } from './layout.js';
-import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
+import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
+import { mountGLB, onGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole } from './floors.js';
 import { buildCarModel } from './carmodel.js';
 
@@ -524,8 +525,33 @@ export function buildStore(scene, renderer) {
   }
   if (W.elevator) W.floorGroups['1F'].add(W.elevator);
 
+  buildGLBFixtures(scene, W, M);
   tameEnvironment(scene);
   return W;
+}
+
+/* ================= 실사형 GLB 고정 집기 (2F·B1 벽면 갭 — 월드 좌표 · 층 그룹과 같은 방식으로 scene 에 둔다) =================
+   · 기존 부스/매대·통행 콜라이더와 겹치지 않는 벽면 빈 곳에만 둔다. 콜라이더도 함께 추가해 관통하지 않게. */
+function buildGLBFixtures(scene, W, M) {
+  // 2F 북벽 갭(bo_street 과 bo_sport 사이 x -2.5~2.1) — 강철 프레임 + 원목 선반 진열대
+  {
+    const g = new THREE.Group(); g.position.set(-0.2, floorY(1), -19.56); scene.add(g);
+    mountGLB(g, 'steel_frame_shelves_03_1k', { position: [0, 0, 0], size: [2.2, 2.3, 0.7], mode: 'height', maxW: 2.2, castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
+    W.addCollider(-1.32, 0.92, -19.92, -19.18, { floor: 1, tag: 'glb-shelf-2f' });
+  }
+  // B1 북동쪽 벽면 — 모던 원목 캐비닛 (앞면 +z · 원목 선반장 옆)
+  //   ※ 서벽 갭(z -3.9~-0.5)은 엘리베이터 카 자리라 세우지 않는다
+  {
+    const g = new THREE.Group(); g.position.set(10.9, floorY(-1), -19.64); scene.add(g);
+    mountGLB(g, 'modern_wooden_cabinet_1k', { position: [0, 0, 0], size: [2.44, 0.68, 0.52], mode: 'stretch', castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
+    W.addCollider(9.64, 12.16, -19.9, -19.34, { floor: -1, tag: 'glb-cabinet-b1' });
+  }
+  // B1 북동쪽 벽면 — 원목 진열 선반장 (앞면 +z)
+  {
+    const g = new THREE.Group(); g.position.set(13.6, floorY(-1), -19.66); g.rotation.y = -Math.PI / 2; scene.add(g);
+    mountGLB(g, 'wooden_display_shelves_01_1k', { position: [0, 0, 0], size: [1.1, 1.56, 0.4], mode: 'height', maxW: 1.1, castShadow: true, receiveShadow: true, shadowMaxTris: 5000 });
+    W.addCollider(13.0, 14.2, -19.9, -19.36, { floor: -1, tag: 'glb-shelf-b1' });
+  }
 }
 
 /* ================= 재질 ================= */
@@ -1686,6 +1712,7 @@ function buildBooths(scene, W, M) {
       }
     } else if (cfg.kind === 'fashion') {
       addBox(group, w, 0.12, d, M.walnut, 0, 0.06, 0, { receive: false });
+      let railDone = false;   // 실사형 옷 행거는 가장 낮은 옷걸이 단 한 곳에만 (서 있는 행거 GLB)
       for (const lv of cfg.levels) {
         const lvProd = BY_ID[lv.pid];
         if (lvProd && lvProd.kind === 'garment') {
@@ -1694,7 +1721,18 @@ function buildBooths(scene, W, M) {
           const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, w - 0.24, 11), M.brass);
           rod.rotation.z = Math.PI / 2; rod.position.set(0, lv.y + 0.60, 0.34);
           group.add(rod);
-          addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y + 0.67, 0.34, { cast: false, receive: false });
+          const rodStrip = addBox(group, w - 0.2, 0.035, 0.035, M.lightStrip, 0, lv.y + 0.67, 0.34, { cast: false, receive: false });
+          // 1차 실사형 교체: 낮은 옷걸이 단(lv.y=1.05) — 부스 바닥 플린스(0.12) 위에 서는 open-clothes-rail 로 봉·조명 스트립 교체
+          //   높이 = 기존 봉 높이(lv.y+0.60) - 0.12 → 상품 옷걸이 높이와 정렬, 너비는 진열 span 에 맞춤(maxW)
+          if (!railDone && lv.y < 1.4) {
+            railDone = true;
+            const sp = shelfSpanLocal(cfg);
+            mountGLB(group, 'open-clothes-rail', {
+              position: [(sp.x1 + sp.x2) / 2, 0.12, 0.34], size: [w, lv.y + 0.60 - 0.12, 0.5], mode: 'height', maxW: (sp.x2 - sp.x1) + 0.22,
+              castShadow: true, receiveShadow: false, shadowMaxTris: 2000,
+              onApplied: () => { rod.visible = false; rodStrip.visible = false; },
+            });
+          }
           continue;
         }
         addBox(group, w - 0.2, 0.06, d * 0.72, M.walnutLight, 0, lv.y - 0.05, 0.02);
@@ -2016,10 +2054,12 @@ function buildBoutique(scene, W, M, cfg) {
   const ig = new THREE.Group();
   ig.position.set(0, 0, islZ);
   group.add(ig);
-  addBox(ig, islW + 0.08, 0.07, islD + 0.08, M.brassDim, 0, 0.035, 0, flat);
-  addBox(ig, islW, islH - 0.10, islD, M.marblePlain, 0, (islH - 0.10) / 2 + 0.07, 0);
-  addBox(ig, islW + 0.10, 0.06, islD + 0.10, M.marblePlain, 0, islH, 0, { cast: true, receive: true });
-  addBox(ig, islW + 0.12, 0.025, islD + 0.12, M.brass, 0, islH - 0.035, 0, flat);
+  // 실사형 1차 교체: 아일랜드 몸통은 GLB 로 바뀐다(준비 전·실패 시 아래 대리석 몸통이 폴백)
+  const islBody = [];
+  islBody.push(addBox(ig, islW + 0.08, 0.07, islD + 0.08, M.brassDim, 0, 0.035, 0, flat));
+  islBody.push(addBox(ig, islW, islH - 0.10, islD, M.marblePlain, 0, (islH - 0.10) / 2 + 0.07, 0));
+  islBody.push(addBox(ig, islW + 0.10, 0.06, islD + 0.10, M.marblePlain, 0, islH, 0, { cast: true, receive: true }));
+  islBody.push(addBox(ig, islW + 0.12, 0.025, islD + 0.12, M.brass, 0, islH - 0.035, 0, flat));
   const iPlate = signPlane(islW * 0.62, 0.17, brand.brandName, null, { tone: 'light', glow: 0.35, px: 512 });
   iPlate.position.set(0, islH - 0.34, islD / 2 + 0.012);
   ig.add(iPlate);
@@ -2041,9 +2081,36 @@ function buildBoutique(scene, W, M, cfg) {
   const tester = signPlane(0.40, 0.10, 'TESTER', null, { tone: 'light', glow: 0.25, serif: false, px: 256 });
   tester.position.set(islW * 0.30, islH - 0.19, islD / 2 + 0.014);
   ig.add(tester);
-  // 아일랜드 좌우 모서리 화장품 스탠드 (작은 그림자 없는 소품)
+  // 아일랜드 좌우 모서리 화장품 스탠드 (작은 그림자 없는 소품) — GLB 상판(0.98m) 위 높이로
   addBox(ig, 0.30, 0.02, 0.24, M.brassDim, -islW / 2 + 0.28, islH + 0.04, -0.18, flat);
   addBox(ig, 0.30, 0.02, 0.24, M.brassDim, islW / 2 - 0.28, islH + 0.04, -0.18, flat);
+
+  /* 실사형 아일랜드 GLB — 뷰티 부티크 = island-display-table(전자제품 더미 제거) · 명품 부티크 = glass-jewelry-display-case
+     · 크기 [islW=2.0, 0.98, 1.08] · 상판 0.98m(기존 상판 윗면 0.98 · 상품 슬롯 0.995 와 정합) · 앞면 +0.54
+     · 붙으면 대리석 몸통을 숨기고 브랜드 명판·TESTER 표기를 새 앞면에 맞춘다(라이저는 기존 rz 그대로 새 깊이 안에 들어온다) */
+  {
+    const ISL_D2 = 1.08, frontZ = ISL_D2 / 2;
+    mountGLB(ig, lux ? 'glass-jewelry-display-case' : 'island-display-table', {
+      position: [0, 0, 0], size: [islW, 0.98, ISL_D2], mode: 'stretch', castShadow: true, receiveShadow: false,
+      onApplied: () => {
+        for (const m of islBody) m.visible = false;
+        iPlate.position.z = frontZ + 0.012;
+        tester.position.z = frontZ + 0.014;
+      },
+    });
+    // 명품 부티크 아일랜드 앞 띠(슬롯과 겹치지 않는 모서리)에 선글라스 실물 소품 2점
+    if (lux) {
+      mountGLB(ig, 'sunglasses', { position: [-0.80, 0.985, 0.43], yaw: 0.42, size: [0.20, 0.07, 0.175], mode: 'contain', castShadow: false, receiveShadow: false });
+      mountGLB(ig, 'sunglasses', { position: [0.82, 0.985, 0.42], yaw: -0.5, size: [0.20, 0.07, 0.175], mode: 'contain', castShadow: false, receiveShadow: false });
+    }
+  }
+  // 벽면 진열장 양옆 대리석 아트 패널에 실사형 벽걸이 거울 (ornate_mirror_01_1k · 높이 1.0m)
+  for (const sx of [-1, 1]) {
+    mountGLB(group, 'ornate_mirror_01_1k', {
+      position: [sx * (wDisp / 2 + (w - wDisp) / 4), 1.12, zF - 0.02], yaw: 0,
+      size: [0.66, 1.0, 0.04], mode: 'height', castShadow: false, receiveShadow: false,
+    });
+  }
 
   group.updateMatrixWorld(true);
 
@@ -2216,7 +2283,9 @@ function fitScaleToSlots(localSlots, base, prod) {
     }
   }
   if (!(step < 1e8)) return base;
-  const widest = Math.max(prod.size[0], prod.size[2], 0.02);
+  // 실사형 GLB 로 교체된 상품은 정규화된 실제 크기(glbEffSize)로 간격을 맞춘다
+  const sz = productEffSize(prod);
+  const widest = Math.max(sz[0], sz[2], 0.02);
   const fit = (step * 0.88) / widest;
   return Math.min(base, Math.max(0.35, fit));
 }
@@ -2394,6 +2463,11 @@ function makeMannequin(M, variant = 'tailored') {
   // 어깨 캡 (매끈한 둥근 어깨 마감)
   for (const sx of [-1, 1]) { const sh = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), linen); sh.scale.z = 0.7; sh.position.set(sx * 0.2, 1.765, 0); g.add(sh); }
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  // 실사형 마네킹(드레스 폼) — 준비되면 기존 코드 마네킹을 숨기고 같은 자리·높이(1.9m)로 교체
+  mountGLB(g, 'dress-form-mannequin', {
+    position: [0, 0, 0], size: [0.6, 1.9, 0.6], mode: 'height', castShadow: true, receiveShadow: false,
+    onApplied: () => { for (const c of g.children) if (c.isMesh) c.visible = false; },
+  });
   return g;
 }
 
@@ -2606,6 +2680,21 @@ function buildFloor2(scene, W, M) {
   for (const [x, z] of [[12.0, -12.6]]) {
     const p = makePlant(M, 1.5); p.position.set(x, F.h1, z); scene.add(p);
     W.addCollider(x - 0.42, x + 0.42, z - 0.42, z + 0.42, { floor: 1, tag: 'plant' });
+  }
+  // 실사형 1차: 2F 라운지 피팅 코너 — 옷 행거 · 전신 거울 · 드레싱 테이블 · 마네킹 (디자인 좌표, content 그룹이 ×1.35 확장)
+  {
+    const rack = new THREE.Group(); rack.position.set(8.60, F.h1, -4.10); rack.rotation.y = -Math.PI / 2; scene.add(rack);
+    mountGLB(rack, 'grab3d-clothes-rack', { position: [0, 0, 0], size: [1.2, 1.66, 0.6], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
+    W.addCollider(8.34, 8.86, -4.72, -3.50, { floor: 1, tag: 'lounge-rack' });
+    const flm = new THREE.Group(); flm.position.set(8.60, F.h1, -5.60); flm.rotation.y = -Math.PI / 2 + 0.2; scene.add(flm);
+    mountGLB(flm, 'full-length-floor-mirror', { position: [0, 0, 0], size: [0.7, 1.85, 0.6], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
+    W.addCollider(8.24, 8.96, -5.96, -5.24, { floor: 1, tag: 'lounge-mirror' });
+    const van = new THREE.Group(); van.position.set(9.35, F.h1, -7.20); van.rotation.y = -Math.PI / 2; scene.add(van);
+    mountGLB(van, 'dressing-table-mirror', { position: [0, 0, 0], size: [0.85, 1.62, 0.8], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
+    W.addCollider(8.96, 9.74, -7.62, -6.78, { floor: 1, tag: 'lounge-vanity' });
+    const man = new THREE.Group(); man.position.set(8.15, F.h1, -2.95); man.rotation.y = 0.75; scene.add(man);
+    const mane = makeMannequin(M); mane.scale.setScalar(0.98); man.add(mane);
+    W.addCollider(7.85, 8.45, -3.25, -2.65, { floor: 1, tag: 'lounge-mannequin' });
   }
   // 2F 안내판
   const s2 = signPlane(3.2, 0.7, 'FASHION HALL', '2F · FASHION OBJECTS', { tone: 'dark', glow: 0.3 });

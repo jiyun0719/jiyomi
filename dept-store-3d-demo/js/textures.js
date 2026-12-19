@@ -983,10 +983,11 @@ function drawWon(ctx, xLeft, yAligned, size, color) {
   const ww = m.width;
   ctx.fillText('W', xLeft, yAligned);
   const top = yAligned - asc, hgt = asc + desc;
-  const bh = Math.max(2.6, size * 0.085);
-  for (const f of [0.40, 0.64]) ctx.fillRect(xLeft - ww * 0.03, top + hgt * f - bh / 2, ww * 1.06, bh);
+  // ₩ 가로선 2줄 — 일반 거리 3D 모니터에서도 W 와 구분되게 더 두껍고 좌우로 더 뻗치게 (뮤즈 검수 피드백)
+  const bh = Math.max(3.4, size * 0.12);
+  for (const f of [0.41, 0.65]) ctx.fillRect(xLeft - ww * 0.11, top + hgt * f - bh / 2, ww * 1.22, bh);
   ctx.textAlign = prevA;
-  return ww;
+  return ww * 1.22;
 }
 export function drawPOS(ctx, W, H, info) {
   info = info || {};
@@ -1042,13 +1043,13 @@ export function drawPOS(ctx, W, H, info) {
       const priceNum = Math.round(l.price).toLocaleString('ko-KR');
       let pfs = 31;
       ctx.font = `800 ${pfs}px ${KFONT}`;
-      let numW = ctx.measureText(priceNum).width, wonW = ctx.measureText('W').width, gapW = pfs * 0.05;
+      let numW = ctx.measureText(priceNum).width, wTextW = ctx.measureText('W').width, wonW = wTextW * 1.22, gapW = pfs * 0.09;
       let pw = numW + gapW + wonW;
-      while (pfs > 22 && pw > 186) { pfs -= 1; ctx.font = `800 ${pfs}px ${KFONT}`; numW = ctx.measureText(priceNum).width; wonW = ctx.measureText('W').width; gapW = pfs * 0.05; pw = numW + gapW + wonW; }
+      while (pfs > 22 && pw > 186) { pfs -= 1; ctx.font = `800 ${pfs}px ${KFONT}`; numW = ctx.measureText(priceNum).width; wTextW = ctx.measureText('W').width; wonW = wTextW * 1.22; gapW = pfs * 0.09; pw = numW + gapW + wonW; }
       const pRight = w - PAD;
       ctx.textAlign = 'right'; ctx.fillStyle = '#05502d';
       ctx.fillText(priceNum, pRight, y);
-      drawWon(ctx, pRight - numW - gapW - wonW, y, pfs, '#05502d');
+      drawWon(ctx, pRight - numW - gapW - wTextW * 1.11, y, pfs, '#05502d');
       // 수량 ×N — 금액 왼쪽에 붙이고 이름 영역을 침범하지 않게
       const qtyStr = '×' + (l.qty || 1);
       ctx.font = `800 25px ${KFONT}`;
@@ -1076,12 +1077,12 @@ export function drawPOS(ctx, W, H, info) {
   let tfs = 54;
   ctx.font = `800 ${tfs}px ${KFONT}`;
   const maxTW = (w - PAD) - (PAD + labW + 14);
-  let tnW = ctx.measureText(totalNum).width, tGap = tfs * 0.05, tWonW = ctx.measureText('W').width;
-  while (tfs > 24 && (tnW + tGap + tWonW) > maxTW) { tfs -= 2; ctx.font = `800 ${tfs}px ${KFONT}`; tnW = ctx.measureText(totalNum).width; tGap = tfs * 0.05; tWonW = ctx.measureText('W').width; }
+  let tnW = ctx.measureText(totalNum).width, tGap = tfs * 0.08, tWTextW = ctx.measureText('W').width, tWonW = tWTextW * 1.22;
+  while (tfs > 24 && (tnW + tGap + tWonW) > maxTW) { tfs -= 2; ctx.font = `800 ${tfs}px ${KFONT}`; tnW = ctx.measureText(totalNum).width; tGap = tfs * 0.08; tWTextW = ctx.measureText('W').width; tWonW = tWTextW * 1.22; }
   const tColor = payReady ? '#067a3c' : '#0a1a14';
   ctx.textAlign = 'right'; ctx.fillStyle = tColor;
   ctx.fillText(totalNum, w - PAD, 260);
-  drawWon(ctx, w - PAD - tnW - tGap - tWonW, 260, tfs, tColor);
+  drawWon(ctx, w - PAD - tnW - tGap - tWTextW * 1.11, 260, tfs, tColor);
   ctx.textAlign = 'left';
 
   // 하단 안내 배너 — 지금 해야 할 일을 한 줄로(큰 흰/노란 글씨)

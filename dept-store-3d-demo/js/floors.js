@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import * as TEX from './textures.js';
 import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
+import { mountGLB } from './glb.js';
 
 // 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
 export function rectMinusHole(x1, x2, z1, z2, h) {
@@ -775,6 +776,15 @@ function buildFoodHall(scene, W, def, g, M, T) {
     }
     return f;
   };
+  // 실사형 GLB 베이커리·디저트 (1차) — 트레이/바구니 윗면(surfaceY)에 바닥 min.y 를 정확히 맞춰 얹는다(파묻힘 방지)
+  const BAKERY_GLB = {
+    croissant: { key: 'croissant_1k', size: [0.19, 0.07, 0.11], mode: 'contain' },
+    baguette: { key: 'crusty-bread-loaf', size: [0.21, 0.06, 0.07], mode: 'stretch' },
+    bun: { key: 'bread-roll', size: [0.15, 0.09, 0.15], mode: 'fitXH' },
+    tart: { key: 'apple-pie', size: [0.19, 0.06, 0.19], mode: 'fitXH' },
+    cupcake: { key: 'cheesecake-slice', size: [0.19, 0.13, 0.19], mode: 'fitXH', maxD: 0.19 },
+    cake: { key: 'strawberry-layer-cake', size: [0.2, 0.14, 0.2], mode: 'contain' },
+  };
   const STANDS = [
     { x: -10.4, z: 6.4, w: 3.2, main: 'FRESH FRUIT', sub: 'APPLE · ORANGE · GRAPE', mix: ['apple', 'orange', 'grape', 'pear', 'lemon'] },
     { x: -6.4, z: 6.4, w: 3.2, main: 'FRESH FRUIT', sub: 'SEASONAL BASKET · DAILY', mix: ['peach', 'apple', 'kiwi', 'orange', 'lime'] },
@@ -787,24 +797,40 @@ function buildFoodHall(scene, W, def, g, M, T) {
     addBox(g, w + 0.06, 0.06, 1.36, M.brass, x, 0.72, z, { receive: false });
     for (let i = 0; i < 5; i++) {
       const bx = x - w / 2 + 0.4 + i * 0.56;
-      // 나무 바구니 / 베이킹 트레이 (옆판 + 테두리)
+      // 나무 바구니 / 베이킹 트레이 — 윗면 높이를 flush 로 통일해 상품이 절대 파묻히지 않게 한다
+      let surfaceY;
       if (st.mix[0] === 'baguette' || st.mix[0] === 'tart') {
-        addBox(g, 0.46, 0.035, 0.42, M.walnutLight, bx, 0.78, z, { receive: false });
-        addBox(g, 0.5, 0.05, 0.46, M.brass, bx, 0.80, z, { receive: false });
+        // 트레이 받침판(0.76~0.80) + 낮은 황동 턱(0.78~0.80) → 윗면 0.80 으로 일치
+        addBox(g, 0.46, 0.04, 0.42, M.walnutLight, bx, 0.78, z, { receive: false });
+        addBox(g, 0.5, 0.02, 0.46, M.brass, bx, 0.79, z, { receive: false });
+        surfaceY = 0.80;
       } else {
         addBox(g, 0.46, 0.18, 0.44, M.crate, bx, 0.81, z, { receive: false });
         addBox(g, 0.5, 0.03, 0.48, M.walnutLight, bx, 0.9, z, { receive: false });
+        surfaceY = 0.915;   // 바구니 상판(0.885~0.915) 윗면
       }
       // 바구니 위 과일/베이커리 — 종류별 꼭지·잎사귀·크럼이 있는 3D 소품
       const kind = st.mix[(i + (st.main === 'FRESH FRUIT' ? 0 : st.mix.length - 1 - (i % 2))) % st.mix.length];
       const n = kind === 'grape' ? 2 : kind === 'baguette' ? 2 : 4;
-      const baseY = (st.mix[0] === 'baguette' || st.mix[0] === 'tart') ? 0.82 : 0.905;
       for (let k = 0; k < n; k++) {
-        const it = (st.main === 'FRESH FRUIT') ? makeFruit(kind) : makeBakery(kind);
         const ox = (k % 2 ? 0.115 : -0.115) + (k > 1 ? 0.02 : -0.01), oz = (k < 2 ? -0.085 : 0.1);
-        it.position.set(bx + ox, baseY + (k > 2 ? 0.05 : 0), z + oz);
+        const it = (st.main === 'FRESH FRUIT') ? makeFruit(kind) : makeBakery(kind);
+        // 바닥 정렬: 각 메시의 로컬 바운딩박스 min.y 를 재서 box.min.y == surfaceY 에 정확히 얹는다
+        //   (예전엔 고정 baseY 라 과일·크루아상 일부가 트레이/바구니에 1~7cm 파묻혔다)
+        const bb0 = new THREE.Box3().setFromObject(it);
+        const minY = Number.isFinite(bb0.min.y) ? bb0.min.y : 0;
+        it.position.set(bx + ox, surfaceY - minY, z + oz);
         it.rotation.y = (k + i) * 1.1;
         g.add(it);
+        // 실사형 GLB 베이커리 — 있으면 같은 자리·같은 윗면(box.min.y == surfaceY)에 얹고 코드 메시는 숨긴다(로딩 전 코드 메시가 폴백)
+        const gk = st.main !== 'FRESH FRUIT' ? BAKERY_GLB[kind] : null;
+        if (gk) {
+          mountGLB(g, gk.key, {
+            position: [bx + ox, surfaceY, z + oz], yaw: (k + i) * 1.1, size: gk.size, mode: gk.mode || 'fitXH', maxD: gk.maxD,
+            castShadow: false, receiveShadow: false,
+            onApplied: () => { it.visible = false; },
+          });
+        }
       }
       // 작은 가격표 (종이 태그 + 텍스트)
     }

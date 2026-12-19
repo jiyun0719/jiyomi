@@ -8,6 +8,7 @@ import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb, buildBeltProduct } from './products.js';
+import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
@@ -154,6 +155,18 @@ if (!FONTS_READY && document.fonts && document.fonts.ready) {
 
 preloadPeople();
 const W = buildStore(scene, renderer);
+// 실사형 CC0 .glb 1차 교체분 — 진열대(우선) → 핵심 상품 순으로 백그라운드 로딩(준비 전엔 기존 코드 메시가 폴백)
+// 게임이 실제로 시작된 뒤(타이틀 해제) 진열대 → 상품 순서로 백그라운드 로딩한다.
+let _glbBooted = false;
+const _glbBootTimer = setInterval(() => {
+  if (_glbBooted) return;
+  try {
+    if (G && G.phase && G.phase !== 'title' && !/[?&]noglb=1/.test(location.search)) {
+      _glbBooted = true; clearInterval(_glbBootTimer);
+      preloadGLBs([...FIXTURE_KEYS, ...PRODUCT_KEYS]);
+    }
+  } catch (e) { /* noop */ }
+}, 600);
 
 /* 그림자 캐스터 정리 — addBox 기본값이 castShadow=true 라서 손톱만한 장식·트림·진열 소품까지
    수천 개가 그림자 맵에 매번 다시 그려졌다(실측 3,984개). 화면에 보이는 그림자에 영향이 없는
@@ -8144,6 +8157,8 @@ window.__DEPT__ = {
   toggleWrap() { toggleWrap(); },
   register(id) { return G.registers.find((r) => r.def.id === id); },
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
+  glbInfo() { return glbStats(); },
+  glbPreload(keys) { preloadGLBs(keys); return true; },
   nav: {
     version: () => nav.version,
     path: (x0, z0, l0, x1, z1, l1) => nav.findPath(x0, z0, l0, x1, z1, l1),

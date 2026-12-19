@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { productAtlas, wrapCanvas, productLabelCanvas, textureFrom } from './textures.js';
 import { L } from './layout.js';
+import { attachProductGLB, glbEffectiveSize } from './glb.js';
 
 const P = (id, brand, name, short, sub, tag, price, cost, qty, color, accent, kind, art, w, h, d, badge = null) => ({
   id, brand, name, short, sub, tag, price, cost, qty, color, accent, kind, art,
@@ -321,6 +322,69 @@ PRODUCTS.forEach((p) => {
 
 export const BY_ID = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 PRODUCTS.forEach((p) => { p.boxPrice = Math.round(p.cost * p.qty); });
+
+/* ── 실사형 CC0 .glb 상품 매핑 (1차: 1F 뷰티·패션 & B1 푸드 핵심 품목) ──
+   pid → [GLB key, 맞춤 방식] · GLB 로딩 전/실패 시에는 기존 코드 메시가 그대로 남는다.
+   contain = size[w,h,d] 박스 안에 균등 축소 · fitXH = 너비·높이만 맞추고 깊이는 자연 비율(신발·가방) ·
+   height = 높이 기준(maxW 상한) — 립스틱·와인처럼 실제 비율이 긴 상품 */
+export const PRODUCT_GLB = {
+  perfume: ['perfume-bottle', { mode: 'contain' }],
+  lipstick: ['lipstick', { mode: 'height' }],
+  mascara: ['lipstick', { mode: 'height' }],
+  cushion: ['cosmetic-jar', { mode: 'contain' }],
+  bodycream: ['cosmetic-jar', { mode: 'contain' }],
+  bodymist: ['pump-bottle', { mode: 'contain' }],
+  roomspray: ['pump-bottle', { mode: 'contain' }],
+  haircare: ['shampoo-bottle', { mode: 'contain' }],
+  shampoo: ['shampoo-bottle', { mode: 'contain' }],
+  handcream: ['cosmetic-squeeze-tube', { mode: 'contain' }],
+  cleanser: ['cosmetic-squeeze-tube', { mode: 'contain' }],
+  sunessence: ['cosmetic-squeeze-tube', { mode: 'contain' }],
+  shoulderbag: ['handbag', { mode: 'fitXH' }],
+  bag: ['handbag', { mode: 'fitXH' }],
+  duffel: ['handbag', { mode: 'fitXH' }],
+  sportbag: ['handbag', { mode: 'fitXH' }],
+  kidbag: ['handbag', { mode: 'fitXH' }],
+  crossbody: ['handbag', { mode: 'fitXH' }],
+  tote: ['handbag', { mode: 'fitXH' }],
+  heels: ['high-heels', { mode: 'fitXH' }],
+  sneakers: ['sneaker', { mode: 'fitXH' }],
+  trainer: ['sneaker', { mode: 'fitXH' }],
+  loafers: ['shoe', { mode: 'fitXH' }],
+  oxford: ['shoe', { mode: 'fitXH' }],
+  sandal: ['shoe', { mode: 'fitXH' }],
+  boots: ['shoe', { mode: 'fitXH' }],
+  loafer: ['shoe', { mode: 'fitXH' }],
+  kidsshoe: ['shoe', { mode: 'fitXH' }],
+  necklace: ['wristwatch', { mode: 'contain' }],
+  cufflinks: ['wristwatch', { mode: 'contain' }],
+  bangle: ['wristwatch', { mode: 'contain' }],
+  croissant: ['croissant_1k', { mode: 'contain' }],
+  baguette: ['crusty-bread-loaf', { mode: 'stretch' }],     // 긴 바게트 모양으로 길게 늘인 크러스티 로프
+  sourdough: ['crusty-bread-loaf', { mode: 'fitXH' }],
+  tart: ['apple-pie', { mode: 'fitXH' }],
+  muffin: ['cheesecake-slice', { mode: 'fitXH', maxD: 0.1 }],
+  cake: ['strawberry-layer-cake', { mode: 'contain' }],
+  pasta: ['pasta-plate', { mode: 'contain' }],
+  risotto: ['pasta-plate', { mode: 'contain' }],
+  sushi_set: ['sushi-set', { mode: 'contain' }],
+  sashimi: ['sushi-set', { mode: 'contain' }],
+  ramen: ['ramen-bowl', { mode: 'contain' }],
+  udon: ['ramen-bowl', { mode: 'contain' }],
+  wine: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
+  sparkling: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
+};
+for (const p of PRODUCTS) {
+  const m = PRODUCT_GLB[p.id];
+  if (!m) continue;
+  p.glbKey = m[0];
+  p.glbFit = m[1];
+  // 로드 전에도 칸 간격 계산에 쓸 실제 정규화 크기(템플릿 로드 후에도 동일 값)
+  p.glbEffSize = glbEffectiveSize(m[0], p.size, m[1]);
+}
+export function productEffSize(p) {
+  return (p && p.glbEffSize) || (p && p.size) || [0.1, 0.1, 0.1];
+}
 
 export const BRANDS = [
   { id: 'lumiere', name: 'LUMIÈRE', kor: '루미에르', zone: 'starter', pt: 0, desc: '스킨케어 · 프래그런스', color: '#b08d57', products: ['handcream', 'lipbalm', 'perfume', 'cleanser', 'sunessence'] },
@@ -1136,6 +1200,8 @@ export function buildItemMesh(p) {
       body.position.y = h0 / 2;
     }
   }
+  // 실사형 GLB 가 있으면 그 인스턴스로 교체(준비 전엔 위 코드 메시가 그대로 폴백으로 보인다)
+  if (p.glbKey) attachProductGLB(root, p.glbKey, p.size, p.glbFit || {});
   return root;
 }
 
