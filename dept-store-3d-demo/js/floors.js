@@ -161,7 +161,8 @@ export function buildFloors(scene, W) {
     const lookDown = code === 3 || code === 4 || code === 5;
     for (const def of FLOORS) {
       const pair12 = (code === 0 || code === 1) && (def.code === 0 || def.code === 1);
-      const fromAbove = lookDown && (def.code === 0 || def.code === 1);
+      // 4F·5F 난간에서 내려다볼 때 아래층(1F·2F·3F…) 바닥이 모두 보이게 — 3F 가 숨겨져 아트리움 둘레가 검은 허공으로 보이던 문제
+      const fromAbove = lookDown && def.code < code && def.code >= 0 && def.code !== 2;
       const on = def.code === code || pair12 || fromAbove;
       const g = W.floorGroups[def.id];
       if (g) g.visible = on;
@@ -298,15 +299,16 @@ function buildFloor(scene, W, def, M) {
   addBox(g, 0.22, H, Z2 - Z1, T.wall, X1 - 0.11, H / 2, (Z1 + Z2) / 2);
   if (def.id === 'B2') {
     // B2 동벽 — 야외 광장에서 내려오는 경사로 출입구(폭 2.7m)를 뚫는다(제보 14)
-    const dz1 = PRAMP.door.z1, dz2 = PRAMP.door.z2;
+    // 램프 착지대 ↔ B2 주차장 개구부 — 착지대 깊이에 맞춰 넓게(PRAMP.open) 뚫는다
+    const dz1 = PRAMP.open.z1, dz2 = PRAMP.open.z2, dh = 2.9;
     const seg = (za, zb) => { if (zb - za > 0.05) addBox(g, 0.22, H, zb - za, T.wall, X2 + 0.11, H / 2, (za + zb) / 2); };
     seg(Z1, dz1);
     seg(dz2, Z2);
-    addBox(g, 0.22, H - 2.9, dz2 - dz1, T.wall, X2 + 0.11, 2.9 + (H - 2.9) / 2, (dz1 + dz2) / 2);
+    addBox(g, 0.22, H - dh, dz2 - dz1, T.wall, X2 + 0.11, dh + (H - dh) / 2, (dz1 + dz2) / 2);
     // 문틀 마감
-    addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz1, { receive: false });
-    addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz2, { receive: false });
-    addBox(g, 0.3, 0.16, dz2 - dz1, M.brassDim, X2 + 0.11, 2.9, (dz1 + dz2) / 2, { receive: false });
+    addBox(g, 0.3, dh, 0.16, M.brassDim, X2 + 0.11, dh / 2, dz1, { receive: false });
+    addBox(g, 0.3, dh, 0.16, M.brassDim, X2 + 0.11, dh / 2, dz2, { receive: false });
+    addBox(g, 0.3, 0.16, dz2 - dz1, M.brassDim, X2 + 0.11, dh, (dz1 + dz2) / 2, { receive: false });
   } else if (RB) {
     // d38: 동쪽 외벽 — 화장실 블록 자리는 문틀 뒤로 뚫고(0~3.12m) 북·남 + 상단 띠로 나눠 세운다
     const hz1 = RB.z1 - 0.10, hz2 = RB.az2 + 0.10, hy = 3.12;
@@ -332,7 +334,9 @@ function buildFloor(scene, W, def, M) {
     //   (램프면+난간이 B1 천장(-0.45)보다 위로 올라오는 z 구간 ≈ z1-0.12 ~ z1+4.6)
     let parts = [[X1, X2, Z1, Z2]];
     for (const s of B1_STAIRS) {
-      const h = { x1: s.x1 - 0.06, x2: s.x2 + 0.06, z1: s.z1 - 0.12, z2: s.z1 + 4.6 };
+      // 1F↔B1 에스컬레이터 전체 경사 구간(z1~z2) 위를 뚫는다 — 예전엔 z1+4.6 까지만 뚫려
+      //   에스컬레이터 중간~끝을 흰 천장판이 덮고 있었다(사용자 제보).
+      const h = { x1: s.x1 - 0.08, x2: s.x2 + 0.08, z1: s.z1 - 0.12, z2: s.z2 + 0.05 };
       parts = parts.flatMap(([a, b, c, d]) => rectMinusHole(a, b, c, d, h));
     }
     for (const [a, b, c, d] of parts) addCeil(a, b, c, d);
@@ -369,8 +373,8 @@ function buildFloor(scene, W, def, M) {
   W.addCollider(X1 - 0.3, X1 + 0.1, Z1, EZ1, { floor: def.code, tag: 'wall' });
   W.addCollider(X1 - 0.3, X1 + 0.1, EZ2, Z2, { floor: def.code, tag: 'wall' });
   if (def.id === 'B2') {
-    W.addCollider(X2 - 0.1, X2 + 0.3, Z1, PRAMP.door.z1, { floor: def.code, tag: 'wall' });
-    W.addCollider(X2 - 0.1, X2 + 0.3, PRAMP.door.z2, Z2, { floor: def.code, tag: 'wall' });
+    W.addCollider(X2 - 0.1, X2 + 0.3, Z1, PRAMP.open.z1, { floor: def.code, tag: 'wall' });
+    W.addCollider(X2 - 0.1, X2 + 0.3, PRAMP.open.z2, Z2, { floor: def.code, tag: 'wall' });
   } else if (RB) {
     // d38: 동쪽 외벽 콜라이더도 화장실 블록 개구부만 비운다(블록 자신의 벽·문 콜라이더가 그 안을 맡는다)
     const hz1 = RB.z1 - 0.10, hz2 = RB.az2 + 0.10;
@@ -608,6 +612,52 @@ function buildElevatorCore(scene, W, def, g, M) {
 }
 
 /* ================= B1 푸드코트 · 식품관 ================= */
+/* B1 푸드홀 테이블 음식 — 얕은 접시+원판 1개 대신 오목한 볼/돌돌 감긴 면/고기·채소까지 갖춘 3종 디시 */
+function makeDishMesh(kind, parent, x, y, z) {
+  const grp = new THREE.Group(); grp.position.set(x, y, z); parent.add(grp);
+  const mat = (c, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const porcelain = mat(0xf7f3ea, 0.32), porcelainRim = mat(0xe6dcc8, 0.4);
+  // 공용: 넓은 베이스 접시 + 앞쪽 황동 림
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.155, 0.012, 26), porcelain); basePlate.position.y = 0.006; grp.add(basePlate);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.166, 0.006, 6, 28), porcelainRim); rim.rotation.x = Math.PI / 2; rim.position.y = 0.013; grp.add(rim);
+  if (kind === 0) {
+    // 🍚 리조또 — 오목한 파스타 볼 + 봉긋한 크림 밥알 더미 + 새우·버섯·아스파라거스·허브
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.085, 0.055, 24, 1, true), porcelain); bowl.position.y = 0.04; grp.add(bowl);
+    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.08, 0.05, 24, 1, true), porcelainRim); bowlIn.material.side = THREE.BackSide; bowlIn.position.y = 0.041; grp.add(bowlIn);
+    const rice = new THREE.Mesh(new THREE.SphereGeometry(0.093, 16, 10), mat(0xf4e7c6, 0.85)); rice.scale.set(1, 0.52, 1); rice.position.y = 0.062; grp.add(rice);
+    const rng = (seed) => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+    const R = rng(kind + 11);
+    for (let i = 0; i < 16; i++) { const a = R() * 6.28, rr = R() * 0.07; const g1 = new THREE.Mesh(new THREE.SphereGeometry(0.009 + R() * 0.004, 6, 5), mat(i % 3 ? 0xf6ecd2 : 0xe8dab8, 0.8)); g1.position.set(Math.cos(a) * rr, 0.086 + R() * 0.018, Math.sin(a) * rr); grp.add(g1); }
+    for (let i = 0; i < 3; i++) { const sh = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), mat(0xf0a070, 0.55)); sh.scale.set(1.35, 0.62, 0.86); sh.position.set(-0.045 + i * 0.045, 0.108, -0.02 + (i % 2) * 0.03); grp.add(sh); const tail = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.03, 6), mat(0xf08a5a, 0.6)); tail.rotation.z = 1.2; tail.position.set(sh.position.x - 0.028, 0.108, sh.position.z); grp.add(tail); }
+    for (let i = 0; i < 3; i++) { const msc = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 6), mat(0x8a6a4a, 0.8)); msc.scale.y = 0.45; msc.position.set(0.02 + i * 0.02, 0.106, 0.035 - (i % 2) * 0.045); grp.add(msc); }
+    for (let i = 0; i < 2; i++) { const asp = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.075, 6), mat(0x6aa343, 0.7)); asp.rotation.z = Math.PI / 2 + 0.2; asp.rotation.y = i * 1.1; asp.position.set(-0.01 + i * 0.02, 0.118, 0.0 - i * 0.03); grp.add(asp); }
+    for (let i = 0; i < 3; i++) { const hb = new THREE.Mesh(new THREE.SphereGeometry(0.01, 5, 4), mat(0x4f8a3c, 0.8)); hb.scale.set(1.4, 0.3, 0.8); hb.position.set(0.035 - i * 0.03, 0.125, 0.02 * i); grp.add(hb); }
+  } else if (kind === 1) {
+    // 🍝 파스타 — 돌돌 감긴 토러스 면발 클러스터 + 붉은 토마토 소스 + 방울토마토 + 바질 잎
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.10, 0.05, 26, 1, true), porcelain); bowl.position.y = 0.038; grp.add(bowl);
+    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.095, 0.046, 26, 1, true), porcelainRim); bowlIn.material.side = THREE.BackSide; bowlIn.position.y = 0.039; grp.add(bowlIn);
+    const sauce = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.1, 0.02, 24), mat(0xc8402c, 0.55)); sauce.position.y = 0.052; grp.add(sauce);
+    const pasta = mat(0xf2d68a, 0.6), pasta2 = mat(0xf7e2a8, 0.55);
+    for (let i = 0; i < 5; i++) {
+      const R = 0.03 + i * 0.013, tor = new THREE.Mesh(new THREE.TorusGeometry(R, 0.0085, 6, 18), i % 2 ? pasta : pasta2);
+      tor.rotation.x = Math.PI / 2 + (i % 2 ? 0.16 : -0.12); tor.rotation.z = i * 0.5; tor.position.set((i % 2 ? 0.012 : -0.01), 0.075 + i * 0.008, (i % 3 - 1) * 0.01); grp.add(tor);
+    }
+    for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.4; const tc = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), mat(0xd8362c, 0.4)); tc.scale.y = 0.9; tc.position.set(Math.cos(a) * 0.088, 0.088, Math.sin(a) * 0.088); grp.add(tc); const cal = new THREE.Mesh(new THREE.ConeGeometry(0.007, 0.007, 4), mat(0x4f8a3c, 0.8)); cal.position.set(tc.position.x, 0.108, tc.position.z); grp.add(cal); }
+    for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), mat(0x3f7a34, 0.75)); b.scale.set(1.5, 0.22, 0.9); b.rotation.y = i * 0.9; b.position.set(0.02 - i * 0.03, 0.118, 0.025 * (i - 1)); grp.add(b); }
+    for (let i = 0; i < 6; i++) { const a = i * 1.05; const gr = new THREE.Mesh(new THREE.SphereGeometry(0.005, 5, 4), mat(0xf7e6b0, 0.7)); gr.position.set(Math.cos(a) * 0.07, 0.111, Math.sin(a) * 0.07); grp.add(gr); }
+  } else {
+    // 🥩 스테이크 & 샐러드 — 깊은 접시 + 두툼한 스테이크 + 그릴 자국 + 감자·방울토마토·샐러드 잎
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.125, 0.02, 26), porcelain); plate.position.y = 0.022; grp.add(plate);
+    const steak = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), mat(0x7a3d26, 0.72)); steak.scale.set(1.45, 0.52, 1.0); steak.position.set(-0.025, 0.062, -0.01); grp.add(steak);
+    for (let i = 0; i < 4; i++) { const gs = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.004, 0.095 - i * 0.006), mat(0x3a1e12, 0.8)); gs.position.set(-0.078 + i * 0.032, 0.094, -0.012); gs.rotation.y = 0.5; grp.add(gs); }
+    for (let i = 0; i < 4; i++) { const pt = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), mat(0xc99a4a, 0.75)); pt.scale.set(1, 0.6, 1); pt.position.set(-0.03 + (i % 2) * 0.05, 0.052, 0.085 - i * 0.012); grp.add(pt); }
+    for (let i = 0; i < 3; i++) { const a = 0.6 + i * 0.65; const tc = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), mat(0xd8362c, 0.4)); tc.position.set(0.085 + Math.cos(a) * 0.035, 0.052, 0.02 + Math.sin(a) * 0.05); grp.add(tc); }
+    for (let i = 0; i < 5; i++) { const lf = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), mat(i % 2 ? 0x4f8a3c : 0x6aa343, 0.8)); lf.scale.set(1.1, 0.22, 0.75); lf.rotation.y = i * 0.8; lf.position.set(0.065 + (i % 2) * 0.03, 0.05 + i * 0.006, -0.07 + i * 0.018); grp.add(lf); }
+    for (let i = 0; i < 2; i++) { const sprig = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.05, 5), mat(0x3f7a34, 0.8)); sprig.rotation.z = 0.8 + i * 0.5; sprig.position.set(-0.01 + i * 0.02, 0.108, -0.03); grp.add(sprig); }
+  }
+  return grp;
+}
+
 function buildFoodHall(scene, W, def, g, M, T) {
   const y = def.y;
   // 카운터 뒤 주방 벽 — 예전 배치(설계 z -14.15 → 확장 후 월드 z -19.1)가 북벽 부스(베이커리·델리·그로서·스시)의
@@ -631,10 +681,9 @@ function buildFoodHall(scene, W, def, g, M, T) {
     const trayX = x - 0.24, trayZ = z + 0.16;
     addBox(g, 0.46, 0.03, 0.34, M.steel, trayX, 0.785, trayZ, { receive: false });
     addBox(g, 0.34, 0.024, 0.26, new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 }), trayX, 0.805, trayZ, { receive: false });
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.03, 16), new THREE.MeshStandardMaterial({ color: 0xf7f3ea, roughness: 0.4 }));
-    plate.position.set(trayX - 0.06, 0.822, trayZ); g.add(plate);
-    const food = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 7), new THREE.MeshStandardMaterial({ color: 0xd8a05a, roughness: 0.85 }));
-    food.scale.y = 0.6; food.position.set(trayX - 0.06, 0.845, trayZ); g.add(food);
+    // 🍽️ 접시 위 실제 음식 모델 — 리조또 / 파스타 / 스테이크 샐러드 (테이블마다 번갈아)
+    const dish = makeDishMesh((Math.round(x + 10) + Math.round(z + 10)) % 3, g, trayX - 0.06, 0.84, trayZ);
+    dish.rotation.y = ((Math.round(x * 3 + z * 7) % 7) - 3) * 0.3;
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.13, 12), new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 }));
     cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
     addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
@@ -656,27 +705,112 @@ function buildFoodHall(scene, W, def, g, M, T) {
     // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
     W.tables.push({ x: x * EXP, z: z * EXP, floor: def.code, seats, booth: 'b1' });
   }
-  // 시장 진열 (중앙 아일랜드) — 민무늬 벽돌 상자 대신 나무 바구니 + 과일·채소 + 가격 팻말
-  const FRUIT_COLORS = [0xd9532e, 0xe8b23a, 0x7ba23a, 0x8a3b6a, 0xc94a4a, 0x5a8a4a];
-  for (const [x, z, w] of [[-10.4, 6.4, 3.2], [-6.4, 6.4, 3.2], [0.8, 6.4, 3.2], [4.6, 6.4, 3.2]]) {
+  // 시장 진열 (중앙 아일랜드) — 나무 바구니·트레이 위에 꼭지·잎사귀가 달린 과일 / 베이커리·디저트 +
+  //   캔버스 텍스처 메뉴 간판(FRESH FRUIT · PATISSERIE · BAKERY). 예전의 단색 구슬 + 빈 흰 팻말 교체.
+  const mkFruitMats = (hex, rough = 0.62) => ({ m: new THREE.MeshStandardMaterial({ color: hex, roughness: rough }), hex });
+  const leafM = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 0.85 });
+  const stemM = new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 0.9 });
+  const fruitMats = {
+    apple: mkFruitMats(0xc9342c), orange: mkFruitMats(0xe8922a), pear: mkFruitMats(0xc9c34a), lemon: mkFruitMats(0xf2d646),
+    grape: mkFruitMats(0x6a3a8a), peach: mkFruitMats(0xe8a07a), kiwi: mkFruitMats(0x8a6a4a), lime: mkFruitMats(0x6aa23a),
+  };
+  const addLeaf = (f, size, rot = 0.5) => {
+    const lf = new THREE.Mesh(new THREE.SphereGeometry(size, 6, 4), leafM);
+    lf.scale.set(1.5, 0.28, 0.7); lf.position.set(size * 0.9, size * 1.9, 0); lf.rotation.z = -rot; f.add(lf);
+  };
+  const addStem = (f, h, r = 0.008) => {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r, h, 5), stemM);
+    st.position.y = h * 0.5; f.add(st); return st;
+  };
+  const makeFruit = (kind) => {
+    const f = new THREE.Group();
+    const M1 = fruitMats[kind].m;
+    if (kind === 'apple' || kind === 'peach') {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), M1); b.scale.y = 0.92; f.add(b);
+      addStem(f, 0.03); addLeaf(f, 0.024); if (kind === 'peach') b.material = new THREE.MeshStandardMaterial({ color: 0xe8a07a, roughness: 0.72 });
+    } else if (kind === 'orange' || kind === 'lime') {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), M1); b.scale.y = 0.95; f.add(b);
+      addStem(f, 0.018, 0.006); addLeaf(f, 0.02, 0.8);
+    } else if (kind === 'pear') {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), M1); b.scale.set(0.9, 1.22, 0.9); f.add(b);
+      addStem(f, 0.035); addLeaf(f, 0.02);
+    } else if (kind === 'lemon') {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), M1); b.scale.set(1.25, 0.9, 0.9); f.add(b);
+      addLeaf(f, 0.018, 0.9);
+    } else if (kind === 'grape') {
+      for (let k = 0; k < 9; k++) {
+        const g1 = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), M1);
+        const a = k * 2.4, rr = 0.045 * Math.sqrt(k / 9);
+        g1.position.set(Math.cos(a) * rr, 0.06 - Math.floor(k / 3) * 0.032 + Math.sin(a) * rr * 0.4, Math.sin(a) * rr);
+        f.add(g1);
+      }
+      addStem(f, 0.03, 0.006); addLeaf(f, 0.026, 0.5);
+    }
+    return f;
+  };
+  const makeBakery = (kind) => {
+    const f = new THREE.Group();
+    if (kind === 'baguette') {
+      const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.2, 5, 8), new THREE.MeshStandardMaterial({ color: 0xc9863a, roughness: 0.85 }));
+      b.rotation.z = Math.PI / 2; b.rotation.y = 0.35; b.position.y = 0.04; f.add(b);
+      for (let k = -1; k <= 1; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.05), new THREE.MeshStandardMaterial({ color: 0xe8c58a, roughness: 0.8 })); s.position.set(k * 0.055, 0.072, 0); s.rotation.y = 0.35; f.add(s); }
+    } else if (kind === 'croissant') {
+      const c = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.03, 8, 14, Math.PI * 1.05), new THREE.MeshStandardMaterial({ color: 0xd9963f, roughness: 0.8 }));
+      c.rotation.x = Math.PI / 2; c.position.y = 0.04; f.add(c);
+    } else if (kind === 'cupcake') {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.038, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0xf2d9a8, roughness: 0.7 })); cup.position.y = 0.03; f.add(cup);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf6e6ee, roughness: 0.6 })); top.scale.y = 0.7; top.position.y = 0.085; f.add(top);
+      const ch = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), new THREE.MeshStandardMaterial({ color: 0xc8322e, roughness: 0.5 })); ch.position.y = 0.13; f.add(ch);
+    } else if (kind === 'tart') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.056, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0xc98a4a, roughness: 0.85 })); base.position.y = 0.02; f.add(base);
+      const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.016, 14), new THREE.MeshStandardMaterial({ color: 0xf2d06a, roughness: 0.6 })); fill.position.y = 0.044; f.add(fill);
+      for (let k = 0; k < 4; k++) { const berry = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 5), new THREE.MeshStandardMaterial({ color: 0xb8302c, roughness: 0.5 })); berry.position.set(Math.cos(k * 1.57) * 0.025, 0.058, Math.sin(k * 1.57) * 0.025); f.add(berry); }
+    } else {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshStandardMaterial({ color: 0xdca85a, roughness: 0.85 })); bun.scale.set(1.1, 0.62, 0.95); bun.position.y = 0.036; f.add(bun);
+    }
+    return f;
+  };
+  const STANDS = [
+    { x: -10.4, z: 6.4, w: 3.2, main: 'FRESH FRUIT', sub: 'APPLE · ORANGE · GRAPE', mix: ['apple', 'orange', 'grape', 'pear', 'lemon'] },
+    { x: -6.4, z: 6.4, w: 3.2, main: 'FRESH FRUIT', sub: 'SEASONAL BASKET · DAILY', mix: ['peach', 'apple', 'kiwi', 'orange', 'lime'] },
+    { x: 0.8, z: 6.4, w: 3.2, main: 'PATISSERIE', sub: 'CAKE · TART · MACARON', mix: ['tart', 'cupcake', 'cake', 'tart', 'cupcake'] },
+    { x: 4.6, z: 6.4, w: 3.2, main: 'BAKERY', sub: 'BAGUETTE · CROISSANT · BUN', mix: ['baguette', 'croissant', 'bun', 'croissant', 'baguette'] },
+  ];
+  for (const st of STANDS) {
+    const { x, z, w } = st;
     addBox(g, w, 0.7, 1.3, M.walnut, x, 0.35, z);
     addBox(g, w + 0.06, 0.06, 1.36, M.brass, x, 0.72, z, { receive: false });
     for (let i = 0; i < 5; i++) {
       const bx = x - w / 2 + 0.4 + i * 0.56;
-      // 나무 바구니 (옆판 + 테두리)
-      addBox(g, 0.46, 0.18, 0.44, M.crate, bx, 0.81, z, { receive: false });
-      addBox(g, 0.5, 0.03, 0.48, M.walnutLight, bx, 0.9, z, { receive: false });
-      // 바구니 위 과일·채소 더미
-      for (let k = 0; k < 5; k++) {
-        const f = new THREE.Mesh(new THREE.SphereGeometry(0.055 + (k % 3) * 0.012, 9, 7),
-          new THREE.MeshStandardMaterial({ color: FRUIT_COLORS[(i + k) % FRUIT_COLORS.length], roughness: 0.75 }));
-        f.position.set(bx - 0.12 + (k % 3) * 0.12, 0.945 + (k > 2 ? 0.02 : 0), z - 0.08 + Math.floor(k / 3) * 0.15);
-        g.add(f);
+      // 나무 바구니 / 베이킹 트레이 (옆판 + 테두리)
+      if (st.mix[0] === 'baguette' || st.mix[0] === 'tart') {
+        addBox(g, 0.46, 0.035, 0.42, M.walnutLight, bx, 0.78, z, { receive: false });
+        addBox(g, 0.5, 0.05, 0.46, M.brass, bx, 0.80, z, { receive: false });
+      } else {
+        addBox(g, 0.46, 0.18, 0.44, M.crate, bx, 0.81, z, { receive: false });
+        addBox(g, 0.5, 0.03, 0.48, M.walnutLight, bx, 0.9, z, { receive: false });
       }
-      // 가격 팻말
-      const tag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.02), new THREE.MeshBasicMaterial({ color: 0xf7f1e4 }));
-      tag.position.set(bx, 1.06, z + 0.2); g.add(tag);
+      // 바구니 위 과일/베이커리 — 종류별 꼭지·잎사귀·크럼이 있는 3D 소품
+      const kind = st.mix[(i + (st.main === 'FRESH FRUIT' ? 0 : st.mix.length - 1 - (i % 2))) % st.mix.length];
+      const n = kind === 'grape' ? 2 : kind === 'baguette' ? 2 : 4;
+      const baseY = (st.mix[0] === 'baguette' || st.mix[0] === 'tart') ? 0.82 : 0.905;
+      for (let k = 0; k < n; k++) {
+        const it = (st.main === 'FRESH FRUIT') ? makeFruit(kind) : makeBakery(kind);
+        const ox = (k % 2 ? 0.115 : -0.115) + (k > 1 ? 0.02 : -0.01), oz = (k < 2 ? -0.085 : 0.1);
+        it.position.set(bx + ox, baseY + (k > 2 ? 0.05 : 0), z + oz);
+        it.rotation.y = (k + i) * 1.1;
+        g.add(it);
+      }
+      // 작은 가격표 (종이 태그 + 텍스트)
     }
+    // 앞쪽 메뉴 이름표 — 캔버스 텍스처(밝은 골드 글씨 + 딥그린 판)를 앞·뒤 양면으로
+    const tex = TEX.signTexAspect(st.main, st.sub, 2.0 / 0.34, { tone: 'light', plate: true, px: 512, glow: 0.7 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, roughness: 0.6, side: THREE.FrontSide });
+    const sgn = plane(2.0, 0.34, mat, { receive: false });
+    sgn.position.set(x, 1.02, z + 0.70); g.add(sgn);
+    const sgnB = plane(2.0, 0.34, mat, { receive: false });
+    sgnB.position.set(x, 1.02, z + 0.67); sgnB.rotation.y = Math.PI; g.add(sgnB);
+    for (const sx of [-0.8, 0.8]) addBox(g, 0.03, 0.22, 0.03, M.brassDim, x + sx, 0.84, z + 0.68, { receive: false });
     W.addCollider(x - w / 2, x + w / 2, z - 0.7, z + 0.7, { floor: def.code, tag: 'display' });
   }
   // 푸드홀 사인 — 주방벽(2.7m)에 붙인 탓에 부스(2.95m) 뒤로 가려 잘렸다.
@@ -710,12 +844,14 @@ function buildLivingHall(scene, W, def, g, M, T) {
   // 3F 리빙 거실 — 소파가 커피 테이블(z 0.5, 북쪽)을 바라보게 180° 돌렸다(지윤 님 제보).
   addBox(sofa, 2.6, 0.42, 0.95, M.cloth, 0, 0.3, 0);
   addBox(sofa, 2.6, 0.6, 0.22, M.cloth, 0, 0.62, -0.38);
-  for (const s of [-1, 1]) addBox(sofa, 0.22, 0.55, 0.95, M.cloth, s * 1.2, 0.55, 0);
+  for (const s of [-1, 1]) addBox(sofa, 0.24, 0.55, 0.95, M.cloth, s * 1.16, 0.55, 0);   // 팔걸이를 몸통 안쪽에 물려 결합
   for (let i = 0; i < 3; i++) addBox(sofa, 0.74, 0.15, 0.85, M.ivory, -0.84 + i * 0.84, 0.52, 0, { receive: false });
   W.addCollider(-8.7, -6.1, 1.5, 2.5, { floor: def.code, tag: 'sofa' });
   addBox(g, 1.5, 0.06, 0.8, M.walnutLight, -7.4, 0.42, 0.5);
-  // 다리를 상판 모서리 안쪽에 딱 붙게
-  for (const [dx, dz] of [[-0.69, -0.34], [0.69, -0.34], [-0.69, 0.34], [0.69, 0.34]]) addBox(g, 0.05, 0.42, 0.05, M.darkMetal, -7.4 + dx, 0.21, 0.5 + dz, { receive: false });
+  // 다리를 상판 모서리 안쪽(10cm 여유)에 물리고 상판 밑 프레임으로 이어 준다
+  for (const [dx, dz] of [[-0.64, -0.29], [0.64, -0.29], [-0.64, 0.29], [0.64, 0.29]]) addBox(g, 0.05, 0.39, 0.05, M.darkMetal, -7.4 + dx, 0.195, 0.5 + dz, { receive: false });
+  for (const dz of [-0.29, 0.29]) addBox(g, 1.32, 0.05, 0.05, M.walnut, -7.4, 0.365, 0.5 + dz, { receive: false });
+  for (const dx of [-0.64, 0.64]) addBox(g, 0.05, 0.05, 0.62, M.walnut, -7.4 + dx, 0.365, 0.5, { receive: false });
   W.addCollider(-8.2, -6.6, 0.1, 0.9, { floor: def.code, tag: 'table' });
   // TV 월 — 서쪽 벽에 납작하게(두께 0.12m) 붙인다. 벽 필라스터(z=-9·-3·3·9)를 피해 z=6.2 로 옮겼다.
   //   (예전엔 가로·세로가 뒤바뀌어 벽에서 2.9m 튀어나와 포스터를 뚫었다)
@@ -740,8 +876,10 @@ function buildLivingHall(scene, W, def, g, M, T) {
     addBox(g, w + 0.06, 0.07, 1.06, M.marble, x, topY, z, { receive: false });
     // 서랍 손잡이 · 하부 홈
     for (let i = 0; i < 3; i++) {
-      addBox(g, w / 3 - 0.08, 0.5, 0.02, M.cream, x - w / 3 + i * (w / 3) + w / 6, 0.52, z + 0.505, { receive: false });
-      addBox(g, w / 6, 0.025, 0.04, M.brassDim, x - w / 3 + i * (w / 3) + w / 6, 0.68, z + 0.52, { receive: false });
+      // 도어 3짝 중심 = 몸통 3등분의 가운데(x - w/3, x, x + w/3) — 예전엔 i=2 가 x+w/2 로 튀어나갔다
+      const dcx = x - w / 3 + i * (w / 3);
+      addBox(g, w / 3 - 0.08, 0.5, 0.02, M.cream, dcx, 0.52, z + 0.505, { receive: false });
+      addBox(g, w / 6, 0.025, 0.04, M.brassDim, dcx, 0.68, z + 0.52, { receive: false });
     }
     addBox(g, w, 0.06, 0.06, M.darkMetal, x, 0.06, z + 0.5, { receive: false });
     // 인덕션 쿡탑 (검은 유리 + 동그란 화구 링 4구 + 터치 버튼)
@@ -794,9 +932,10 @@ function buildLivingHall(scene, W, def, g, M, T) {
   rug2.position.set(0.4, 0.028, 4.2); g.add(rug2);
   addBox(g, 2.6, 0.07, 1.3, M.walnutLight, 0.4, 0.76, 4.2, { receive: true });
   addBox(g, 2.64, 0.02, 1.34, M.brass, 0.4, 0.80, 4.2, { receive: false });
-  for (const [dx, dz] of [[-1.15, -0.55], [1.15, -0.55], [-1.15, 0.55], [1.15, 0.55]]) {
+  for (const [dx, dz] of [[-1.1, -0.5], [1.1, -0.5], [-1.1, 0.5], [1.1, 0.5]]) {
     addBox(g, 0.08, 0.73, 0.08, M.walnut, 0.4 + dx, 0.365, 4.2 + dz, { receive: false });
   }
+  for (const dz of [-0.5, 0.5]) addBox(g, 2.3, 0.07, 0.07, M.walnutLight, 0.4, 0.69, 4.2 + dz, { receive: false });
   W.addCollider(-0.92, 1.72, 3.53, 4.87, { floor: def.code, tag: 'table' });
   // 의자 6개
   for (const [cx, cz, ry] of [[-0.9, 4.2, Math.PI / 2], [1.7, 4.2, -Math.PI / 2], [0.4, 2.9, 0], [0.4, 5.5, Math.PI], [-0.35, 3.3, 0.7], [1.15, 5.1, -2.4]]) {
@@ -953,7 +1092,9 @@ function buildLivingShowroom(g, W, M, def) {
   const coffeeTable = (x, z, w, d, h = 0.42) => {
     bx(w, 0.06, d, M.walnutLight, x, h, z);
     bx(w + 0.04, 0.02, d + 0.04, M.brass, x, h + 0.04, z, { receive: false });
-    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bx(0.05, h, 0.05, M.darkMetal, x + dx * (w / 2 - 0.06), h / 2, z + dz * (d / 2 - 0.06), { receive: false });
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bx(0.05, h - 0.06, 0.05, M.darkMetal, x + dx * (w / 2 - 0.14), (h - 0.06) / 2, z + dz * (d / 2 - 0.14), { receive: false });
+    for (const dz of [-1, 1]) bx(w - 0.24, 0.05, 0.05, M.walnut, x, h - 0.065, z + dz * (d / 2 - 0.14), { receive: false });
+    for (const dx of [-1, 1]) bx(0.05, 0.05, d - 0.24, M.walnut, x + dx * (w / 2 - 0.14), h - 0.065, z, { receive: false });
     col(x - w / 2, x + w / 2, z - d / 2, z + d / 2, 'table');
   };
   const books = (x, y, z) => { // 테이블 위 잡지·책
@@ -977,7 +1118,9 @@ function buildLivingShowroom(g, W, M, def) {
   bx(0.16, 0.06, 2.16, M.brass, -16.42, 1.28, 14.2, { receive: false });
   gbx(grp(-15.95, 13.72), 0.42, 0.16, 0.68, M.ivory, 0, 0.68, 0, { receive: false });
   gbx(grp(-15.95, 14.68), 0.42, 0.16, 0.68, M.ivory, 0, 0.68, 0, { receive: false });
-  bx(0.62, 0.07, 2.0, sageCloth, -14.1, 0.64, 14.2, { receive: false });          // 폴드 블랭킷
+  // 베드 러너 — 매트리스(x -16.45~-14.03 · z 13.22~15.18) 안에 맞물리게 배치하고 양옆으로 살짝 감싼다
+  bx(0.62, 0.07, 1.90, sageCloth, -14.50, 0.645, 14.2, { receive: false });
+  for (const sd of [-1, 1]) bx(0.62, 0.20, 0.03, sageCloth, -14.50, 0.54, 14.2 + sd * 0.965, { receive: false });
   col(-16.5, -13.9, 13.15, 15.25, 'bed');
   // 협탁 + 작은 조명
   bx(0.52, 0.5, 0.5, M.walnut, -16.25, 0.25, 12.55);
@@ -1111,7 +1254,7 @@ function buildLivingShowroom(g, W, M, def) {
   bx(0.1, 1.5, 2.66, M.charcoal, -17.04, 1.62, -12.0, { receive: false });
   bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 2.4, -12.0, { receive: false });
   bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 1.24, -12.0, { receive: false });
-  const tv2 = plane(2.36, 1.24, new THREE.MeshStandardMaterial({ map: TEX.posterTex(14), emissive: 0xffffff, emissiveMap: TEX.posterTex(14), emissiveIntensity: 0.42, roughness: 0.3 }), { ry: Math.PI / 2, receive: false });
+  const tv2 = plane(2.36, 1.24, new THREE.MeshStandardMaterial({ map: TEX.posterPhotoTex(14), emissive: 0xffffff, emissiveMap: TEX.posterPhotoTex(14), emissiveIntensity: 0.42, roughness: 0.3 }), { ry: Math.PI / 2, receive: false });
   tv2.position.set(X(-16.97), 1.64, X(-12.0)); g.add(tv2);
   // 타워 스피커 2대 + 사운드바 + 서브우퍼
   for (const dz of [-1.85, 1.85]) {
@@ -1352,7 +1495,7 @@ function buildCultureHall(scene, W, def, g, M, T) {
 function hallSign(g, M, main, sub, x, z, ceilY) {
   const y = 2.72, h = 0.62, w = 4.2;
   // d22: 층 안내 간판도 공통 해상도 규칙(200px/m → 840px)으로 통일
-  const tex = TEX.signTexAspect(main, sub, w / h, { tone: 'dark', px: TEX.signRes(w, h), glow: 0.3 });
+  const tex = TEX.signTexAspect(main, sub, w / h, { tone: 'light', plate: true, px: TEX.signRes(w, h), glow: 0.55 });   // 어두운 매달림 판 위 밝은 크림/골드 글씨
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.55, metalness: 0.08, side: THREE.FrontSide });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   panel.position.set(x, y, z);
@@ -1405,11 +1548,16 @@ function buildCinema(scene, W, def, g, M, T) {
   addBox(g, 0.34, 0.34, 0.4, M.steel, -10.55, 1.3, TKZ - 0.1, { receive: false });      // 발권기
   const slot = plane(0.26, 0.03, new THREE.MeshBasicMaterial({ color: 0xffe0a0 }), { receive: false });
   slot.position.set(-10.55, 1.44, TKZ + 0.11); g.add(slot);
-  // 상영 시간표 보드 (매표소 뒤 벽) — 벽(카운터 뒤 0.9m)에 붙인다
-  const schedTex = TEX.signTexAspect('NOW SHOWING', 'SCREEN 1  10:30 · 13:10 · 16:40 · 19:50\nSCREEN 2  11:20 · 14:00 · 17:30 · 20:40', 1.9 / 0.9, { tone: 'dark', bar: true, px: TEX.signRes(1.9, 0.9, 1024), glow: 0.2 });   // 시간표 게시판은 글자가 많아 1024 유지
-  const sched = plane(1.9, 0.9, new THREE.MeshStandardMaterial({ map: schedTex, emissive: 0xffffff, emissiveMap: schedTex, emissiveIntensity: 0.3, roughness: 0.7 }), { receive: false });
-  // 손님 동선은 엘리베이터 쪽(북쪽 · -z)에서 오므로 시간표는 북쪽을 향하게 돌린다
-  sched.position.set(-9.6, 1.95, TKZ - 0.64); sched.rotation.y = Math.PI; g.add(sched);
+  // 상영 시간표 — 카운터 왼쪽 구석의 작고 단정한 데스크 스탠드(밝은 아이보리/골드 글씨, 어두운 판).
+  //   예전엔 1.9×0.9m 검은 판이 카운터 정면과 TICKET BOX 간판을 가렸다.
+  const schedTex = TEX.signTexAspect('NOW SHOWING', 'SCREEN 1  10:30 · 13:10 · 16:40 · 19:50\nSCREEN 2  11:20 · 14:00 · 17:30 · 20:40', 0.86 / 0.42, { tone: 'light', plate: true, px: 1024, glow: 0.75 });
+  const schedMat = new THREE.MeshStandardMaterial({ map: schedTex, emissive: 0xffffff, emissiveMap: schedTex, emissiveIntensity: 0.55, roughness: 0.6 });
+  const sched = plane(0.86, 0.42, schedMat, { receive: false });
+  sched.position.set(-10.86, 1.42, TKZ - 0.2); sched.rotation.y = Math.PI; g.add(sched);
+  const schedBack = plane(0.86, 0.42, schedMat, { receive: false });
+  schedBack.position.set(-10.86, 1.42, TKZ - 0.176); schedBack.rotation.y = 0; g.add(schedBack);
+  addBox(g, 0.9, 0.03, 0.09, M.walnut, -10.86, 1.19, TKZ - 0.19, { receive: false });
+  for (const sx of [-0.36, 0.36]) addBox(g, 0.03, 0.2, 0.03, M.brassDim, -10.86 + sx, 1.3, TKZ - 0.19, { receive: false });
   // TICKET 간판 — 카운터 페시아 앞으로 0.07m 띄워 z-fighting 없이
   addBox(g, 3.3, 0.6, 0.14, M.charcoal, -9.6, 2.58, TKZ - 0.34, { receive: false });
   const tsign = signPlane(3.0, 0.46, 'TICKET BOX', 'BOX OFFICE · SHOWTIMES', { tone: 'light', plate: true, glow: 0.85 });
@@ -1422,21 +1570,35 @@ function buildCinema(scene, W, def, g, M, T) {
   addBox(g, 3.0, 1.05, 1.4, M.charcoal, -5.4, 0.52, PCZ);
   addBox(g, 3.1, 0.08, 1.5, M.brass, -5.4, 1.08, PCZ, { receive: false });
   W.addCollider(-6.9, -3.9, PCZ - 0.75, PCZ + 0.75, { floor: def.code, tag: 'counters' });
-  const stripeMat = new THREE.MeshStandardMaterial({ map: TEX.posterTex(21), color: 0xc83a3a, roughness: 0.8 });
+  // 🍿 팝콘 컵 — 빨간/흰 세로 줄무늬 + POPCORN 라벨 캔버스 텍스처(이전엔 포스터 텍스처가 감겨 있었음)
+  const popCupMat = new THREE.MeshStandardMaterial({ map: TEX.popcornCupTex(), roughness: 0.72 });
+  const popRimMat = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.6 });
+  const kernMats = [0xf7e7b4, 0xfdf3d0, 0xf0d48a, 0xfff8e6].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92 }));
+  const popcornHeap = (px, py, pz, spread, seed = 1) => {
+    // 크고 작은 아이보리/버터색 알갱이 12~15개를 봉긋하게 수북이
+    for (let k = 0; k < 14; k++) {
+      const a = k * 2.399 + seed, rr = spread * Math.sqrt((k + 0.5) / 14);
+      const r = 0.036 + ((k * 7 + seed) % 4) * 0.008;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), kernMats[(k + seed) % kernMats.length]);
+      m.position.set(px + Math.cos(a) * rr, py + 0.02 + ((k * 5) % 4) * 0.016 + (3 - rr / Math.max(0.01, spread)) * 0.004, pz + Math.sin(a) * rr);
+      m.scale.y = 0.86; m.castShadow = false; g.add(m);
+    }
+  };
   for (let i = 0; i < 3; i++) {
     const bx = -6.3 + i * 0.9;
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.34, 16), stripeMat);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.125, 0.34, 20), popCupMat);
     cup.position.set(bx, 1.27, PCZ - 0.1); g.add(cup);
-    const pop = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf4e0b0, roughness: 0.95 }));
-    pop.position.set(bx, 1.46, PCZ - 0.1); pop.scale.y = 0.55; g.add(pop);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 6, 20), popRimMat);
+    rim.rotation.x = Math.PI / 2; rim.position.set(bx, 1.44, PCZ - 0.1); g.add(rim);
+    popcornHeap(bx, 1.44, PCZ - 0.1, 0.15, i + 1);
   }
-  // 유리 팝콘 머신 (뒤쪽)
+  // 유리 팝콘 머신 (뒤쪽) — 안을 버터색 팝콘 알갱이 더미로 채운다(하얀 구 소품 제거)
   addBox(g, 1.5, 0.5, 0.6, M.steel, -5.4, 1.32, PCZ + 0.35, { receive: false });
   const glassBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 0.5), new THREE.MeshPhysicalMaterial({ color: 0xd8e6ea, roughness: 0.08, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
   glassBox.position.set(-5.4, 1.84, PCZ + 0.35); g.add(glassBox);
-  for (let i = 0; i < 7; i++) {
-    const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshStandardMaterial({ color: 0xf6e6b8, roughness: 0.95 }));
-    p2.position.set(-5.95 + (i % 4) * 0.34, 1.7 + (i > 3 ? 0.1 : 0), PCZ + 0.3 + (i % 2) * 0.12); g.add(p2);
+  for (let k = 0; k < 24; k++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.048 + (k % 3) * 0.008, 7, 5), kernMats[k % kernMats.length]);
+    m.position.set(-6.04 + (k % 8) * 0.18, 1.62 + (k % 2 ? 0.05 : 0), PCZ + 0.24 + Math.floor(k / 8) * 0.16); m.scale.y = 0.85; g.add(m);
   }
   addBox(g, 1.6, 0.06, 0.6, M.brass, -5.4, 2.12, PCZ + 0.35, { receive: false });
   // 음료 컵 3개(빨대)
@@ -1451,7 +1613,7 @@ function buildCinema(scene, W, def, g, M, T) {
   const psignB = signPlane(2.8, 0.46, 'SNACK BAR', 'POPCORN · DRINKS', { tone: 'light', plate: true, glow: 0.85 });
   psignB.position.set(-5.4, 2.58, PCZ - 0.34); g.add(psignB);                                    // 남쪽 로비에서도 보이게
   // 매점 메뉴 보드 — 손님(북쪽)을 향해 회전
-  const menuB = signPlane(1.5, 0.5, 'MENU', 'POPCORN 5,000 · COLA 3,000\nCOMBO 8,000', { tone: 'light', glow: 0.6 });
+  const menuB = signPlane(1.5, 0.5, 'MENU', 'POPCORN 5,000 · COLA 3,000\nCOMBO 8,000', { tone: 'light', plate: true, glow: 0.7 });   // 투명 판 위 흰 글씨 → 어두운 불투명 판+골드 테두리로 가독성 확보
   menuB.position.set(-4.15, 1.85, PCZ - 0.78); menuB.rotation.y = Math.PI; g.add(menuB);
   // 카운터 앞 대기선 (황동 바닥 인레이)
   for (const z of [TKZ + 1.1, PCZ + 1.1]) {
@@ -1549,11 +1711,12 @@ function buildCinema(scene, W, def, g, M, T) {
     const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = ry; g.add(c);
     addBox(c, 1.3, 0.4, 0.8, M.cloth, 0, 0.28, 0);
     addBox(c, 1.3, 0.55, 0.18, M.cloth, 0, 0.58, -0.31);
-    for (const s of [-1, 1]) addBox(c, 0.16, 0.5, 0.8, M.cloth, s * 0.58, 0.48, 0);
+    for (const s of [-1, 1]) addBox(c, 0.2, 0.52, 0.8, M.cloth, s * 0.54, 0.48, 0);   // 팔걸이를 몸통 안쪽으로 물림
     W.addCollider(x - 0.7, x + 0.7, z - 0.45, z + 0.45, { floor: def.code, tag: 'sofa' });
   }
   addBox(g, 1.2, 0.07, 0.7, M.marbleDark, 0.6, 0.42, 0.7);
-  for (const [dx, dz] of [[-0.55, -0.31], [0.55, -0.31], [-0.55, 0.31], [0.55, 0.31]]) addBox(g, 0.06, 0.4, 0.06, M.brass, 0.6 + dx, 0.2, 0.7 + dz, { receive: false });
+  for (const [dx, dz] of [[-0.50, -0.26], [0.50, -0.26], [-0.50, 0.26], [0.50, 0.26]]) addBox(g, 0.06, 0.36, 0.06, M.brass, 0.6 + dx, 0.18, 0.7 + dz, { receive: false });
+  for (const dz of [-0.26, 0.26]) addBox(g, 1.04, 0.05, 0.05, M.brassDim, 0.6, 0.36, 0.7 + dz, { receive: false });
   W.addCollider(0.0, 1.2, 0.3, 1.1, { floor: def.code, tag: 'table' });
   /* ── VIP 라운지 */
   const rug = plane(6.4, 4.0, new THREE.MeshStandardMaterial({ color: 0x2e3a34, roughness: 0.98 }), { rx: -Math.PI / 2 });
@@ -1562,11 +1725,12 @@ function buildCinema(scene, W, def, g, M, T) {
     const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = ry; g.add(c);
     addBox(c, 1.3, 0.42, 0.8, M.cloth, 0, 0.3, 0);
     addBox(c, 1.3, 0.55, 0.18, M.cloth, 0, 0.6, -0.31);
-    for (const s of [-1, 1]) addBox(c, 0.16, 0.52, 0.8, M.cloth, s * 0.58, 0.5, 0);
+    for (const s of [-1, 1]) addBox(c, 0.2, 0.52, 0.8, M.cloth, s * 0.54, 0.5, 0);
     W.addCollider(x - 0.7, x + 0.7, z - 0.45, z + 0.45, { floor: def.code, tag: 'sofa' });
   }
   addBox(g, 1.2, 0.06, 0.7, M.marbleDark, -6.2, 0.42, 0.2);
-  for (const [dx, dz] of [[-0.55, -0.31], [0.55, -0.31], [-0.55, 0.31], [0.55, 0.31]]) addBox(g, 0.06, 0.4, 0.06, M.brass, -6.2 + dx, 0.2, 0.2 + dz, { receive: false });
+  for (const [dx, dz] of [[-0.50, -0.26], [0.50, -0.26], [-0.50, 0.26], [0.50, 0.26]]) addBox(g, 0.06, 0.36, 0.06, M.brass, -6.2 + dx, 0.18, 0.2 + dz, { receive: false });
+  for (const dz of [-0.26, 0.26]) addBox(g, 1.04, 0.05, 0.05, M.brassDim, -6.2, 0.36, 0.2 + dz, { receive: false });
   // VIP 사인 — 천장에서 매단다
   hallSign(g, M, 'VIP LOUNGE', '5F · INVITATION ONLY', -6.2, 2.9, 3.55);
   // ── 상영관 2관 — 좌석 60석(관당 30석, 인스턴싱)

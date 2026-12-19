@@ -923,7 +923,9 @@ function updatePlayer(dt) {
   }
   // B1 램프를 오르내리는 동안 B1 내부가 보이게 (층은 7 로 남아 있으므로 직접 켠다)
   if (W.floorGroups && W.floorGroups['B1'] && player.floor !== -1) {
-    const show = player.floor === 7;
+    // 1F 에서도 에스컬레이터 웰 근처에 서면 B1 내부를 보여 준다 — 개구부로 밤하늘이 보이던 문제
+    const nearB1Well = player.floor === 0 && Math.abs(player.pos.x) > 10.6 && player.pos.z > -1.0 && player.pos.z < 16.0;
+    const show = player.floor === 7 || nearB1Well;
     if (W.floorGroups['B1'].visible !== show && currentFloorId() !== 'B1') {
       W.floorGroups['B1'].visible = show;
       for (const l of W.floorLights['B1'] || []) l.visible = show;
@@ -2729,13 +2731,23 @@ function leaveStore(c) {
     c.goTo(lane * (1.1 + Math.random() * 1.6), 14.6 + Math.random() * 1.6, 0, toCurb);
     if (!c.moving) toCurb();
   };
+  // 계산을 마친 손님은 백화점 쇼핑백을 들어 보이게
+  try { const bg = c.group.userData && c.group.userData.bag; if (bg) bg.visible = true; } catch (e) {}
   if (c.layer === 1) {
     // 2F — 계단 입구로 먼저 내려간 뒤 1F 복도 중앙을 지나 문으로
     c.goTo(10.6, 2.8, 1, () => c.goTo(0, 11.4, 0, inside));
+  } else if (c.layer === 3 || c.layer === 4 || c.layer === 5) {
+    // 3F~5F — 엘리베이터 문 앞까지 걸어가 엘리베이터를 타고 1F로 내려온 뒤 정문으로 걸어 나간다
+    //   (예전엔 findPath 가 층 간 연결을 못 찾아 즉시 cb → 그 자리에서 순간이동 소멸)
+    if (G.transport.elevator) {
+      elevatorRide(c, 0, () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); });
+    } else { c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); }
   } else {
+    // 1F·B1(-1)·B2(-2)·램프(2·7) — findPath 가 램프/계단 경유 경로를 잇는다
     c.goTo(0, 11.4, 0, inside);
+    if (!c.moving) inside();
   }
-  if (!c.moving) inside();
+  if (c.layer === 1 && !c.moving) inside();
 }
 function updateCustomers(dt, t) {
   // 애니메이션 LOD — 카메라에서 먼 손님·다른 층 손님은 포즈 갱신을 줄인다
@@ -3242,7 +3254,9 @@ function updateFreePlace() {
       PF.yaw = Math.atan2(-n.x, -n.z);
       ok = Math.abs(n.y) < 0.6;         // 벽·기둥 면에만
     } else if (it.mount === 'ceiling') {
-      p.y = p.y - 0.05;
+      // 천장에만 — 천장 판정 높이(실제 천장면)에 밀착시켜 허공에 뜨지 않게 (샹들리에 서스펜션 로드가 천장에 붙는다)
+      const cy = camCeilY(player.floor, p.x, p.z, floorY(player.floor));
+      p.y = Math.min(p.y - 0.03, cy - 0.01);
       ok = n.y < -0.5;                   // 천장에만
     } else {
       p.y = floorY(player.floor);
@@ -5121,6 +5135,8 @@ function renderQuestPick() {
 }
 
 function endDay() {
+  if (G._closeTimer) { clearTimeout(G._closeTimer); G._closeTimer = 0; }
+  G.closing = false; G.closeWallAt = 0;
   G.lastCall = false; G.lastCallEmpty = false;
   if (G.sale.active) setSale(false, true);   // 마감 정산 전 타임세일 종료(간판 원복)
   finishOpenRun(true);                      // 🏃 마감 정산 전 오픈런 상태·배너 정리
@@ -5308,13 +5324,22 @@ function closeStore() {
     c.state = 'leave';
     c.path = []; c.moving = false; c.onArrive = null;
     if (!c.done) { c.done = true; c.basket = []; }
+    // 마감 후 퇴장은 3.5배속 — 정산 모달이 오래 뜨지 않도록
+    c.speed = Math.min(6, Math.max(0.92, c.speed || 1) * 3.5);
     leaveStore(c);
   }
   // 🏃 영업 마감 시 오픈런 이벤트도 바로 종료 (남은 오픈런 손님은 일반 퇴장 흐름으로)
   if (G.openRun && G.openRun.state === 'rush') finishOpenRun(false);
   if (!G.customers.length) { endDay(); return; }
   G.closing = true;
-  G.closeDeadline = G.time + 20;
+  G.closeDeadline = G.time + 3.6;
+  G.closeWallAt = performance.now() + 3900;   // 저프레임(게임 시간 감속)에서도 실제 4.6초 안에 강제 정산
+  // 프레임이 아주 느린 기기에서도 실제 시간 기준으로 확실히 정산 모달이 뜨도록 타이머 안전장치
+  if (G._closeTimer) clearTimeout(G._closeTimer);
+  G._closeTimer = setTimeout(() => {
+    G._closeTimer = 0;
+    if (G.closing && G.phase === 'play' && !G.lastCall) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; G.closeWallAt = 0; endDay(); }
+  }, 4000);
   toast('영업 마감 — 남은 손님 계산을 마치고 정산합니다');
   updateHUD(true);
   markSave();
@@ -6376,7 +6401,8 @@ function initAmbientCrew() {
   add('sec_m_01', -8.4, 14.4, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 14.4 });
   // 창고 앞 배달·재고 담당 — d20: 예전 좌표(-14.3, 12.7)는 1F→2F 상행 에스컬레이터 발판( x -15~-13 · z 2.03~13.5 ) 한가운데라
   //   무릎 아래가 계단에 파묻힌 채 서 있었다(지으면 님 제보 사진의 빨간 체크셔츠 남자). 에스컬레이터 왼쪽 통로로 옮겼다.
-  add('del_m_01', -16.3, 12.7, Math.PI / 2, 'idle');
+  // 2026-12-19: 에스컬레이터 옆 통로(-16.3,12.7)에 서 있어 통행을 방해 → 외부 정문 광장 동쪽(배달 차량 대기 구역)으로 이동
+  add('del_m_01', 13.4, 22.6, Math.PI, 'idle');
   // 안전장치: 혹시라도 에스컬레이터 램프 위에 서게 된 앰비언트 NPC 는 통로 밖으로 비켜 세운다
   for (const a of AMBIENT) {
     const px = a.group.position.x, pz = a.group.position.z;
@@ -6804,7 +6830,7 @@ function stepSim(dt) {
     updateHUD(true); markSave();
   }
   if (G.lastCall && G.phase === 'play' && !G.customers.length) G.lastCallEmpty = true;
-  if (G.closing && G.phase === 'play' && !G.lastCall && (G.customers.length === 0 || G.time > G.closeDeadline)) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; endDay(); }
+  if (G.closing && G.phase === 'play' && !G.lastCall && (G.customers.length === 0 || G.time > G.closeDeadline || (G.closeWallAt && performance.now() > G.closeWallAt))) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; G.closeWallAt = 0; endDay(); }
   // 예약 작업
   for (let i = G.timers.length - 1; i >= 0; i--) {
     if (G.time >= G.timers[i].at) { const t = G.timers.splice(i, 1)[0]; try { t.fn(); } catch (e) { console.warn(e); } }
@@ -6851,13 +6877,14 @@ function updateCheckoutMarkers(t = G.time) {
     mk.discMat.opacity = base * (0.72 + 0.28 * pulse);
     const sc = (waiting ? 1.12 : 1) + (waiting ? 0.06 : 0.02) * pulse;
     mk.disc.scale.set(sc, sc, 1);
-    // 머리 위 안내 표지는 마커에 가까이 섰을 때 숨긴다(시야 가림 방지 — 그땐 하단 계산 바가 안내)
+    // 머리 위 안내 표지 — 컴팩트(0.88×0.22). 가까이(4.5m 이내) 왔거나 계산대가 사용 중(대기/스캔)이면 숨긴다
     const pd = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
-    const onSpot = pd < 1.35 && registerInView(reg);
-    mk.label.visible = !onSpot;
-    mk.labelMat.opacity = waiting ? 1 : 0.86;
-    mk.label.position.y = 1.95 + (waiting ? 0.03 * pulse : 0.015 * pulse);
-    mk.label.scale.set(waiting ? 1.5 : 1.36, waiting ? 0.375 : 0.34, 1);
+    const sameFloor = player.floor === (reg.def.floor || 0);
+    const near = sameFloor && pd < 4.5;
+    const busy = waiting || queued;
+    mk.label.visible = !(near || busy);
+    mk.labelMat.opacity = 0.92;
+    mk.label.position.y = 1.62 + 0.015 * pulse;
   }
 }
 let QA_CAM = null;
@@ -7177,6 +7204,7 @@ function updatePlayerAvatar(dt) {
   // 3인칭 들고 있는 상자 — 아바타 가슴·양손 앞(몸통을 통과하지 않는 위치)에 붙인다
   if (carryAvatar.parent !== playerAvatar) playerAvatar.add(carryAvatar);
   carryAvatar.visible = show && !!G.holding;
+  if (playerAvatar.userData) playerAvatar.userData.carryPose = carryAvatar.visible;
   if (carryAvatar.visible) carryAvatar.position.set(0, 1.01 + Math.sin(player.walkPhase * 2) * 0.008, 0.36);
   if (!show || !playerAvatar.userData.skinned) return;
   playerAvatar.position.set(player.pos.x, playerY() + player.jumpY, player.pos.z);

@@ -381,7 +381,24 @@ export class NavWorld {
       out.push(cells[m]);
       k = m + 1;
     }
-    return out;
+    // 에스컬레이터(램프)에서 층으로 내려선 직후 — 출구 정면 2.6~2.8m 바깥 웨이포인트를 먼저 경유하게 강제한다.
+    //   (손님이 출구를 완전히 빠져나오기 전에 옆 난간·매장 쪽으로 직선 조향해 난간에 걸려 제자리 걷던 문제)
+    const out2 = [];
+    for (let q = 0; q < out.length; q++) {
+      const a = out[q], b = out[q + 1];
+      out2.push(a);
+      if (!b || a.layer === b.layer) continue;
+      if (a.layer === 2 || a.layer === 7 || a.layer === 6) {
+        const wl = b.layer;
+        const dir = b.z < a.z ? -1 : 1;
+        const wz = a.z + dir * (a.layer === 6 ? 2.6 : 2.9);
+        if (this.inBounds(wl, a.x, wz) && this.pointFree(wl, a.x, wz, 0.3)) out2.push({ x: a.x, z: wz, layer: wl });
+      }
+    }
+    return out2;
+  }
+  inBounds(ly, x, z) {
+    return this.pointFree(ly, x, z, 0.28);
   }
 }
 

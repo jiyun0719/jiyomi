@@ -461,7 +461,7 @@ PRODUCTS.forEach((p) => {
 
 /* 2F 가구 · 휴게실 · 장식 */
 export const DECOR = [
-  { id: 'chandelier', name: '로비 샹들리에', price: 15000, kind: 'chandelier', zone: 'lobby', x: 0.81, z: 16.88, y: 3.3, desc: '황동 샹들리에 · 고급도 +2', prestige: 2 },
+  { id: 'chandelier', name: '로비 샹들리에', price: 15000, kind: 'chandelier', zone: 'lobby', x: 0.81, z: 16.88, y: 3.9, desc: '황동 샹들리에 · 고급도 +2', prestige: 2 },
   { id: 'plant1', name: '대형 화분 (로비)', price: 4000, kind: 'plant', zone: 'lobby', x: 16.2, z: 11.61, y: 0, desc: '로비 대형 화분 · 고급도 +1', prestige: 1 },
   { id: 'plant2', name: '대형 화분 (코너)', price: 4000, kind: 'plant', zone: 'lobby', x: 11.34, z: 14.18, y: 0, desc: '코너 대형 화분 · 고급도 +1', prestige: 1 },
   { id: 'signboard', name: '안내 사인보드', price: 5000, kind: 'signboard', zone: 'lobby', x: 8.37, z: 18.77, y: 0, desc: '층별 안내 사인 · 고급도 +1', prestige: 1 },
@@ -673,18 +673,29 @@ export function buildItemMesh(p) {
       break;
     }
     case 'fold': {
-      // 개켜 놓은 옷 — 층마다 두께·톤이 다르고, 접힌 단과 라벨이 보인다
+      // 개켜 놓은 의류 3겹 스택 — 접힌 단(둥근 주름) + 소매 접힘 + 종이/골드 밴드 + 상단 라벨 태그 (밑면 y=0)
+      const layerH = h0 * 0.285;
       for (let i = 0; i < 3; i++) {
-        const m = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * (1 - i * 0.05), h0 * 0.3, d0 * (1 - i * 0.04)), plain(i % 2 ? p.color : shadeHex(p.color, 0.9), 0.88)));
-        m.position.y = h0 * 0.16 + i * h0 * 0.31;
-        m.rotation.y = (i % 2 ? 1 : -1) * 0.02;
-        const crease = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * (1 - i * 0.05), h0 * 0.018, d0 * (1 - i * 0.04) * 1.01), plain(shadeHex(p.color, 0.74), 0.9)));
-        crease.position.y = m.position.y + h0 * 0.14;
+        const wI = w0 * (1 - i * 0.06), dI = d0 * (1 - i * 0.05);
+        const m = add(new THREE.Mesh(new THREE.BoxGeometry(wI, layerH, dI), plain(i % 2 ? p.color : shadeHex(p.color, 0.88), 0.9)));
+        m.position.y = layerH / 2 + i * layerH * 1.02;
+        // 접힌 앞단 — 둥근 주름
+        const fold = add(new THREE.Mesh(new THREE.CylinderGeometry(layerH * 0.5, layerH * 0.5, wI * 0.96, 10), plain(shadeHex(p.color, i % 2 ? 0.82 : 0.72), 0.9)));
+        fold.rotation.z = Math.PI / 2; fold.position.set(0, m.position.y, dI / 2 - 0.004);
+        // 위 겹으로 갈수록 살짝 틀어 자연스럽게
+        m.rotation.y = (i % 2 ? 1 : -1) * 0.03;
       }
-      const band = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, h0 * 0.1, d0 * 1.02), plain(p.accent, 0.7)));
-      band.position.y = h0 * 0.5;
-      const tag = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.22, h0 * 0.07), labelMat(p, 0.85)));
-      tag.position.set(w0 * 0.24, h0 * 0.64, d0 / 2 + 0.003);
+      // 접힌 소매 한 겹 (맨 위)
+      const sleeve = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.5, layerH * 0.72, d0 * 0.52), plain(shadeHex(p.color, 1.1), 0.9)));
+      sleeve.position.set(-w0 * 0.14, h0 * 0.88, 0.01); sleeve.rotation.y = 0.08;
+      // 종이/골드 밴드 — 스택을 한 바퀴 두르는 띠
+      const bandM = plain(p.accent || '#c9a45c', 0.6, 0.25);
+      const bandTop = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.985, 0.008, d0 * 1.02), bandM)); bandTop.position.y = h0 * 0.985;
+      for (const sz of [-1, 1]) { const b = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.985, h0 * 0.42, 0.008), bandM)); b.position.set(0, h0 * 0.62, sz * (d0 * 0.505)); }
+      // 상단 행택(라벨) + 끈
+      const tag = add(new THREE.Mesh(new THREE.PlaneGeometry(w0 * 0.3, h0 * 0.16), labelMat(p, 0.85)));
+      tag.position.set(w0 * 0.22, h0 * 1.02, d0 * 0.3); tag.rotation.x = -0.5;
+      const string = add(new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, h0 * 0.18, 4), plain('#e8dcc0', 0.8))); string.position.set(w0 * 0.36, h0 * 0.97, d0 * 0.25); string.rotation.z = 0.6;
       break;
     }
     case 'glasses': {
@@ -732,16 +743,21 @@ export function buildItemMesh(p) {
       break;
     }
     case 'cake': {
-      const r = w0 / 2;
-      const base = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h0 * 0.55, 20), plain('#f0dfc8', 0.7)));
-      base.position.y = h0 * 0.275;
-      const cream = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.02, h0 * 0.2, 20), plain('#fbf4ec', 0.6)));
-      cream.position.y = h0 * 0.6;
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const berry = add(new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), plain('#c4442f', 0.5)));
-        berry.position.set(Math.cos(a) * r * 0.72, h0 * 0.72, Math.sin(a) * r * 0.72);
+      // 2단 시트 + 크림 아이싱 + 딸기/베리/초콜릿 토핑 — 밑면 y=0, 윗면 ≤ h0
+      const r = w0 / 2, H = h0;
+      const sponge = plain('#e9c98f', 0.78), sponge2 = plain('#7a4a2a', 0.7), creamM = plain('#fbf4ec', 0.55), iceM = plain(p.color || '#f7e6e6', 0.5);
+      const base = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, H * 0.26, 22), sponge)); base.position.y = H * 0.13;
+      const midCream = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 1.01, r * 1.01, H * 0.1, 22), creamM)); midCream.position.y = H * 0.31;
+      const base2 = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.96, r * 0.96, H * 0.2, 22), sponge2)); base2.position.y = H * 0.46;
+      const icing = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.98, r * 1.0, H * 0.14, 22), iceM)); icing.position.y = H * 0.63;
+      const topCream = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r * 0.9, H * 0.08, 22), creamM)); topCream.position.y = H * 0.74;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.3;
+        const berry = add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.17, 8, 6), plain('#c4442f', 0.5)));
+        berry.position.set(Math.cos(a) * r * 0.55, H * 0.84, Math.sin(a) * r * 0.55);
+        const leaf = add(new THREE.Mesh(new THREE.ConeGeometry(r * 0.07, r * 0.09, 5), plain('#4f8a3c', 0.8))); leaf.position.set(Math.cos(a) * r * 0.55, H * 0.92, Math.sin(a) * r * 0.55);
       }
+      const choc = add(new THREE.Mesh(new THREE.BoxGeometry(r * 0.26, H * 0.07, r * 0.14), plain('#5a3a2a', 0.5))); choc.position.set(0, H * 0.83, 0); choc.rotation.y = 0.5;
       break;
     }
     case 'crate': {
@@ -801,16 +817,25 @@ export function buildItemMesh(p) {
       break;
     }
     case 'shoe': {
-      const sole = add(new THREE.Mesh(new THREE.BoxGeometry(w0, 0.016, d0), plain('#e8e4da', 0.5)));
-      sole.position.y = 0.008;
-      const upper = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.92, h0 * 0.7, d0 * 0.9), plain(p.color, 0.6, 0.05)));
-      upper.position.y = h0 * 0.36;
-      const toe = add(new THREE.Mesh(new THREE.SphereGeometry(d0 * 0.42, 10, 8), plain(p.color, 0.6)));
-      toe.scale.set(1, 0.55, 1); toe.position.set(0, h0 * 0.2, d0 * 0.35);
-      if (h0 > 0.11) {
-        const heel = add(new THREE.Mesh(new THREE.BoxGeometry(0.03, h0 * 0.5, 0.03), plain('#1f1f22', 0.4)));
-        heel.position.set(0, h0 * 0.25, -d0 * 0.38);
-      }
+      // 러닝화 — 두툼한 쿠셔닝 미드솔 + 라버 아웃솔 + 둥근 토박스 + 힐컵 + 텅/칼라 + 끈 + 옆 스트라이프 (발끝 +x, 밑면 y=0)
+      const L = w0, Wd = d0, H = h0;
+      const white = plain(shadeHex(p.color, 1.03), 0.55), midM = plain('#eeece4', 0.6), dark = plain('#2b2d30', 0.55);
+      const bodyM = plain(p.color, 0.62, 0.03), accM = plain(p.accent || '#3a8a6a', 0.5), laceM = plain('#f6f4ee', 0.75);
+      const out = add(new THREE.Mesh(new THREE.BoxGeometry(L, 0.014, Wd * 0.98), dark)); out.position.y = 0.007;
+      const mid = add(new THREE.Mesh(new THREE.BoxGeometry(L * 0.98, 0.036, Wd), midM)); mid.position.set(0, 0.03, 0);
+      const heelMid = add(new THREE.Mesh(new THREE.SphereGeometry(Wd * 0.5, 10, 8), midM)); heelMid.scale.set(0.7, 0.46, 1); heelMid.position.set(-L * 0.42, 0.04, 0);
+      const toeBump = add(new THREE.Mesh(new THREE.SphereGeometry(Wd * 0.48, 10, 8), midM)); toeBump.scale.set(1.25, 0.5, 1); toeBump.position.set(L * 0.4, 0.038, 0);
+      // 어퍼(발등) + 토박스 + 힐컵
+      const upper = add(new THREE.Mesh(new THREE.BoxGeometry(L * 0.62, H * 0.62, Wd * 0.86), bodyM)); upper.position.set(-L * 0.08, 0.05 + H * 0.3, 0);
+      const toe = add(new THREE.Mesh(new THREE.SphereGeometry(Wd * 0.48, 12, 8), white)); toe.scale.set(1.5, 0.72, 0.98); toe.position.set(L * 0.29, 0.05 + H * 0.24, 0);
+      const heelCup = add(new THREE.Mesh(new THREE.BoxGeometry(L * 0.2, H * 0.56, Wd * 0.88), accM)); heelCup.position.set(-L * 0.36, 0.052 + H * 0.32, 0);
+      const heelBack = add(new THREE.Mesh(new THREE.SphereGeometry(Wd * 0.46, 10, 8), bodyM)); heelBack.scale.set(0.6, 0.9, 0.98); heelBack.position.set(-L * 0.44, 0.05 + H * 0.3, 0);
+      // 칼라(발목 패딩) + 텅 + 끈 3줄 + 풀탭
+      const collar = add(new THREE.Mesh(new THREE.TorusGeometry(Wd * 0.34, Wd * 0.1, 6, 14), bodyM)); collar.rotation.x = Math.PI / 2; collar.scale.set(1.25, 1, 0.7); collar.position.set(-L * 0.08, 0.05 + H * 0.62, 0);
+      const tongue = add(new THREE.Mesh(new THREE.BoxGeometry(L * 0.26, 0.016, Wd * 0.56), white)); tongue.position.set(L * 0.03, 0.05 + H * 0.55, 0); tongue.rotation.z = -0.42;
+      for (let i = 0; i < 3; i++) { const lace = add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.01, Wd * 0.62), laceM)); lace.position.set(-L * 0.04 + i * L * 0.075, 0.05 + H * 0.62 - i * 0.004, 0); lace.rotation.z = -0.42; }
+      for (const sz of [-1, 1]) { const stripe = add(new THREE.Mesh(new THREE.BoxGeometry(L * 0.34, 0.016, 0.008), accM)); stripe.position.set(-L * 0.06, 0.05 + H * 0.3, sz * (Wd * 0.44)); stripe.rotation.z = 0.32; }
+      const tab = add(new THREE.Mesh(new THREE.BoxGeometry(0.012, H * 0.26, 0.022), accM)); tab.position.set(-L * 0.47, 0.05 + H * 0.66, 0);
       break;
     }
     case 'jewel': {

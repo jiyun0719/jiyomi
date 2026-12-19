@@ -178,7 +178,8 @@ export const PRAMP = {
   x1: 18.30, x2: 22.70,
   zTop: 25.60, zBot: 9.20,
   yTop: 0, yBot: -8.0,
-  door: { x: L.floor.x2 - 0.5, z1: 6.40, z2: 9.10 },   // B2 동벽 개구부 중심
+  door: { x: L.floor.x2 - 0.5, z1: 6.40, z2: 9.10 },   // (구) 1F 지면·동벽 구멍 기준
+  open: { x: 17.05, z1: 4.90, z2: 10.30 },            // B2 주차장 동벽 개구부(넓은 착지대 연결) · 착지대 z1=4.75~z2=9.6
   layer: 6,
 };
 export function inPRamp(x, z) {
@@ -191,7 +192,7 @@ export function pRampY(z) {
   return PRAMP.yTop + t * (PRAMP.yBot - PRAMP.yTop);
 }
 // 램프 아래 착지대(= B2 바닥 높이, 동쪽 개구부 앞)
-export const inPRampLanding = (x, z) => x > 16.35 && x < PRAMP.x2 && z > PRAMP.door.z1 - 0.05 && z < PRAMP.door.z2 + 0.35;
+export const inPRampLanding = (x, z) => x > 16.35 && x < PRAMP.x2 && z > 4.80 && z < 9.55;
 export const STAIR_RUN = L.stair.z2 - L.stair.z1;
 export const FACE_YAW = { S: 0, N: Math.PI, W: -Math.PI / 2, E: Math.PI / 2 };
 

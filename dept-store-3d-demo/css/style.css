@@ -864,6 +864,8 @@ button { font-family: inherit; cursor: pointer; }
 #dayModal .modal-card > h2 { margin: 6px 0 12px; }
 #dayModal .modal-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 6px 2px 0; margin-bottom: 10px; -webkit-overflow-scrolling: touch; }
 #dayModal .modal-card .receipt-wrap, #dayModal .modal-card .rank-wrap { max-height: none; overflow: visible; }
+#dayModal .rank-list { max-height: none; overflow: visible; }   /* 순위 1~10위 전체가 모달 스크롤 안에서 끊기지 않고 보이게 */
+#dayModal .rank-list li { break-inside: avoid; }
 #dayModal .modal-scroll::-webkit-scrollbar { width: 6px; }
 #dayModal .modal-scroll::-webkit-scrollbar-thumb { background: rgba(201,164,92,0.35); border-radius: 3px; }
 #dayModal .m-actions { flex: 0 0 auto; padding-top: 4px; }
@@ -873,4 +875,36 @@ button { font-family: inherit; cursor: pointer; }
   #dayModal .modal-card { padding: 16px 14px 14px; max-height: 94vh; }
   #dayModal .modal-card > h2 { font-size: 22px; }
   #dayModal .m-actions { gap: 6px; }
+}
+
+
+/* 2026-12-19 HUD 좌상단 정리 — 통통한 원형 배지 → 납작한 딥그린 글래스 바로 통일 */
+.hud-line { align-items: stretch; gap: 6px; }
+.brand-block { height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(201,164,92,0.42); border-left: 3px solid var(--accent-gold-bright, #e7c173); background: linear-gradient(180deg, rgba(29,59,49,0.88), rgba(15,32,26,0.9)); }
+.brand-block .brand-line { font-size: 16px; line-height: 1.12; }
+.brand-block .day-line { margin-top: 2px; font-size: 10.5px; line-height: 1.1; }
+.stat-row { height: 44px; align-items: stretch; gap: 0; padding: 0; background: linear-gradient(180deg, rgba(29,59,49,0.88), rgba(15,32,26,0.9)); border: 1px solid rgba(201,164,92,0.42); border-radius: 8px; overflow: hidden; backdrop-filter: blur(8px); }
+.stat-row .stat { display: flex; flex-direction: column; justify-content: center; height: 100%; margin: 0; padding: 0 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; min-width: 0; flex: 0 0 auto; }
+.stat-row .stat + .stat { border-left: 1px solid rgba(201,164,92,0.24); }
+.stat-row .stat.money { min-width: 104px; }
+.stat .k { font-size: 9px; line-height: 1.1; letter-spacing: 0.06em; opacity: 0.78; }
+.stat b, .stat.small b { font-size: 13px; line-height: 1.15; margin-top: 1px; }
+.hud-fold { height: 44px; width: 32px; border-radius: 8px; border: 1px solid rgba(201,164,92,0.42); background: linear-gradient(180deg, rgba(29,59,49,0.88), rgba(15,32,26,0.9)); color: var(--accent-gold-bright, #e7c173); font-size: 13px; }
+.hud-strip { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 5px; column-gap: 6px; padding: 0 2px 0 0; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+.hud-strip .quest-card, .hud-strip .season-chip { height: 26px; padding: 3px 10px; background: rgba(12,26,21,0.92); border: 1px solid rgba(201,164,92,0.45); color: #f6ecd6; }
+.hud-strip .quest-card .q-head { color: var(--accent-gold-bright, #e7c173); font-size: 10.5px; }
+.hud-strip .quest-card .q-foot { color: #bfe3cc; }
+.zone-chips { flex-wrap: wrap; row-gap: 5px; }
+.chip { font-size: 10px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(201,164,92,0.4); color: #f3e9d2; background: rgba(12,26,21,0.88); }
+.chip.on { color: #17251f; background: linear-gradient(180deg, #f0d79f, #c9a45c); border-color: #f0d79f; font-weight: 700; }
+@media (max-width: 900px) {
+  .brand-block { height: 40px; padding: 3px 10px; }
+  .stat-row { height: 40px; }
+  .hud-fold { height: 40px; width: 30px; }
+  .stat-row .stat { padding: 0 7px; flex: 1 1 auto; }
+  .stat-row .stat.money { min-width: 0; }
+  .stat b, .stat.small b { font-size: 12px; }
+  .stat .k { font-size: 8.5px; }
+  .hud-strip { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-bottom: 1px; }
+  .zone-chips { flex-wrap: nowrap; }
 }

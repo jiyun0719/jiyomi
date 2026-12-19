@@ -68,7 +68,7 @@ export class WeatherFX {
     this.props = new THREE.Group();
     this.group.add(this.props);
 
-    // 파티클 텍스처
+    // 파티클 텍스처 — 단순 원형 점 대신 실루엣(단풍잎·벚꽃잎·눈송이·반짝임)
     const mkTex = (color, soft = true) => {
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const x = c.getContext('2d');
@@ -77,13 +77,71 @@ export class WeatherFX {
       x.fillStyle = g; x.fillRect(0, 0, 64, 64);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
     };
-    this.texPink = mkTex('rgba(255,190,210,0.95)');
-    this.texLeaf = mkTex('rgba(220,130,60,0.95)');
-    this.texSnow = mkTex('rgba(255,255,255,1)');
+    const mkShapeTex = (draw) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d');
+      x.clearRect(0, 0, 128, 128);
+      draw(x);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+    };
+    // 🍁 단풍잎 실루엣 — 주황·붉은·노랑 톤이 섞이도록 입자마다 색을 바꿔 그린다(여러 장을 PointsMaterial color 로 틴트)
+    const leafPath = (x, cx, cy, r, rot, fill) => {
+      x.save(); x.translate(cx, cy); x.rotate(rot);
+      x.beginPath();
+      const pts = [[0, -1.0], [0.22, -0.42], [0.72, -0.55], [0.46, -0.06], [0.98, 0.12], [0.42, 0.34], [0.6, 0.82], [0.2, 0.52], [0.06, 0.98], [-0.06, 0.98], [-0.2, 0.52], [-0.6, 0.82], [-0.42, 0.34], [-0.98, 0.12], [-0.46, -0.06], [-0.72, -0.55], [-0.22, -0.42]];
+      pts.forEach(([px, py], i) => { const X = px * r, Y = py * r; if (i === 0) x.moveTo(X, Y); else x.lineTo(X, Y); });
+      x.closePath(); x.fillStyle = fill; x.fill();
+      x.strokeStyle = 'rgba(90,30,10,0.5)'; x.lineWidth = r * 0.06;
+      x.beginPath(); x.moveTo(0, -r * 0.9); x.lineTo(0, r * 0.95); x.stroke();
+      x.restore();
+    };
+    this.texLeaf = mkShapeTex((x) => {
+      const tones = ['#e8892b', '#d1451f', '#f2c23a', '#c96a1e'];
+      leafPath(x, 64, 62, 48, -0.25, tones[0]);
+      leafPath(x, 30, 88, 20, -0.9, tones[1]);
+      leafPath(x, 98, 86, 22, 0.8, tones[2]);
+      leafPath(x, 92, 34, 14, 1.6, tones[3]);
+    });
+    // 🌸 벚꽃잎 실루엣 — 끝이 살짝 갈라진 분홍 꽃잎
+    this.texPink = mkShapeTex((x) => {
+      const petal = (cx, cy, r, rot, col) => {
+        x.save(); x.translate(cx, cy); x.rotate(rot);
+        x.beginPath(); x.moveTo(0, r);
+        x.bezierCurveTo(r * 0.95, r * 0.3, r * 0.7, -r * 0.75, r * 0.16, -r);
+        x.lineTo(0, -r * 0.72); x.lineTo(-r * 0.16, -r);
+        x.bezierCurveTo(-r * 0.7, -r * 0.75, -r * 0.95, r * 0.3, 0, r);
+        x.closePath(); x.fillStyle = col; x.fill();
+        x.restore();
+      };
+      petal(46, 58, 40, -0.35, '#ffd0de');
+      petal(86, 70, 32, 0.55, '#ffb6cf');
+      petal(74, 34, 24, 1.3, '#ffe3ec');
+    });
+    // ❄️ 눈송이 실루엣 — 6갈래 가지
+    this.texSnow = mkShapeTex((x) => {
+      x.translate(64, 64); x.strokeStyle = '#ffffff'; x.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        x.save(); x.rotate((i / 6) * Math.PI * 2);
+        x.lineWidth = 8; x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -52); x.stroke();
+        x.lineWidth = 5;
+        for (const [y, l] of [[-24, 14], [-38, 10]]) { x.beginPath(); x.moveTo(0, y); x.lineTo(l, y - l * 0.7); x.moveTo(0, y); x.lineTo(-l, y - l * 0.7); x.stroke(); }
+        x.restore();
+      }
+      x.fillStyle = '#ffffff'; x.beginPath(); x.arc(0, 0, 7, 0, Math.PI * 2); x.fill();
+    });
+    // ✨ 여름 반짝임 실루엣
+    this.texSpark = mkShapeTex((x) => {
+      x.translate(64, 64);
+      const g = x.createRadialGradient(0, 0, 0, 0, 0, 60);
+      g.addColorStop(0, 'rgba(255,252,220,1)'); g.addColorStop(0.25, 'rgba(255,240,170,0.85)'); g.addColorStop(1, 'rgba(255,240,170,0)');
+      x.fillStyle = g; x.beginPath();
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, r = i % 2 ? 14 : 58; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      x.closePath(); x.fill();
+    });
     this.texRain = mkTex('rgba(190,220,255,0.7)', false);
 
     this.systems = {};
-    for (const [id, tex, n, size] of [['petals', this.texPink, 260, 0.16], ['leaves', this.texLeaf, 160, 0.2], ['snow', this.texSnow, 420, 0.1]]) {
+    for (const [id, tex, n, size] of [['petals', this.texPink, 260, 0.24], ['leaves', this.texLeaf, 180, 0.36], ['snow', this.texSnow, 420, 0.17], ['sparkle', this.texSpark, 140, 0.14]]) {
       const geo = new THREE.BufferGeometry();
       const pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -187,7 +245,7 @@ export class WeatherFX {
 
   mkWinterTree() {
     const g = new THREE.Group();
-    g.position.set(-9.0, 0, 13.0);
+    g.position.set(-2.6, 0, 0.4);   // 1F 중앙 로비(아트리움 남쪽 가장자리) — 에스컬레이터·카운터 앞 통로를 막지 않는 자리
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.4, 10), new THREE.MeshStandardMaterial({ color: 0x4a3424, roughness: 0.9 }));
     trunk.position.y = 0.7; g.add(trunk);
     const lm = new THREE.MeshStandardMaterial({ color: 0x1f5a3a, roughness: 0.85 });
@@ -209,9 +267,11 @@ export class WeatherFX {
   set(scene, W, season, weather) {
     this.season = season;
     this.mode = weather;
-    for (const k of ['petals', 'leaves', 'snow', 'rain']) if (this.systems[k]) this.systems[k].visible = false;
+    for (const k of ['petals', 'leaves', 'snow', 'sparkle', 'rain']) if (this.systems[k]) this.systems[k].visible = false;
     const w = weather === 'clear' ? null : weather;
     if (w && this.systems[w]) this.systems[w].visible = true;
+    // 여름 맑은 날 — 반짝임 입자
+    if (season === 'summer' && (!w || w === 'clear') && this.systems.sparkle) this.systems.sparkle.visible = true;
     this.springTrees.visible = season === 'spring';
     this.autumnTrees.visible = season === 'autumn';
     this.winterTree.visible = season === 'winter';
@@ -272,6 +332,13 @@ export class WeatherFX {
       wrap.call(this, p.geometry.attributes.position.array, p.geometry.attributes.position.count, 0.9, 44, 16, 0.35);
       center(p, 22, 18);
       p.geometry.attributes.position.needsUpdate = true;
+    }
+    if (this.systems.sparkle && this.systems.sparkle.visible) {
+      const p = this.systems.sparkle;
+      wrap.call(this, p.geometry.attributes.position.array, p.geometry.attributes.position.count, 0.12, 30, 8, 0.5);
+      center(p, 16, 10);
+      p.geometry.attributes.position.needsUpdate = true;
+      p.material.opacity = 0.55 + Math.sin(this.t * 2.4) * 0.25;
     }
     if (this.systems.rain && this.systems.rain.visible) {
       const p = this.systems.rain;

@@ -573,10 +573,17 @@ function npcSteerStep(self, game, dt, target, ly, step, radius, useNpc = true) {
     }
     if (best) wantAng = best.off;
     else wantAng = self._steerAng || 90 * STEER_DEG;    // 사방 막힘 — 직전 조향(없으면 오른쪽) 유지
+    // 좁은 코너에서 ±30/60/90° 가 매 프레임 뒤집히며 빙빙 도는 것을 막는다:
+    //   회피 방향을 정하면 1.6초 동안 락(lock)해서 한 방향으로 확실히 빠져나오게 한다.
     self._avoidHold = 0.22;
+    if (!((self._avoidLockT || 0) > 0.35)) { self._avoidLockAng = wantAng; self._avoidLockT = 1.6; }
   } else if (self._avoidHold > 0) {
     self._avoidHold -= dt;
     wantAng = self._steerAng || 0;
+  }
+  if ((self._avoidLockT || 0) > 0) {
+    self._avoidLockT -= dt;
+    if (self._avoidLockT > 0) wantAng = (self._avoidLockAng ?? wantAng);
   }
   let da = wantAng - (self._steerAng || 0);
   const maxTurn = STEER_TURN * dt;
@@ -625,6 +632,7 @@ function npcApplyPath(self, points, cb, layerHint) {
   self.onArrive = cb || null;
   self.moving = mapped.length > 0;
   self._steerAng = 0; self._avoidHold = 0;
+  self._avoidLockT = 0; self._avoidLockAng = 0;
   self._stuckT = 0; self._stuckSX = undefined; self._stuckSZ = undefined;
 }
 
@@ -880,7 +888,7 @@ export class Customer {
       if (dist < 0.45) {
         this.layer = target.layer;
         this.path.shift();
-        this._steerAng = 0; this._avoidHold = 0;
+        this._steerAng = 0; this._avoidHold = 0; this._avoidLockT = 0; this._avoidLockAng = 0;
         if (!this.path.length) {
           this.moving = false;
           this._stuckT = 0; this._stuckSX = undefined;
@@ -1200,6 +1208,7 @@ export class Staff {
       ud.shoulders[1].rotation.x = -0.62;
       ud.elbows[1].rotation.x = -0.42;
     }
+    if (this.group.userData) this.group.userData.carryPose = !!this.carry;
     if (this.carry) {
       // 진열 직원이 드는 상자 — 예전엔 가슴 앞 1.08m 허공에 떠서 팔과 따로 놀았다(제보 20).
       //   작은 쇼핑백으로 줄이고 허리 높이·몸 앞으로 붙여 든 것처럼 보이게 한다.
@@ -1215,6 +1224,7 @@ export class Staff {
   setCarry(obj) {
     if (this.carry) { this.scene.remove(this.carry); this.carry = null; }
     this.carry = obj;
+    if (this.group && this.group.userData) this.group.userData.carryPose = !!obj;
     if (obj) {
       obj.scale.setScalar(0.72);   // 소형 택배 크기(0.30×0.22×0.24m) — 가슴 앞 높이에 밀착
       this.scene.add(obj);

@@ -347,6 +347,12 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   if (ud.idleAct) ud.idleAct.setEffectiveWeight((1 - blend) * (1 - sitBlend));
   if (ud.sitAct) ud.sitAct.setEffectiveWeight(sitBlend);
   ud.mixer.update(dt);
+  // 짐(박스)을 들고 있을 때 — 클립 재생 직후 양팔을 앞으로 구부려 받쳐 드는 포즈로 덮어쓴다
+  if (ud.carryPose) {
+    const bend = (b, x, y, z) => { if (!b) return; b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; };
+    bend(ud.armL, -1.05, 0.10, 0.30); bend(ud.armR, -1.05, -0.10, -0.30);
+    bend(ud.armLa, -0.95, 0, 0.12); bend(ud.armRa, -0.95, 0, -0.12);
+  }
   return true;
 }
 
