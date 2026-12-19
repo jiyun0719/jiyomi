@@ -265,6 +265,9 @@ const G = {
   orders: [],
   timers: [],
   sale: { active: false, until: 0, usedDay: 0 },
+  vipDone: 0, vipSeq: 0,            // Phase C: VIP 퍼스널 쇼핑 완료 횟수 · 고유 uid 발급 순번
+  rewards: {},                      // Phase C: 고유 키 기반 중복 지급 방지 기록 (key -> { day, at })
+  unlocked: new Set(),              // Phase C: VIP 보상으로 해금된 특별 장식 kind
   holding: null,
   shopOpen: true,
   stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0 },
@@ -772,7 +775,8 @@ window.addEventListener('mouseup', (e) => {
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
   // 클릭 = 상호작용. 포인터락 전환 중(잠금 직전 첫 클릭)에도 반드시 동작하도록 상태를 가리지 않는다.
-  if (dragDist < 10) clickInteract(e);
+  //   Phase C: 포인터락 중에는 마우스 미세 떨림(원시 movement)이 커서 클릭이 드래그로 버려지지 않게 여유를 둔다(10 → 18px).
+  if (dragDist < (pointerLocked() ? 18 : 10)) clickInteract(e);
 });
 
 /* ================= 이동 ================= */
@@ -1144,6 +1148,30 @@ function beltAimPick(nx, ny, maxCos = 0.985, maxDist = BELT_REACH) {
   }
   return best;
 }
+/* Phase C — 계산 바가 떠 있는데(응대 중 계산대 + 미스캔 상품) 조준·클릭이 빗나갈 때의 최후 fallback.
+   POS 모니터·카운터 기둥·가격표·3인칭 아바타 등에 시선이 가려도 클릭/E 한 번으로 가장 가까운(화면중심에 가까운)
+   미스캔 상품을 반드시 하나 스캔한다 — "스캔 금액이 ₩0에 머무는" 현상 원천 차단. */
+function beltFallbackPick(nx = 0, ny = 0) {
+  const reg = currentRegister();
+  if (!reg || !reg.customer || !reg.items || !reg.items.length) return null;
+  if (!reg.items.some((it) => !it.scanned)) return null;
+  const origin = camera.position;
+  _beltV.set(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
+  let best = null, bestScore = 1e9;
+  for (const it of reg.items) {
+    if (it.scanned) continue;
+    const gp = it.group.position;
+    const dx = gp.x - origin.x, dy = (gp.y + 0.12) - origin.y, dz = gp.z - origin.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > BELT_REACH + 1.4) continue;                 // 3인칭 카메라 포함 여유(최대 4.6m)
+    const dot = (dx * _beltV.x + dy * _beltV.y + dz * _beltV.z) / (d || 1);
+    const score = (1 - dot) * 10 + d * 0.1;             // 화면 방향에 가장 가까운 상품 우선
+    if (score < bestScore) { bestScore = score; best = it; }
+  }
+  if (!best) return null;
+  const gp = best.group.position;
+  return { kind: 'belt', item: best, object: best.group, reg, dist: Math.hypot(gp.x - origin.x, gp.y + 0.12 - origin.y, gp.z - origin.z), point: new THREE.Vector3(gp.x, gp.y + 0.12, gp.z), fallback: true };
+}
 /* 좌클릭 — 클릭한 화면 좌표에서 벨트 상품을 관대하게 찾아 바로 스캔(포인터락 중이면 화면 중앙) */
 function eventNdc(e) {
   const rect = canvas.getBoundingClientRect();
@@ -1154,7 +1182,8 @@ function beltAtEvent(e) {
   if (!e || typeof e.clientX !== 'number' || pointerLocked()) return null;
   const n = eventNdc(e);
   if (!n) return null;
-  return beltRayPick(n.nx, n.ny) || beltAimPick(n.nx, n.ny, 0.97);
+  // 벨트를 직접 맞혔거나, 계산 바가 떠 있는 동안의 클릭이면 포인터락을 요청하지 않는다(카메라 튐 방지)
+  return beltRayPick(n.nx, n.ny) || beltAimPick(n.nx, n.ny, 0.94) || beltFallbackPick(n.nx, n.ny);
 }
 function clickInteract(e) {
   let nx = 0, ny = 0;
@@ -1162,7 +1191,7 @@ function clickInteract(e) {
     const n = eventNdc(e);
     if (n) { nx = n.nx; ny = n.ny; }
   }
-  const bp = beltRayPick(nx, ny) || beltAimPick(nx, ny, 0.97);
+  const bp = beltRayPick(nx, ny) || beltAimPick(nx, ny, 0.94) || beltFallbackPick(nx, ny);
   if (bp) { scanItem(bp.item); updateHoverUI(); return; }
   interact();
 }
@@ -1171,7 +1200,7 @@ function pickHover() {
   // 1) 벨트 상품 우선 — 확대 히트 박스 + 관대 조준(POS 모니터가 시선 앞에 있어도 벨트를 잡는다)
   const bDirect = beltRayPick(0, 0);
   if (bDirect) { G.hover = bDirect; return; }
-  const bAssist = beltAimPick(0, 0, 0.985);
+  const bAssist = beltAimPick(0, 0, 0.96);
   if (bAssist) { G.hover = bAssist; return; }
   raycaster.setFromCamera(center2, camera);
   const hits = raycaster.intersectObjects(activeInteractables(), false);
@@ -1214,17 +1243,26 @@ function interact() {
     if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 2.6) { resolveTrouble('player'); return; }
   }
   const h = G.hover;
+  // Phase C — 계산 바가 떠 있는 동안에는 E 도 벨트 스캔을 최우선으로 한다.
+  //   (POS·카드·현금에 시선이 가 있어도 미스캔 상품이 있으면 스캔 — 표 찍다 결제 경고만 뜨고 ₩0에 머무는 현상 방지)
   if (!h) {
-    // 조준이 살짝 빗나가도 계산대에 손님이 있으면 벨트 스캔을 시도한다(±26° 안에서 가장 잘 보이는 상품)
     const regA = currentRegister();
     if (regA && regA.customer) {
-      const it = beltAimPick(0, 0, 0.90);
+      const it = beltAimPick(0, 0, 0.88) || beltFallbackPick(0, 0);
       if (it) { scanItem(it.item); return; }
     }
     return;
   }
   if (h.kind === 'box') return pickupBox(h.box);
   if (h.kind === 'shelf') return fillShelf(h.shelf, h.point);
+  if (h.kind === 'belt') return scanItem(h.item);
+  if (h.kind === 'pos' || h.kind === 'card' || h.kind === 'cash' || h.kind === 'self') {
+    const regP = currentRegister();
+    if (regP && regP.customer && regP.items.some((it) => !it.scanned)) {
+      const pick = beltAimPick(0, 0, 0.88) || beltFallbackPick(0, 0);
+      if (pick) { scanItem(pick.item); return; }
+    }
+  }
   if (h.kind === 'pos') { openTablet('order'); return; }
   if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
   // 카드·현금 조준 결제 — 상호작용 대상은 월드 레지스터를 담으므로 게임 레지스터로 바꿔 결제한다
@@ -1358,7 +1396,11 @@ function updateHUD(force) {
   if (fd) fd.textContent = `${fl ? fl.id : '1F'} · ${fl ? fl.kr : ''}`;
   renderFloorRail();
   const sb = $('saleBanner');
-  if (G.sale.active) { sb.classList.remove('hidden'); const st = sb.querySelector('span'); if (st) st.textContent = '25% OFF · 영업 마감까지 진행 중'; }
+  if (G.sale.active) {
+    sb.classList.remove('hidden');
+    const st = sb.querySelector('span');
+    if (st) st.textContent = `전 품목 25% OFF · 남은 시간 ${Math.ceil(saleRemaining())}초 · 종료 후 원복`;
+  }
   else sb.classList.add('hidden');
   const pb = $('popupBadge');
   if (G.popup) {
@@ -1464,7 +1506,7 @@ function updateCheckoutUI() {
     const left = reg.items.filter((b) => !b.scanned).length;
     $('coTitle').textContent = reg.customer.vip ? 'VIP 응대' : (left ? '계산 중' : '결제 대기');
     $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : 'F2 현금 · F3 카드';
-    $('coTotal').textContent = reg.items.filter((b) => b.scanned).reduce((s, b) => s + b.price, 0).toLocaleString();
+    $('coTotal').textContent = registerScannedTotal(reg).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
     $('coWrap').classList.toggle('hidden', !reg.wrap);
     $('hintBar').style.opacity = '0';
@@ -1508,14 +1550,15 @@ function updateBizButtons() {
   if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : G.lastCall ? '■ 영업 마감 (결산)' : '■ 영업 마감';
   const saveLbl = $('saveLabel');
   if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
-  // 타임세일 — 18:00 이전에는 흐리게, ON 이면 강조
+  // 타임세일 — 피크타임(15:00) 전·사용 후에는 흐리게, ON 이면 강조 + 남은 초 표시
   const sb = $('btnSale');
   if (sb) {
     const w = saleWindow();
     sb.classList.toggle('on-air', !!G.sale.active);
     sb.classList.toggle('off', !G.sale.active && !w.ok);
     const sp = sb.querySelector('span');
-    if (sp) sp.textContent = G.sale.active ? '타임세일 ON' : '타임세일';
+    if (sp) sp.textContent = G.sale.active ? `타임세일 ${Math.ceil(saleRemaining())}초` : '타임세일';
+    sb.title = G.sale.active ? '타임세일 진행 중 — 누르면 즉시 종료(가격·간판 원복)' : (w.ok ? '피크타임 타임세일 발동 (45초 · 전 품목 25% 할인 · 하루 1회)' : w.why);
   }
 }
 function updateSaveLabel() { updateBizButtons(); }
@@ -1965,7 +2008,7 @@ function atRegister(c, reg) {
   reg.wrap = false;
   reg.items = [];
   c.state = 'atRegister';
-  c.patience = (c.vip ? 120 : 85) * diff().patience;
+  c.patience = (c.vip ? 200 : 150) * diff().patience;   // Phase C: 스캔 여유를 넉넉히(85 → 150초)
   c.queueWait = 0;
   c.group.rotation.y = reg.def.faceYaw ?? Math.PI;
   reg.customer.faceX = reg.def.customer.x;
@@ -1994,16 +2037,20 @@ function addBeltItem(reg, it, slot) {
   }
   g.position.set(s.x + ox, reg.world.beltY + 0.02, s.z + oz);
   g.rotation.y = Math.PI;                          // 라벨·가격표가 계산원(북쪽) 쪽을 향하게
-  // 넉넉한 히트 박스 — 정확히 상품을 맞히지 않아도 스캔되도록 보이지 않는 구를 함께 넣는다
-  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.set(0, 0.12, 0);
+  // 넉넉한 히트 박스 — 정확히 상품을 맞히지 않아도 스캔되도록 보이지 않는 구를 함께 넣는다 (Phase C: 0.30 → 0.34m)
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(0, 0.13, 0);
   g.add(hit);
   scene.add(g);
-  const item = { group: g, productId: p.id, price: it.price, scanned: false, reg };
+  const item = { group: g, productId: p.id, price: it.price, snapSale: !!it.snapSale, scanned: false, reg };
   g.traverse((o) => { o.userData.beltRef = item; });
   reg.items.push(item);
   beltMeshes.push(g);
 }
+/* 계산대 금액 단일 소스 — 벨트 아이템의 스냅샷 단가(b.price) 합만 쓴다.
+   POS·하단 계산 바·실제 결제가 모두 이 두 함수를 공유해 표시 금액과 결제 금액의 차액이 0원이다. */
+function registerScannedTotal(reg) { return (reg.items || []).reduce((s, b) => s + (b.scanned ? b.price : 0), 0); }
+function registerTotal(reg) { return (reg.items || []).reduce((s, b) => s + b.price, 0); }
 function refreshPOS(reg) {
   const scannedItems = reg.items.filter((b) => b.scanned);
   const byPid = new Map();
@@ -2013,8 +2060,9 @@ function refreshPOS(reg) {
     else byPid.set(b.productId, { name: BY_ID[b.productId].short, price: b.price, qty: 1 });
   }
   const lines = [...byPid.values()];
-  const total = scannedItems.reduce((s, b) => s + b.price, 0);
+  const total = registerScannedTotal(reg);
   const pending = reg.items.length - scannedItems.length;
+  reg.posTotal = total; reg.posLines = lines; reg.posPending = pending;   // POS 표시 금액 스냅샷(QA 대조용)
   if (reg.world.pos) {
     drawPOSLocal(reg.world.pos, {
       lines, total, customer: !!reg.customer, wrap: reg.wrap, pending,
@@ -2070,7 +2118,7 @@ function payRegister(reg, method, byStaff = false) {
     toast(`아직 ${left}개 남았습니다 — 상품을 클릭해 스캔하세요`, 'warn'); audio.error(); return;
   }
   const c = reg.customer;
-  const total = reg.items.reduce((s, b) => s + b.price, 0);
+  const total = registerTotal(reg);
   const wantsGift = c.wantsGift;
   const wrapped = reg.wrap;
   const tip = wantsGift && wrapped ? Math.max(500, Math.round(total * 0.06 / 100) * 100) : 0;
@@ -2092,6 +2140,8 @@ function payRegister(reg, method, byStaff = false) {
   G.pt += ptGain; G.stats.dayPt += ptGain; G.stats.pt += ptGain;
   // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업
   const paid = total + tip + popBonus;
+  // QA 검증용 결제 기록 — 표시 합(total)과 실제 반영(paid)의 차액을 바로 대조할 수 있다
+  G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, paid, snapshotSale: reg.items.some((b) => b.snapSale), at: +G.time.toFixed(2) };
   const spot = registerPopupSpot(reg);
   if (byStaff) {
     // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
@@ -2523,12 +2573,16 @@ function takeFromShelf(c, shelf, cb) {
     }
   }
   const cheap = ratio < 0.9;
-  const want = c.vip ? Math.min(2 + (cheap ? 1 : 0), shelf.items.length) : Math.min(1 + (Math.random() > (cheap ? 0.35 : 0.7) ? 1 : 0), shelf.items.length);
-  const mult = G.sale.active ? 0.75 : 1;
+  const saleOn = !!G.sale.active;
+  // Phase C — 타임세일 중에는 구매 가속: 한 사람이 한 개를 더 집어 갈 확률이 높아진다
+  const extra = saleOn && Math.random() < 0.5 ? 1 : 0;
+  const want = c.vip ? Math.min(2 + (cheap ? 1 : 0), shelf.items.length)
+    : Math.min(1 + (Math.random() > (cheap ? 0.35 : 0.7) ? 1 : 0) + extra, shelf.items.length);
   for (let i = 0; i < want; i++) {
     const pid = shelf.takeItem(pid0);
     if (!pid) break;
-    c.basket.push({ pid, price: Math.round(priceOf(pid) * mult / 100) * 100 });
+    // 단가 스냅샷 — 장바구니에 담는 이 순간의 단가로 고정한다(이후 세일이 끝나도 이 값으로 결제)
+    c.basket.push({ pid, price: saleUnitPrice(pid), snapSale: saleOn });
   }
   c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
   c.bubble(R(PICK), 2.2);
@@ -2884,32 +2938,58 @@ function contractPopup(id) {
   toast(`<b>${p.kor}</b> 계약 완료 — ${p.days}일간 운영, 일 수수료 ${fmt(p.daily)}`);
   updateHUD(true);
 }
-/* 마감 3시간 전(18:00) ~ 마감(21:00) 사이에는 자유롭게 ON/OFF 토글 */
-const SALE_FROM_HOUR = 18;
+/* ================= Phase C — 피크타임 타임세일 =================
+   · 피크타임(15:00) ~ 21:00 사이 하루 1회, T 키 또는 HUD 버튼으로 발동
+   · 45초(≈ 1게임 시간) 동안 전 품목 25% 할인 + 손님 유입·구매 가속 연출
+   · 발동 시 3D TIME SALE 배너 표시 + 간판 emissiveIntensity 강조, 종료 시 가격·간판 정확히 원복
+   · 단가 스냅샷: 손님이 장바구니에 담는 순간 saleUnitPrice() 로 고정 → 계산대 진입·스캔·결제가
+     모두 그 값을 단일 소스로 공유한다(종료 직전 줄 선 손님도 진입 시점 할인가로 결제, 차액 0원). */
+const SALE_FROM_HOUR = 15;
 const SALE_TO_HOUR = 21;
+const SALE_DURATION = 45;        // 실제 초 단위 (dayLength 480s = 12시간 → 45s ≈ 1게임 시간)
+const SALE_RATE = 0.25;          // 전 품목 25% 할인
+
+function saleActiveNow() { return !!G.sale.active && G.time < (G.sale.until || 0); }
+/* 단가 단일 소스 — 세일 중이면 할인가, 아니면 정상 판매가. 모든 계산대 표시·결제·층 매출이 이 값을 쓴다 */
+function saleUnitPrice(pid) {
+  const base = priceOf(pid);
+  if (!G.sale.active) return base;
+  return Math.round(base * (1 - SALE_RATE) / 100) * 100;
+}
+function saleRemaining() {
+  if (!G.sale.active) return 0;
+  return Math.max(0, +((G.sale.until || 0) - G.time).toFixed(1));
+}
 function saleWindow() {
   const h = hourNow();
   if (!G.open || G.closing) return { ok: false, why: G.open ? '마감 정산 중에는 켤 수 없어요' : '영업 중에만 켤 수 있어요' };
-  if (h < SALE_FROM_HOUR) return { ok: false, why: '마감 3시간 전(18:00)부터 켤 수 있어요' };
+  if (h < SALE_FROM_HOUR) return { ok: false, why: `피크타임 ${SALE_FROM_HOUR}:00부터 켤 수 있어요` };
   if (h >= SALE_TO_HOUR) return { ok: false, why: '영업이 끝나 타임세일을 켤 수 없어요' };
+  if ((G.sale.usedDay || 0) === G.day) return { ok: false, why: '오늘 타임세일은 이미 사용했어요 — 내일 피크타임에 다시' };
   return { ok: true, why: '' };
 }
-function setSale(on, silent) {
+function setSale(on, silent, auto) {
   if (on) {
     if (G.sale.active) return true;
     G.sale.active = true;
-    G.sale.until = 0;
+    G.sale.until = +(G.time + SALE_DURATION).toFixed(2);
+    G.sale.usedDay = G.day;
+    if (W.setSaleMode) W.setSaleMode(true);
     audio.register && audio.register();
-    if (!silent) toast('<b>타임세일 ON</b> — 손님 유입 ↑ · 25% 할인 (영업 마감까지)');
-    pushAlert('ok', '타임세일 진행 중 · 25% 할인', 8);
+    if (!silent) {
+      toast('<b>피크타임 타임세일 ON</b> — 전 품목 25% 할인 · 손님 유입↑ · 45초 후 자동 종료', 'ok');
+      popupText('TIME SALE 25% OFF', 'money');
+    }
+    pushAlert('ok', `타임세일 진행 중 · ${Math.round(SALE_RATE * 100)}% 할인 · ${SALE_DURATION}초`, 8);
   } else {
     if (!G.sale.active) return true;
     G.sale.active = false;
     G.sale.until = 0;
-    if (!silent) toast('타임세일 OFF — 할인·집객 배율이 정상으로 돌아왔습니다', 'info');
+    if (W.setSaleMode) W.setSaleMode(false);
+    if (!silent) toast('타임세일 종료 — 가격·간판이 정상으로 원복됐습니다', 'info');
   }
   updateHUD(true);
-  markSave();
+  markSaveNow();     // 사용 여부(하루 1회)를 즉시 직렬화
   return G.sale.active;
 }
 function toggleSale() {
@@ -2920,6 +3000,10 @@ function toggleSale() {
 }
 // (호환) 예전 이름
 function startSale() { return toggleSale(); }
+/* 시간이 다 되면 자동 종료 — stepSim 에서 매 프레임 확인 */
+function updateSaleTimer() {
+  if (G.sale.active && G.time >= (G.sale.until || 0)) setSale(false, false, true);
+}
 function buyDecor(id) {
   const d = DECOR.find((x) => x.id === id);
   if (!d) return;
@@ -2956,7 +3040,16 @@ const FREE_ITEMS = {
   vase: { name: '세라믹 오브제', price: 11000, kind: 'vase', mount: 'floor', size: [0.4, 1.0, 0.4] },
   stand: { name: '안내 스탠드', price: 13000, kind: 'stand', mount: 'floor', size: [0.8, 1.8, 0.4] },
   chandelier: { name: '샹들리에', price: 48000, kind: 'chandelier', mount: 'ceiling', size: [1.3, 1.2, 1.3] },
+  /* Phase C — VIP 퍼스널 쇼퍼 보상으로만 해금되는 특별 장식(구매 불가 · 해금 시 보유 1개 지급) */
+  vipChandelier: { name: 'VIP 샹들리에', price: 0, kind: 'vipChandelier', mount: 'ceiling', size: [1.5, 1.4, 1.5], reward: 'VIP 퍼스널 쇼핑 1회 완료' },
+  goldPlanter: { name: '골드 플랜터', price: 0, kind: 'goldPlanter', mount: 'floor', size: [0.7, 1.75, 0.7], reward: 'VIP 퍼스널 쇼핑 2회 완료' },
+  banner: { name: '축하 배너', price: 0, kind: 'banner', mount: 'ceiling', size: [1.7, 1.3, 0.3], reward: 'VIP 퍼스널 쇼핑 3회 완료' },
 };
+const VIP_REWARD_DECORS = [
+  { at: 1, kind: 'vipChandelier', name: 'VIP 샹들리에', money: 20000, pt: 5 },
+  { at: 2, kind: 'goldPlanter', name: '골드 플랜터', money: 30000, pt: 8 },
+  { at: 3, kind: 'banner', name: '축하 배너', money: 50000, pt: 12 },
+];
 const PF = { active: false, kind: null, fromStock: false, preview: null, valid: false, pos: new THREE.Vector3(), yaw: 0, floor: 0, moving: null, hint: '' };
 const freeMat = new THREE.MeshBasicMaterial({ color: 0x5cff9a, transparent: true, opacity: 0.42, depthWrite: false });
 const freeMatBad = new THREE.MeshBasicMaterial({ color: 0xff5c5c, transparent: true, opacity: 0.42, depthWrite: false });
@@ -2968,12 +3061,16 @@ function propStockOf(kind) { return (G.propStock && G.propStock[kind]) || 0; }
    · 구매·배치 클릭 → 프리뷰만 띄운다(잔고 변동 없음)
    · Esc·취소 버튼 → 차감 없음. E로 집어 옮기던 소품은 원래 자리로 되돌린다(소품·돈 모두 그대로).
    · moving: E로 바닥에서 집어 올린 소품의 원래 위치(되돌리기용). */
+function rewardDecorUnlocked(kind) { const it = FREE_ITEMS[kind]; return !it || !it.reward || !!(G.unlocked && G.unlocked.has(kind)); }
 function startFreePlace(kind, moving = null) {
   const it = FREE_ITEMS[kind];
   if (!it) return;
+  if (it.reward && !rewardDecorUnlocked(kind)) { toast(`🔒 <b>${it.name}</b> — ${it.reward} 시 해금되는 VIP 보상 장식입니다`, 'warn'); return; }
   if (!moving) {
-    if (kind === 'cctv' && (G.cctvStock || 0) <= 0 && G.money < it.price) { toast('CCTV를 먼저 구매하세요', 'warn'); return; }
-    if (kind !== 'cctv' && propStockOf(kind) <= 0 && G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
+    if (it.reward) {
+      if (propStockOf(kind) <= 0) { toast(`<b>${it.name}</b> — 보유 수량이 없습니다. 이미 배치한 장식은 조준 후 <b>E</b>로 옮길 수 있어요`, 'info'); return; }
+    } else if (kind === 'cctv' && (G.cctvStock || 0) <= 0 && G.money < it.price) { toast('CCTV를 먼저 구매하세요', 'warn'); return; }
+    else if (kind !== 'cctv' && propStockOf(kind) <= 0 && G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
   }
   if (G.phase === 'tablet') closeTablet();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -2995,7 +3092,7 @@ function startFreePlace(kind, moving = null) {
   $('placeBar').classList.remove('hidden');
   $('placeName').textContent = it.name;
   $('placeHint').textContent = it.mount === 'floor' ? '바닥을 조준해 설치' : it.mount === 'ceiling' ? '천장을 조준해 부착' : '벽면을 조준해 부착';
-  $('placePrice').textContent = PF.moving ? '이동 (추가 요금 없음)' : (PF.fromStock ? '보유분 사용' : fmt(it.price) + ' · 설치 확정 시 차감');
+  $('placePrice').textContent = PF.moving ? '이동 (추가 요금 없음)' : it.reward ? 'VIP 보상 장식 · 보유분 사용' : (PF.fromStock ? '보유분 사용' : fmt(it.price) + ' · 설치 확정 시 차감');
   $('hud').classList.add('placing');
   toast(PF.moving
     ? `<b>${it.name}</b> 이동 — 조준한 곳에 <b>클릭/E</b> · <b>Esc</b> 취소하면 원래 자리로 돌아갑니다`
@@ -3093,7 +3190,7 @@ function placeFreeItem(kind, x, y, z, yaw, floor) {
   g.position.set(x, y, z);
   g.rotation.y = yaw;
   scene.add(g);
-  const rec = { kind, x, y, z, yaw, floor, region: G.region || 'city' };
+  const rec = { kind, x, y, z, yaw, floor, region: G.region || 'city', visible: true };
   let list;
   if (kind === 'cctv') { G.cctvUnits.push(rec); list = G.cctvUnits; }
   else { G.props.push(rec); list = G.props; }
@@ -3169,9 +3266,11 @@ function commitFreePlace() {
   audio.pop();
   toast(moving
     ? `<b>${it.name}</b> 이동 완료`
-    : `<b>${it.name}</b> 설치 완료 — ${fmt(it.price)} 차감 · 조준 후 <b>E</b>로 회수·이동할 수 있어요`);
+    : it.reward
+      ? `<b>${it.name}</b> 설치 완료 — VIP 보상 장식 · 조준 후 <b>E</b>로 옮길 수 있어요`
+      : `<b>${it.name}</b> 설치 완료 — ${fmt(it.price)} 차감 · 조준 후 <b>E</b>로 회수·이동할 수 있어요`);
   updateHUD(true);
-  markSave();
+  markSaveNow();       // 배치 위치·표시 여부를 즉시 직렬화(새로고침 복원 보장)
   // 연속 설치: 같은 종류가 남아 있으면 계속 (이동은 한 번만)
   const more = !moving && (kind === 'cctv' ? (G.cctvStock || 0) > 0 : propStockOf(kind) > 0);
   if (more) { PF.active = false; if (PF.preview) { scene.remove(PF.preview); PF.preview = null; } startFreePlace(kind); }
@@ -3186,7 +3285,9 @@ function restoreFreeItems() {
     g.position.set(saved.x, saved.y, saved.z);
     g.rotation.y = saved.yaw;
     scene.add(g);
+    saved.visible = saved.visible !== false;
     saved.ref = g;
+    g.visible = saved.visible;
     const sz = FREE_ITEMS[saved.kind].size;
     const proxy = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
     proxy.position.set(saved.x, saved.y + sz[1] * 0.5, saved.z);
@@ -3206,6 +3307,7 @@ function syncPlacedRegion() {
   const cur = G.region || 'city';
   for (const rec of [...(G.cctvUnits || []), ...(G.props || [])]) {
     const on = (rec.region || 'city') === cur;
+    rec.visible = on;
     if (rec.ref) rec.ref.visible = on;
     if (rec.proxy) rec.proxy.visible = on;
   }
@@ -3796,7 +3898,7 @@ function updateFloorSales() {
     const pid = s.pickPid();
     if (!pid) continue;
     // 객단가가 높은 층은 하루 몇 건만 — 매출 기여는 "층 유입 몫"으로 작게 잡는다
-    const price = Math.max(600, Math.round(priceOf(pid) * 0.15 * (1 + staffed * 0.25) * (G.sale.active ? 0.75 : 1)));
+    const price = Math.max(600, Math.round(saleUnitPrice(pid) * 0.15 * (1 + staffed * 0.25)));
     G.money += price;
     G.pt += 0.08;
     G.stats.sales += price;
@@ -4174,6 +4276,16 @@ function viewDecor() {
       <p>${it.mount === 'ceiling' ? '천장에 부착' : '바닥에 자유 배치'} · 설치 ${placed}개</p>
       <button data-free="${k}" ${(stock > 0 || G.money >= it.price) ? '' : 'disabled'}>${stock ? '배치' : '구매·배치'}</button></div>`;
   }).join('');
+  // Phase C — VIP 퍼스널 쇼퍼 보상을로 해금되는 특별 장식 3종
+  const rewardProps = ['vipChandelier', 'goldPlanter', 'banner'].map((k) => {
+    const it = FREE_ITEMS[k];
+    const un = !!(G.unlocked && G.unlocked.has(k));
+    const stock = propStockOf(k);
+    const placed = (G.props || []).filter((p) => p.kind === k).length;
+    return `<div class="card small ${un ? '' : 'dim'}"><div class="card-top"><b>${it.name}</b><span class="badge ${un && stock ? 'ok' : ''}">${un ? (stock ? `보유 ${stock}` : '배치됨') : '🔒 잠김'}</span></div>
+      <p>${un ? `${it.mount === 'ceiling' ? '천장에 부착' : '바닥에 자유 배치'} · 설치 ${placed}개` : `${it.reward} 시 해금`}</p>
+      ${un ? `<button data-free="${k}" ${stock > 0 ? '' : 'disabled'}>${stock ? '배치' : '배치됨'}</button>` : ''}</div>`;
+  }).join('');
   // ── 브랜드별 꾸미기
   const palettes = [
     { id: 'ivory', name: '아이보리', panel: '#efe6d6', base: '#e6dcc6', tint: '#ffe8c8' },
@@ -4190,6 +4302,8 @@ function viewDecor() {
   }).join('');
   return `${mSeasonRow}<div class="sec-title">자유 배치 <span>화분 · 샹들리에 · 조명 · 벤치 · 러그</span></div>
     <div class="cards">${props}</div>
+    <div class="sec-title">VIP 보상 장식 <span>VIP 퍼스널 쇼핑 완료 ${G.vipDone || 0}회 · 특별 장식 해금</span></div>
+    <div class="cards">${rewardProps}</div>
     <div class="sec-title">브랜드별 꾸미기 <span>부스 1개씩 패널 컬러 · 톤 조명</span></div>
     <div class="brand-list">${brandRows}</div>
     <div class="sec-title">매장 테마 <span>바닥·벽·조명 분위기</span></div>
@@ -4657,6 +4771,13 @@ function startGame(resume) {
   }
   G.restrooms = {};
   G.seasonForce = null;   // d21: 새 게임은 날짜 기준 계절부터 (마스터 모드에서 버튼으로 전환)
+  // Phase C — 새 게임은 타임세일·VIP 보상·특별 장식 해금을 빈 상태로 시작
+  G.sale = { active: false, until: 0, usedDay: 0 };
+  if (W.setSaleMode) W.setSaleMode(false);
+  G.unlocked = new Set();
+  G.rewards = {};
+  G.vipDone = 0; G.vipSeq = 0;
+  G.lastPay = null;
   clearFreeItems();
   restState('1F');
   syncRestroom('1F');
@@ -4908,6 +5029,7 @@ function renderQuestPick() {
 
 function endDay() {
   G.lastCall = false; G.lastCallEmpty = false;
+  if (G.sale.active) setSale(false, true);   // 마감 정산 전 타임세일 종료(간판 원복)
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   const orderSpend = G.stats.daySpend || 0;
@@ -4993,7 +5115,9 @@ function nextDay() {
   G.dayElapsed = 0;
   G.quest = newDayQuest(G.day, nextQuest);
   G.sale.active = false;
+  G.sale.until = 0;
   G.sale.usedDay = 0;
+  if (W.setSaleMode) W.setSaleMode(false);
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
   G.stats.dayVipPay = 0; G.stats.daySpend = 0; G.stats.dayShoplift = 0; G.stats.brandSales = {};
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
@@ -5046,7 +5170,8 @@ function openStore() {
   if (G.lastCall) { toast('오늘 영업 시간이 끝났습니다 — <b>[영업 마감]</b> 버튼으로 결산하세요', 'info'); return; }
   if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
   G.open = true; G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
-  G.sale.active = false; G.sale.until = 0;
+  if (G.sale.active) setSale(false, true);
+  G.sale.until = 0;
   G.nextCarAt = G.time + 1.4;
   audio.door();
   toast('영업 오픈 — 손님이 입장합니다');
@@ -5292,6 +5417,57 @@ function updateLostItems(dt) {
 /* ================= 👑 VIP 퍼스널 쇼퍼 ================= */
 G.vipShopper = null;
 G.vipCool = 70;
+/* Phase C — VIP 보상: 고유 키당 1회만 지급한다.
+   · 완료 보상 키  vip-complete:<uid>   → ₩15,000 + PT 3
+   · 해금 보상 키  vip-unlock:<kind>    → 특별 장식 1개 + 보너스 ₩·PT
+   같은 손님·같은 해금 키로 다시 불려도 G.rewards 에 기록이 있으면 거절 → 중복 지급 0건. */
+const VIP_COMPLETE_MONEY = 15000;
+const VIP_COMPLETE_PT = 3;
+function rewardOnce(key, fn) {
+  if (!G.rewards) G.rewards = {};
+  if (Object.prototype.hasOwnProperty.call(G.rewards, key)) return false;
+  G.rewards[key] = { day: G.day, at: +(G.time || 0).toFixed(1) };
+  try { fn && fn(); } catch (e) { console.warn(e); }
+  return true;
+}
+function nextVipUid() {
+  G.vipSeq = (G.vipSeq || 0) + 1;
+  return `vip-d${G.day}-${G.vipSeq}`;
+}
+function unlockRewardDecor(kind, name, money = 0, pt = 0) {
+  if (!G.unlocked) G.unlocked = new Set();
+  if (G.unlocked.has(kind)) return false;
+  G.unlocked.add(kind);
+  G.propStock = G.propStock || {};
+  G.propStock[kind] = (propStockOf(kind) || 0) + 1;
+  if (money) G.money += money;
+  if (pt) { G.pt += pt; G.stats.dayPt += pt; G.stats.pt += pt; }
+  toast(`🏆 <b>VIP 보상 해금 — ${name}</b> · 태블릿 &gt; 꾸미기에서 배치하세요`, 'ok');
+  pushAlert('ok', `VIP 보상 해금 — ${name}`, 12);
+  audio.register && audio.register();
+  return true;
+}
+function completeVipShopper(sh) {
+  if (!sh) return false;
+  if (!sh.uid) sh.uid = nextVipUid();
+  if (sh.rewarded) return false;
+  sh.rewarded = true;
+  const key = 'vip-complete:' + sh.uid;
+  const granted = rewardOnce(key, () => {
+    G.vipDone = (G.vipDone || 0) + 1;
+    G.money += VIP_COMPLETE_MONEY;
+    G.pt += VIP_COMPLETE_PT; G.stats.dayPt += VIP_COMPLETE_PT; G.stats.pt += VIP_COMPLETE_PT;
+    popupText('VIP 완료 보상 +' + fmt(VIP_COMPLETE_MONEY), 'money');
+  });
+  if (!granted) return false;   // 이미 지급된 고유 키 — 완료 횟수도 늘지 않는다
+  for (const r of VIP_REWARD_DECORS) {
+    if ((G.vipDone || 0) < r.at) continue;
+    rewardOnce('vip-unlock:' + r.kind, () => unlockRewardDecor(r.kind, r.name, r.money, r.pt));
+  }
+  markSaveNow();     // 해금 상태·보상 기록 즉시 직렬화
+  updateHUD(true);
+  return true;
+}
 function shopperPool() {
   const pids = [];
   for (const s of W.shelves) {
@@ -5328,7 +5504,7 @@ function spawnVipShopper() {
   crown.position.set(0, 2.06, 0);
   c.group.add(crown);
   c.crown = crown;
-  G.vipShopper = { c, t: 0, done: false };
+  G.vipShopper = { c, t: 0, done: false, uid: nextVipUid(), rewarded: false };
   c.goTo(1.4, 11.0, 0, () => { if (c.alive && !c.done) c.bubble('퍼스널 쇼퍼 불러 주세요', 3, true); });
   c.bubble('퍼스널 쇼핑 부탁드려요', 4, true);
   pushAlert('ok', 'VIP 퍼스널 쇼퍼 방문 — 요청 상품 2~3종을 준비하세요', 14);
@@ -5351,9 +5527,10 @@ function renderVipCard() {
     return `<li class="${w.delivered ? 'done' : ''}"><b>${w.delivered ? '✓' : '○'}</b> ${p.short}<em>${fmt(w.price)}</em></li>`;
   }).join('');
   const total = all.reduce((s2, w) => s2 + (w.delivered ? w.price : 0), 0);
+  const rewardNote = `완료 보상 ${fmt(VIP_COMPLETE_MONEY)} + PT ${VIP_COMPLETE_PT}`;
   $('vipNote').innerHTML = doneN === all.length
-    ? '모두 준비 완료 — <b>E</b>로 전달하면 결제됩니다'
-    : `전달 완료 <b>${fmt(total)}</b> · 남은 ${all.length - doneN}종`;
+    ? `모두 준비 완료 — <b>E</b>로 전달하면 결제 · ${rewardNote}`
+    : `전달 완료 <b>${fmt(total)}</b> · 남은 ${all.length - doneN}종 · ${rewardNote}`;
 }
 function deliverToVipShopper() {
   const sh = G.vipShopper;
@@ -5397,6 +5574,7 @@ function deliverToVipShopper() {
     c.bubble('완벽해요. 최고의 서비스였습니다!', 3.5, true);
     toast(`<b>VIP 퍼스널 쇼핑 완료</b> — ${fmt(pay)} 결제 (일반가의 5배) · 평판 상승`, 'ok');
     pushAlert('ok', `VIP 퍼스널 쇼핑 완료 — ${fmt(pay)}`, 10);
+    completeVipShopper(sh);   // Phase C — 고유 키 기반 완료 보상 + 특별 장식 해금
     later(2.2, () => { if (G.vipShopper === sh) { G.vipShopper = null; renderVipCard(); } });
     later(2.6, () => leaveStore(c));
     audio.register && audio.register();
@@ -5611,8 +5789,13 @@ function saveGame(manual) {
     decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
     cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
     cctvStock: G.cctvStock || 0,
-    props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
+    props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region, visible }) => ({ kind, x, y, z, yaw, floor, region, visible: visible !== false })),
     propStock: { ...(G.propStock || {}) },
+    // Phase C — VIP 보상·특별 장식 해금 상태 (고유 키 중복 지급 방지 기록 포함)
+    unlocked: [...(G.unlocked || [])],
+    rewards: { ...(G.rewards || {}) },
+    vipDone: G.vipDone || 0,
+    vipSeq: G.vipSeq || 0,
     brandStyle: { ...(G.brandStyle || {}) },
     staff: {
       stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
@@ -5647,6 +5830,11 @@ function markSave() {
   const now = performance.now();
   if (now - saveThrottle < 8000) return;
   saveThrottle = now;
+  saveGame(false);
+}
+/* 즉시 저장 — 해금·배치·타임세일처럼 상태 변화를 놓치면 안 되는 순간에 쓰로톨을 건너뛰고 바로 직렬화한다 */
+function markSaveNow() {
+  saveThrottle = performance.now();
   saveGame(false);
 }
 function clearSave() {
@@ -5736,6 +5924,7 @@ function applySave(d) {
   G.difficulty = d.difficulty || 'normal';
   G.region = d.region || 'city';
   if (W.setRegion) W.setRegion(G.region);
+  syncPlacedRegion();     // 지역 복원 후 배치 소품 표시 여부 재계산
   G.day = d.day || 1;
   applySeason(true);
   if (G.floors['1F']) W.setFloorView(player.floor === 2 ? 2 : player.floor);
@@ -5769,7 +5958,13 @@ function applySave(d) {
   syncBoothStaff();
   G.stats = { ...G.stats, ...(d.stats || {}) };
   G.sale = { active: false, until: 0, usedDay: 0, ...(d.sale || {}) };
-  G.sale.active = false; G.sale.until = 0;   // 불러온 직후에는 항상 OFF (18시 이후 직접 켠다)
+  G.sale.active = false; G.sale.until = 0;   // 불러온 직후에는 항상 OFF (피크타임에 직접 켠다)
+  if (W.setSaleMode) W.setSaleMode(false);
+  // Phase C — VIP 보상·특별 장식 해금 상태 복원 (예전 세이브는 빈 값으로 시작)
+  G.unlocked = new Set(Array.isArray(d.unlocked) ? d.unlocked : []);
+  G.rewards = (d.rewards && typeof d.rewards === 'object') ? { ...d.rewards } : {};
+  G.vipDone = d.vipDone || 0;
+  G.vipSeq = d.vipSeq || 0;
   if (d.quest && QUEST_SETS[d.quest.setId]) {
     G.quest = newDayQuest(d.quest.day || G.day, d.quest.setId);
     G.quest.claimed = !!d.quest.claimed;
@@ -6266,6 +6461,7 @@ function updateElevatorDoors(dt) {
 
 function stepSim(dt) {
   G.time += dt;
+  updateSaleTimer();       // 피크타임 타임세일 45초 만료 시 자동 종료(가격·간판 원복)
   if (G.open) G.dayElapsed += dt;
   if (G.open && G.dayElapsed >= G.dayLength && G.phase === 'play') {
     // 22:00 영업 종료 — 시계는 22:00에 멈춘다. 신규 입장만 막고, 남은 손님은 계산 후 알아서 퇴장.
@@ -6292,7 +6488,7 @@ function stepSim(dt) {
   const now = G.time;
   if (G.phase === 'play' && G.open && !G.closing && now >= G.nextCarAt && G.customers.length < (lowSpec ? 6 : 10)) {
     if (spawnCarGroup()) {
-      const traffic = 1 + (G.popup ? G.popup.traffic : 0) + (G.sale.active ? 1.1 : 0) + (G.parkingCap - 4) * 0.1;
+      const traffic = 1 + (G.popup ? G.popup.traffic : 0) + (G.sale.active ? 1.3 : 0) + (G.parkingCap - 4) * 0.1;
       G.nextCarAt = now + Math.max(2.6, (9.5 / traffic) * (0.75 + Math.random() * 0.6));
     } else G.nextCarAt = now + 2.5;
   }
@@ -7134,8 +7330,28 @@ window.__DEPT__ = {
   lostList() { return G.lostItems.map((r) => ({ kind: r.kind, x: r.x, z: r.z })); },
   pickupLost(i = 0) { const r = G.lostItems[i]; if (!r) return false; pickupLostItem(r); return true; },
   vipSpawn() { const v = spawnVipShopper(); return v ? v.c.vipWants.map((w) => w.pid) : null; },
-  vipInfo() { const v = G.vipShopper; if (!v) return null; return { done: v.done, x: +v.c.pos.x.toFixed(2), z: +v.c.pos.z.toFixed(2), wants: v.c.vipWants.map((w) => ({ pid: w.pid, delivered: w.delivered })) }; },
+  vipInfo() { const v = G.vipShopper; if (!v) return null; return { done: v.done, uid: v.uid || null, rewarded: !!v.rewarded, x: +v.c.pos.x.toFixed(2), z: +v.c.pos.z.toFixed(2), wants: v.c.vipWants.map((w) => ({ pid: w.pid, delivered: w.delivered })) }; },
   vipDeliver() { deliverToVipShopper(); return this.vipInfo(); },
+  /* Phase C — VIP 보상·특별 장식 해금·배치 상태 (중복 지급 방지 검증용) */
+  vipRewardInfo() {
+    return {
+      vipDone: G.vipDone || 0, vipSeq: G.vipSeq || 0,
+      rewards: Object.keys(G.rewards || {}), rewardCount: Object.keys(G.rewards || {}).length,
+      unlocked: [...(G.unlocked || [])],
+      stock: { vipChandelier: propStockOf('vipChandelier'), goldPlanter: propStockOf('goldPlanter'), banner: propStockOf('banner') },
+      props: (G.props || []).map((p) => ({ kind: p.kind, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +(p.yaw || 0).toFixed(2), floor: p.floor, region: p.region, visible: p.visible !== false, inScene: !!(p.ref && p.ref.parent) })),
+      money: G.money, pt: Math.round(G.pt), day: G.day,
+    };
+  },
+  /* 같은 손님에게 완료 보상을 다시 요구(플래그 가드) + 같은 uid 로 새 객체 재요구(고유 키 가드) — 둘 다 거절되어야 한다 */
+  vipRetryReward() {
+    const sh = G.vipShopper;
+    const snap = () => ({ money: G.money, pt: Math.round(G.pt), vipDone: G.vipDone || 0, rewardCount: Object.keys(G.rewards || {}).length, stock: { vipChandelier: propStockOf('vipChandelier'), goldPlanter: propStockOf('goldPlanter'), banner: propStockOf('banner') } });
+    const before = snap();
+    const flagGuard = sh ? completeVipShopper(sh) : false;
+    const keyGuard = completeVipShopper({ uid: (sh && sh.uid) || 'vip-none', rewarded: false });
+    return { flagGuard, keyGuard, before, after: snap() };
+  },
   photoZone() { return { on: !!(W.photoZone && W.photoZone.visible), popup: !!G.popup }; },
   openPopup(id) { contractPopup(id || 'dessert'); return { popup: G.popup ? G.popup.id : null, photo: !!(W.photoZone && W.photoZone.visible) }; },
   ranking() { return regionRanking(); },
@@ -7321,7 +7537,24 @@ window.__DEPT__ = {
   cctv(id) { buyCCTV(id); renderTablet(); },
   popup(id) { contractPopup(id); renderTablet(); },
   sale() { return toggleSale(); },
-  saleState() { const w = saleWindow(); return { active: !!G.sale.active, ok: w.ok, why: w.why, hour: +hourNow().toFixed(2) }; },
+  saleState() {
+    const w = saleWindow();
+    const sp = PRODUCTS.find((p) => G.brands.has(p.brand)) || PRODUCTS[0];
+    const btn = $('btnSale');
+    return {
+      active: !!G.sale.active, until: +(G.sale.until || 0).toFixed(2), remaining: saleRemaining(), usedDay: G.sale.usedDay || 0, day: G.day,
+      ok: w.ok, why: w.why, hour: +hourNow().toFixed(2), rate: SALE_RATE, window: [SALE_FROM_HOUR, SALE_TO_HOUR], duration: SALE_DURATION,
+      sample: { pid: sp.id, base: priceOf(sp.id), now: saleUnitPrice(sp.id), expected: Math.round(priceOf(sp.id) * (1 - SALE_RATE) / 100) * 100 },
+      signsOn: !!W.saleOn, saleBannersVisible: !!(W.saleGroup && W.saleGroup.visible),
+      glow: W.signGlowMats ? { n: W.signGlowMats.length, fascia: +W.fasciaMat.emissiveIntensity.toFixed(3), inner: +W.innerSignMat.emissiveIntensity.toFixed(3), first: +W.signGlowMats[0].mat.emissiveIntensity.toFixed(3), firstBase: +W.signGlowMats[0].base.toFixed(3) } : null,
+      bannerHidden: $('saleBanner').classList.contains('hidden'), bannerText: ($('saleBanner').querySelector('span') || {}).textContent || '',
+      btnOn: !!(btn && btn.classList.contains('on-air')), btnOff: !!(btn && btn.classList.contains('off')), btnText: btn ? (btn.querySelector('span') || {}).textContent : '',
+    };
+  },
+  saleReset() { G.sale = { active: false, until: 0, usedDay: 0 }; if (W.setSaleMode) W.setSaleMode(false); updateHUD(true); return true; },
+  saleGlowBase() { return (W.signGlowMats || []).map((s) => ({ base: +s.base.toFixed(4), now: +s.mat.emissiveIntensity.toFixed(4) })); },
+  lastPay() { return G.lastPay ? { ...G.lastPay } : null; },
+  registerTotals() { return G.registers.filter((r) => r.customer).map((r) => ({ id: r.def.id, total: registerTotal(r), scanned: registerScannedTotal(r), posTotal: r.posTotal != null ? r.posTotal : null, items: r.items.map((b) => ({ pid: b.productId, price: b.price, snapSale: !!b.snapSale, scanned: !!b.scanned })) })); },
   setHour(h) { G.dayElapsed = Math.max(0, Math.min(G.dayLength, ((h - 10) / 12) * G.dayLength)); applySkyTime(true); updateHUD(true); return +hourNow().toFixed(2); },
   quest() {
     const q = G.quest; if (!q) return null;
@@ -7458,7 +7691,7 @@ window.__DEPT__ = {
     c.group.position.set(reg.def.customer.x, 0, reg.def.customer.z);
     c.group.rotation.y = Math.PI;
     c.wantsGift = opts.gift !== undefined ? !!opts.gift : c.wantsGift;
-    c.basket = pids.map((pid) => ({ pid, price: priceOf(pid) }));
+    c.basket = pids.map((pid) => ({ pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active }));
     c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
     c.state = 'atRegister';
     c.reg = reg;
@@ -7466,8 +7699,8 @@ window.__DEPT__ = {
     reg.customer = c;
     reg.wrap = false;
     reg.items = [];
-    c.patience = 999;
-    pids.forEach((pid, i) => addBeltItem(reg, { pid, price: priceOf(pid) }, i));
+    c.patience = (c.vip ? 200 : 150) * diff().patience;   // 실제 atRegister 와 같은 인내심 공식
+    pids.forEach((pid, i) => addBeltItem(reg, { pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active }, i));
     refreshPOS(reg);
     if (opts.shady) later(0.9, () => resolveTheft(c, reg));
     return true;

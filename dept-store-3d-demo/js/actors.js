@@ -922,7 +922,9 @@ export class Customer {
             }
             const rampMove = thisRamp || (tgtRamp && tl === tgtLayer);
             const rampBoost = ((isRampLayer(this.layer) || isRampLayer(tgtLayer)) && this.game.G && (this.game.G.transport.escalator || this.layer === 7 || tgtLayer === 7)) ? 1.45 : 1;
-            const step = Math.min(d2, this.speed * dt * this.game.speedScale * rampBoost);
+            // Phase C — 타임세일 중에는 손님 걸음이 빨라진다(구매 가속 연출)
+            const saleBoost = (this.game.G && this.game.G.sale && this.game.G.sale.active) ? 1.15 : 1;
+            const step = Math.min(d2, this.speed * dt * this.game.speedScale * rampBoost * saleBoost);
             if (rampMove) {
               // 램프 위·길목은 옆으로 새지 않게 기존 축 분리 이동 그대로
               const nx = this.pos.x + (ddx / d2) * step;

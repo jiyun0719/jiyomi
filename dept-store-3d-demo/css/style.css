@@ -679,8 +679,9 @@ button { font-family: inherit; cursor: pointer; }
 .char-note b { color: var(--gold-bright); }
 .char-stage .note.loading { position: absolute; left: 10px; top: 8px; font-size: 10px; color: var(--ink-dim); }
 
-/* HUD 겹침 순서 — 태블릿이 떠 있어도 상단 버튼(태블릿 닫기)이 눌리게 */
-#tablet { z-index: 20; }
+/* HUD 겹침 순서 — 태블릿 모달(우상단 ✕ #closeTablet 포함)이 HUD 우측 버튼(hud-right) 위에 온다.
+   Phase C: 1280px 데스크톱에서 hud-right(z 30)가 태블릿(z 20)을 덮어 ✕ 클릭이 막히던 문제 수정. */
+#tablet { z-index: 35; }
 .hud-right { z-index: 30; }
 #charPanel { z-index: 40; }
 #dayModal { z-index: 60; }

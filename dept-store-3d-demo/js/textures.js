@@ -946,7 +946,9 @@ function fitText(ctx, text, maxW) {
   return t + '…';
 }
 
-/* 계산대 POS 모니터 — 밝은 크림 바탕 · 딥그린 헤더 · 실제 상품명/수량/합계/결제 안내 */
+/* 계산대 POS 모니터 — 밝은 크림 바탕 · 딥그린 헤더 · 실제 상품명/수량/합계/결제 안내
+   Phase C: 3D 모니터에서도 또렷하게 읽히도록 글자 크기를 대폭 키우고(상품명 18→24 · 금액 19→26 · 합계 38→50)
+   배경/글자 대비를 진하게 했다(흰 바탕 + 짙은 딥그린/검정 글자, 노란 줄 강조). */
 export function drawPOS(ctx, W, H, info) {
   info = info || {};
   const w = W || 512, h = H || 320;
@@ -958,68 +960,76 @@ export function drawPOS(ctx, W, H, info) {
   const scanned = lines.reduce((s, l) => s + (l.qty || 1), 0);
   const payReady = customer && scanned > 0 && pending === 0;
 
-  // 배경 — 밝은 크림 화면(검은 빈 화면 제거, 3D 모니터에서도 글자가 선명하게 읽힘)
+  // 배경 — 밝은 흰 바탕(최대 대비)
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#fbf7ec'); bg.addColorStop(1, '#ece3d0');
+  bg.addColorStop(0, '#fffdf7'); bg.addColorStop(1, '#f3ecda');
   ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
 
-  // 헤더 바
-  ctx.fillStyle = '#123b2e'; ctx.fillRect(0, 0, w, 52);
-  ctx.fillStyle = '#e9c97f'; ctx.font = `600 20px ${SFONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(fitText(ctx, info.brandName || 'MY GRAND DEPARTMENT', 260), 18, 27);
-  const badge = !customer ? { t: '대기 중', bg: '#d7cfbc', fg: '#3c3a30' }
-    : payReady ? { t: '결제 대기', bg: '#37c07a', fg: '#062616' }
-      : { t: `스캔 중 · 남은 ${pending}개`, bg: '#ffcf5c', fg: '#3a2a00' };
-  ctx.font = `700 17px ${KFONT}`;
-  const bw = Math.min(236, ctx.measureText(badge.t).width + 28);
-  ctx.fillStyle = badge.bg; roundRect(ctx, w - bw - 14, 10, bw, 32, 16); ctx.fill();
-  ctx.fillStyle = badge.fg; ctx.textAlign = 'center'; ctx.fillText(badge.t, w - 14 - bw / 2, 27);
+  // 헤더 바 — 짙은 딥그린 + 골드 브랜드명
+  ctx.fillStyle = '#0c3327'; ctx.fillRect(0, 0, w, 58);
+  ctx.fillStyle = '#ffdf94'; ctx.font = `700 25px ${SFONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(fitText(ctx, info.brandName || 'MY GRAND DEPARTMENT', 280), 16, 30);
+  const badge = !customer ? { t: '대기 중', bg: '#cfc6b0', fg: '#26231b' }
+    : payReady ? { t: '결제 대기', bg: '#19b56a', fg: '#03210f' }
+      : { t: `스캔 중 · 남은 ${pending}개`, bg: '#ffd23f', fg: '#2a1d00' };
+  ctx.font = `800 20px ${KFONT}`;
+  const bw = Math.min(252, ctx.measureText(badge.t).width + 30);
+  ctx.fillStyle = badge.bg; roundRect(ctx, w - bw - 12, 11, bw, 36, 18); ctx.fill();
+  ctx.fillStyle = badge.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(badge.t, w - 12 - bw / 2, 30);
 
-  // 상품 목록
-  const listTop = 64;
+  // 상품 목록 — 큰 글씨로 최근 3줄(넘치면 마지막 줄 강조 + '외 N종')
+  const listTop = 68;
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  let more = 0;
   if (!lines.length) {
-    ctx.fillStyle = '#5d7168'; ctx.font = `700 25px ${KFONT}`; ctx.textAlign = 'center';
-    ctx.fillText('상품을 스캔하세요', w / 2, 120);
-    ctx.fillStyle = '#7b8a80'; ctx.font = `500 15px ${KFONT}`;
-    ctx.fillText(customer ? '벨트 위 상품을 클릭하거나 조준 후 E' : '손님이 오면 여기서 스캔 · 결제합니다', w / 2, 152);
+    ctx.fillStyle = '#0c3327'; ctx.font = `800 36px ${KFONT}`; ctx.textAlign = 'center';
+    ctx.fillText('상품을 스캔하세요', w / 2, 118);
+    ctx.fillStyle = '#2f4a40'; ctx.font = `700 21px ${KFONT}`;
+    ctx.fillText(customer ? '벨트 위 상품을 클릭하거나 조준 후 E' : '손님이 오면 여기서 스캔 · 결제합니다', w / 2, 160);
     ctx.textAlign = 'left';
   } else {
-    const shown = lines.slice(-4);
-    const more = lines.length - shown.length;
-    const rowH = 34;
+    const shown = lines.slice(-3);
+    more = lines.length - shown.length;
+    const rowH = 46;
     shown.forEach((l, i) => {
-      const y = listTop + 18 + i * rowH;
-      if (i === shown.length - 1) { ctx.fillStyle = 'rgba(255,205,92,0.34)'; roundRect(ctx, 8, y - 16, w - 16, 32, 8); ctx.fill(); }
-      ctx.fillStyle = '#241f18'; ctx.font = `600 18px ${KFONT}`;
-      ctx.fillText(fitText(ctx, l.name, 196), 20, y);
-      ctx.fillStyle = '#5e6f66'; ctx.font = `700 15px ${KFONT}`;
-      ctx.fillText('×' + (l.qty || 1), 224, y);
-      ctx.textAlign = 'right'; ctx.fillStyle = '#0f5132'; ctx.font = `700 19px ${KFONT}`;
-      ctx.fillText('₩' + Math.round(l.price).toLocaleString('ko-KR'), w - 20, y);
+      const y = listTop + 23 + i * rowH;
+      if (i === shown.length - 1) {
+        ctx.fillStyle = 'rgba(255,205,70,0.55)'; roundRect(ctx, 8, y - 22, w - 16, 44, 10); ctx.fill();
+        ctx.strokeStyle = 'rgba(12,51,39,0.35)'; ctx.lineWidth = 2; roundRect(ctx, 8, y - 22, w - 16, 44, 10); ctx.stroke();
+      }
+      ctx.fillStyle = '#111612'; ctx.font = `800 24px ${KFONT}`; ctx.textAlign = 'left';
+      ctx.fillText(fitText(ctx, l.name, 250), 20, y);
+      ctx.fillStyle = '#1c4a3b'; ctx.font = `800 20px ${KFONT}`;
+      ctx.fillText('×' + (l.qty || 1), 282, y);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#05502d'; ctx.font = `800 26px ${KFONT}`;
+      ctx.fillText('₩' + Math.round(l.price).toLocaleString('ko-KR'), w - 18, y);
       ctx.textAlign = 'left';
-      if (i < shown.length - 1) { ctx.strokeStyle = 'rgba(20,40,30,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(18, y + 17); ctx.lineTo(w - 18, y + 17); ctx.stroke(); }
+      if (i < shown.length - 1) { ctx.strokeStyle = 'rgba(12,51,39,0.22)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(18, y + 23); ctx.lineTo(w - 18, y + 23); ctx.stroke(); }
     });
-    if (more > 0) { ctx.fillStyle = '#6b7a70'; ctx.font = `600 14px ${KFONT}`; ctx.fillText(`+${more}종 더`, 20, listTop + 18 + shown.length * rowH - 4); }
   }
 
-  // 합계
-  ctx.strokeStyle = 'rgba(18,59,46,0.35)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(16, 222); ctx.lineTo(w - 16, 222); ctx.stroke();
-  ctx.fillStyle = '#5a6b61'; ctx.font = `600 16px ${KFONT}`; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(payReady ? '결제 금액' : '합계', 20, 254);
-  ctx.textAlign = 'right'; ctx.fillStyle = payReady ? '#0d7a45' : '#11261d'; ctx.font = `800 38px ${KFONT}`;
-  ctx.fillText('₩' + total.toLocaleString('ko-KR'), w - 18, 258);
+  // 합계 — 굵은 구분선 + 큰 금액
+  ctx.strokeStyle = 'rgba(12,51,39,0.55)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(14, 216); ctx.lineTo(w - 14, 216); ctx.stroke();
+  ctx.fillStyle = '#243d34'; ctx.font = `800 21px ${KFONT}`; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(payReady ? '결제 금액' + (more > 0 ? ` (외 ${more}종)` : '') : '합계' + (more > 0 ? ` (외 ${more}종)` : ''), 18, 256);
+  ctx.textAlign = 'right'; ctx.fillStyle = payReady ? '#067a3c' : '#0a1a14'; ctx.font = `800 50px ${KFONT}`;
+  ctx.fillText('₩' + total.toLocaleString('ko-KR'), w - 16, 262);
   ctx.textAlign = 'left';
 
-  // 하단 안내 배너 — 지금 해야 할 일을 한 줄로
-  const by = 270, bh = 40;
-  const foot = !customer ? { t: '손님을 기다리는 중 — 영업 대기', bg: '#d9d1bd', fg: '#4a4638' }
-    : pending > 0 ? { t: `상품을 클릭 · 조준 후 E 스캔  (남은 ${pending}개)`, bg: '#123b2e', fg: '#ffe4a8' }
-      : { t: 'F2 현금 결제  ·  F3 카드 결제', bg: '#0e7a49', fg: '#ffffff' };
-  ctx.fillStyle = foot.bg; roundRect(ctx, 14, by, w - 28, bh, 10); ctx.fill();
-  ctx.fillStyle = foot.fg; ctx.font = `700 18px ${KFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(foot.t + (wrap ? '  ·  선물 포장 ON' : ''), w / 2, by + bh / 2 + 1);
+  // 하단 안내 배너 — 지금 해야 할 일을 한 줄로(큰 흰/노란 글씨)
+  const by = 270, bh = 42;
+  const foot = !customer ? { t: '손님을 기다리는 중 — 영업 대기', bg: '#d9d0ba', fg: '#26231b' }
+    : pending > 0 ? { t: `클릭 · E 스캔  (남은 ${pending}개)`, bg: '#0c3327', fg: '#ffe58f' }
+      : { t: 'F2 현금 결제  ·  F3 카드 결제', bg: '#0a8a4c', fg: '#ffffff' };
+  ctx.fillStyle = foot.bg; roundRect(ctx, 12, by, w - 24, bh, 12); ctx.fill();
+  let ft = foot.t + (wrap ? '  ·  선물 포장 ON' : '');
+  let fs = 23;
+  ctx.font = `800 ${fs}px ${KFONT}`;
+  while (fs > 15 && ctx.measureText(ft).width > w - 52) { fs -= 1; ctx.font = `800 ${fs}px ${KFONT}`; }
+  ctx.fillStyle = foot.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(ft, w / 2, by + bh / 2 + 1);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 

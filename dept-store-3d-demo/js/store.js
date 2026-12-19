@@ -160,6 +160,23 @@ export function buildStore(scene, renderer) {
   buildExterior(scene, W, M);
   buildTower(scene, W, M);
 
+  /* ================= Phase C — 타임세일 간판 =================
+     · 세일 중: 입구·홀에 매다는 TIME SALE 배너 표시 + 기존 간판 emissiveIntensity 강조(광원 추가 없음)
+     · 종료 시: 배너 숨김 + 모든 간판 발광 강도를 원래 값(base) 그대로 원복 */
+  buildSaleBanners(scene, W, M);
+  W.signGlowMats = [];
+  {
+    const seen = new Set();
+    scene.traverse((o) => {
+      const m = o && o.material;
+      if (!m || seen.has(m) || typeof m.emissiveIntensity !== 'number') return;
+      if (o.userData && o.userData.sign) { seen.add(m); W.signGlowMats.push({ mat: m, base: m.emissiveIntensity }); }
+    });
+    for (const m of [W.fasciaMat, W.innerSignMat]) {
+      if (m && !seen.has(m)) { seen.add(m); W.signGlowMats.push({ mat: m, base: m.emissiveIntensity }); }
+    }
+  }
+
   W.update = (dt, t, playerPos, doorNear) => {
     W.time = t;
     // 자동문
@@ -216,6 +233,11 @@ export function buildStore(scene, renderer) {
     if (W.updateFountain) W.updateFountain(dt);
     // 조명 미세 흔들림
     if (W.lightStripMat) W.lightStripMat.emissiveIntensity = 1.5 + Math.sin(t * 3.1) * 0.04;
+    // 타임세일 중 간판 발광 펄스 — 끄면 setSaleMode(false)가 원래 값(base)으로 되돌린다
+    if (W.saleOn && W.signGlowMats) {
+      const k = 1.72 + Math.sin(t * 5.4) * 0.16;
+      for (const s of W.signGlowMats) s.mat.emissiveIntensity = s.base * k + 0.16;
+    }
   };
 
   W.setStoreName = (name) => {
@@ -295,6 +317,15 @@ export function buildStore(scene, renderer) {
     d.group.scale.set(1, 0.4, 1);
     W.addAnim(0.45, (k) => { d.group.scale.y = 0.4 + k * 0.6; }, () => d.group.scale.y = 1);
     if (id === 'chandelier') W.chandelier = d.group;
+  };
+
+  /* 타임세일 간판 모드 — 켜면 배너 표시 + 간판 발광 강조, 끄면 정확히 원복 */
+  W.setSaleMode = (on) => {
+    W.saleOn = !!on;
+    if (W.saleGroup) W.saleGroup.visible = !!on;
+    for (const s of (W.signGlowMats || [])) s.mat.emissiveIntensity = on ? (s.base * 1.88 + 0.2) : s.base;
+    if (W.saleBannerMat) W.saleBannerMat.emissiveIntensity = on ? 0.72 : 0.42;
+    return W.saleOn;
   };
 
   W.installCCTV = (id) => {
@@ -1422,37 +1453,44 @@ function buildBoothCounters(scene, W, M) {
     const plate = signPlane(CW * 0.86, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.45 });
     plate.position.set(0, 0.62, CD / 2 + 0.035);
     g.add(plate);
-    // POS 모니터 (캐셔 쪽) — Phase A: 상판(0.915m) 위로 스탠드·모니터를 올려 가리지 않게 한다
-    addBox(g, 0.09, 0.30, 0.09, M.darkMetal, 0.16, 1.065, -0.12);
-    addBox(g, 0.42, 0.30, 0.035, M.black, 0.16, 1.37, -0.13);
+    // POS 모니터 (캐셔 쪽) — Phase C: 마커에 선 계산원 시선(아래 37°~42°)이 벨트에 닿는 길을 가리지 않도록
+    //   ① 모니터를 위로 올리고(화면 중심 1.63m · 하단 1.50m) ② 오른쪽 끝(+0.25)으로 비켜 달았다.
+    //   예전엔 화면 하단이 1.22m·중앙 정렬이라 벨트 상품 대부분이 모니터 뒤에 가려졌다.
+    //   카운터 오른쪽 끝으로 비켜 썬 덕에 손님 쪽에서 캐셔 NPC 얼굴도 가리지 않는다.
+    // 상단 간판 판자(2.13m) 아래에 짧은 행잉 암으로 매다는 방식 — 카운터 위 세로 기둥이 없어야
+    //   벨트 왼쪽 칸(+0.30) 시선을 가리지 않는다.
+    addBox(g, 0.04, 0.38, 0.04, M.darkMetal, 0.25, 1.94, -0.17);
+    addBox(g, 0.16, 0.04, 0.04, M.darkMetal, 0.19, 2.10, -0.17, { receive: false });
+    addBox(g, 0.40, 0.27, 0.035, M.black, 0.25, 1.63, -0.14);
     const pcanvas = TEX.posCanvas();
     TEX.drawPOS(pcanvas.ctx, 512, 320, { lines: [], total: 0, customer: false });
     const ptex = new THREE.CanvasTexture(pcanvas.canvas);
     ptex.colorSpace = THREE.SRGBColorSpace;
     ptex.anisotropy = 8;
-    const screen = plane(0.38, 0.25, new THREE.MeshBasicMaterial({ map: ptex }), { receive: false });
-    screen.position.set(0.16, 1.37, -0.150);
+    const screen = plane(0.36, 0.225, new THREE.MeshBasicMaterial({ map: ptex }), { receive: false });
+    screen.position.set(0.25, 1.63, -0.160);
     screen.rotation.y = Math.PI;
     g.add(screen);
-    // 카드 단말기 (양면 — 계산원 쪽·손님 쪽 어느 쪽에서 조준해도 결제 판정)
-    addBox(g, 0.19, 0.05, 0.13, M.darkMetal, -0.28, 0.94, 0.02);
-    addBox(g, 0.17, 0.12, 0.1, M.black, -0.28, 1.02, -0.02);
-    const cs2 = plane(0.12, 0.06, new THREE.MeshBasicMaterial({ color: 0x9fffc4, side: THREE.DoubleSide }), { receive: false });
-    cs2.position.set(-0.28, 1.03, 0.035);
+    // 카드 단말기·현금 트레이 (양면 — 계산원 쪽·손님 쪽 어느 쪽에서 조준해도 결제 판정)
+    //   Phase C: 벨트 왼쪽 칸(-0.30)을 가리지 않게 카운터 왼쪽 끝(-0.41)으로 붙였다.
+    addBox(g, 0.17, 0.05, 0.12, M.darkMetal, -0.41, 0.94, 0.04);
+    addBox(g, 0.15, 0.11, 0.09, M.black, -0.41, 1.02, 0.02);
+    const cs2 = plane(0.11, 0.055, new THREE.MeshBasicMaterial({ color: 0x9fffc4, side: THREE.DoubleSide }), { receive: false });
+    cs2.position.set(-0.41, 1.03, 0.07);
     g.add(cs2);
     // 현금 트레이
-    const cash = plane(0.22, 0.09, new THREE.MeshBasicMaterial({ color: 0xe8c98a }), { receive: false });
-    cash.position.set(-0.28, 0.925, -0.09);
+    const cash = plane(0.16, 0.09, new THREE.MeshBasicMaterial({ color: 0xe8c98a }), { receive: false });
+    cash.position.set(-0.40, 0.925, -0.08);
     cash.rotation.x = -Math.PI / 2;
     g.add(cash);
-    // 영수증 · 봉투
-    addBox(g, 0.2, 0.12, 0.16, M.ivory, 0.38, 0.98, -0.05, { receive: false });
-    addBox(g, 0.18, 0.24, 0.03, M.paper, 0.4, 1.06, 0.03, { receive: false });
+    // 영수증 · 봉투 (벨트 오른쪽 칸을 가리지 않게 카운터 오른쪽 끝으로)
+    addBox(g, 0.14, 0.12, 0.14, M.ivory, 0.40, 0.98, -0.10, { receive: false });
+    addBox(g, 0.16, 0.24, 0.03, M.paper, 0.41, 1.06, 0.03, { receive: false });
     // 매다는 사인 — 예전엔 글자만 허공에 떠 있어 간판으로 보이지 않았다(제보 31).
     //   카운터 위 판자에 레터링을 앉히고 황동 지지대로 받친다.
     //   Y(지윤 님 제보): 판자가 낮아(1.56~1.92m) 뒤에 선 캐셔 NPC 의 얼굴을 통째로 가렸다 →
     //   지지대를 길게 올려 판자를 2.15m 위로 올렸다(캐셔 얼굴·상반신이 정면에서 또렷이 보임).
-    for (const sx of [-1, 1]) addBox(g, 0.04, 1.34, 0.04, M.brassDim, sx * (CW / 2 - 0.10), 1.58, -0.20, { receive: false });
+    for (const sx of [-1, 1]) addBox(g, 0.03, 1.34, 0.03, M.brassDim, sx * (CW / 2 - 0.022), 1.58, -0.20, { receive: false });
     addBox(g, CW * 1.02, 0.34, 0.05, M.walnut, 0, 2.32, -0.20, { receive: false });
     addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.51, -0.20, { receive: false });
     addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.13, -0.20, { receive: false });
@@ -2584,6 +2622,63 @@ function makePropFactory(scene, W, M) {
       return g;
     },
     chandelier: () => makeChandelierMesh(M),
+    /* Phase C — VIP 보상 해금 특별 장식 3종 */
+    vipChandelier: () => {
+      const g = makeChandelierMesh(M);
+      g.scale.setScalar(1.28);
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf3d27a, metalness: 0.95, roughness: 0.16, emissive: 0xffcf70, emissiveIntensity: 0.85 });
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 12, 36), gold);
+      crown.rotation.x = Math.PI / 2; crown.position.y = -0.86; g.add(crown);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), gold);
+        star.position.set(Math.cos(a) * 0.34, -0.86, Math.sin(a) * 0.34);
+        g.add(star);
+      }
+      const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), gold);
+      drop.scale.set(1, 1.7, 1); drop.position.y = -1.02; g.add(drop);
+      return g;
+    },
+    goldPlanter: () => {
+      const g = new THREE.Group();
+      const gold = new THREE.MeshStandardMaterial({ color: 0xe6c168, metalness: 0.92, roughness: 0.22 });
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.62, 20), gold);
+      pot.position.y = 0.31; g.add(pot);
+      for (const yy of [0.3, 0.6]) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.285 - (yy > 0.4 ? 0.025 : 0), 0.022, 8, 26), M.brass);
+        band.rotation.x = Math.PI / 2; band.position.y = yy; g.add(band);
+      }
+      const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 18), M.soil);
+      soil.position.y = 0.62; g.add(soil);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 0.72, 8), new THREE.MeshStandardMaterial({ color: 0x4a3624, roughness: 0.9 }));
+      trunk.position.y = 0.98; g.add(trunk);
+      for (let i = 0; i < 10; i++) {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), M.leaf);
+        const a = (i / 10) * Math.PI * 2;
+        leaf.position.set(Math.cos(a) * 0.21, 1.2 + Math.sin(i * 1.7) * 0.24, Math.sin(a) * 0.21);
+        leaf.scale.set(1, 0.6, 0.8); leaf.castShadow = false;
+        g.add(leaf);
+      }
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        const berry = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), gold);
+        berry.position.set(Math.cos(a) * 0.26, 1.38 + (i % 2) * 0.12, Math.sin(a) * 0.26);
+        g.add(berry);
+      }
+      return g;
+    },
+    banner: () => {
+      const g = new THREE.Group();
+      addBox(g, 1.6, 0.05, 0.05, M.brass, 0, -0.05, 0, { cast: false, receive: false });
+      for (const sx of [-1, 1]) addBox(g, 0.018, 0.16, 0.018, M.brassDim, sx * 0.68, -0.13, 0, { cast: false, receive: false });
+      const tex = TEX.signTexAspect('VIP DAY', 'GRAND REWARD · CELEBRATION', 1.5, { tone: 'light', px: 512, glow: 0.4 });
+      const mat = signMat(tex, 0.42);
+      const p = plane(1.5, 1.0, mat, { receive: false });
+      p.position.set(0, -0.71, 0);
+      g.add(p);
+      addBox(g, 1.56, 0.05, 0.05, M.brass, 0, -1.23, 0, { cast: false, receive: false });
+      return g;
+    },
     stand: () => {
       const g = new THREE.Group();
       addBox(g, 0.7, 1.5, 0.07, M.stoneTop, 0, 0.78, 0);
@@ -2635,6 +2730,39 @@ function buildDecorSlots(scene, W, M) {
     }
     W.decorSlots.push({ ...d, group: g, collider, installed: false });
   }
+}
+
+/* ================= Phase C — 타임세일 배너 (세일 중에만 표시) ================= */
+function buildSaleBanners(scene, W, M) {
+  const g = new THREE.Group();
+  g.name = 'sale-banners';
+  g.visible = false;
+  scene.add(g);
+  const tex = TEX.saleBannerTex();
+  const mat = signMat(tex, 0.42);
+  W.saleBannerMat = mat;
+  // 1F 2층 슬래브(4.0m) 아래에 현수하는 홍보 배너 — 2:1 비율(512×256)
+  const spots = [
+    { x: 0, y: 3.30, z: 17.0, w: 2.8, h: 1.4 },     // 정문 로비 — 들어오는 손님 정면
+    { x: -0.9, y: 3.25, z: 7.6, w: 2.6, h: 1.3 },   // 1F 중앙 아트리움 복도
+    { x: -0.9, y: 3.25, z: 0.9, w: 2.4, h: 1.2 },   // 1F 푸드코트 가는 길목
+  ];
+  for (const s of spots) {
+    const p = plane(s.w, s.h, mat, { receive: false });
+    p.position.set(s.x, s.y, s.z);
+    g.add(p);
+    // 뒷면용 한 장 더 — 실내에서 올려다보는 쪽(반대 방향)에서도 글자가 거울처럼 뒤집히지 않는다
+    const pb = plane(s.w, s.h, mat, { receive: false });
+    pb.rotation.y = Math.PI;
+    pb.position.set(s.x, s.y, s.z - 0.006);
+    g.add(pb);
+    addBox(g, s.w + 0.14, 0.055, 0.055, M.brass, s.x, s.y + s.h / 2 + 0.035, s.z, { cast: false, receive: false });
+    addBox(g, s.w + 0.14, 0.055, 0.055, M.brass, s.x, s.y - s.h / 2 - 0.035, s.z, { cast: false, receive: false });
+    const top = s.y + s.h / 2 + 0.06;
+    const rodH = Math.max(0.08, 4.0 - top);
+    for (const sx of [-1, 1]) addBox(g, 0.018, rodH, 0.018, M.brassDim, s.x + sx * (s.w / 2 - 0.16), top + rodH / 2, s.z, { cast: false, receive: false });
+  }
+  W.saleGroup = g;
 }
 
 function buildPopup(scene, W, M) {
