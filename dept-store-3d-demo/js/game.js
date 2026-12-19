@@ -2093,17 +2093,23 @@ function parkCar(car) {
 function curbSpot(x, jitter = 0) {
   // 손님은 정문 앞 '중앙' 보도로만 내린다 — 차 사이·외벽 틈으로 새지 않게.
   //   이미 서 있는 손님과 1.2m 이상 떨어진 자리를 고른다(두 명이 겹쳐 서는 문제).
+  //   보도 볼라드 콜라이더 안에 내리지 않도록(pointFree) 빈 자리만 고른다.
   const base = Math.max(-6.2, Math.min(6.2, x * 0.25));
-  let best = null, bestD = -1;
-  for (let k = 0; k < 8; k++) {
+  let best = null, bestD = -1, fallback = null, fbD = -1;
+  for (let k = 0; k < 14; k++) {
     const cx = Math.max(-6.2, Math.min(6.2, base + (Math.random() - 0.5) * 4.6));
     const cz = L.floor.z2 + 0.8 + jitter + (Math.random() - 0.5) * 0.5;
     let d = 9;
     for (const c of G.customers) if (c.alive) d = Math.min(d, Math.hypot(c.pos.x - cx, c.pos.z - cz));
+    if (d > fbD) { fbD = d; fallback = { x: cx, z: cz }; }
+    if (!nav.pointFree(0, cx, cz, 0.3)) continue;
     if (d > bestD) { bestD = d; best = { x: cx, z: cz }; }
     if (d > 1.2) break;
   }
-  return best;
+  if (best) return best;
+  // 그래도 없으면 정문 앞 중앙 보도 고정 좌표
+  const fb = { x: 0, z: L.floor.z2 + 0.8 + jitter };
+  return nav.pointFree(0, fb.x, fb.z, 0.3) ? fb : fallback;
 }
 // 분수 광장 스폰 — 분수대(중심 0, 25.8 · 반지름 2.5) 둘레의 빈 자리에서만 등장
 function plazaSpawnSpot() {
@@ -5641,9 +5647,45 @@ function updateAmbient(dt) {
     if (a.patrol) {
       const tx = a.dir > 0 ? a.patrol.to : a.patrol.from;
       const dx = tx - a.group.position.x;
-      if (Math.abs(dx) < 0.1) { a.dir *= -1; }
-      else {
-        a.group.position.x += Math.sign(dx) * Math.min(Math.abs(dx), a.speed * dt);
+      if (Math.abs(dx) < 0.1) {
+        a.dir *= -1;
+        // 원래 순찰 레인으로 천천히 복귀
+        const dz0 = a.patrol.z - a.group.position.z;
+        if (Math.abs(dz0) > 0.01) a.group.position.z += Math.sign(dz0) * Math.min(Math.abs(dz0), a.speed * 0.6 * dt);
+      } else {
+        const dirSign = Math.sign(dx);
+        const px = a.group.position.x, pz = a.group.position.z;
+        const step = Math.min(Math.abs(dx), a.speed * dt);
+        // 순찰 중 전방 0.9m 레이 체크 — 콜라이더·손님에 막히면 옆(z)으로 슬라이딩, 그래도 막히면 돌아선다
+        const LOOK = 0.9;
+        let blocked = nav.clearDist(0, px, pz, dirSign, 0, LOOK, 0.32) < LOOK - 1e-4;
+        if (!blocked) {
+          for (const c of G.customers) {
+            if (!c.alive || c.layer !== 0) continue;
+            const rx = c.pos.x - px, rz = c.pos.z - pz;
+            const along = rx * dirSign;
+            if (along > 0.05 && along < LOOK * 0.85 && Math.abs(rz) < 0.55) { blocked = true; break; }
+          }
+        }
+        if (blocked) {
+          if (a.side === undefined) a.side = 1;
+          let slid = false;
+          for (const s of [a.side, -a.side]) {
+            const nz = pz + s * step;
+            if (Math.abs(nz - a.patrol.z) > 0.95) continue;
+            if (nav.pointFree(0, px, nz, 0.30) && nav.clearDist(0, px, nz, dirSign, 0, 0.7, 0.30) > 0.24) {
+              a.group.position.z = nz; a.side = s; slid = true; break;
+            }
+          }
+          if (!slid) { a.dir *= -1; a.side = -(a.side || 1); }
+        } else {
+          a.group.position.x += dirSign * step;
+          const dz = a.patrol.z - pz;
+          if (Math.abs(dz) > 0.01) {
+            const nz = pz + Math.sign(dz) * Math.min(Math.abs(dz), a.speed * 0.4 * dt);
+            if (nav.pointFree(0, a.group.position.x, nz, 0.30)) a.group.position.z = nz;
+          }
+        }
         // 모델 정면은 +Z — dx>0(동쪽)으로 걸으려면 yaw = +π/2
         a.group.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
       }

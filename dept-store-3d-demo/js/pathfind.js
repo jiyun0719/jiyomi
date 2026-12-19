@@ -30,6 +30,7 @@ export class NavWorld {
     this.blocked = {};
     for (const ly of this.layers) this.blocked[ly] = new Uint8Array(this.nx * this.nz);
     this.colliders = [];
+    this.colsByLayer = {};   // 층별 활성 콜라이더 목록 — pointFree·스티어링 레이 체크를 가볍게
     this.radius = 0.26;
     this.version = 0;
   }
@@ -88,8 +89,11 @@ export class NavWorld {
     }
     // 7 : 1F↔B1 푸드홀 에스컬레이터 램프 위 (승강구 앞 0.65m 완충 — 한 걸음에 레이어가 넘어가게)
     if (ly === 7) {
+      // 1F↔2F 램프(layer 2)와 같은 통행 폭 — 난간·단차 콜라이더 안쪽(±0.42m)으로 좁힌다.
+      //   예전 ±0.02m 는 1F·B1 바닥 쪽에서는 막힌 가장자리 칸(난간 마진)까지 램프로 인정해
+      //   그 칸을 경유지로 잡은 손님이 에스컬레이터 입구·출구에서 제자리에서 비볐다.
       for (const S of B1_STAIRS) {
-        if (x > S.x1 + 0.02 && x < S.x2 - 0.02 && z > S.z1 - 0.65 && z < S.z2 + 0.65) return true;
+        if (x > S.x1 + 0.42 && x < S.x2 - 0.42 && z > S.z1 - 0.65 && z < S.z2 + 0.65) return true;
       }
       return false;
     }
@@ -115,6 +119,13 @@ export class NavWorld {
      지금은 ① 영역 밖 칸을 채우고 ② 콜라이더 사각형이 덮는 칸만 직접 찍는다. */
   rebuild(colliders) {
     this.colliders = colliders.filter((c) => c.active !== false);
+    // 층별 콜라이더 캐시 (floor 미지정 = 모든 레이어) — 전 층 622개를 매번 훑지 않게
+    this.colsByLayer = {};
+    for (const ly of this.layers) this.colsByLayer[ly] = [];
+    for (const c of this.colliders) {
+      const lys = (c.floor === null || c.floor === undefined) ? this.layers : [c.floor];
+      for (const ly of lys) { const list = this.colsByLayer[ly]; if (list) list.push(c); }
+    }
     for (const ly of this.layers) {
       const arr = this.blocked[ly];
       for (let j = 0; j < this.nz; j++) {
@@ -157,16 +168,18 @@ export class NavWorld {
   /* ---------- 직접 좌표 검사 (원형 반경) ---------- */
   pointFree(ly, x, z, r = 0.26) {
     if (!this.inRegion(ly, x, z)) return false;
-    for (const c of this.colliders) {
-      if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
+    const cols = this.colsByLayer[ly] || this.colliders;
+    for (let k = 0; k < cols.length; k++) {
+      const c = cols[k];
       if (x > c.x1 - r && x < c.x2 + r && z > c.z1 - r && z < c.z2 + r) return false;
     }
     return true;
   }
 
   insideCollider(ly, x, z, shrink = 0.0) {
-    for (const c of this.colliders) {
-      if (c.floor !== null && c.floor !== undefined && c.floor !== ly) continue;
+    const cols = this.colsByLayer[ly] || this.colliders;
+    for (let k = 0; k < cols.length; k++) {
+      const c = cols[k];
       if (x > c.x1 + shrink && x < c.x2 - shrink && z > c.z1 + shrink && z < c.z2 - shrink) return c.tag || 'collider';
     }
     return null;
@@ -180,6 +193,62 @@ export class NavWorld {
       if (!this.pointFree(ly, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, r)) return false;
     }
     return true;
+  }
+
+  /* ---------- NPC 실시간 회피용 레이/박스 체크 (2026-12-19)
+     (x,z)에서 단위벡터 (ux,uz) 방향으로 dist까지 원(반경 r)을 밀며
+     「처음 막히는 거리」를 돌려준다. 끝까지 뚫려 있으면 dist 그대로.
+     0.25m 간격의 가벼운 2D AABB 박스 체크만 쓴다 (층별 콜라이더 캐시). */
+  clearDist(ly, x, z, ux, uz, dist, r = 0.28) {
+    const cols = this.colsByLayer[ly] || this.colliders;
+    const n = Math.max(1, Math.ceil(dist / 0.25));
+    const stepLen = dist / n;
+    let px = x, pz = z;
+    for (let s = 1; s <= n; s++) {
+      px = x + ux * stepLen * s; pz = z + uz * stepLen * s;
+      if (!this.inRegion(ly, px, pz)) return Math.max(0, stepLen * (s - 1));
+      for (let k = 0; k < cols.length; k++) {
+        const c = cols[k];
+        if (px > c.x1 - r && px < c.x2 + r && pz > c.z1 - r && pz < c.z2 + r) return Math.max(0, stepLen * (s - 1));
+      }
+    }
+    return dist;
+  }
+
+  /* 스턱 탈출용 — 지금 서 있는 곳에서 직선으로 닿는 「열린 통로 노드(격자 칸 중심)」 중
+     가장 가까운 곳. 주변 8칸 중 5칸 이상이 열려 있는 넓은 칸만 고른다. */
+  escapeWaypoint(ly, x, z, r = 0.24) {
+    const arr = this.blocked[ly];
+    if (!arr) return null;
+    const ci = this.ix(x), cj = this.iz(z);
+    const maxRad = 10;   // 0.5m 격자 → 최대 5m
+    for (let rad = 1; rad <= maxRad; rad++) {
+      let best = null, bestScore = 1e9;
+      for (let dj = -rad; dj <= rad; dj++) {
+        for (let di = -rad; di <= rad; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== rad) continue;
+          const i = ci + di, j = cj + dj;
+          if (!this.inGrid(i, j) || arr[this.idx(i, j)]) continue;
+          const px = this.cx(i), pz = this.cz(j);
+          const d = Math.hypot(px - x, pz - z);
+          if (d < 0.55 || d > 5.2) continue;
+          let open = 0;
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            if (!a && !b) continue;
+            const ii = i + a, jj = j + b;
+            if (this.inGrid(ii, jj) && !arr[this.idx(ii, jj)]) open++;
+          }
+          if (open < 5) continue;
+          if (!this.pointFree(ly, px, pz, r)) continue;
+          const score = d - open * 0.08;
+          if (score >= bestScore) continue;
+          if (!this.lineFree(ly, x, z, px, pz, r)) continue;
+          bestScore = score; best = { x: px, z: pz };
+        }
+      }
+      if (best) return best;
+    }
+    return null;
   }
 
   nearestFree(ly, x, z) {

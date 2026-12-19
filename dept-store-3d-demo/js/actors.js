@@ -492,6 +492,173 @@ export function poseHuman(ud, t, mode, dt, phase) {
   }
 }
 
+/* ============ NPC 실시간 장애물 회피(스티어링·슬라이딩) + 스턱 탈출 ============
+   · 전방(최대 1.05m)에 콜라이더·다른 NPC가 보이면 직진을 멈추고 좌/우 ±30°·±60°·±90°를
+     레이(박스) 체크해 뚫린 쪽으로 부드럽게 조향한다.
+   · 콜라이더 경계에 닿으면 축 분리·접선 슬라이딩으로 미끄러진다(정면으로 박아 멈추지 않는다).
+   · 1.25초 동안 0.15m도 못 움직이면 스턱 — 그 층의 열린 통로 노드를 중간 경유지로 빠져나온다.
+   · 모든 검사는 층별 콜라이더 캐시를 쓰는 가벼운 2D AABB 뿐이다. */
+const STEER_DEG = Math.PI / 180;
+const STEER_OFFSETS = [30 * STEER_DEG, -30 * STEER_DEG, 60 * STEER_DEG, -60 * STEER_DEG, 90 * STEER_DEG, -90 * STEER_DEG];
+const STEER_LOOK = 1.05;      // 전방 감지 거리(m)
+const STEER_SENSE_R = 0.30;   // 전방 박스 반경(m)
+const STEER_TURN = 5.4;       // 조향각 보간 속도(rad/s)
+const STEER_PROBE = 0.95;     // ±30/60/90° 후보 레이 길이(m)
+const NPC_HALF_W = 0.50;      // 다른 NPC를 피할 때 옆 반폭(m)
+const STUCK_WINDOW = 1.25;    // 스턱 판정 창(초)
+const STUCK_MIN_MOVE = 0.15;  // 이 창에서 이만큼도 못 움직이면 갇힘(m)
+
+/* 전방에 있는 다른 NPC(손님·진열 직원·캐셔·플레이어)까지의 거리 — 없으면 maxD */
+function npcAheadDist(self, game, ly, x, z, ux, uz, maxD, halfW = NPC_HALF_W) {
+  const G = game.G || game;
+  let best = maxD;
+  const test = (o) => {
+    if (!o || o === self || o.alive === false) return;
+    const ol = (o.layer !== undefined) ? o.layer : 0;
+    if (ol !== ly) return;
+    const px = o.pos ? o.pos.x : o.x, pz = o.pos ? o.pos.z : o.z;
+    const rx = px - x, rz = pz - z;
+    const along = rx * ux + rz * uz;
+    if (along <= 0.05 || along >= best) return;
+    if (Math.abs(rx * uz - rz * ux) < halfW) best = along;
+  };
+  if (G && G.customers) for (const o of G.customers) test(o);
+  if (G && G.staff) {
+    if (G.staff.stocker) test(G.staff.stocker);
+  }
+  if (G && G.boothStaff) {
+    for (const k in G.boothStaff) { const st = G.boothStaff[k]; if (st && st.actor) test(st.actor); }
+  }
+  const pl = game.player;
+  if (pl && pl.layer === undefined && pl.floor === ly) {
+    const rx = pl.pos.x - x, rz = pl.pos.z - z;
+    const along = rx * ux + rz * uz;
+    if (along > 0.05 && along < best && Math.abs(rx * uz - rz * ux) < 0.82) best = along;
+  }
+  return best;
+}
+
+/* 목표 지점을 향해 한 걸음 — 막히면 조향하고 닿으면 슬라이딩한다. */
+function npcSteerStep(self, game, dt, target, ly, step, radius, useNpc = true) {
+  const nav = game.nav;
+  const px = self.pos.x, pz = self.pos.z;
+  const dx = target.x - px, dz = target.z - pz;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) return;
+  const ux = dx / dist, uz = dz / dist;
+  const look = Math.min(STEER_LOOK, dist + 0.12);   // 목표를 살짝 지난 곳까지만 본다(목표 뒤 벽 때문에 목표 앞에서 돌지 않게)
+  let wantAng = 0;
+  const fwdCol = nav.clearDist(ly, px, pz, ux, uz, look, STEER_SENSE_R);
+  const npcMax = Math.min(look, STEER_PROBE);
+  const fwdNpc = useNpc ? npcAheadDist(self, game, ly, px, pz, ux, uz, npcMax) : npcMax;
+  const blocked = fwdCol < look - 1e-4 || fwdNpc < npcMax - 1e-4;
+  if (blocked) {
+    const probe = Math.min(STEER_PROBE, Math.max(0.45, dist + 0.1));
+    let best = null;
+    for (const off of STEER_OFFSETS) {
+      const ca = Math.cos(off), sa = Math.sin(off);
+      const rx = ux * ca - uz * sa, rz = ux * sa + uz * ca;
+      const cl = nav.clearDist(ly, px, pz, rx, rz, probe, 0.28);
+      const nl = useNpc ? npcAheadDist(self, game, ly, px, pz, rx, rz, probe) : probe;
+      const freeD = Math.min(cl, nl);
+      if (freeD < Math.min(0.35, probe * 0.6)) continue;
+      const absDeg = Math.abs(off) / STEER_DEG;
+      let score = freeD - absDeg * 3.5e-3;             // 30° −0.105 · 60° −0.21 · 90° −0.315
+      if ((self._steerAng || 0) * off > 0) score += 0.12;   // 같은 쪽 유지 — 좌우로 떨지 않게
+      if (!best || score > best.score) best = { off, score };
+    }
+    if (best) wantAng = best.off;
+    else wantAng = self._steerAng || 90 * STEER_DEG;    // 사방 막힘 — 직전 조향(없으면 오른쪽) 유지
+    self._avoidHold = 0.22;
+  } else if (self._avoidHold > 0) {
+    self._avoidHold -= dt;
+    wantAng = self._steerAng || 0;
+  }
+  let da = wantAng - (self._steerAng || 0);
+  const maxTurn = STEER_TURN * dt;
+  if (da > maxTurn) da = maxTurn; else if (da < -maxTurn) da = -maxTurn;
+  self._steerAng = (self._steerAng || 0) + da;
+  if (!blocked && self._avoidHold <= 0 && Math.abs(self._steerAng) < 0.004) self._steerAng = 0;
+  const ca = Math.cos(self._steerAng), sa = Math.sin(self._steerAng);
+  const vx = ux * ca - uz * sa, vz = ux * sa + uz * ca;
+  const can = (x, z) => nav.pointFree(ly, x, z, radius) && !(self.blockedByPlayer && self.blockedByPlayer(x, z, ly));
+  const mx = vx * step, mz = vz * step;
+  let ox = 0, oz = 0;
+  if (can(px + mx, pz + mz)) { ox = mx; oz = mz; }
+  else {
+    // 축 분리 슬라이딩 — 벽에 정면으로 박지 않고 남은 축으로 접선 이동
+    if (can(px + mx, pz)) ox = mx;
+    if (can(px + ox, pz + mz)) oz = mz;
+    if (!ox && !oz) {
+      const sign = self._steerAng >= 0 ? 1 : -1;
+      const tx = -uz * sign, tz = ux * sign;
+      if (can(px + tx * step, pz)) ox = tx * step;
+      if (can(px + ox, pz + tz * step)) oz = tz * step;
+      if (!ox && !oz) {
+        if (can(px - tx * step, pz)) ox = -tx * step;
+        if (can(px + ox, pz - tz * step)) oz = -tz * step;
+      }
+      if (ox || oz) self._steerAng = sign * 90 * STEER_DEG;   // 접선 방향 고정
+    }
+  }
+  self.pos.x = px + ox; self.pos.z = pz + oz;
+  self._moveAng = Math.atan2(vx, vz);
+}
+
+/* 스턱 판정 창 — 1.25초마다 창 시작점 대비 0.15m 미만이면 true */
+function npcStuckTick(self, dt) {
+  if (self._stuckSX === undefined) { self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z; self._stuckT = 0; return false; }
+  self._stuckT = (self._stuckT || 0) + dt;
+  if (self._stuckT < STUCK_WINDOW) return false;
+  const moved = Math.hypot(self.pos.x - self._stuckSX, self.pos.z - self._stuckSZ);
+  self._stuckT = 0; self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z;
+  return moved < STUCK_MIN_MOVE;
+}
+
+function npcApplyPath(self, points, cb, layerHint) {
+  const mapped = points.map((p) => ({ x: p.x, z: p.z, layer: p.layer ?? layerHint ?? self.layer }));
+  self.path = mapped;
+  self.onArrive = cb || null;
+  self.moving = mapped.length > 0;
+  self._steerAng = 0; self._avoidHold = 0;
+  self._stuckT = 0; self._stuckSX = undefined; self._stuckSZ = undefined;
+}
+
+/* 스턱 탈출 — 몸이 콜라이더 안이면 가장 가까운 열린 칸으로, 아니면 이 층의 열린 통로
+   노드(웨이포인트) 중 가장 가까운 곳을 중간 경유지로 잡아 빠져나온 뒤 원래 목적지로 잇는다. */
+function npcRecoverStuck(self, game, radius) {
+  const nav = game.nav;
+  const dest = self.dest ? { ...self.dest } : null;
+  const origCb = self.onArrive;
+  if (self.escapeToFreeNode && self.escapeToFreeNode()) {
+    if (dest) {
+      const p = nav.findPath(self.pos.x, self.pos.z, self.layer, dest.x, dest.z, dest.layer ?? self.layer);
+      if (p && p.length) { npcApplyPath(self, p, origCb, dest.layer ?? self.layer); self.dest = dest; }
+    } else if (origCb) { self.onArrive = origCb; }
+    return true;
+  }
+  const via = nav.escapeWaypoint(self.layer, self.pos.x, self.pos.z, radius);
+  if (!via) {
+    if (dest) {
+      const p = nav.findPath(self.pos.x, self.pos.z, self.layer, dest.x, dest.z, dest.layer ?? self.layer);
+      if (p && p.length) { npcApplyPath(self, p, origCb, dest.layer ?? self.layer); self.dest = dest; }
+    }
+    return false;
+  }
+  const p1 = nav.findPath(self.pos.x, self.pos.z, self.layer, via.x, via.z, self.layer);
+  if (!p1 || !p1.length) return false;
+  npcApplyPath(self, p1, () => {
+    if (self.alive === false) return;
+    if (dest) {
+      const p2 = nav.findPath(self.pos.x, self.pos.z, self.layer, dest.x, dest.z, dest.layer ?? self.layer);
+      if (p2 && p2.length) { npcApplyPath(self, p2, origCb, dest.layer ?? self.layer); self.dest = dest; return; }
+    }
+    if (origCb) origCb(self);
+  }, self.layer);
+  if (dest) self.dest = dest;
+  return true;
+}
+
 /* ============ 손님 ============ */
 export class Customer {
   constructor(game, opts = {}) {
@@ -528,8 +695,13 @@ export class Customer {
     this.lane = Math.random() < 0.5 ? -1 : 1;   // 정문 통과 레인 — 좌/우로 갈라 겹쳐 맴돌지 않게
     this._stuckFor = 0;
     this._stuckT = 0;
+    this._stuckSX = undefined;
+    this._stuckSZ = undefined;
     this._lastX = 0;
     this._lastZ = 0;
+    this._steerAng = 0;
+    this._avoidHold = 0;
+    this._moveAng = null;
     this.ate = false;
     this.satisfied = false;
     this.startedShopping = false;
@@ -559,6 +731,7 @@ export class Customer {
     this.path = points.map((p) => ({ x: p.x, z: p.z, layer: p.layer ?? layerHint ?? this.layer }));
     this.onArrive = cb || null;
     this.moving = this.path.length > 0;
+    this._stuckT = 0; this._stuckSX = undefined; this._steerAng = 0; this._avoidHold = 0;
     if (this.path.length) this.dest = { ...this.path[this.path.length - 1] };
   }
 
@@ -574,33 +747,6 @@ export class Customer {
     const p = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, this.dest.x, this.dest.z, this.dest.layer);
     if (p && p.length) { this.path = p; this.moving = true; }
     else { this.moving = false; this.path = []; }
-  }
-
-  /* 앞쪽 다른 손님이나 막힌 지점을 만나면 옆으로 비켜 갈 좌표를 돌려준다 */
-  avoid(nx, nz, ly) {
-    const dx = nx - this.pos.x, dz = nz - this.pos.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const ux = dx / len, uz = dz / len;
-    let blocked = false;
-    if (!this.game.nav.pointFree(ly, nx, nz, 0.26)) blocked = true;
-    if (!blocked) {
-      const aheadX = this.pos.x + ux * 0.8, aheadZ = this.pos.z + uz * 0.8;
-      for (const o of this.game.customers) {
-        if (o === this || !o.alive || o.layer !== ly) continue;
-        if (Math.hypot(o.pos.x - aheadX, o.pos.z - aheadZ) < 0.55) { blocked = true; break; }
-      }
-      // 사장님(플레이어) 몸도 장애물로 본다 — 예전엔 그대로 통과해 카메라를 덮었다
-      const pl = this.game.player;
-      if (!blocked && pl && pl.floor === ly && Math.hypot(pl.pos.x - aheadX, pl.pos.z - aheadZ) < 0.9) blocked = true;
-    }
-    if (!blocked) return null;
-    const px = -uz, pz = ux;             // 진행 방향의 수직
-    for (const s of [1, -1]) {
-      const sx = this.pos.x + (ux * 0.65 + px * s * 0.55);
-      const sz = this.pos.z + (uz * 0.65 + pz * s * 0.55);
-      if (this.game.nav.pointFree(ly, sx, sz, 0.24)) return { x: sx, z: sz };
-    }
-    return null;
   }
 
   /* 서로 겹치지 않게 부드럽게 밀어낸다 (반경 0.84m) — 에스컬레이터 램프 위에서는 제자리 고정 */
@@ -697,66 +843,90 @@ export class Customer {
     if (!this.alive) return;
     if (!this.moving || !isRampLayer(this.layer)) this.separate(dt);   // 이동 중에도(램프 제외) 서로 겹치지 않게
     if (this.moving && this.path.length) {
-      const target = this.path[0];
-      const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
-      const dist = Math.hypot(dx, dz);
+      let target = this.path[0];
+      let dx = target.x - this.pos.x, dz = target.z - this.pos.z;
+      let dist = Math.hypot(dx, dz);
       if (dist < 0.45) {
         this.layer = target.layer;
         this.path.shift();
+        this._steerAng = 0; this._avoidHold = 0;
         if (!this.path.length) {
           this.moving = false;
+          this._stuckT = 0; this._stuckSX = undefined;
           const cb = this.onArrive; this.onArrive = null;
           if (cb) cb(this);
         }
-      } else {
-        // ── 정체 감지: 0.4초마다 위치를 재서 1.5초 이상 0.06m도 못 움직이면
-        //    가장 가까운 열린 노드로 우회한다 (계산대·매대 콜라이더에 끼는 문제)
-        this._stuckT += dt;
-        if (this._stuckT >= 0.4) {
-          const moved = Math.hypot(this.pos.x - this._lastX, this.pos.z - this._lastZ);
-          if (moved < 0.06) this._stuckFor += this._stuckT; else this._stuckFor = 0;
-          this._stuckT = 0;
-          this._lastX = this.pos.x; this._lastZ = this.pos.z;
-          if (this._stuckFor >= 1.5) {
-            this._stuckFor = 0;
-            // 다른 손님·플레이어에 막혀 제자리면 다음 웨이포인트로 넘긴다 (빙글빙글 방지)
-            if (!isRampLayer(this.layer) && this.path.length > 1) { this.path.shift(); this._stuckT = 0; }
-            if (isRampLayer(this.layer)) {
-              // 램프에서 멈추면 제자리에서 빼내지 말고, 지금 향하는 쪽(위/아래)으로 다시 길을 낸다
-              //   d37: 2F 램프(layer 2)도 B1 램프(layer 7)도 위쪽(2F·1F)이 z 감소(북)다
-              const goingUp = target.z < this.pos.z;
-              const ly0 = this.layer;
-              this.path = []; this.moving = false;
-              const dz2 = goingUp ? -1.0 : 1.0;
-              const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, ly0, this.pos.x, this.pos.z + dz2 * 2.4, ly0);
-              if (p2 && p2.length) { this.setPath(p2, this.onArrive, ly0); }
-              else if (this.dest) this.repath();
-            } else {
-              this.escapeToFreeNode();
-              if (this.dest) this.repath();
-            }
+        target = this.path[0];
+        this._stuckT = 0; this._stuckSX = undefined;   // 경유지 하나 건넜다 — 스턱 창 새로 시작
+        if (target) { dx = target.x - this.pos.x; dz = target.z - this.pos.z; dist = Math.hypot(dx, dz); }
+      }
+      if (target && dist >= 0.45) {
+        // ── 스턱 감지: 1.25초 동안 0.15m도 못 움직였으면 갇힘 → 열린 통로 노드로 탈출
+        if (npcStuckTick(this, dt)) {
+          const onRampNow = isRampLayer(this.layer) || (isRampLayer(target.layer) && this.game.nav.pointFree(target.layer, this.pos.x, this.pos.z, 0.24));
+          if (onRampNow) {
+            // 램프에서 멈추면 제자리에서 빼내지 말고, 지금 향하는 쪽(위/아래)으로 다시 길을 낸다
+            //   d37: 2F 램프(layer 2)도 B1 램프(layer 7)도 위쪽(2F·1F)이 z 감소(북)다
+            const goingUp = target.z < this.pos.z;
+            const ly0 = isRampLayer(this.layer) ? this.layer : target.layer;
+            const p2 = this.game.nav.findPath(this.pos.x, this.pos.z, ly0, this.pos.x, this.pos.z + (goingUp ? -1.0 : 1.0) * 2.4, ly0);
+            if (p2 && p2.length) {
+              const origCb = this.onArrive, dest0 = this.dest ? { ...this.dest } : null;
+              npcApplyPath(this, p2, () => {
+                if (this.alive === false) return;
+                if (dest0) {
+                  const p3 = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, dest0.x, dest0.z, dest0.layer ?? this.layer);
+                  if (p3 && p3.length) { this.setPath(p3, origCb, dest0.layer ?? this.layer); this.dest = dest0; return; }
+                }
+                if (origCb) origCb(this);
+              }, ly0);
+              this.dest = dest0;
+            } else if (this.dest) this.repath();
+          } else {
+            npcRecoverStuck(this, this.game, 0.24);
           }
         }
-        const rampBoost = ((isRampLayer(this.layer) || isRampLayer(target.layer)) && this.game.G && (this.game.G.transport.escalator || this.layer === 7 || target.layer === 7)) ? 1.45 : 1;
-        const step = Math.min(dist, this.speed * dt * this.game.speedScale * rampBoost);
-        let nx = this.pos.x + (dx / dist) * step;
-        let nz = this.pos.z + (dz / dist) * step;
-        const ly = target.layer;
-        // 앞이 막혀 있으면(사람·가벽) 좌/우로 비켜 가는 간단한 스티어링 — 램프 위에서는 옆으로 새지 않는다
-        if (!isRampLayer(this.layer) && !isRampLayer(ly)) {
-          const av = this.avoid(nx, nz, ly);
-          if (av) { nx = av.x; nz = av.z; }
+        if (this.moving && this.path.length) {
+          const t2 = this.path[0];
+          const ddx = t2.x - this.pos.x, ddz = t2.z - this.pos.z;
+          const d2 = Math.hypot(ddx, ddz);
+          if (d2 >= 0.45) {
+            const nav = this.game.nav;
+            const tgtLayer = t2.layer;
+            const thisRamp = isRampLayer(this.layer), tgtRamp = isRampLayer(tgtLayer);
+            let tl = tgtLayer;
+            // 램프 입구·출구 길목 — 서로 다른 층(층↔램프) 사이를 넘어갈 때
+            //   · 층→램프: 아직 램프 영역에 못 들어섰으면 지금 층 기준으로 램프 입구까지 조향해 걷는다
+            //   · 램프→층: 아직 층 바닥이 막혀 있으면 램프 위에서 계속 쐐기처럼 빠져나온다
+            let approach = false;
+            if (!thisRamp && tgtRamp) {
+              if (!nav.pointFree(tgtLayer, this.pos.x, this.pos.z, 0.24)) { tl = this.layer; approach = true; }
+            } else if (thisRamp && !tgtRamp) {
+              if (!nav.pointFree(tgtLayer, this.pos.x, this.pos.z, 0.24)) tl = this.layer;
+            }
+            const rampMove = thisRamp || (tgtRamp && tl === tgtLayer);
+            const rampBoost = ((isRampLayer(this.layer) || isRampLayer(tgtLayer)) && this.game.G && (this.game.G.transport.escalator || this.layer === 7 || tgtLayer === 7)) ? 1.45 : 1;
+            const step = Math.min(d2, this.speed * dt * this.game.speedScale * rampBoost);
+            if (rampMove) {
+              // 램프 위·길목은 옆으로 새지 않게 기존 축 분리 이동 그대로
+              const nx = this.pos.x + (ddx / d2) * step;
+              const nz = this.pos.z + (ddz / d2) * step;
+              if (this.game.nav.pointFree(tl, nx, this.pos.z, 0.24) && !this.blockedByPlayer(nx, this.pos.z, tl)) this.pos.x = nx;
+              if (this.game.nav.pointFree(tl, this.pos.x, nz, 0.24) && !this.blockedByPlayer(this.pos.x, nz, tl)) this.pos.z = nz;
+              this._moveAng = Math.atan2(ddx, ddz);
+            } else {
+              // 실시간 장애물 회피(스티어링) + 경계 슬라이딩 — 램프 입구로 들어가는 길목도 포함
+              npcSteerStep(this, this.game, dt, t2, tl, step, 0.24, true);
+            }
+            const wantYaw = (this._moveAng !== null && this._moveAng !== undefined) ? this._moveAng : Math.atan2(ddx, ddz);
+            let diff = wantYaw - this.group.rotation.y;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            this.group.rotation.y += diff * Math.min(1, dt * 6);   // 완만한 회전 보간
+            this.group.userData.phase += dt * this.speed * 6.4;
+            this.group.userData.phase2 = this.group.userData.phase;
+          }
         }
-        // 축 분리 이동 + 로컬 회피
-        if (this.game.nav.pointFree(ly, nx, this.pos.z, 0.24) && !this.blockedByPlayer(nx, this.pos.z, ly)) this.pos.x = nx;
-        if (this.game.nav.pointFree(ly, this.pos.x, nz, 0.24) && !this.blockedByPlayer(this.pos.x, nz, ly)) this.pos.z = nz;
-        const wantYaw = Math.atan2(dx, dz);
-        let diff = wantYaw - this.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.group.rotation.y += diff * Math.min(1, dt * 6);   // 완만한 회전 보간
-        this.group.userData.phase += dt * this.speed * 6.4;
-        this.group.userData.phase2 = this.group.userData.phase;
       }
     }
     const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
@@ -862,6 +1032,13 @@ export class Staff {
     this.workTimer = 0;
     this.scanT = 0;
     this.facing = 0;
+    this.dest = null;
+    this._steerAng = 0;
+    this._avoidHold = 0;
+    this._stuckT = 0;
+    this._stuckSX = undefined;
+    this._stuckSZ = undefined;
+    this._moveAng = null;
 
     const shadowMat = new THREE.MeshBasicMaterial({ map: blobShadowTex(), transparent: true, opacity: 0.34, depthWrite: false });
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), shadowMat);
@@ -902,6 +1079,8 @@ export class Staff {
     this.path = path.map((p) => ({ ...p }));
     this.onArrive = cb || null;
     this.moving = true;
+    this.dest = { x, z, layer: layer ?? this.layer };
+    this._stuckT = 0; this._stuckSX = undefined; this._steerAng = 0; this._avoidHold = 0;
     return true;
   }
 
@@ -915,28 +1094,59 @@ export class Staff {
 
   update(dt, t) {
     if (this.moving && this.path.length) {
-      const target = this.path[0];
-      const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
-      const dist = Math.hypot(dx, dz);
+      let target = this.path[0];
+      let dx = target.x - this.pos.x, dz = target.z - this.pos.z;
+      let dist = Math.hypot(dx, dz);
       if (dist < 0.14) {
         this.layer = target.layer;
         this.path.shift();
+        this._steerAng = 0; this._avoidHold = 0;
         if (!this.path.length) {
           this.moving = false;
+          this._stuckT = 0; this._stuckSX = undefined;
           const cb = this.onArrive; this.onArrive = null;
           if (cb) cb(this);
         }
-      } else {
-        const step = Math.min(dist, this.speed * this.speedMul() * dt);
-        const nx = this.pos.x + (dx / dist) * step, nz = this.pos.z + (dz / dist) * step;
-        if (this.game.nav.pointFree(target.layer, nx, this.pos.z, 0.3)) this.pos.x = nx;
-        if (this.game.nav.pointFree(target.layer, this.pos.x, nz, 0.3)) this.pos.z = nz;
-        const wantYaw = Math.atan2(dx, dz);
-        let diff = wantYaw - this.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.group.rotation.y += diff * Math.min(1, dt * 8);
-        this.group.userData.phase += dt * this.speed * 6.2;
+        target = this.path[0];
+        if (target) { dx = target.x - this.pos.x; dz = target.z - this.pos.z; dist = Math.hypot(dx, dz); this._stuckT = 0; this._stuckSX = undefined; }
+      }
+      if (target && dist >= 0.14) {
+        // 직원도 손님·플레이어·콜라이더를 피해 부드럽게 조향·슬라이딩 (스턱 시 열린 통로로 탈출)
+        if (npcStuckTick(this, dt)) npcRecoverStuck(this, this.game, 0.28);
+        if (this.moving && this.path.length) {
+          const t2 = this.path[0];
+          const ddx = t2.x - this.pos.x, ddz = t2.z - this.pos.z;
+          const d2 = Math.hypot(ddx, ddz);
+          if (d2 >= 0.14) {
+            const st2 = Math.min(d2, this.speed * this.speedMul() * dt);
+            const nav = this.game.nav;
+            const tgtLayer = t2.layer;
+            const thisRamp = isRampLayer(this.layer), tgtRamp = isRampLayer(tgtLayer);
+            let tl = tgtLayer;
+            // 램프 입구·출구 길목 — 손님과 같은 규칙 (층→램프 입구는 현재 층으로 접근, 램프→층은 램프 위에서 빠져나옴)
+            if (!thisRamp && tgtRamp) {
+              if (!nav.pointFree(tgtLayer, this.pos.x, this.pos.z, 0.28)) tl = this.layer;
+            } else if (thisRamp && !tgtRamp) {
+              if (!nav.pointFree(tgtLayer, this.pos.x, this.pos.z, 0.28)) tl = this.layer;
+            }
+            const rampMove = thisRamp || (tgtRamp && tl === tgtLayer);
+            if (rampMove) {
+              // 램프 위·길목은 기존 축 분리 이동 (옆으로 새지 않게)
+              const nx = this.pos.x + (ddx / d2) * st2, nz = this.pos.z + (ddz / d2) * st2;
+              if (nav.pointFree(tl, nx, this.pos.z, 0.28)) this.pos.x = nx;
+              if (nav.pointFree(tl, this.pos.x, nz, 0.28)) this.pos.z = nz;
+              this._moveAng = Math.atan2(ddx, ddz);
+            } else {
+              npcSteerStep(this, this.game, dt, t2, tl, st2, 0.28, true);
+            }
+            const wantYaw = (this._moveAng !== null && this._moveAng !== undefined) ? this._moveAng : Math.atan2(ddx, ddz);
+            let diff = wantYaw - this.group.rotation.y;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            this.group.rotation.y += diff * Math.min(1, dt * 8);
+            this.group.userData.phase += dt * this.speed * 6.2;
+          }
+        }
       }
     }
     this.group.position.y = surfaceY(this.pos.x, this.pos.z, this.layer);
