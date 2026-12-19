@@ -1521,7 +1521,7 @@ function updateHintText(h) {
   if (reg && reg.customer) {
     const left = reg.items.filter((b) => !b.scanned).length;
     if (left) hint = `벨트 위 상품 ${left}개 — 클릭 또는 조준 후 E 스캔`;
-    else hint = '결제 대기 — 아래 [현금]·[카드] 버튼, E, 또는 카드 단말·POS 모니터 클릭';
+    else hint = '결제 대기 — 현금·카드 버튼, E, 또는 카드 단말·POS 모니터 클릭';
   }
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
@@ -1549,7 +1549,7 @@ function updateCheckoutUI() {
     const left = reg.items.filter((b) => !b.scanned).length;
     const ready = left === 0 && reg.items.length > 0;
     $('coTitle').textContent = reg.customer.vip ? 'VIP 응대' : (left ? '계산 중' : '결제 대기');
-    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : '결제 대기 — [현금]·[카드] 버튼 또는 E';
+    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : '결제 대기 — 현금·카드 버튼 또는 E';
     $('coTotal').textContent = registerScannedTotal(reg).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
     $('coWrap').classList.toggle('hidden', !reg.wrap);

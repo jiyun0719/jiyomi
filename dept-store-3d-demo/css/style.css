@@ -94,11 +94,15 @@ button { font-family: inherit; cursor: pointer; }
 #carryCard b { display: block; font-size: 13px; }
 #carryCard span { display: block; font-size: 11px; color: var(--ink-dim); }
 .carry-ico { font-size: 22px; }
-#checkoutBar { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(720px, 80vw); background: rgba(18,16,12,0.94); border: 1px solid var(--line); border-radius: 6px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; gap: 18px; }
-.co-left { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+#checkoutBar { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(860px, 88vw); background: rgba(18,16,12,0.94); border: 1px solid var(--line); border-radius: 6px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+.co-left { display: flex; align-items: center; gap: 10px; font-size: 13px; flex: 1 1 auto; min-width: 0; }
+.co-left b { white-space: nowrap; flex: 0 0 auto; }
 .co-left span { color: var(--ink-dim); font-size: 11px; }
+#coSub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.co-right { flex: 0 0 auto; }
 .co-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold-bright); box-shadow: 0 0 8px var(--gold); }
 .co-right { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--ink-dim); }
+.co-right { white-space: nowrap; }
 .co-total { font-family: var(--font-ui); font-size: 13px; color: var(--ink-dim); letter-spacing: 0.02em; }
 .co-total b { font-size: 22px; color: var(--gold-bright); }
 .co-keys { display: inline-flex; align-items: center; gap: 6px; }
