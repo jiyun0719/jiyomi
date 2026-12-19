@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB } from './layout.js';
+import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB, inRestBlock } from './layout.js';
 
 // 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
 // 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
@@ -55,6 +55,7 @@ export class NavWorld {
       && x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25
       && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
     if (ly === 1) {
+      if (inRestBlock(1, x, z)) return true;   // d38: 2F 화장실 매립 블록 내부·수유실
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02) return true;
       // 2F에서 에스컬레이터 승강구로 내려가는 목 — 이 띠가 없으면 2F에선 램프로 진입 자체가 막혔다
       for (const S of STAIRS) {
@@ -73,6 +74,7 @@ export class NavWorld {
     // 1F: 실내 + 정문 앞 중앙 보도·광장까지.
     //   주차 칸(차 사이 틈)과 외벽 옆 좁은 길로는 지나가지 못하게 중앙 폭만 연다.
     if (ly === 0) {
+      if (inRestBlock(0, x, z)) return true;   // d38: 1F 화장실 매립 블록 내부·수유실
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.02) return true;
       // 정문 앞 보도 띠 — 실내와 광장을 잇는 중앙 통로
       if (x > -9.3 && x < 9.3 && z > L.floor.z2 - 0.05 && z < L.floor.z2 + 1.7) return true;
@@ -102,6 +104,7 @@ export class NavWorld {
         if (inPRampLanding(x, z)) return true;
         return x > L.b2.x1 + 0.35 && x < L.b2.x2 - 0.35 && z > L.b2.z1 + 0.35 && z < L.b2.z2 - 0.35;
       }
+      if (inRestBlock(ly, x, z)) return true;   // d38: B1·3F~5F 화장실 매립 블록 내부·수유실
       return x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.z2 - 0.35;
     }
     return false;
@@ -256,11 +259,11 @@ export class NavWorld {
           } else if (linkB1) {
             const rx = this.cx(a), rz = this.cz(b), curX = this.cx(i), curZ = this.cz(j);
             let ok = true;
-            // 1F 는 남쪽(z2) 승강구 · B1 은 북쪽(z1) 승강구에서만 타고 내린다
-            if (ly === 0 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, false, 'z2');        // 1F→B1: DOWN 계단 1F 입구
-            else if (ly === -1 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, true, 'z1');  // B1→1F: UP 계단 B1 입구
-            else if (ly === 7 && ly2 === 0) ok = onStair(B1_STAIRS, curX, curZ, true, 'z2');
-            else if (ly === 7 && ly2 === -1) ok = onStair(B1_STAIRS, curX, curZ, false, 'z1');
+            // d37: 1F 승강구는 북쪽(z1) · B1 승강구는 남쪽(z2)에 있다
+            if (ly === 0 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, false, 'z1');       // 1F→B1: DOWN 계단 1F 입구(북)
+            else if (ly === -1 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, true, 'z2');  // B1→1F: UP 계단 B1 입구(남)
+            else if (ly === 7 && ly2 === 0) ok = onStair(B1_STAIRS, curX, curZ, true, 'z1');
+            else if (ly === 7 && ly2 === -1) ok = onStair(B1_STAIRS, curX, curZ, false, 'z2');
             if (!ok) continue;
           }
           neigh.push([ly2, a, b, 0.45]);

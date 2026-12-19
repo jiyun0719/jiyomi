@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, b1RampY, ELEV_CAB } from './layout.js';
+import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh } from './products.js';
 import { buildFloors, applyRestroomState, rectMinusHole } from './floors.js';
 import { buildCarModel } from './carmodel.js';
@@ -71,6 +71,30 @@ function rectsMinus(base, holes) {
 }
 
 const blobTex = TEX.blobShadowTex();
+// z 방향 벽(고정 x · 두께 thick)을 y·z 직사각 개구부(holes: [{z1,z2,y1,y2}])를 빼고 조각으로 세운다
+function wallSegZ(parent, { x, thick, z1, z2, y1, y2, mat, holes = [], opts = {} }) {
+  const cuts = new Set([z1, z2]);
+  for (const h of holes) {
+    if (h.z2 > z1 + 0.01 && h.z1 < z2 - 0.01) { cuts.add(Math.max(z1, h.z1)); cuts.add(Math.min(z2, h.z2)); }
+  }
+  const zs = [...cuts].sort((a, b) => a - b);
+  for (let i = 0; i < zs.length - 1; i++) {
+    const za = zs[i], zb = zs[i + 1];
+    if (zb - za < 0.03) continue;
+    const zc = (za + zb) / 2;
+    const blocks = holes
+      .filter((h) => h.z1 < zb - 0.02 && h.z2 > za + 0.02)
+      .map((h) => [Math.max(y1, h.y1), Math.min(y2, h.y2)])
+      .filter(([a, b]) => b > a + 0.02)
+      .sort((a, b) => a[0] - b[0]);
+    let cur = y1;
+    for (const [ha, hb] of blocks) {
+      if (ha > cur + 0.03) addBox(parent, thick, ha - cur, zb - za, mat, x, (cur + ha) / 2, zc, opts);
+      cur = Math.max(cur, hb);
+    }
+    if (y2 > cur + 0.03) addBox(parent, thick, y2 - cur, zb - za, mat, x, (cur + y2) / 2, zc, opts);
+  }
+}
 function contactShadow(scene, w, d, x, z, opacity = 0.4) {
   const mat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity, depthWrite: false });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
@@ -176,10 +200,9 @@ export function buildStore(scene, renderer) {
       W.escOffset = ((W.escOffset || 0) + dt * 0.55) % 1;
       for (const rec of [...(W.escalatorTreads || []), ...(W.b1Treads || [])]) {
         const S = rec.stair, tr = rec.mesh;
-        // 2F 램프: 상행은 t 감소(북쪽 2F) · 하행은 t 증가. B1 램프: 상행은 t 증가(남쪽 1F) · 하행은 t 감소.
-        const adv = rec.yFn === b1RampY
-          ? (S.isUp ? W.escOffset : 1 - W.escOffset)
-          : (S.isUp === false ? W.escOffset : 1 - W.escOffset);
+        // 상행(UP, isUp)은 램프 위쪽(z1·북)으로 — t 감소. 하행(DOWN)은 아래쪽(z2·남)으로 — t 증가.
+        //   1F↔2F 램프도, 1F↔B1 램프도 윗끝이 z1(북) · 아랫끝이 z2(남)이라 두 층이 같은 규칙이다.
+        const adv = S.isUp ? 1 - W.escOffset : W.escOffset;
         const t = ((rec.i / rec.n) + adv) % 1;
         const z = S.z1 + (S.z2 - S.z1) * t;
         tr.position.z = z;
@@ -353,12 +376,9 @@ export function buildStore(scene, renderer) {
       // 1F 승강구 간판 — 1F 손님(남쪽 z+)을 향하도록 정방향(+z). rotation.y=PI 로 두면 뒤집힌 글자가 보였다.
       const sign = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'TO 2F FASHION' : 'TO 1F LOBBY', { tone: 'light', plate: true, glow: 0.8 });
       sign.position.set((S.x1 + S.x2) / 2, 2.32, S.z2 - 0.42);
+      sign.material.side = THREE.FrontSide;
       scene.add(sign);
-      // 2F 도착 승강구 간판 — 2F 손님(북쪽 z-)을 향해 -z 로 회전
-      const signTop = signPlane(2.1, 0.52, S.isUp ? '▲ UP · 2F ARRIVAL' : '▼ DOWN · FROM 2F', S.isUp ? 'ESCALATOR UP' : 'ESCALATOR DOWN', { tone: 'light', plate: true, glow: 0.75 });
-      signTop.position.set((S.x1 + S.x2) / 2, 4.0 + 2.2, S.z1 + 0.24);
-      signTop.rotation.y = Math.PI;
-      scene.add(signTop);
+      // 2F 승강구 사인은 buildShaft 에서 좌(UP)·우(DOWN) 방향별로 이미 세웠다(d37)
     }
     W.escalator = g;
     // 정적 계단 발판은 숨긴다 — 움직이는 트레드와 교차하며 떨리는 원인이었다(제보 21)
@@ -562,19 +582,26 @@ function buildShell(scene, W, M) {
   scene.fog = new THREE.Fog(0x1a1a22, 60, 150);
   const F = L.floor;
 
-  // 1F 바닥 — 1F↔B1 에스컬레이터가 내려가는 구멍(B1_HOLE)을 빼고 네 조각으로 깐다
-  for (const [a, b, c, d] of rectMinusHole(F.x1, F.x2, F.z1, F.z2, B1_HOLE)) {
-    const floor = plane(b - a, d - c, M.floor, { rx: -Math.PI / 2 });
-    floor.position.set((a + b) / 2, 0, (c + d) / 2);
+  // 1F 바닥 — 양쪽 1F↔2F 웰 아래로 옮긴 1F↔B1 에스컬레이터 구멍(B1_HOLES)을 빼고 깐다(d37)
+  const B1_FLOOR_HOLES = B1_HOLES.map((s) => ({ x1: s.x1 - 0.05, x2: s.x2 + 0.05, z1: s.z1, z2: s.z2 }));
+  for (const r of rectsMinus({ x1: F.x1, x2: F.x2, z1: F.z1, z2: F.z2 }, B1_FLOOR_HOLES)) {
+    const floor = plane(r.x2 - r.x1, r.z2 - r.z1, M.floor, { rx: -Math.PI / 2 });
+    floor.position.set((r.x1 + r.x2) / 2, 0, (r.z1 + r.z2) / 2);
     floor.receiveShadow = true;
     scene.add(floor);
   }
+  // 1F 화장실 블록이 외벽을 뚫고 밖으로 파고들 수 있게 외벽에 개구부(d38)
+  const RB1 = REST_BLOCKS['1F'], RB2 = REST_BLOCKS['2F'];
+  const SHELL_E_HOLES = [
+    { z1: RB1.z1 - 0.12, z2: RB1.az2 + 0.12, y1: 0, y2: 3.12 },
+    { z1: RB2.z1 - 0.12, z2: RB2.az2 + 0.12, y1: F.h1, y2: F.h1 + 3.12 },
+  ];
 
   // 외벽 (남쪽은 입구 개구부)
   const H = F.h2;
   addBox(scene, F.x2 - F.x1 + 0.6, H, 0.3, M.wall, 0, H / 2, F.z1 - 0.15);
   addBox(scene, 0.3, H, F.z2 - F.z1 + 0.6, M.wall, F.x1 - 0.15, H / 2, 0);
-  addBox(scene, 0.3, H, F.z2 - F.z1 + 0.6, M.wall, F.x2 + 0.15, H / 2, 0);
+  wallSegZ(scene, { x: F.x2 + 0.15, thick: 0.3, z1: F.z1 - 0.3, z2: F.z2 + 0.3, y1: 0, y2: H, mat: M.wall, holes: SHELL_E_HOLES });
   const d = L.door;
   // 남벽 — 1F 쇼윈도(0.42~3.58m)와 2F 정면 통유리(5.50~7.42m) 자리는 벽을 비우고 유리만 남긴다.
   //   예전엔 남벽이 통짜라 유리 뒤가 벽으로 막혀, 안에서는 뿌연 판처럼 보이고 밖 풍경이 전혀 비치지 않았다.
@@ -596,9 +623,15 @@ function buildShell(scene, W, M) {
   //   지하로 넓힌 B2 안(z ±20 부근)에 보이지 않는 벽 사각형이 생겨 주차장을 가로질러 막았다.
   W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, ELEV_CAB.z1 - 0.16, { floor: 0, tag: 'wall' });
   W.addCollider(F.x1 - 0.5, F.x1 + 0.35, ELEV_CAB.z2 + 0.16, F.z2, { floor: 0, tag: 'wall' });
-  // 동벽 — B2 지하주차장 경사로 출입구 자리(z 6.4~9.1)는 비워 둔다(제보 14)
+  // 동벽 — B2 지하주차장 경사로 출입구 자리(z 6.4~9.1)와 1F·2F 화장실 블록 개구부는 비워 둔다(제보 14·d38)
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, PRAMP.door.z1, { floor: 0, tag: 'wall' });
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, PRAMP.door.z2, F.z2, { floor: 0, tag: 'wall' });
+  // 화장실 블록 z 구간만 빼고 동쪽 외벽 콜라이더를 다시 건다(1F 블록은 floor 0 — z -6.72~1.70 비움)
+  W.colliders = W.colliders.filter((c) => !(c.tag === 'wall' && c.floor === 0 && Math.abs(c.x1 - (F.x2 - 0.35)) < 0.02));
+  {
+    const zr = [[F.z1, RB1.z1 - 0.12], [RB1.az2 + 0.12, PRAMP.door.z1], [PRAMP.door.z2, F.z2]];
+    for (const [za, zb] of zr) if (zb - za > 0.05) W.addCollider(F.x2 - 0.35, F.x2 + 0.5, za, zb, { floor: 0, tag: 'wall' });
+  }
   W.addCollider(F.x1, F.x2, F.z1 - 0.5, F.z1 + 0.35, { floor: 0, tag: 'wall' });
   W.addCollider(F.x1, d.x1, F.z2 - 0.25, F.z2 + 0.3, { floor: 0, tag: 'wall' });
   W.addCollider(d.x2, F.x2, F.z2 - 0.25, F.z2 + 0.3, { floor: 0, tag: 'wall' });
@@ -678,11 +711,10 @@ function buildShell(scene, W, M) {
   // 벽면 마감 (우드 웨인스코트 · 황동 리빌 · 플루티드 필라스터 · 크라운)
   buildWallTrim(scene, M, F, gy);
 
-  // 벽 포스터
+  // 벽 포스터 (동벽 포스터는 화장실 블록 자리여서 뺐다 — d38)
   // 벽 포스터 — 백킹 판과 겹쳐 z-fighting 하지 않게 실내 쪽으로 8cm 띄우고, 실내를 향하게 돌린다
   const posters = [
     { x: -17.28, z: 6.4, ry: Math.PI / 2, seed: 1, bx: -17.40, bz: 6.4, bw: 0.05, bd: 1.5 },
-    { x: 17.28, z: -5.9, ry: -Math.PI / 2, seed: 2, bx: 17.40, bz: -5.9, bw: 0.05, bd: 1.5 },
     { x: -11.1, z: 19.96, ry: Math.PI, seed: 3, bx: -11.1, bz: 20.08, bw: 1.5, bd: 0.05 },
   ];
   for (const q of posters) {
@@ -698,12 +730,18 @@ function buildShell(scene, W, M) {
 function buildWallTrim(scene, M, F, gy) {
   const H = F.h2;
   const panelH = 0.95;
+  // d38: 동쪽 벽은 1F 화장실 블록 자리(1F 높이)를 비우고 구간으로 나눠 붙인다
+  const RB1 = REST_BLOCKS['1F'];
+  const eastSpans = [
+    [F.z1, RB1.z1 - 0.14],
+    [RB1.az2 + 0.14, F.z2],
+  ].filter(([a, b]) => b - a > 0.4);
   const walls = [
     { axis: 'x', at: F.z1, from: F.x1, to: F.x2, n: 1 },              // 북
     { axis: 'x', at: F.z2, from: F.x1, to: L.door.x1, n: -1 },        // 남(좌)
     { axis: 'x', at: F.z2, from: L.door.x2, to: F.x2, n: -1 },        // 남(우)
     { axis: 'z', at: F.x1, from: F.z1, to: F.z2, n: 1 },              // 서
-    { axis: 'z', at: F.x2, from: F.z1, to: F.z2, n: -1 },             // 동
+    ...eastSpans.map(([a, b]) => ({ axis: 'z', at: F.x2, from: a, to: b, n: -1 })),  // 동(화장실 블록 비움)
   ];
   for (const w of walls) {
     const len = Math.abs(w.to - w.from);
@@ -1015,22 +1053,27 @@ function buildShaft(scene, W, M) {
       W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 0, tag: 'wall' });
       W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 1, tag: 'wall' });
     }
-    // 램프 아래 1F 벽 (밑으로 들어가지 않게)
-    addBox(scene, S.x2 - S.x1, 0.9, 0.2, M.wallWarm, (S.x1 + S.x2) / 2, 0.45, S.z1 - 0.1);
-    W.addCollider(S.x1 - 0.2, S.x2 + 0.2, S.z1 - 0.22, S.z1 + 0.02, { floor: 0, tag: 'wall' });
+    // d37: 램프 아래 북쪽 막던 벽을 없앴다 — 이제 이 웰 북쪽 끝에서 지하(B1) 에스컬레이터를 타고 내린다
     // 2F 잠금 게이트 — 2F 계약 전에는 램프 입구를 완전히 막는다 (계약하면 비활성)
     W.floor2Gate.push(
       W.addCollider(S.x1 - 0.02, S.x2 + 0.02, S.z2 - 0.16, S.z2 + 0.16, { floor: 0, tag: 'floor2-gate' }),
       W.addCollider(S.x1, S.x2, S.z1 - 0.02, S.z1 + 0.22, { floor: 1, tag: 'floor2-gate' }),
     );
-    // 램프 머리 위 헤더 + 층 안내 사인 (2F 올라가는 입구)
+    // 램프 머리 위 헤더 + 층 안내 사인 — 좌(UP)·우(DOWN) 방향을 확실히 나눠 적는다(d37)
     const headY = 3.55, headW = S.x2 - S.x1, headZ = S.z2 - 0.14;
     addBox(scene, headW + 0.6, 0.95, 0.2, M.wallWarm, (S.x1 + S.x2) / 2, headY, headZ, { receive: false });
     addBox(scene, headW + 0.6, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY + 0.48, headZ, { receive: false });
     addBox(scene, headW + 0.6, 0.05, 0.24, M.brassDim, (S.x1 + S.x2) / 2, headY - 0.48, headZ, { receive: false });
-    const up = signPlane(2.5, 0.52, '2F FASHION ↑', 'ESCALATOR', { tone: 'dark', glow: 0.3 });
+    const up = signPlane(2.5, 0.52, S.isUp ? '2F FASHION ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'ESCALATOR · TO 2F' : 'FROM 2F FASHION', { tone: 'dark', glow: 0.3 });
     up.position.set((S.x1 + S.x2) / 2, headY, headZ + 0.12);
+    up.material.side = THREE.FrontSide;
     scene.add(up);
+    // 2F 승강구 위 사인(북쪽 -z 를 바라봄) — 도착(UP) / 2F 탑승구(DOWN)
+    const top = signPlane(2.1, 0.52, S.isUp ? '▲ UP · 2F ARRIVAL' : '▼ DOWN · FROM 2F', S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', { tone: 'light', plate: true, glow: 0.75 });
+    top.position.set((S.x1 + S.x2) / 2, 4.0 + 2.2, S.z1 + 0.24);
+    top.rotation.y = Math.PI;
+    top.material.side = THREE.FrontSide;
+    scene.add(top);
   }
 
   // 2F 슬래브 — 중앙 아트리움(보이드)을 비워 둔다
@@ -1201,94 +1244,91 @@ function buildStairs(scene, W, M) {
 }
 
 /* ================= 1F ↔ B1 푸드홀 에스컬레이터 =================
-   1F 남동쪽 로비 바닥을 뚫고 B1(y -4)까지 내려간다. 좌(12.4~14.4)=DOWN · 우(14.8~16.8)=UP.
-   정적 계단 발판 + 움직이는 트레드(B1_TREADS) 를 항상 돌린다. */
+   d37: 양쪽 1F↔2F 에스컬레이터 웰 바로 아래에 나란히 매립한다(옛 동북쪽 돌출 구조물 제거).
+   · 서쪽 웰 = 1F→B1 하행(DOWN) : 북쪽(z1) 1F 입구 → 남쪽(z2) B1 도착
+   · 동쪽 웰 = B1→1F 상행(UP)   : 남쪽(z2) B1 입구 → 북쪽(z1) 1F 도착
+   위 1F↔2F 램프와 반대 경사로 엇갈려 지나가며, 내려가는 동안 머리 위로 4m 여유가 유지된다. */
 function buildB1Escalator(scene, W, M) {
   const steps = 30;
   const rise = 4.0;
   const g = new THREE.Group(); scene.add(g);
   W.b1Treads = [];
   for (const S of B1_STAIRS) {
-    const total = S.z2 - S.z1;
+    const cx = (S.x1 + S.x2) / 2;
+    const total = S.z2 - S.z1;                     // z1(북·1F) → z2(남·B1)
     const stepD = total / steps;
-    const ang = Math.atan2(rise, total);           // +z(1F) 쪽이 높아지므로 rotation.x = -ang
+    const ang = Math.atan2(rise, total);           // z 가 커질수록 y 가 낮아진다 → rotation.x = +ang
+    // 정적 발판
     for (let i = 0; i < steps; i++) {
-      const z = S.z2 - stepD * (i + 0.5);
+      const z = S.z1 + stepD * (i + 0.5);
       const y = b1RampY(z);
-      const st = addBox(g, S.width - 0.1, 0.06, stepD + 0.01, i % 2 ? M.cream : M.ivory, (S.x1 + S.x2) / 2, y - 0.03, z, { receive: false, cast: false });
-      void st;
-      addBox(g, S.width - 0.1, 0.05, 0.035, M.brassDim, (S.x1 + S.x2) / 2, y - 0.005, z + stepD / 2 - 0.02, { receive: false, cast: false });
-      addBox(g, S.width - 0.12, 0.26, stepD + 0.02, M.ivory, (S.x1 + S.x2) / 2, y - 0.16, z, { receive: false, cast: false });
-      addBox(g, S.width - 0.1, 0.2, 0.05, M.cream, (S.x1 + S.x2) / 2, y - 0.13, z + stepD / 2 - 0.01, { receive: false, cast: false });
+      addBox(g, S.width - 0.1, 0.06, stepD + 0.01, i % 2 ? M.cream : M.ivory, cx, y - 0.03, z, { receive: false, cast: false });
+      addBox(g, S.width - 0.1, 0.05, 0.035, M.brassDim, cx, y - 0.005, z + stepD / 2 - 0.02, { receive: false, cast: false });
+      addBox(g, S.width - 0.12, 0.26, stepD + 0.02, M.ivory, cx, y - 0.16, z, { receive: false, cast: false });
+      addBox(g, S.width - 0.1, 0.2, 0.05, M.cream, cx, y - 0.13, z + stepD / 2 - 0.01, { receive: false, cast: false });
     }
-    // 측면 패널(딥그린+골드 밴드) · 핸드레일
+    // 측면 패널(딥그린+골드 밴드) · 핸드레일 — 위 1F↔2F 램프와 같은 규격
     for (const sx of [S.x1 + 0.06, S.x2 - 0.06]) {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.0, Math.hypot(total, rise)), M.deepGreen);
       panel.position.set(sx, -rise * 0.5 + 0.55, (S.z1 + S.z2) / 2);
-      panel.rotation.x = -ang; panel.castShadow = false; panel.receiveShadow = false; g.add(panel);
+      panel.rotation.x = ang; panel.castShadow = false; panel.receiveShadow = false; g.add(panel);
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, Math.hypot(total, rise)), M.brass);
       band.position.set(sx, -rise * 0.5 + 1.12, (S.z1 + S.z2) / 2);
-      band.rotation.x = -ang; g.add(band);
-      // 수직 기둥
+      band.rotation.x = ang; g.add(band);
       for (let i = 0; i <= 6; i++) {
         const z = S.z1 + (total / 6) * i;
         addBox(g, 0.045, 1.0, 0.045, M.brassDim, sx, b1RampY(z) + 0.5, z, { receive: false, cast: false });
       }
     }
-    // 움직이는 트레드 — 어느 쪽이든 1F(남쪽 z2)로 올라가는 방향/내려가는 방향
+    // 움직이는 트레드 — 상행(UP)은 z1(1F) 쪽으로, 하행(DOWN)은 z2(B1) 쪽으로 흐른다
     for (let i = 0; i < steps; i++) {
       const t = new THREE.Mesh(new THREE.BoxGeometry(S.width - 0.18, 0.035, stepD + 0.02), M.ivory);
       t.castShadow = false; t.receiveShadow = false;
-      t.rotation.x = -ang;
-      t.position.set((S.x1 + S.x2) / 2, 0.03, S.z1 + total * (i / steps));
+      t.rotation.x = ang;
+      t.position.set(cx, 0.03, S.z1 + total * (i / steps));
       const nose = new THREE.Mesh(new THREE.BoxGeometry(S.width - 0.2, 0.012, 0.04), M.brassDim);
-      nose.position.set(0, 0.026, -stepD * 0.45); nose.castShadow = false; nose.receiveShadow = false; t.add(nose);
+      nose.position.set(0, 0.026, stepD * 0.45); nose.castShadow = false; nose.receiveShadow = false; t.add(nose);
       g.add(t);
       W.b1Treads.push({ mesh: t, stair: S, i, n: steps, yFn: b1RampY });
     }
-    // 승강구 스틸 플레이트 — 1F(남) 와 B1(북)
-    addBox(g, S.width - 0.1, 0.04, 0.85, M.steel, (S.x1 + S.x2) / 2, 0.02, S.z2 + 0.42, { receive: false });
-    addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, (S.x1 + S.x2) / 2, -3.99, S.z1 - 0.46, { receive: false });
-    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, (S.x1 + S.x2) / 2, 0.025, S.z2 + 0.02, { receive: false });
-    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, (S.x1 + S.x2) / 2, -3.98, S.z1 - 0.02, { receive: false });
-    // 간판 — 1F 쪽(남쪽 +z 를 바라봄) · B1 쪽(북쪽 -z 를 바라봄)
+    // 승강구 스틸 플레이트 — 1F(북 z1) 와 B1(남 z2)
+    addBox(g, S.width - 0.1, 0.04, 0.85, M.steel, cx, 0.02, S.z1 - 0.42, { receive: false });
+    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, cx, 0.025, S.z1 - 0.02, { receive: false });
+    addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, cx, -3.99, S.z2 + 0.46, { receive: false });
+    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, cx, -3.98, S.z2 + 0.02, { receive: false });
+    // 1F 승강구 간판(북쪽 -z 를 바라봄) — 하행: TO B1 / 상행: FROM B1
     const s1 = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'FROM B1 FOOD HALL' : 'TO B1 FOOD HALL', { tone: 'light', plate: true, glow: 0.85 });
-    s1.position.set((S.x1 + S.x2) / 2, 2.42, S.z2 + 0.06);
-    s1.material.side = THREE.DoubleSide; g.add(s1);
-    addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x1 + 0.1, 1.15, S.z2 + 0.04, { receive: false });
-    addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x2 - 0.1, 1.15, S.z2 + 0.04, { receive: false });
+    s1.position.set(cx, 2.42, S.z1 - 0.06);
+    s1.rotation.y = Math.PI;
+    s1.material.side = THREE.FrontSide;
+    g.add(s1);
+    addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x1 + 0.1, 1.15, S.z1 - 0.04, { receive: false });
+    addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x2 - 0.1, 1.15, S.z1 - 0.04, { receive: false });
+    // B1 승강구 간판(남쪽 +z 를 바라봄) — 상행: UP · 1F LOBBY / 하행: DOWN · B1 FOOD HALL
     const s2 = signPlane(2.1, 0.52, S.isUp ? '▲ UP · 1F LOBBY' : '▼ DOWN · B1 FOOD HALL', S.isUp ? 'ESCALATOR · UP' : 'ESCALATOR · DOWN', { tone: 'light', plate: true, glow: 0.85 });
-    s2.position.set((S.x1 + S.x2) / 2, -0.9, S.z1 - 0.05);
-    s2.rotation.y = Math.PI; s2.material.side = THREE.DoubleSide; g.add(s2);
-    addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x1 + 0.1, -2.75, S.z1 - 0.03, { receive: false });
-    addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x2 - 0.1, -2.75, S.z1 - 0.03, { receive: false });
+    s2.position.set(cx, -0.9, S.z2 + 0.05);
+    s2.material.side = THREE.FrontSide;
+    g.add(s2);
+    addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x1 + 0.1, -2.75, S.z2 + 0.03, { receive: false });
+    addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x2 - 0.1, -2.75, S.z2 + 0.03, { receive: false });
   }
-  // 중앙 분리 판(딥그린) — 두 에스컬레이터 사이
-  addBox(g, 0.3, 1.05, B1_STAIR_Z2() - B1_STAIR_Z1(), M.deepGreen, (B1_STAIRS[0].x2 + B1_STAIRS[1].x1) / 2, -1.45, (B1_STAIRS[0].z1 + B1_STAIRS[0].z2) / 2, { receive: false });
-  // 1F 바닥 구멍 둘레 유리 난간(북쪽 개구부·양옆 가장자리) — 떨어짐 방지
-  const railGlass = M.glass;
-  const railBox = (x1, x2, z1, z2) => {
-    const w = x2 - x1, d = z2 - z1;
-    const gm = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.05), 1.0, Math.max(d, 0.05)), railGlass);
-    gm.position.set((x1 + x2) / 2, 0.55, (z1 + z2) / 2); gm.castShadow = false; gm.receiveShadow = false; g.add(gm);
-    addBox(g, Math.max(w, 0.07), 0.06, Math.max(d, 0.07), M.brassDim, (x1 + x2) / 2, 1.08, (z1 + z2) / 2, { receive: false });
-  };
-  railBox(B1_HOLE.x1, B1_HOLE.x2, B1_HOLE.z1 - 0.04, B1_HOLE.z1);
-  railBox(B1_HOLE.x1 - 0.04, B1_HOLE.x1, B1_HOLE.z1, B1_STAIRS[0].z2 - 0.35);
-  railBox(B1_HOLE.x2, B1_HOLE.x2 + 0.04, B1_HOLE.z1, B1_STAIRS[0].z2 - 0.35);
-  // 콜라이더 — 1F(-0 레이어)는 승강구 입구 2곳만 열고 구멍 안을 막는다 · B1(-1)도 북쪽 입구만 연다
-  W.addCollider(B1_HOLE.x1, B1_HOLE.x2, B1_HOLE.z1, B1_STAIRS[0].z2 - 0.4, { floor: 0, tag: 'b1-stair-hole' });
-  W.addCollider(B1_HOLE.x1, B1_STAIRS[0].x1 + 0.1, B1_STAIRS[0].z2 - 0.4, B1_HOLE.z2 + 0.05, { floor: 0, tag: 'b1-stair-edge' });
-  W.addCollider(B1_STAIRS[1].x2 - 0.1, B1_HOLE.x2, B1_STAIRS[0].z2 - 0.4, B1_HOLE.z2 + 0.05, { floor: 0, tag: 'b1-stair-edge' });
-  W.addCollider(B1_STAIRS[0].x2 - 0.05, B1_STAIRS[1].x1 + 0.05, B1_STAIRS[0].z2 - 0.4, B1_HOLE.z2 + 0.05, { floor: 0, tag: 'b1-stair-divider' });
-  W.addCollider(B1_HOLE.x1, B1_HOLE.x2, B1_STAIRS[0].z1 + 0.6, B1_HOLE.z2, { floor: -1, tag: 'b1-stair-hole' });
-  W.addCollider(B1_HOLE.x1, B1_STAIRS[0].x1 + 0.1, B1_HOLE.z1 - 0.1, B1_STAIRS[0].z1 + 0.6, { floor: -1, tag: 'b1-stair-edge' });
-  W.addCollider(B1_STAIRS[1].x2 - 0.1, B1_HOLE.x2, B1_HOLE.z1 - 0.1, B1_STAIRS[0].z1 + 0.6, { floor: -1, tag: 'b1-stair-edge' });
-  W.addCollider(B1_STAIRS[0].x2 - 0.05, B1_STAIRS[1].x1 + 0.05, B1_HOLE.z1 - 0.1, B1_STAIRS[0].z1 + 0.6, { floor: -1, tag: 'b1-stair-divider' });
+  // ── 콜라이더 ──
+  //   1F(층 0): 웰 개구부는 북쪽(z1) 입구 0.5m 만 열고 막는다 — 그 안으로 들어서면 inB1Ramp 가 레이어 7로 올린다
+  //   B1(층 -1): 남쪽(z2) 출구 0.55m 만 열고 막는다
+  for (const S of B1_STAIRS) {
+    // 1F: 북쪽(z1) 1F→B1 입구 0.5m 만 열고 막는다. 남쪽(z2) 끝은 1F→2F 승강구 앞 0.65m 를 비워
+    //   걸어 들어가 1F↔2F 램프로 올라가는 길(레이어 0 → 2)이 막히지 않게 한다.
+    W.addCollider(S.x1, S.x2, S.z1 + 0.5, S.z2 - 0.65, { floor: 0, tag: 'b1-stair-hole' });
+    W.addCollider(S.x1 - 0.05, S.x1 + 0.42, S.z1 - 0.05, S.z1 + 0.5, { floor: 0, tag: 'b1-stair-edge' });
+    W.addCollider(S.x2 - 0.42, S.x2 + 0.05, S.z1 - 0.05, S.z1 + 0.5, { floor: 0, tag: 'b1-stair-edge' });
+    W.addCollider(S.x1 - 0.05, S.x1 + 0.42, S.z2 - 0.65, S.z2 + 0.05, { floor: 0, tag: 'b1-stair-edge' });
+    W.addCollider(S.x2 - 0.42, S.x2 + 0.05, S.z2 - 0.65, S.z2 + 0.05, { floor: 0, tag: 'b1-stair-edge' });
+    W.addCollider(S.x1 - 0.05, S.x2 + 0.05, S.z1 - 0.05, S.z2 - 0.55, { floor: -1, tag: 'b1-stair-hole' });
+    W.addCollider(S.x1 - 0.05, S.x1 + 0.42, S.z2 - 0.55, S.z2 + 0.05, { floor: -1, tag: 'b1-stair-edge' });
+    W.addCollider(S.x2 - 0.42, S.x2 + 0.05, S.z2 - 0.55, S.z2 + 0.05, { floor: -1, tag: 'b1-stair-edge' });
+  }
   W.b1Escalator = g;
 }
-function B1_STAIR_Z1() { return B1_STAIRS[0].z1; }
-function B1_STAIR_Z2() { return B1_STAIRS[0].z2; }
 
 /* ================= 파티션 ================= */
 function buildPartitions(scene, W, M) {
@@ -1351,7 +1391,9 @@ function buildPartitions(scene, W, M) {
   for (const [i, S] of STAIRS.entries()) {
     mk({ id: 'stairs' + (i ? 'R' : 'L'), axis: 'x', at: S.z2 - 0.5, from: S.x1, to: S.x2, label: '2F', sub: 'FASHION HALL · COMING SOON' });
     const stairP = W.partitions.find((p) => p.id === 'stairs' + (i ? 'R' : 'L'));
-    for (const c of stairP.colliders) c.floor = null;
+    // d37: 이 가벽(z≈13.0)은 1F 층만 막는다 — 예전처럼 전 층(null)을 막으면 웰 아래로 지나가는
+    //   1F↔B1 에스컬레이터(레이어 7·B1) 통행까지 막혀 버린다
+    for (const c of stairP.colliders) c.floor = 0;
   }
 }
 
@@ -2536,8 +2578,8 @@ function makePropFactory(scene, W, M) {
 /* ================= 꾸미기 · CCTV ================= */
 function buildDecorSlots(scene, W, M) {
   for (const d of DECOR) {
-    // 1F↔B1 에스컬레이터 바닥 구멍 안에 걸리는 꾸미기 자리(대형 화분 16.2,11.61)는 뺀다
-    if (d.kind === 'plant' && d.x > B1_HOLE.x1 - 0.7 && d.x < B1_HOLE.x2 + 0.7 && d.z > B1_HOLE.z1 - 0.7 && d.z < B1_HOLE.z2 + 0.7) continue;
+    // 1F↔B1 에스컬레이터 웰 개구부(B1_HOLES) 안에 걸리는 꾸미기 자리는 뺀다(d37: 양쪽 웰)
+    if (d.kind === 'plant' && B1_HOLES.some((h) => d.x > h.x1 - 0.7 && d.x < h.x2 + 0.7 && d.z > h.z1 - 0.7 && d.z < h.z2 + 0.7)) continue;
     const g = new THREE.Group();
     g.position.set(d.x, d.y, d.z);
     scene.add(g);
@@ -3056,7 +3098,18 @@ function buildTower(scene, W, M) {
     face(X2 - X1, 0, Z1, 0);                  // 북
     face(X2 - X1, 0, Z2, Math.PI);            // 남
     face(Z2 - Z1, X1, 0, -Math.PI / 2);       // 서
-    face(Z2 - Z1, X2, 0, Math.PI / 2);        // 동
+    // d38: 동쪽 면 — 화장실 블록이 외벽 밖으로 파고든 구간은 비우고 북·남 조각 + 상단 린텔로 세운다
+    {
+      const tFid = ['3F', '4F', '5F'][i];
+      const tb = REST_BLOCKS[tFid];
+      const hz1 = tb.z1 - 0.14, hz2 = tb.az2 + 0.14, hy = 3.12;
+      face(Math.max(0.05, hz1 - Z1), X2, (Z1 + hz1) / 2, Math.PI / 2);
+      face(Math.max(0.05, Z2 - hz2), X2, (hz2 + Z2) / 2, Math.PI / 2);
+      const lg = new THREE.Group(); lg.position.set(X2, 0, (hz1 + hz2) / 2); lg.rotation.y = Math.PI / 2; bg.add(lg);
+      addBox(lg, hz2 - hz1, H - hy, 0.3, stone, 0, hy + (H - hy) / 2, 0, { receive: false, cast: false });
+      addBox(lg, hz2 - hz1, 0.4, 0.3, stone, 0, H - 0.2, 0, { receive: false, cast: false });
+      addBox(lg, hz2 - hz1, 0.1, 0.22, bronze, 0, hy + 0.06, 0, { receive: false, cast: false });
+    }
     // 모서리 기둥
     for (const [cx, cz] of [[X1, Z1], [X2, Z1], [X1, Z2], [X2, Z2]]) {
       addBox(bg, 0.55, H, 0.55, stoneDark, cx, H / 2, cz, { receive: false, cast: false });
@@ -3124,17 +3177,14 @@ function buildExterior(scene, W, M) {
     add(X1, vx1 - step, vz1, vz2);
     add(vx2 + step, X2, vz1, vz2);
   };
-  // 지면 — 지하주차장 램프 구멍(HOLE)과 1F↔B1 에스컬레이터 개구부(B1_HOLE) 자리를 모두 비운다.
+  // 지면 — 지하주차장 램프 구멍(HOLE)과 양쪽 1F↔B1 에스컬레이터 개구부(B1_HOLES) 자리를 모두 비운다.
   //   예전엔 이 아스팔트 판(y -0.06)이 에스컬레이터 구멍을 그대로 덮어, 1F 에스컬레이터 입구에서 검은 판만 보였다(지윤 님 제보).
-  const B1_GAP = { x1: B1_HOLE.x1 - 0.12, x2: B1_HOLE.x2 + 0.12, z1: B1_HOLE.z1 - 0.12, z2: B1_HOLE.z2 + 0.12 };
-  for (const [a, b, c, d] of rectMinusHole(-160, 160, -152, 168, HOLE)) {
-    for (const [a2, b2, c2, d2] of rectMinusHole(a, b, c, d, B1_GAP)) {
-      if (b2 - a2 < 0.02 || d2 - c2 < 0.02) continue;
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(b2 - a2, d2 - c2), new THREE.MeshBasicMaterial({ color: 0x3a3d38 }));
-      p.rotation.x = -Math.PI / 2;
-      p.position.set((a2 + b2) / 2, -0.055, (c2 + d2) / 2);
-      scene.add(p);
-    }
+  const B1_GAPS = B1_HOLES.map((h) => ({ x1: h.x1 - 0.12, x2: h.x2 + 0.12, z1: h.z1 - 0.12, z2: h.z2 + 0.12 }));
+  for (const r of rectsMinus({ x1: -160, x2: 160, z1: -152, z2: 168 }, [{ ...HOLE }, ...B1_GAPS])) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(r.x2 - r.x1, r.z2 - r.z1), new THREE.MeshBasicMaterial({ color: 0x3a3d38 }));
+    p.rotation.x = -Math.PI / 2;
+    p.position.set((r.x1 + r.x2) / 2, -0.055, (r.z1 + r.z2) / 2);
+    scene.add(p);
   }
   // 앞 광장 — 건물 남벽(20.25)에서 도로 앞(38.25)까지 18m 를 비운다
   const plazaMid = (L.floor.z2 + L.parking.roadZ) / 2;

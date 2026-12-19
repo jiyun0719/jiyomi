@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIRS, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
@@ -773,9 +773,11 @@ function inFloorBounds(f, x, z) {
   if (f === -1 || f === 1 || f === 3 || f === 4 || f === 5) {
     // d20: 엘리베이터 카 내부(서벽에 매립)까지는 들어갈 수 있게 허용 — 카 벽·포켓은 콜라이더가 막는다
     if (x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25 && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
+    // d38: 화장실 블록(문틀·간판 뒤, 외벽 밖으로 파고든 내부+수유실)까지 통행 허용
+    if (inRestBlock(f, x, z)) return true;
     return x > L.floor.x1 + 0.26 && x < L.floor.x2 - 0.26 && z > L.floor.z1 + 0.26 && z < L.floor.z2 - 0.26;
   }
-  if (f === 0) return Math.abs(x) < 34 && z > L.floor.z1 + 0.26 && z < 46;
+  if (f === 0) return (Math.abs(x) < 34 && z > L.floor.z1 + 0.26 && z < 46) || inRestBlock(0, x, z);
   return true;   // 에스컬레이터·램프(2, 6)는 inRegion 이 처리
 }
 function playerBlocked(x, z) {
@@ -853,7 +855,9 @@ function updatePlayer(dt) {
   // 2F가 잠겨 있으면 램프·2F 레이어로는 절대 올라가지 않는다 (예전엔 계단 뒤 틈에서 2F로 튕겼다)
   if (player.floor === 0 || player.floor === 1 || player.floor === 2) {
     const open2 = floor2Open();
-    const onRamp = inRamp(player.pos.x, player.pos.z);
+    // d37: 1F↔2F 램프와 1F↔B1 램프가 같은 웰을 쓴다. 1F(floor 0) 북쪽 끝(z1 부근)은 1F↔B1 승강구이므로
+    //   거기서는 1F↔2F 램프(onRamp)로 잡지 않는다 — 2F 램프 1F 입구는 남쪽(z2)이다.
+    const onRamp = inRamp(player.pos.x, player.pos.z) && (player.floor !== 0 || player.pos.z > L.stair.z1 + 1.3);
     if (!open2) {
       if (player.floor !== 0 || onRamp) { ejectFromStair(); floor2LockedNotice(); }
     } else if (onRamp) {
@@ -861,16 +865,21 @@ function updatePlayer(dt) {
     } else if (player.floor === 2) {
       // 램프를 벗어났다: 위쪽(계단 꼭대기)으로 나왔으면 2F, 아래쪽이면 1F
       //   (예전엔 '계단 x범위 안에서 z<1.55' 만 보고 2F로 올려버려서
-      //    1F 오른쪽 복도(x 8.6~12.6)를 걷다가 2층으로 순간이동했다)
+      //    1F 오른쪽 복도를 걷다가 2층으로 순간이동했다)
       player.floor = player.pos.z < L.stair.z1 + 1.2 ? 1 : 0;
     }
   }
-  // ── 1F ↔ B1 푸드홀 에스컬레이터 램프 — 걸어서 오르내린다
+  // ── 1F ↔ B1 푸드코트 에스컬레이터 램프 — 걸어서 오르내린다 (d37: 양쪽 웰 아래, z1=북 1F · z2=남 B1)
+  //   들어가는 곳은 1F는 북쪽(z1) 입구, B1은 남쪽(z2) 입구 뿐이다(같은 웰의 반대쪽 끝은 1F↔2F 승강구).
   if (player.floor === 0 || player.floor === -1 || player.floor === 7) {
-    if (inB1Ramp(player.pos.x, player.pos.z)) {
+    const inB = inB1Ramp(player.pos.x, player.pos.z);
+    const canEnter = player.floor === 7
+      || (player.floor === 0 && player.pos.z < B1_STAIR.z1 + 0.5)
+      || (player.floor === -1 && player.pos.z > B1_STAIR.z2 - 0.6);
+    if (inB && canEnter) {
       player.floor = 7;
-    } else if (player.floor === 7) {
-      player.floor = player.pos.z < B1_STAIRS[0].z1 + 0.45 ? -1 : 0;
+    } else if (player.floor === 7 && !inB) {
+      player.floor = player.pos.z > B1_STAIR.z2 - 0.45 ? -1 : 0;
     }
   }
   // B1 램프를 오르내리는 동안 B1 내부가 보이게 (층은 7 로 남아 있으므로 직접 켠다)
@@ -4030,9 +4039,20 @@ function drawPlan(mode) {
     rect(-11.0, -3.6, 0.4, 3.2, 'rgba(140,110,90,0.2)', 'rgba(180,150,120,0.4)', '리빙 다이오라마', '소파 · 침실');
   }
 
-  // ── 계단 · 엘리베이터
-  const S = L.stair;
-  rect(S.x1, S.x2, Math.max(S.z1, b.z1 + 0.4), Math.min(S.z2, b.z2 - 0.2), 'rgba(140,140,150,0.3)', 'rgba(200,200,210,0.5)', fid === '1F' ? (G.transport.escalator ? '에스컬레이터' : '계단') : '계단', fid === '1F' ? (G.zones.floor2 ? '2F 연결' : '잠김') : '1F ↔ 위층');
+  // ── 에스컬레이터·계단 — d37: 좌·우(U P/DOWN) 웰과 그 아래 1F↔B1 방향까지 표기
+  for (const S of STAIRS) {
+    const zz1 = Math.max(S.z1, b.z1 + 0.4), zz2 = Math.min(S.z2, b.z2 - 0.2);
+    if (zz2 - zz1 < 0.2) continue;
+    rect(S.x1, S.x2, zz1, zz2, 'rgba(140,140,150,0.28)', 'rgba(200,200,210,0.55)');
+    tag(S.isUp ? '▲2F' : '▼2F', (S.x1 + S.x2) / 2, zz1 + 0.6, S.isUp ? 'rgba(185,240,200,0.95)' : 'rgba(250,200,190,0.95)', 7);
+  }
+  if (layer === 0 || layer === -1) {
+    for (const S of B1_STAIRS) {
+      const zz1 = Math.max(S.z1, b.z1 + 0.4), zz2 = Math.min(S.z2, b.z2 - 0.2);
+      if (zz2 - zz1 < 0.2) continue;
+      tag(S.isUp ? '▲B1' : '▼B1', (S.x1 + S.x2) / 2, zz2 - 0.5, S.isUp ? 'rgba(185,240,200,0.95)' : 'rgba(250,200,190,0.95)', 7);
+    }
+  }
   if (G.transport.elevator) rect(-12.6, -10.5, -3.3, -1.7, 'rgba(120,150,180,0.4)', 'rgba(160,200,230,0.6)', 'E/V', '');
 
   // ── 화장실
@@ -6521,7 +6541,7 @@ window.__DEPT__ = {
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },
   navPath(x0, z0, l0, x1, z1, l1) { const p = nav.findPath(x0, z0, l0, x1, z1, l1); return p ? p.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2), l: q.layer })) : null; },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
-  b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), hole: B1_HOLE }; },
+  b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES }; },
   carsInfo() { return G.cars.map((c) => ({ state: c.state, x: +c.group.position.x.toFixed(2), z: +c.group.position.z.toFixed(2), bay: c.bay ? { x: c.bay.x, z: c.bay.z } : null, hasCol: !!c.collider, colActive: c.collider ? c.collider.active !== false : null })); },
   trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },
   setCarsN(n) { return G.cars.length; },

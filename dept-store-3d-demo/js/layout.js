@@ -113,6 +113,43 @@ export function stripSpans(axis, fixed, from, to, pad = 0.08, holes = CEIL_HOLES
   return spans.filter(([s, e]) => e - s > 0.12);
 }
 
+/* ================= 화장실·수유실 매립 블록 (d38) =================
+   엘리베이터 카처럼 **문틀·간판만 복도 벽에서 살짝(0.35m) 나오게** 하고,
+   실제 화장실(남/여 칸·세면대)·수유실·미화실 내부는 동쪽 외벽 바깥쪽으로 깊이(4.8m) 파고들어간다.
+   · 1F·2F는 셸 외벽 안쪽 면이 x=17.55, 나머지 층(B1·3F~5F)은 17.15다.
+   · 본체는 z1..z2, 부속(수유실+미화실)은 그 바로 남쪽 z2+0.08..z2+1.70 에 붙는다. */
+export const REST_PORT_OUT = 0.35;   // 외벽에서 복도로 나오는 문틀 두께
+export const REST_DEPTH = 4.8;       // 문틀 앞면부터 바깥쪽으로 파고드는 깊이
+export const REST_ANNEX_D = 2.05;   // 본체 남쪽에 붙는 수유실·미화실 띠의 깊이(z) — 수유실 안을 여유 있게
+export const EAST_WALL_FACE = { B1: 17.15, '1F': 17.55, '2F': 17.55, '3F': 17.15, '4F': 17.15, '5F': 17.15 };
+export const REST_Z = {
+  B1: [2.8, 8.8],
+  '1F': [-6.6, -0.2],
+  '2F': [-8.6, -2.6],
+  '3F': [4.0, 10.2],
+  '4F': [4.0, 10.2],
+  '5F': [6.2, 12.2],
+};
+export const REST_BLOCKS = (() => {
+  const out = {};
+  for (const fid of Object.keys(REST_Z)) {
+    const wallX = EAST_WALL_FACE[fid];
+    const [z1, z2] = REST_Z[fid];
+    out[fid] = { id: fid, wallX, x1: wallX - REST_PORT_OUT, x2: wallX + REST_DEPTH, z1, z2, az2: z2 + 0.08 + REST_ANNEX_D };
+  }
+  return out;
+})();
+export function restBlockOf(fid) { return REST_BLOCKS[fid] || null; }
+// 해당 층의 화장실 블록(본체+부속) 안쪽인가 — 내비·바닥 경계가 외벽 밖 블록까지 통행을 허용한다
+export function inRestBlock(floorCode, x, z) {
+  for (const fid of Object.keys(REST_BLOCKS)) {
+    const b = REST_BLOCKS[fid];
+    if (FLOOR_BY_ID[fid].code !== floorCode) continue;
+    if (x > b.x1 - 0.02 && x < b.x2 + 0.05 && z > b.z1 - 0.05 && z < b.az2 + 0.05) return true;
+  }
+  return false;
+}
+
 /* ================= 층 정의 (B2 ~ 5F) ================= */
 // code: 물리 레이어 번호. 0=1F 1=2F 2=에스컬레이터 램프, 3=3F 4=4F 5=5F, -1=B1, -2=B2
 export const FLOOR_Y = { '-2': -8.0, '-1': -4.0, 0: 0, 1: 4.0, 2: 4.0, 3: 7.75, 4: 11.5, 5: 15.25 };
@@ -184,19 +221,24 @@ export function nearestStair(x, z) {
   return best;
 }
 /* ================= 1F ↔ B1 푸드홀 에스컬레이터 (걸어서 오르내리는 통로) =================
-   1F 북동쪽 라운지(x 9.3~13.7 · z -14.6~-7.4) 바닥을 뚫고 B1(y -4)까지 내려간다.
-   왼쪽(x 9.3~11.3) = 1F→B1 하행(DOWN), 오른쪽(x 11.7~13.7) = B1→1F 상행(UP).
-   (1F↔2F 에스컬레이터 맞은편·화장실 북쪽 빈 홀 — 남쪽 로비 입구와 2F 에스컬레이터 출구를 막지 않는다)
+   d37: 실제 백화점처럼 **양쪽 1F↔2F 에스컬레이터 바로 아래 웰**에 나란히 둔다(복도에 따로 튀어나오던
+   옛 동북쪽 구조물은 없앴다). 위 램프와 반대 경사로 엇갈려 지나간다.
+   · 서쪽 웰(x -15~-13): 1F 북쪽(z1=2.35)에서 타서 남쪽(z2=13.5) B1 도착 — 1F→B1 하행(DOWN)
+   · 동쪽 웰(x 13~15):   B1 남쪽(z2=13.5)에서 타서 북쪽(z1=2.35) 1F 도착 — B1→1F 상행(UP)
+   z1(북) = 1F 쪽 승강구, z2(남) = B1 쪽 승강구. b1RampY 는 z1에서 0(1F), z2에서 -4(B1).
    레이어 7 = B1 램프 위. */
-export const B1_STAIR = { x1: 9.3, x2: 13.7, z1: -14.6, z2: -7.4, rise: 4.0, width: 2.0, layer: 7 };
+export const B1_STAIR = { x1: 13.0, x2: 15.0, z1: 2.35, z2: 13.5, rise: 4.0, width: 2.0, layer: 7 };
 export const B1_STAIRS = [
-  { ...B1_STAIR, x1: 9.3, x2: 11.3, side: 'L', isUp: false },
-  { ...B1_STAIR, x1: 11.7, x2: 13.7, side: 'R', isUp: true },
+  { ...B1_STAIR, x1: -15.0, x2: -13.0, side: 'L', isUp: false },   // 서쪽 = 1F→B1 하행(DOWN)
+  { ...B1_STAIR, side: 'R', isUp: true },                          // 동쪽 = B1→1F 상행(UP)
 ];
-export const B1_HOLE = { x1: 9.2, x2: 13.8, z1: -14.7, z2: -7.3 };
+// 1F 바닥·B1 천장의 개구부 — 두 웰 각각
+export const B1_HOLES = B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 }));
+// 두 웰을 모두 아우르는 참고 경계(예전 단일 B1_HOLE 자리)
+export const B1_HOLE = { x1: -15.0, x2: 15.0, z1: B1_STAIR.z1, z2: B1_STAIR.z2 };
 export function inB1Ramp(x, z) {
   for (const s of B1_STAIRS) {
-    if (x > s.x1 + 0.06 && x < s.x2 - 0.06 && z > s.z1 - 0.25 && z < s.z2 + 0.3) return true;
+    if (x > s.x1 + 0.40 && x < s.x2 - 0.40 && z > s.z1 - 0.30 && z < s.z2 + 0.30) return true;
   }
   return false;
 }
@@ -211,8 +253,9 @@ export function nearestB1Stair(x, z) {
   return best;
 }
 export function b1RampY(z) {
+  // z1(북)=1F(y 0) 에서 z2(남)=B1(y -4) 로 내려간다
   const t = (z - B1_STAIR.z1) / (B1_STAIR.z2 - B1_STAIR.z1);
-  return -B1_STAIR.rise + Math.max(0, Math.min(1, t)) * B1_STAIR.rise;
+  return -B1_STAIR.rise * Math.max(0, Math.min(1, t));
 }
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;

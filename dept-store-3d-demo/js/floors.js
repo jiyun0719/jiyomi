@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, ELEV_CAB } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
 
 // 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
 export function rectMinusHole(x1, x2, z1, z2, h) {
@@ -135,30 +135,22 @@ export function buildFloors(scene, W) {
 
   for (const id of ['B2', 'B1', '3F', '4F', '5F']) buildFloor(scene, W, FLOOR_BY_ID[id], M);
 
-  // 1F 화장실(기존 NE 코너 자리) + 나머지 층 화장실
-  // 1F 화장실(기존 NE 코너 자리) — 수유실·미화실은 입구 쪽 남벽에 따로
-  // 1F 화장실 — 계단·에스컬레이터 입구를 막지 않게 동쪽 뒤편(2F 화장실 바로 아래)으로 옮기고 넓혔다.
-  // (예전 위치 x 9.0~12.5 · z 10.75~14.15 는 계단 입구 z=10 바로 앞을 통째로 가로막았다)
-  // 1F 화장실 — 동쪽 외벽을 따라 뒤쪽 서비스 라인으로 내렸다. (CELINNE 매장 정면을 가리지 않게)
-  //   수유실·미화실은 유닛 남쪽(1F 남측 로비)에 붙여 두고, 에스컬레이터 승강구(z=1.5)와는 떼어 둔다.
-  // 1F~5F·B1 화장실 본체 — 동쪽 외벽(x=17.55) 안쪽에 x2=17.5 로 밀착 매립해 복도로 튀어나오지 않는다(남/여 구역·수유실·미화실 포함)
-  W.restrooms['1F'] = buildRestroomUnit(scene, W, { floor: 0, x1: 14.0, x2: 17.5, z1: -6.6, z2: -0.2, id: '1F', label: '1F',
-    nursingRect: { x1: 14.0, x2: 15.7, z1: -0.12, z2: 1.5 }, janitorRect: { x1: 15.9, x2: 17.45, z1: 0.0, z2: 1.5 } });
-  W.restrooms['2F'] = buildRestroomUnit(scene, W, { floor: 1, x1: 14.0, x2: 17.5, z1: -8.6, z2: -2.6, id: '2F', label: '2F',
-    nursingRect: { x1: 14.0, x2: 15.65, z1: -2.58, z2: -1.0 }, janitorRect: { x1: 15.85, x2: 17.45, z1: -2.5, z2: -1.0 } });
-  for (const [id, z1] of [['3F', 4.0], ['4F', 4.0]]) {
-    W.restrooms[id] = buildRestroomUnit(scene, W, { floor: FLOOR_BY_ID[id].code, x1: 14.0, x2: 17.5, z1, z2: z1 + 6.2, id, label: id });
+  // d38: 화장실·수유실·미화실은 6개 층 모두 동쪽 외벽 안쪽으로 매립 — 문틀·간판만 외벽에서 0.35m 돌출,
+  //   내부 공간은 외벽 밖으로 4.8m 깊이 파고든다. (REST_BLOCKS 좌표)
+  for (const fid of ['1F', '2F', '3F', '4F', '5F', 'B1']) {
+    const rb = REST_BLOCKS[fid];
+    W.restrooms[fid] = buildRestroomUnit(scene, W, {
+      floor: FLOOR_BY_ID[fid].code, x1: rb.x1, x2: rb.x2, z1: rb.z1, z2: rb.z2, id: fid, label: fid, wallX: rb.wallX, embedded: true,
+    });
   }
-  W.restrooms['5F'] = buildRestroomUnit(scene, W, { floor: 5, x1: 14.0, x2: 17.5, z1: 6.2, z2: 12.2, id: '5F', label: '5F' });
-  W.restrooms['B1'] = buildRestroomUnit(scene, W, { floor: -1, x1: 14.0, x2: 17.5, z1: 2.8, z2: 8.8, id: 'B1', label: 'B1' });
 
   // 1F·2F 는 메인 월드라 층그룹 Y가 0 이지만, 엘리베이터 코어는 7개 층 모두 같은 위치에 있어야 한다
   buildElevatorCore(scene, W, FLOOR_BY_ID['1F'], W.floorGroups['1F'], M);
   const g2f = new THREE.Group(); g2f.position.y = FLOOR_BY_ID['2F'].y; W.floorGroups['2F'].add(g2f);
   buildElevatorCore(scene, W, FLOOR_BY_ID['2F'], g2f, M);
 
-  // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표) — 유닛 서쪽 문 앞
-  W.restroom = { x: 13.35, z: -3.4, door: { x: 13.35, z: -3.4 }, floor: 0 };
+  // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표) — 유닛 서쪽 문 앞(새 매립 문틀 앞 = x1 - 0.9)
+  W.restroom = { x: REST_BLOCKS['1F'].x1 - 0.9, z: -3.4, door: { x: REST_BLOCKS['1F'].x1 - 0.9, z: -3.4 }, floor: 0 };
 
   W.floorByName = (code) => FLOORS.find((f) => f.code === code) || FLOORS[2];
 
@@ -229,6 +221,7 @@ function buildFloor(scene, W, def, M) {
   const H = 3.55;
   const isBasement = def.code < 0;
   const A = L.atrium;
+  const RB = REST_BLOCKS[def.id] || null;   // d38: 이 층 화장실 매립 블록(없으면 null — 2F·1F는 별도 셸)
 
   // ── 바닥
   const slab = (x1, x2, z1, z2) => {
@@ -256,6 +249,8 @@ function buildFloor(scene, W, def, M) {
   // B1 바닥은 구멍 없이 꽉 찬 나무 마루로 깐다(지윤 님 제보: 에스컬레이터 밑에 허연 회색 구멍이 보였다).
   //   개구부(B1_HOLE)는 1F 바닥과 B1 천장에만 뚫려 있다.
   for (const [a, b, c, d] of aParts(X1, X2, Z1, Z2)) slab(a, b, c, d);
+  // d38: 화장실 블록 바닥 — 동쪽 외벽 밖으로 파고든 몸체+부속(수유실·미화실) 자리
+  if (RB) slab(X2, RB.x2 + 0.2, RB.z1 - 0.15, RB.az2 + 0.15);
 
   // ── 외벽 + 천장
   addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z1 - 0.11);
@@ -311,6 +306,12 @@ function buildFloor(scene, W, def, M) {
     addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz1, { receive: false });
     addBox(g, 0.3, 2.9, 0.16, M.brassDim, X2 + 0.11, 1.45, dz2, { receive: false });
     addBox(g, 0.3, 0.16, dz2 - dz1, M.brassDim, X2 + 0.11, 2.9, (dz1 + dz2) / 2, { receive: false });
+  } else if (RB) {
+    // d38: 동쪽 외벽 — 화장실 블록 자리는 문틀 뒤로 뚫고(0~3.12m) 북·남 + 상단 띠로 나눠 세운다
+    const hz1 = RB.z1 - 0.10, hz2 = RB.az2 + 0.10, hy = 3.12;
+    const seg = (za, zb) => { if (zb - za > 0.03) addBox(g, 0.22, H, zb - za, T.wall, X2 + 0.11, H / 2, (za + zb) / 2); };
+    seg(Z1, hz1); seg(hz2, Z2);
+    addBox(g, 0.22, H - hy, hz2 - hz1, T.wall, X2 + 0.11, hy + (H - hy) / 2, (hz1 + hz2) / 2);
   } else {
     addBox(g, 0.22, H, Z2 - Z1, T.wall, X2 + 0.11, H / 2, (Z1 + Z2) / 2);
   }
@@ -326,8 +327,14 @@ function buildFloor(scene, W, def, M) {
     W.floorCeils[def.id].push(p);
   };
   if (def.id === 'B1') {
-    // B1 천장 — 에스컬레이터 구멍 자리를 비워 1F에서 내려다볼 때 램프가 보이게
-    for (const [a, b, c, d] of rectMinusHole(X1, X2, Z1, Z2, B1_HOLE)) addCeil(a, b, c, d);
+    // B1 천장 — d37: 양쪽 웰 아래 1F↔B1 에스컬레이터가 천장을 뚫고 올라가는 구간을 비운다
+    //   (램프면+난간이 B1 천장(-0.45)보다 위로 올라오는 z 구간 ≈ z1-0.12 ~ z1+4.6)
+    let parts = [[X1, X2, Z1, Z2]];
+    for (const s of B1_STAIRS) {
+      const h = { x1: s.x1 - 0.06, x2: s.x2 + 0.06, z1: s.z1 - 0.12, z2: s.z1 + 4.6 };
+      parts = parts.flatMap(([a, b, c, d]) => rectMinusHole(a, b, c, d, h));
+    }
+    for (const [a, b, c, d] of parts) addCeil(a, b, c, d);
   } else {
     addCeil(X1, X2, Z1, Z2);
   }
@@ -363,6 +370,11 @@ function buildFloor(scene, W, def, M) {
   if (def.id === 'B2') {
     W.addCollider(X2 - 0.1, X2 + 0.3, Z1, PRAMP.door.z1, { floor: def.code, tag: 'wall' });
     W.addCollider(X2 - 0.1, X2 + 0.3, PRAMP.door.z2, Z2, { floor: def.code, tag: 'wall' });
+  } else if (RB) {
+    // d38: 동쪽 외벽 콜라이더도 화장실 블록 개구부만 비운다(블록 자신의 벽·문 콜라이더가 그 안을 맡는다)
+    const hz1 = RB.z1 - 0.10, hz2 = RB.az2 + 0.10;
+    if (hz1 - Z1 > 0.05) W.addCollider(X2 - 0.1, X2 + 0.3, Z1, hz1, { floor: def.code, tag: 'wall' });
+    if (Z2 - hz2 > 0.05) W.addCollider(X2 - 0.1, X2 + 0.3, hz2, Z2, { floor: def.code, tag: 'wall' });
   } else {
     W.addCollider(X2 - 0.1, X2 + 0.3, Z1, Z2, { floor: def.code, tag: 'wall' });
   }
@@ -830,6 +842,8 @@ function buildLivingHall(scene, W, def, g, M, T) {
   }
   // 라운지 + 안내 — 부스 앞 통로에 매단 간판(부스 측벽에 가리지 않게)
   hallSign(g, M, '3F LIVING & APPLIANCE', 'LIVING HALL', 6.6, -12.2, 3.55);
+  // d30: 아트리움 주변·서쪽 벽면·남쪽 로비의 빈 공간에 리빙·가전 쇼룸 채우기
+  buildLivingShowroom(g, W, M, def);
   for (const [x, z] of [[-11.8, 12.0], [11.8, 12.0]]) {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.3, 0.6, 16), T.accent);
     pot.position.set(x, 0.3, z); pot.castShadow = true; g.add(pot);
@@ -841,6 +855,297 @@ function buildLivingHall(scene, W, def, g, M, T) {
     }
     W.addCollider(x - 0.4, x + 0.4, z - 0.4, z + 0.4, { floor: def.code, tag: 'plant' });
   }
+}
+
+/* ================= 3F 리빙·가전 쇼룸 확장 (d30) =================
+   아트리움 주변·서쪽(왼쪽) 벽면·남쪽 로비의 텅 빈 공간을 리빙·가전 테마 쇼룸으로 채운다.
+   · 남서쪽: 침실 + 드레스룸(옷장·화장대·전신거울)
+   · 남쪽 중앙: 소파·러그·플로어 램프 라운지
+   · 남동쪽: 원형 다이닝 세트 + 펜던트 + 진열장
+   · 북서쪽(아트리움 서편·벽면): 대형 TV·오디오 홈시어터 월
+   · 아트리움 동쪽: 미니 소파 코너
+   · 곳곳에 화분·카펫
+   좌표는 확장 후 월드 좌표로 적고, 이 안에서 설계 좌표(÷EXP)로 바꿔 기존 addBox·콜라이더 래퍼(×EXP)를 탄다. */
+function buildLivingShowroom(g, W, M, def) {
+  const fl = def.code;
+  const X = (v) => v / EXP;
+  const bx = (w, h, d, mat, x, y, z, o) => addBox(g, w / EXP, h, d / EXP, mat, X(x), y, X(z), o);
+  const col = (x1, x2, z1, z2, tag) => W.addCollider(x1 / EXP, x2 / EXP, z1 / EXP, z2 / EXP, { floor: fl, tag });
+  const grp = (x, z, ry = 0) => {
+    const gg = new THREE.Group(); gg.position.set(X(x), 0, X(z)); gg.rotation.y = ry; g.add(gg); return gg;
+  };
+  const gbx = (gg, w, h, d, mat, lx, y, lz, o) => addBox(gg, w / EXP, h, d / EXP, mat, X(lx), y, X(lz), o);
+  const rugRect = (w, d, mat, x, z, y = 0.024) => {
+    const p = plane(w / EXP, d / EXP, mat, { rx: -Math.PI / 2 });
+    p.position.set(X(x), y, X(z)); g.add(p); return p;
+  };
+  const rugRound = (r, mat, x, z, y = 0.024) => {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(r / EXP, 40), mat);
+    p.rotation.x = -Math.PI / 2; p.position.set(X(x), y, X(z)); p.receiveShadow = true; g.add(p); return p;
+  };
+  const sands = new THREE.MeshStandardMaterial({ color: 0xc9b79a, roughness: 0.98 });
+  const taupe = new THREE.MeshStandardMaterial({ color: 0xa89684, roughness: 0.98 });
+  const slateRug = new THREE.MeshStandardMaterial({ color: 0x8d8f96, roughness: 0.98 });
+  const sageRug = new THREE.MeshStandardMaterial({ color: 0x8d9a8b, roughness: 0.98 });
+  const sageCloth = new THREE.MeshStandardMaterial({ color: 0x6f7f6a, roughness: 0.9 });
+  const sandCloth = new THREE.MeshStandardMaterial({ color: 0xb9a58c, roughness: 0.9 });
+  const navyCloth = new THREE.MeshStandardMaterial({ color: 0x44525e, roughness: 0.9 });
+
+  const potPlant = (x, z, h = 1.3, potR = 0.3) => {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(potR / EXP, potR * 0.82 / EXP, 0.52, 16), M.stoneTop);
+    pot.position.set(X(x), 0.26, X(z)); pot.castShadow = true; g.add(pot);
+    const soil = new THREE.Mesh(new THREE.CylinderGeometry((potR - 0.03) / EXP, (potR - 0.03) / EXP, 0.04, 14), M.soil);
+    soil.position.set(X(x), 0.52, X(z)); g.add(soil);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, (h - 0.55) * 0.55, 8), M.walnut);
+    trunk.position.set(X(x), 0.54 + (h - 0.55) * 0.28, X(z)); g.add(trunk);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.24, 9, 7), M.leaf);
+      leaf.scale.set(1, 0.68, 0.82);
+      leaf.position.set(X(x + Math.cos(a) * 0.2), 0.95 + (h - 0.95) * (0.45 + 0.5 * Math.abs(Math.sin(i * 1.7))), X(z + Math.sin(a) * 0.2));
+      leaf.castShadow = true; g.add(leaf);
+    }
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), M.leaf);
+    top.scale.set(1, 0.8, 1); top.position.set(X(x), h * 0.86, X(z)); g.add(top);
+    col(x - 0.4, x + 0.4, z - 0.4, z + 0.4, 'plant');
+  };
+  const floorLamp = (x, z, lit = true) => {
+    bx(0.34, 0.05, 0.34, M.brassDim, x, 0.025, z, { receive: false });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.5, 8), M.brass);
+    pole.position.set(X(x), 0.78, X(z)); g.add(pole);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.28, 0.28, 18, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0xf3e6cc, emissive: 0xffd8a0, emissiveIntensity: 0.95, roughness: 0.7, side: THREE.DoubleSide }));
+    shade.position.set(X(x), 1.64, X(z)); g.add(shade);
+    if (lit) { const pl = new THREE.PointLight(0xffdca8, 4.2, 4.6, 2); pl.position.set(X(x), 1.55, X(z)); g.add(pl); }
+    col(x - 0.2, x + 0.2, z - 0.2, z + 0.2, 'lamp');
+  };
+  // 소파 — 로컬 -z 가 등받이(회전 0 이면 +z 남쪽을 바라봄)
+  const sofa3 = (x, z, ry, cloth) => {
+    const s = grp(x, z, ry);
+    gbx(s, 2.6, 0.4, 0.95, M.walnut, 0, 0.2, 0);
+    gbx(s, 2.56, 0.14, 0.9, cloth, 0, 0.42, 0.01, { receive: false });
+    gbx(s, 2.6, 0.62, 0.22, cloth, 0, 0.66, -0.37);
+    for (const sd of [-1, 1]) gbx(s, 0.22, 0.56, 0.95, cloth, sd * 1.19, 0.5, 0);
+    for (let i = 0; i < 3; i++) gbx(s, 0.735, 0.15, 0.84, M.ivory, -0.735 + i * 0.735, 0.55, 0.02, { receive: false });
+    for (let i = 0; i < 3; i++) gbx(s, 0.70, 0.4, 0.14, M.ivory, -0.735 + i * 0.735, 0.82, -0.24, { receive: false });
+    gbx(s, 0.52, 0.36, 0.14, sandCloth, -0.86, 0.78, -0.1, { receive: false });
+    gbx(s, 0.52, 0.36, 0.14, sageCloth, 0.86, 0.78, -0.1, { receive: false });
+    return s;
+  };
+  const loveseat = (x, z, ry, cloth) => {
+    const s = grp(x, z, ry);
+    gbx(s, 1.75, 0.36, 0.82, M.walnut, 0, 0.18, 0);
+    gbx(s, 1.75, 0.16, 0.8, cloth, 0, 0.42, 0, { receive: false });
+    gbx(s, 1.75, 0.5, 0.18, cloth, 0, 0.62, -0.32);
+    for (const sd of [-1, 1]) gbx(s, 0.16, 0.44, 0.8, cloth, sd * 0.8, 0.5, 0);
+    for (let i = 0; i < 2; i++) gbx(s, 0.72, 0.14, 0.7, M.ivory, -0.36 + i * 0.72, 0.55, 0.03, { receive: false });
+    gbx(s, 0.46, 0.34, 0.13, navyCloth, -0.34, 0.78, -0.18, { receive: false });
+    return s;
+  };
+  // 의자 — 로컬 -z 가 등받이
+  const chair = (x, z, ry, cloth = M.cloth) => {
+    const c = grp(x, z, ry);
+    gbx(c, 0.46, 0.06, 0.44, cloth, 0, 0.45, 0, { receive: false });
+    gbx(c, 0.44, 0.46, 0.06, cloth, 0, 0.68, -0.19, { receive: false });
+    for (const [ox, oz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) gbx(c, 0.04, 0.44, 0.04, M.darkMetal, ox, 0.22, oz, { receive: false });
+  };
+  const coffeeTable = (x, z, w, d, h = 0.42) => {
+    bx(w, 0.06, d, M.walnutLight, x, h, z);
+    bx(w + 0.04, 0.02, d + 0.04, M.brass, x, h + 0.04, z, { receive: false });
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bx(0.05, h, 0.05, M.darkMetal, x + dx * (w / 2 - 0.06), h / 2, z + dz * (d / 2 - 0.06), { receive: false });
+    col(x - w / 2, x + w / 2, z - d / 2, z + d / 2, 'table');
+  };
+  const books = (x, y, z) => { // 테이블 위 잡지·책
+    bx(0.34, 0.03, 0.26, sandCloth, x, y + 0.015, z, { receive: false });
+    bx(0.30, 0.03, 0.22, sageCloth, x + 0.02, y + 0.045, z + 0.01, { receive: false });
+    bx(0.24, 0.03, 0.18, M.ivory, x - 0.03, y + 0.075, z - 0.01, { receive: false });
+  };
+  const tableLamp = (x, z, y = 0.46) => {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.045, 14), M.brassDim); base.position.set(X(x), y + 0.02, X(z)); g.add(base);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.3, 8), M.brass); stem.position.set(X(x), y + 0.19, X(z)); g.add(stem);
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.18, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0xf6ecd8, emissive: 0xffdca8, emissiveIntensity: 0.8, roughness: 0.7, side: THREE.DoubleSide }));
+    sh.position.set(X(x), y + 0.4, X(z)); g.add(sh);
+  };
+
+  /* ── A. 침실·드레스룸 쇼룸 (남서쪽 — x -16.6~-8.2 · z 11.8~19.8) ── */
+  rugRect(5.6, 4.3, sands, -12.2, 14.2, 0.026);
+  // 침대 (머리판 서벽 x=-16.9)
+  bx(2.6, 0.30, 2.1, M.walnut, -15.2, 0.23, 14.2);
+  bx(2.42, 0.24, 1.96, M.ivory, -15.24, 0.5, 14.2, { receive: false });
+  bx(0.14, 1.08, 2.1, M.walnut, -16.44, 0.72, 14.2);
+  bx(0.16, 0.06, 2.16, M.brass, -16.42, 1.28, 14.2, { receive: false });
+  gbx(grp(-15.95, 13.72), 0.42, 0.16, 0.68, M.ivory, 0, 0.68, 0, { receive: false });
+  gbx(grp(-15.95, 14.68), 0.42, 0.16, 0.68, M.ivory, 0, 0.68, 0, { receive: false });
+  bx(0.62, 0.07, 2.0, sageCloth, -14.1, 0.64, 14.2, { receive: false });          // 폴드 블랭킷
+  col(-16.5, -13.9, 13.15, 15.25, 'bed');
+  // 협탁 + 작은 조명
+  bx(0.52, 0.5, 0.5, M.walnut, -16.25, 0.25, 12.55);
+  bx(0.56, 0.04, 0.54, M.brass, -16.25, 0.52, 12.55, { receive: false });
+  tableLamp(-16.25, 12.55, 0.54);
+  col(-16.52, -15.98, 12.28, 12.82, 'table');
+  // 옷장 (남쪽 벽 — 창턱 아래 낮은 옷장 + 거울문)
+  bx(3.3, 2.05, 0.62, M.walnut, -13.9, 1.025, 19.45);
+  bx(3.36, 0.06, 0.66, M.brass, -13.9, 2.08, 19.45, { receive: false });
+  bx(3.3, 0.08, 0.64, M.brassDim, -13.9, 0.06, 19.45, { receive: false });
+  for (let i = 0; i < 4; i++) {
+    const dx = -13.9 - 1.22 + i * 0.81;
+    bx(0.72, 1.62, 0.05, i % 2 ? M.walnutLight : M.deepGreenMatte, dx, 1.15, 19.13, { receive: false });
+    bx(0.04, 0.5, 0.05, M.brass, dx + 0.26, 1.2, 19.1, { receive: false });
+    if (i % 2 === 1) bx(0.5, 0.95, 0.02, M.mirror, dx, 1.3, 19.1, { receive: false });
+  }
+  col(-15.6, -12.2, 19.1, 19.8, 'display');
+  // 화장대 + 벽거울 + 스툴
+  bx(1.6, 0.07, 0.52, M.marblePlain, -10.2, 0.76, 19.45);
+  bx(0.5, 0.72, 0.46, M.walnutLight, -10.82, 0.36, 19.45);
+  bx(0.5, 0.72, 0.46, M.walnutLight, -9.58, 0.36, 19.45);
+  bx(0.05, 0.7, 0.08, M.brass, -10.2, 0.76, 19.68, { receive: false });
+  const vMir = plane(1.0, 1.25, M.mirror, { ry: Math.PI, receive: false });
+  vMir.position.set(X(-10.2), 1.62, X(19.83)); g.add(vMir);
+  bx(1.08, 0.05, 0.06, M.brass, -10.2, 2.27, 19.81, { receive: false });
+  bx(1.08, 0.05, 0.06, M.brass, -10.2, 0.97, 19.81, { receive: false });
+  tableLamp(-10.75, 19.45, 0.8);
+  // 스툴
+  const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.44, 14), sageCloth);
+  stool.position.set(X(-10.2), 0.22, X(18.72)); g.add(stool);
+  const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 8), M.brass);
+  stoolLeg.position.set(X(-10.2), 0.03, X(18.72)); g.add(stoolLeg);
+  col(-11.05, -9.35, 19.15, 19.8, 'display');
+  col(-10.44, -9.96, 18.48, 18.96, 'table');
+  // 전신 거울 (서벽)
+  bx(0.07, 2.0, 0.86, M.brass, -17.04, 1.12, 17.4, { receive: false });
+  const fMir = plane(0.72, 1.86, M.mirror, { ry: Math.PI / 2, receive: false });
+  fMir.position.set(X(-16.98), 1.12, X(17.4)); g.add(fMir);
+  // 벤치 (침대 발치)
+  bx(0.5, 0.08, 1.5, sandCloth, -13.2, 0.44, 14.2, { receive: false });
+  for (const sd of [-1, 1]) bx(0.44, 0.4, 0.1, M.walnut, -13.2, 0.2, 14.2 + sd * 0.62);
+  col(-13.48, -12.92, 13.4, 15.0, 'bench');
+  floorLamp(-8.9, 16.9);
+  potPlant(-8.4, 19.25, 1.25);
+
+  /* ── B. 소파·러그·플로어 램프 라운지 (남쪽 중앙 — x -3.4~3.4 · z 12.3~17.2) ── */
+  rugRect(6.2, 4.7, taupe, -0.1, 14.7, 0.03);
+  rugRect(5.6, 4.1, sands, -0.1, 14.7, 0.032);
+  sofa3(-0.1, 12.85, 0, sageCloth);
+  col(-1.45, 1.25, 12.35, 13.35, 'sofa');
+  coffeeTable(-0.1, 14.35, 1.5, 0.8, 0.42);
+  books(-0.1, 0.45, 14.35);
+  // 사이드 테이블 + 램프 (소파 오른쪽)
+  const sideT = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 18), M.walnutLight);
+  sideT.position.set(X(1.95), 0.5, X(12.85)); g.add(sideT);
+  const sideTp = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.48, 10), M.brassDim);
+  sideTp.position.set(X(1.95), 0.25, X(12.85)); g.add(sideTp);
+  tableLamp(1.95, 12.85, 0.53);
+  col(1.65, 2.25, 12.55, 13.15, 'table');
+  loveseat(0.45, 16.35, Math.PI, navyCloth);
+  col(-0.45, 1.35, 15.9, 16.8, 'sofa');
+  floorLamp(-3.0, 13.35);
+  floorLamp(3.05, 16.65);
+  // 소파 앞 카펫 위 작은 벤치/오토만
+  const ott = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 18), sandCloth);
+  ott.position.set(X(2.0), 0.17, X(15.55)); g.add(ott);
+  col(1.58, 2.42, 15.13, 15.97, 'table');
+  potPlant(3.35, 11.6, 1.15);
+
+  /* ── C. 원형 다이닝 세트 + 진열장 (남동쪽 — x 6.2~15 · z 12.4~17.2) ── */
+  rugRound(2.35, sands, 10.5, 14.8, 0.026);
+  const dt = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.07, 36), M.walnutLight);
+  dt.position.set(X(10.5), 0.77, X(14.8)); dt.castShadow = true; dt.receiveShadow = true; g.add(dt);
+  const dtRim = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.03, 8, 40), M.brass);
+  dtRim.rotation.x = Math.PI / 2; dtRim.position.set(X(10.5), 0.8, X(14.8)); g.add(dtRim);
+  const dtPed = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 0.72, 16), M.walnut);
+  dtPed.position.set(X(10.5), 0.37, X(14.8)); g.add(dtPed);
+  col(9.55, 11.45, 13.85, 15.75, 'table');
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const cx = 10.5 + Math.cos(a) * 1.42, cz = 14.8 + Math.sin(a) * 1.42;
+    chair(cx, cz, Math.atan2(10.5 - cx, 14.8 - cz), sandCloth);   // 로컬 -z 등받이 → 등이 바깥으로, atan2(dx,dz) 로 중심을 바라봄
+    col(cx - 0.26, cx + 0.26, cz - 0.26, cz + 0.26, 'chair');
+  }
+  // 테이블 위 소품 — 접시·잔·화병
+  for (const [dx, dz] of [[-0.35, -0.2], [0.3, 0.25], [0.25, -0.35], [-0.3, 0.3]]) {
+    const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.13, 0.02, 16), M.ivory);
+    pl.position.set(X(10.5 + dx), 0.815, X(14.8 + dz)); g.add(pl);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 12), M.cream);
+    cup.position.set(X(10.5 + dx + 0.06), 0.86, X(14.8 + dz + 0.05)); g.add(cup);
+  }
+  const dv = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.085, 0.24, 12), M.brass);
+  dv.position.set(X(10.5), 0.92, X(14.8)); g.add(dv);
+  for (let i = 0; i < 4; i++) {
+    const fl2 = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), sageCloth);
+    const a = i * 1.6;
+    fl2.position.set(X(10.5) + Math.cos(a) * 0.07, 1.09 + (i % 2) * 0.05, X(14.8) + Math.sin(a) * 0.07); g.add(fl2);
+  }
+  // 펜던트 조명 (천장 H=3.55)
+  const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.15, 6), M.brassDim);
+  pendRod.position.set(X(10.5), 2.98, X(14.8)); g.add(pendRod);
+  const pendShade = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.52, 0.34, 26, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xf6ecd8, emissive: 0xffdcae, emissiveIntensity: 1.05, roughness: 0.6, side: THREE.DoubleSide }));
+  pendShade.position.set(X(10.5), 2.28, X(14.8)); g.add(pendShade);
+  const pendDisc = new THREE.Mesh(new THREE.CircleGeometry(0.25, 20), M.lightPanel);
+  pendDisc.rotation.x = Math.PI / 2; pendDisc.position.set(X(10.5), 2.24, X(14.8)); g.add(pendDisc);
+  const pl2 = new THREE.PointLight(0xffdca8, 8.5, 6.4, 2); pl2.position.set(X(10.5), 2.1, X(14.8)); g.add(pl2);
+  // 진열장 (동쪽 벽 — 화장실 블록 남쪽 빈 벽면)
+  bx(0.52, 2.0, 1.9, M.walnut, 16.86, 1.0, 14.4);
+  bx(0.56, 0.07, 1.96, M.brass, 16.84, 2.03, 14.4, { receive: false });
+  bx(0.5, 1.7, 0.04, M.deepGreenMatte, 16.58, 1.05, 14.4, { receive: false });
+  for (const dz of [-0.46, 0.46]) {
+    bx(0.4, 0.05, 0.86, M.brassDim, 16.62, 0.72, 14.4 + dz, { receive: false });
+    bx(0.4, 0.05, 0.86, M.brassDim, 16.62, 1.32, 14.4 + dz, { receive: false });
+    const v1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.32, 14), M.ivory); v1.position.set(X(16.6), 0.9, X(14.4 + dz)); g.add(v1);
+    const v2 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.24, 14), sageCloth); v2.position.set(X(16.6), 1.47, X(14.4 + dz)); g.add(v2);
+  }
+  col(16.55, 17.15, 13.4, 15.4, 'display');
+  potPlant(13.7, 12.4, 1.3);
+  potPlant(6.3, 17.45, 1.2);
+
+  /* ── D. 대형 TV·오디오 홈시어터 월 (북서쪽 — 아트리움 서편 벽면 · x -17~-12.3 · z -13.8~-10.2) ── */
+  rugRect(3.4, 3.3, slateRug, -14.4, -12.0, 0.026);
+  // 미디어 콘솔 (서벽)
+  bx(0.56, 0.48, 2.9, M.walnut, -16.73, 0.27, -12.0);
+  bx(0.62, 0.05, 2.98, M.brass, -16.72, 0.53, -12.0, { receive: false });
+  bx(0.05, 0.34, 2.9, M.charcoal, -16.46, 0.27, -12.0, { receive: false });
+  for (const dz of [-1.1, -0.2, 0.7]) bx(0.03, 0.03, 0.5, M.brass, -16.43, 0.3, -12.0 + dz, { receive: false });
+  col(-17.05, -16.4, -13.5, -10.5, 'display');
+  // 대형 TV (벽걸이)
+  bx(0.1, 1.5, 2.66, M.charcoal, -17.04, 1.62, -12.0, { receive: false });
+  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 2.4, -12.0, { receive: false });
+  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 1.24, -12.0, { receive: false });
+  const tv2 = plane(2.36, 1.24, new THREE.MeshStandardMaterial({ map: TEX.posterTex(14), emissive: 0xffffff, emissiveMap: TEX.posterTex(14), emissiveIntensity: 0.42, roughness: 0.3 }), { ry: Math.PI / 2, receive: false });
+  tv2.position.set(X(-16.97), 1.64, X(-12.0)); g.add(tv2);
+  // 타워 스피커 2대 + 사운드바 + 서브우퍼
+  for (const dz of [-1.85, 1.85]) {
+    bx(0.46, 1.32, 0.42, M.charcoal, -16.82, 0.66, -12.0 + dz);
+    for (const [yy, rr] of [[0.95, 0.12], [0.52, 0.15], [1.16, 0.06]]) {
+      const drv = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.03, 18), M.darkMetal);
+      drv.rotation.z = Math.PI / 2; drv.position.set(X(-16.58), yy, X(-12.0 + dz)); g.add(drv);
+    }
+    col(-17.05, -16.58, -12.0 + dz - 0.22, -12.0 + dz + 0.22, 'display');
+  }
+  bx(0.24, 0.12, 1.7, M.charcoal, -16.4, 0.62, -12.0, { receive: false });
+  bx(0.6, 0.5, 0.6, M.charcoal, -16.78, 0.25, -10.55);   // 서브우퍼
+  // 관람 소파 (스크린을 서쪽으로 바라봄 → rotation -PI/2)
+  loveseat(-13.35, -12.0, -Math.PI / 2, M.cloth);
+  col(-13.78, -12.92, -12.9, -11.1, 'sofa');
+  // 사이드 테이블
+  bx(0.42, 0.44, 0.42, M.walnutLight, -13.3, 0.22, -13.35);
+  col(-13.52, -13.08, -13.57, -13.13, 'table');
+  floorLamp(-12.5, -10.35);
+  potPlant(-12.6, -13.3, 1.15);
+
+  /* ── E. 미니 소파 코너 (아트리움 동쪽 — x 4.6~8.4 · z -6.3~-3.2) ── */
+  rugRect(3.4, 2.7, taupe, 6.2, -4.95, 0.026);
+  loveseat(6.2, -5.62, 0, sandCloth);
+  col(5.32, 7.08, -6.06, -5.18, 'sofa');
+  const ct2 = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 22), M.walnutLight);
+  ct2.position.set(X(6.2), 0.42, X(-4.5)); ct2.castShadow = true; g.add(ct2);
+  const ctp2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.4, 10), M.darkMetal);
+  ctp2.position.set(X(6.2), 0.2, X(-4.5)); g.add(ctp2);
+  col(5.74, 6.66, -4.96, -4.04, 'table');
+  floorLamp(7.95, -5.45);
+  potPlant(4.65, -5.95, 1.05);
+  // 러너 카펫 — 북쪽 부스 → 중앙 다이닝으로 이어지는 통로
+  rugRect(2.3, 2.2, sageRug, 0.5, 11.15, 0.026);
+  potPlant(-7.0, 10.6, 1.1);   // 다이닝↔라운지 사이 모서리
 }
 
 /* ================= 4F 컬처 · 키즈관 ================= */
@@ -1431,6 +1736,8 @@ function buildAuditoriums(host, W, M) {
 /* ================= 화장실 · 수유실 · 미화실 ================= */
 export function buildRestroomUnit(scene, W, opts) {
   const { floor, x1, x2, z1, z2, id, label } = opts;
+  const embedded = !!opts.embedded;                    // d38: 동쪽 외벽 밖으로 파고든 매립형
+  const wallX = opts.wallX !== undefined ? opts.wallX : x2 - 0.05;   // 외벽 안쪽 면(매립형)
   const y = floorY(floor);
   const g = new THREE.Group();
   g.name = 'restroom-' + id;
@@ -1438,94 +1745,119 @@ export function buildRestroomUnit(scene, W, opts) {
   const floorId = (Object.keys(FLOOR_BY_ID).find((k) => FLOOR_BY_ID[k].code === floor)) || '1F';
   const host = (W.floorGroups && W.floorGroups[floorId]) ? W.floorGroups[floorId] : scene;
   host.add(g);
-  // 2F는 1F/2F 월드에서 층그룹 Y가 0이라, 유닛을 월드 층고만큼 올린다(예전엔 2F 화장실이 1F에 묻혀 있었다)
+  // 2F는 1F/2F 월드에서 층그룹 Y가 0이라, 유닛을 월드 층고만큼 올린다
   g.position.y = y - (host.position.y || 0);
+  // 탑뷰에서 천장·지붕이 방을 가리지 않게 W.floorCeils 에 등록해 둔다(탑뷰에서는 숨김)
+  const ceilHost = (W.floorCeils && W.floorCeils[floorId]) ? W.floorCeils[floorId] : [];
+  const hideTop = (m) => { ceilHost.push(m); if (W.floorCeils && W.floorCeils[floorId] && ceilHost !== W.floorCeils[floorId]) W.floorCeils[floorId].push(m); return m; };
 
   const M = W.M;
   const w = x2 - x1, d = z2 - z1;
   const zm = z1 + d * 0.5;
   const tile = new THREE.MeshStandardMaterial({ color: 0xd2d8da, roughness: 0.42, metalness: 0.04 });
   const tileDark = new THREE.MeshStandardMaterial({ color: 0x9aa1a3, roughness: 0.6, emissive: 0x24282a, emissiveIntensity: 0.6 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0xd8e6ea, roughness: 0.06, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+  const stone = M.facadeStone || M.wall;
+  // 문틀 앞면(prefix) — 매립형은 x1(외벽에서 0.35m 앞), 홀 안에 따로 짓는 추가 화장실은 x1-0.06
+  const prefix = embedded ? x1 : x1 - 0.06;
+  const frontBack = embedded ? wallX + 0.04 : x1 + 0.06;   // 문틀 뒤 끝(외벽 안쪽에 꽉 물린다)
+  const frontThick = frontBack - prefix;
+  const frontMid = (prefix + frontBack) / 2;
+  // 부속(수유실+미화실) 띠 — 본체 남쪽 z2+0.08 ~ z2+1.78
+  const annexZ1 = z2 + 0.08, annexZ2 = z2 + 0.08 + REST_ANNEX_D;
+  const DOOR = 0.55;       // 문 개구부 반폭(1.10m)
 
-  // 바닥 타일
+  // ── 바닥 타일 (본체 + 부속 띠)
   const fl = plane(w, d, tile, { rx: -Math.PI / 2 });
   fl.position.set((x1 + x2) / 2, 0.022, (z1 + z2) / 2);
   g.add(fl);
-  // 서쪽 입구 벽 — 남/여 문 자리를 비우고 3개 구간으로 세운다
+  const flA = plane(w, annexZ2 - annexZ1, tile, { rx: -Math.PI / 2 });
+  flA.position.set((x1 + x2) / 2, 0.022, (annexZ1 + annexZ2) / 2);
+  g.add(flA);
+
+  // ── 서쪽 정면(문틀·간판 벽) — 남/여 문 자리만 뚫고 석재로 두껍게(외벽에서 0.35m 돌출 + 벽 두께만큼 안으로)
   const doorZm = zm - Math.min(1.05, d * 0.22);
   const doorZw = zm + Math.min(1.05, d * 0.22);
-  const wallSeg = (za, zb) => {
-    if (zb - za < 0.05) return;
-    addBox(g, 0.12, 2.9, zb - za, tileDark, x1 - 0.06, 1.45, (za + zb) / 2);
-  };
-  wallSeg(z1, doorZm - 0.55);
-  wallSeg(doorZm + 0.55, doorZw - 0.55);
-  wallSeg(doorZw + 0.55, z2);
-  // 남/여 칸막이
-  addBox(g, w, 2.9, 0.12, tileDark, (x1 + x2) / 2, 1.45, zm);
-  // 마감 벽 (동/남/북)
-  addBox(g, 0.12, 2.9, d, tileDark, x2 + 0.06, 1.45, (z1 + z2) / 2);
-  addBox(g, w, 2.9, 0.12, tileDark, (x1 + x2) / 2, 1.45, z1 - 0.06);
-  addBox(g, w, 2.9, 0.12, tileDark, (x1 + x2) / 2, 1.45, z2 + 0.06);
-  // 콜라이더 — 문이 있는 서쪽 벽은 두 방 문 위치를 비운다
-  W.addCollider(x1 - 0.14, x1 + 0.02, z1, doorZm - 0.55, { floor, tag: 'restroom-wall' });
-  W.addCollider(x1 - 0.14, x1 + 0.02, doorZm + 0.55, doorZw - 0.55, { floor, tag: 'restroom-wall' });
-  W.addCollider(x1 - 0.14, x1 + 0.02, doorZw + 0.55, z2, { floor, tag: 'restroom-wall' });
+  const facadeSeg = (za, zb) => { if (zb - za > 0.04) addBox(g, frontThick, 2.95, zb - za, stone, frontMid, 1.475, (za + zb) / 2); };
+  facadeSeg(z1, doorZm - DOOR);
+  facadeSeg(doorZm + DOOR, doorZw - DOOR);
+  facadeSeg(doorZw + DOOR, z2);
+  for (const dz of [doorZm, doorZw]) {
+    addBox(g, frontThick, 2.95 - 2.16, DOOR * 2, stone, frontMid, (2.95 + 2.16) / 2, dz);   // 문 위 상인방
+    for (const s of [-1, 1]) addBox(g, frontThick + 0.03, 2.16, 0.06, M.brass, frontMid - 0.015, 1.08, dz + s * (DOOR + 0.03), { receive: false });   // 황동 문틀 기둥
+    addBox(g, frontThick + 0.05, 0.06, DOOR * 2 + 0.12, M.brass, frontMid - 0.02, 2.16, dz, { receive: false });   // 상단 황동 문틀
+  }
+  // 정면 상단 처마 몰딩
+  addBox(g, frontThick + 0.08, 0.08, z2 - z1 + 0.1, M.brass, frontMid - 0.03, 2.94, (z1 + z2) / 2, { receive: false });
+
+  // 콜라이더 — 문이 있는 서쪽 정면은 두 문 자리를 비운다
+  W.addCollider(x1 - 0.14, frontBack + 0.02, z1, doorZm - DOOR, { floor, tag: 'restroom-wall' });
+  W.addCollider(x1 - 0.14, frontBack + 0.02, doorZm + DOOR, doorZw - DOOR, { floor, tag: 'restroom-wall' });
+  W.addCollider(x1 - 0.14, frontBack + 0.02, doorZw + DOOR, z2, { floor, tag: 'restroom-wall' });
+  // 남/여 칸막이 · 동/남/북 마감 벽
+  addBox(g, w, 2.95, 0.12, tileDark, (x1 + x2) / 2, 1.475, zm);
+  addBox(g, 0.12, 2.95, d, tileDark, x2 + 0.06, 1.475, (z1 + z2) / 2);
+  addBox(g, w, 2.95, 0.12, tileDark, (x1 + x2) / 2, 1.475, z1 - 0.06);
+  addBox(g, w, 2.95, 0.12, tileDark, (x1 + x2) / 2, 1.475, z2 + 0.06);
   W.addCollider(x1, x2, zm - 0.1, zm + 0.1, { floor, tag: 'restroom-wall' });
   W.addCollider(x1, x2, z1 - 0.14, z1 + 0.02, { floor, tag: 'restroom-wall' });
   W.addCollider(x1, x2, z2 - 0.02, z2 + 0.14, { floor, tag: 'restroom-wall' });
   W.addCollider(x2 - 0.02, x2 + 0.14, z1, z2, { floor, tag: 'restroom-wall' });
+  // 부속(수유실·미화실) 바깥벽 — 남(z annexZ2) · 동(x2) · 개구부 없는 미화실 앞면 마감
+  addBox(g, w, 2.95, 0.12, tileDark, (x1 + x2) / 2, 1.475, annexZ2 + 0.06);
+  addBox(g, 0.12, 2.95, annexZ2 - annexZ1 + 0.12, tileDark, x2 + 0.06, 1.475, (annexZ1 + annexZ2) / 2);
+  W.addCollider(x1, x2, annexZ2 - 0.02, annexZ2 + 0.14, { floor, tag: 'restroom-wall' });
+  W.addCollider(x2 - 0.02, x2 + 0.14, annexZ1, annexZ2, { floor, tag: 'restroom-wall' });
 
-  // 출입문 — 복도에서 내부가 보이지 않게 불투명 프로스트 패널 + 문 상부 벽
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0xdfe6e8, roughness: 0.45, metalness: 0.08 });
+  // 내부 천장(2.86) + 지붕 슬래브(2.92~3.12) — 탑뷰에서는 숨긴다
+  const ceilBlk = plane(w, annexZ2 - z1, M.ceiling, { rx: Math.PI / 2, receive: false });
+  ceilBlk.position.set((x1 + x2) / 2, 2.86, (z1 + annexZ2) / 2);
+  g.add(hideTop(ceilBlk));
+  const roofBlk = addBox(g, w + 0.24, 0.2, annexZ2 - z1 + 0.24, stone, (x1 + x2) / 2, 3.02, (z1 + annexZ2) / 2, { cast: false, receive: false });
+  hideTop(roofBlk);
+
+  // 매립형 외피 — 건물 외벽 밖으로 나온 동·북·남·바닥 면을 석재로 감싼다(외부에서 봐도 닫힌 볼륨)
+  if (embedded) {
+    const cxo = x2 + 0.13;
+    addBox(g, 0.26, 3.12, annexZ2 - z1 + 0.3, stone, cxo, 1.56, (z1 + annexZ2) / 2);
+    const cxN = (wallX - 0.03 + x2 + 0.26) / 2, wN = x2 + 0.26 - (wallX - 0.03);
+    addBox(g, wN, 3.12, 0.26, stone, cxN, 1.56, z1 - 0.15);
+    addBox(g, wN, 3.12, 0.26, stone, cxN, 1.56, annexZ2 + 0.15);
+    // 바닥판(밑면 마감) — 외부에서 아래로 올려다봐도 내부가 뚫려 보이지 않게
+    addBox(g, wN, 0.16, annexZ2 - z1 + 0.36, stone, cxN, -0.075, (z1 + annexZ2) / 2, { receive: false, cast: false });
+  }
+
+  // 출입문 — 복도에서 내부가 보이지 않게 불투명 도어 패널(남=블루 / 여=로즈) + 문틀·명판·바닥 매트
   const doorMatMen = new THREE.MeshStandardMaterial({ color: 0x8fb9d8, roughness: 0.42, metalness: 0.08 });
   const doorMatWomen = new THREE.MeshStandardMaterial({ color: 0xe0a3b8, roughness: 0.42, metalness: 0.08 });
   for (const [dz, which] of [[doorZm, 'MEN'], [doorZw, 'WOMEN']]) {
-    // 남자(MEN)=블루 도어 / 여자(WOMEN)=로즈 도어 + 각각 영문 표지판·심볼
-    addBox(g, 0.07, 2.06, 0.88, which === 'MEN' ? doorMatMen : doorMatWomen, x1, 1.05, dz, { receive: false });
-    addBox(g, 0.11, 0.05, 0.92, M.brassDim, x1, 2.10, dz, { receive: false });
-    addBox(g, 0.11, 0.05, 0.92, M.brassDim, x1, 0.03, dz, { receive: false });
-    addBox(g, 0.05, 0.9, 0.03, M.brassDim, x1 - 0.05, 1.05, dz + 0.34, { receive: false });
-    // 문 위 벽 (문틈으로 안이 보이지 않게)
-    addBox(g, 0.12, 0.8, 1.12, tileDark, x1 - 0.06, 2.52, dz);
-    // 도어 명판 — MEN / WOMEN (♑ 심볼 포함, 정면 = 서쪽)
+    addBox(g, 0.07, 2.10, 1.02, which === 'MEN' ? doorMatMen : doorMatWomen, prefix + 0.05, 1.06, dz, { receive: false });
+    addBox(g, 0.05, 0.9, 0.03, M.brassDim, prefix + 0.01, 1.06, dz + 0.36, { receive: false });
+    // 도어 명판 — MEN / WOMEN (정면 = 서쪽)
     const plqTex = TEX.signTexAspect(which, which === 'MEN' ? '♂ RESTROOM' : '♀ RESTROOM', 0.86 / 0.32, { tone: 'light', px: 512, glow: 0.8 });
-    const plq = plane(0.8, 0.3, signMat(plqTex, 0.8), { ry: -Math.PI / 2, receive: false });
-    plq.position.set(x1 - 0.04, 1.74, dz);
+    const plq = plane(0.78, 0.29, signMat(plqTex, 0.8), { ry: -Math.PI / 2, receive: false });
+    plq.position.set(prefix + 0.01, 1.64, dz);
     g.add(plq);
     // 문 앞 바닥 색 띠 (남=파랑 / 여=분홍)
-    const matStrip = plane(0.7, 0.86, new THREE.MeshBasicMaterial({ color: which === 'MEN' ? 0x4f8fd0 : 0xd06696 }), { rx: -Math.PI / 2, receive: false });
-    matStrip.position.set(x1 - 0.42, 0.03, dz);
+    const matStrip = plane(0.66, 1.0, new THREE.MeshBasicMaterial({ color: which === 'MEN' ? 0x4f8fd0 : 0xd06696 }), { rx: -Math.PI / 2, receive: false });
+    matStrip.position.set(prefix - 0.40, 0.034, dz);
     g.add(matStrip);
   }
-  // 복도 안내 — 밝은 회색 벽에 흰 글씨라 안 보이던 문제.
-  //   어두운 대리석 판을 뒤에 대고 금색 글씨를 올려 어느 조명에서도 읽히게 한다.
-  addBox(g, 0.07, 0.62, 2.14, new THREE.MeshStandardMaterial({ color: 0x241f1a, roughness: 0.7 }), x1 - 0.10, 2.36, (doorZm + doorZw) / 2, { receive: false });
-  addBox(g, 0.09, 0.04, 2.2, M.brassDim, x1 - 0.11, 2.69, (doorZm + doorZw) / 2, { receive: false });
-  addBox(g, 0.09, 0.04, 2.2, M.brassDim, x1 - 0.11, 2.03, (doorZm + doorZw) / 2, { receive: false });
+  // 복도 안내 간판 — 문 위 딥그린 판 + 골드 레터링(외벽에서 0.45m까지)
+  addBox(g, 0.07, 0.52, 2.16, new THREE.MeshStandardMaterial({ color: 0x241f1a, roughness: 0.7 }), prefix - 0.035, 2.42, (doorZm + doorZw) / 2, { receive: false });
+  addBox(g, 0.09, 0.04, 2.22, M.brassDim, prefix - 0.045, 2.71, (doorZm + doorZw) / 2, { receive: false });
+  addBox(g, 0.09, 0.04, 2.22, M.brassDim, prefix - 0.045, 2.13, (doorZm + doorZw) / 2, { receive: false });
   const bigTex = TEX.signTexAspect(`RESTROOM · ${label}`, 'MEN · WOMEN · NURSING · JANITOR', 2.0 / 0.46, { tone: 'light', px: 1024, glow: 0.9 });
-  const bigMat = signMat(bigTex, 0.9);
-  const big = plane(2.0, 0.46, bigMat, { ry: -Math.PI / 2, receive: false });
-  big.position.set(x1 - 0.135, 2.36, (doorZm + doorZw) / 2);
+  const big = plane(2.0, 0.46, signMat(bigTex, 0.9), { ry: -Math.PI / 2, receive: false });
+  big.position.set(prefix - 0.075, 2.42, (doorZm + doorZw) / 2);
   g.add(big);
   // 바닥 안내 매트
-  const mat2 = plane(0.9, 2.2, new THREE.MeshStandardMaterial({ color: 0x2a3238, roughness: 0.95 }), { rx: -Math.PI / 2 });
-  mat2.position.set(x1 - 0.6, 0.028, (doorZm + doorZw) / 2);
+  const mat2 = plane(0.72, 2.4, new THREE.MeshStandardMaterial({ color: 0x2a3238, roughness: 0.95 }), { rx: -Math.PI / 2 });
+  mat2.position.set(prefix - 0.55, 0.03, (doorZm + doorZw) / 2);
   g.add(mat2);
-  // 남쪽 외벽 안내판 — 홀에서 봐도 화장실임을 알 수 있게 (영문만)
-  const sideTex = TEX.signTexAspect(`RESTROOM · ${label}`, 'MEN · WOMEN', 2.0 / 0.46, { tone: 'light', px: 1024, glow: 0.7 });
-  const sideSign = plane(1.6, 0.37, signMat(sideTex, 0.7), { receive: false });
-  sideSign.position.set((x1 + x2) / 2, 2.30, z2 + 0.175);
-  g.add(sideSign);
-  addBox(g, 1.7, 0.5, 0.05, new THREE.MeshStandardMaterial({ color: 0x241f1a, roughness: 0.7 }), (x1 + x2) / 2, 2.30, z2 + 0.14, { receive: false });
-  addBox(g, 1.76, 0.03, 0.06, M.brassDim, (x1 + x2) / 2, 2.56, z2 + 0.14, { receive: false });
-  addBox(g, 1.76, 0.03, 0.06, M.brassDim, (x1 + x2) / 2, 2.04, z2 + 0.14, { receive: false });
 
   const mkRoom = (which, rz1, rz2) => {
     const stalls = [];
     const sinks = [];
-    const bedets = [];
     const rzc = (rz1 + rz2) / 2;
     const stallDepth = Math.min(1.25, (rz2 - rz1) * 0.62);
     // 3칸 슬롯 (동쪽 벽을 등지고 서쪽을 바라봄)
@@ -1534,7 +1866,6 @@ export function buildRestroomUnit(scene, W, opts) {
       const sx = x2 - stallDepth / 2 - 0.06;
       const st = new THREE.Group();
       g.add(st);
-      // 칸막이
       const part = addBox(st, 0.05, 2.05, (rz2 - rz1) * 0.25, tile, sx, 1.03, sz - (rz2 - rz1) * 0.135, { receive: false });
       const part2 = addBox(st, 0.05, 2.05, (rz2 - rz1) * 0.25, tile, sx, 1.03, sz + (rz2 - rz1) * 0.135, { receive: false });
       const doorP = addBox(st, 0.04, 1.95, (rz2 - rz1) * 0.26, tileDark, sx - stallDepth / 2, 1.0, sz, { receive: false });
@@ -1543,30 +1874,28 @@ export function buildRestroomUnit(scene, W, opts) {
       const tank = addBox(st, 0.36, 0.35, 0.5, M.ivory, x2 - 0.2, 0.62, sz, { receive: false });
       const seat = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.03, 6, 14), M.ivory);
       seat.rotation.x = Math.PI / 2; seat.position.set(sx + 0.18, 0.42, sz); st.add(seat);
-      // 비데 (유료 업그레이드 시 표시)
       const bd = addBox(st, 0.24, 0.08, 0.3, new THREE.MeshStandardMaterial({ color: 0xe8f0f4, roughness: 0.25, metalness: 0.3 }), sx + 0.18, 0.35, sz + 0.24, { receive: false });
       bd.visible = false;
       st.visible = false;
       stalls.push({ group: st, parts: [part, part2, doorP, bowl, tank, seat], bidet: bd, pos: { x: sx, z: sz } });
-      // 콜라이더 (설치 시 활성)
       const col = W.addCollider(sx - stallDepth / 2, x2, sz - (rz2 - rz1) * 0.14, sz + (rz2 - rz1) * 0.14, { floor, tag: 'stall', active: false });
       stalls[stalls.length - 1].collider = col;
     }
-    // 세면대 3개 (서쪽 벽)
+    // 세면대 3개 — d38: 북쪽 벽(방 안쪽 북면)을 따라 넓게. 문 바로 앞(서쪽)·동쪽 변기 칸과 겹치지 않는다
     for (let i = 0; i < 3; i++) {
-      const sz = rz1 + (rz2 - rz1) * (0.2 + i * 0.3);
+      const sx = x1 + 1.10 + i * 0.95;
       const sg = new THREE.Group(); g.add(sg);
-      const counter = addBox(sg, 0.55, 0.1, 0.8, M.marble, x1 + 0.34, 0.84, sz, { receive: false });
+      const counter = addBox(sg, 0.80, 0.10, 0.55, M.marble, sx, 0.84, rz1 + 0.30, { receive: false });
       const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.12, 16), M.ivory);
-      basin.position.set(x1 + 0.36, 0.8, sz); sg.add(basin);
-      const tap = addBox(sg, 0.05, 0.24, 0.05, M.steel, x1 + 0.14, 1.0, sz, { receive: false });
-      const mir = plane(0.62, 0.8, M.mirror, { ry: Math.PI / 2, receive: false });
-      mir.position.set(x1 + 0.06, 1.65, sz); g.add(mir);
+      basin.position.set(sx, 0.8, rz1 + 0.32); sg.add(basin);
+      const tap = addBox(sg, 0.05, 0.24, 0.05, M.steel, sx, 1.0, rz1 + 0.10, { receive: false });
+      const mir = plane(0.62, 0.8, M.mirror, { receive: false });
+      mir.position.set(sx, 1.65, rz1 - 0.04); g.add(mir);
       sg.visible = false;
-      const scol = W.addCollider(x1, x1 + 0.62, sz - 0.42, sz + 0.42, { floor, tag: 'sink', active: false });
-      sinks.push({ group: sg, parts: [counter, basin, tap], mirror: mir, pos: { x: x1 + 0.36, z: sz }, collider: scol });
+      const scol = W.addCollider(sx - 0.42, sx + 0.42, rz1 - 0.05, rz1 + 0.62, { floor, tag: 'sink', active: false });
+      sinks.push({ group: sg, parts: [counter, basin, tap], mirror: mir, pos: { x: sx, z: rz1 + 0.3 }, collider: scol });
     }
-    // 탑뷰용 상시 바닥 가이드 — 남/여 방 색 타일과 변기 칸 경계선(어두운 줄눈). 설치 전에도 탑뷰에서 또렷이 보인다.
+    // 탑뷰용 상시 바닥 가이드 — 남/여 방 색 타일과 변기 칸 경계선(어두운 줄눈)
     {
       const roomTint = new THREE.MeshStandardMaterial({ color: which === 'men' ? 0x5fa8e0 : 0xe07aa6, transparent: true, opacity: 0.2, roughness: 0.75, depthWrite: false });
       const tf = plane(w - 0.24, rz2 - rz1, roomTint, { rx: -Math.PI / 2, receive: false });
@@ -1582,27 +1911,28 @@ export function buildRestroomUnit(scene, W, opts) {
         }
       }
       // 세면대 앞 경계선
-      const sl = plane(0.05, rz2 - rz1 - 0.1, lineMat, { rx: -Math.PI / 2, receive: false });
-      sl.position.set(x1 + 0.66, 0.036, rzc);
+      const sl = plane(3.0, 0.05, lineMat, { rx: -Math.PI / 2, receive: false });
+      sl.position.set(x1 + 2.05, 0.036, rz1 + 0.66);
       g.add(sl);
     }
-    // 핸드드라이기 (벽걸이)
+    // 핸드드라이기 (벽걸이 — 서쪽 실내 벽면)
     const dryer = new THREE.Group(); g.add(dryer);
-    addBox(dryer, 0.26, 0.36, 0.18, M.steel, x1 + 0.16, 1.15, rzc + 1.0, { receive: false });
-    addBox(dryer, 0.2, 0.06, 0.22, M.darkMetal, x1 + 0.2, 1.0, rzc + 1.0, { receive: false });
+    addBox(dryer, 0.26, 0.36, 0.18, M.steel, frontBack + 0.15, 1.15, rzc + 1.0, { receive: false });
+    addBox(dryer, 0.2, 0.06, 0.22, M.darkMetal, frontBack + 0.19, 1.0, rzc + 1.0, { receive: false });
     dryer.visible = false;
-    // 파우더룸 (여자 화장실)
+    // 파우더룸 (여자 화장실 — 남쪽 벽 화장대 + 거울)
     const powder = new THREE.Group(); g.add(powder);
     if (which === 'women') {
-      addBox(powder, 0.9, 0.1, 0.6, M.marble, x2 - 0.9, 0.86, rz1 + 0.45, { receive: false });
-      addBox(powder, 0.09, 0.8, 0.5, M.marble, x2 - 0.9, 0.43, rz1 + 0.45, { receive: false });
+      const px = x1 + 1.35, pz = rz2 - 0.32;
+      addBox(powder, 1.4, 0.1, 0.55, M.marble, px, 0.86, pz, { receive: false });
+      addBox(powder, 1.36, 0.8, 0.5, M.marble, px, 0.43, pz + 0.02, { receive: false });
       for (let i = 0; i < 3; i++) {
-        const mir = plane(0.5, 0.75, M.mirror, { ry: Math.PI, receive: false });
-        mir.position.set(x2 - 1.6 + i * 0.7, 1.6, rz1 + 0.6);
-        g.add(mir); powder.add(mir);
+        const mir = plane(0.42, 0.75, M.mirror, { ry: Math.PI, receive: false });
+        mir.position.set(px - 0.44 + i * 0.44, 1.6, rz2 + 0.09);
+        powder.add(mir);
       }
       const stl = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.42, 12), M.cloth);
-      stl.position.set(x2 - 1.4, 0.21, rz1 + 1.1); powder.add(stl);
+      stl.position.set(px, 0.21, pz - 0.62); powder.add(stl);
     }
     powder.visible = false;
     return { rz1, rz2, stalls, sinks, dryer, powder, bidetOn: false, dryerOn: false, powderOn: false };
@@ -1616,99 +1946,103 @@ export function buildRestroomUnit(scene, W, opts) {
     p.position.set((x1 + x2) / 2 + 0.9, 0.028, (rz1 + rz2) / 2);
     g.add(p);
   }
-  // 청소도구함 (미화실)
+
+  // ── 미화실 (청소도구함) — 부속 띠의 동쪽(수유실 뒤)
   const jan = new THREE.Group(); g.add(jan);
-  const jr = opts.janitorRect || { x1: x2 - 1.55, x2: x2 - 0.05, z1: z2 + 0.2, z2: z2 + 1.45 };
+  const nw = Math.min(2.6, (w - 0.35) * 0.56);
+  const nr = opts.nursingRect || { x1: x1 + 0.05, x2: x1 + 0.05 + nw, z1: annexZ1, z2: annexZ2 };
+  const jr = opts.janitorRect || { x1: nr.x2 + 0.12, x2: x2 - 0.25, z1: annexZ1 + 0.02, z2: annexZ2 - 0.08 };
   const jx1 = jr.x1, jx2 = jr.x2, jz1 = jr.z1, jz2 = jr.z2;
   addBox(jan, jx2 - jx1, 2.3, 0.08, tileDark, (jx1 + jx2) / 2, 1.15, jz2, { receive: false });
   addBox(jan, 0.08, 2.3, jz2 - jz1, tileDark, jx1, 1.15, (jz1 + jz2) / 2, { receive: false });
   addBox(jan, jx2 - jx1, 2.3, 0.08, tileDark, (jx1 + jx2) / 2, 1.15, jz1, { receive: false });
+  addBox(jan, 0.08, 2.3, jz2 - jz1, tileDark, jx2, 1.15, (jz1 + jz2) / 2, { receive: false });
+  const jfloor = plane(jx2 - jx1, jz2 - jz1, tile, { rx: -Math.PI / 2 });
+  jfloor.position.set((jx1 + jx2) / 2, 0.024, (jz1 + jz2) / 2); jan.add(jfloor);
   const jsign = signPlane(1.0, 0.3, 'JANITOR', 'CLEANING SUPPLIES', { tone: 'light', px: 512, glow: 0.5 });
   jsign.position.set((jx1 + jx2) / 2, 1.85, jz1 - 0.055);
-  g.add(jsign);
+  jan.add(jsign);
   for (let i = 0; i < 3; i++) addBox(jan, 0.28, 0.5, 0.3, M.steel, jx1 + 0.3 + i * 0.32, 0.25, jz2 - 0.35, { receive: false });
   addBox(jan, 0.5, 1.5, 0.35, new THREE.MeshStandardMaterial({ color: 0x4a7a8a, roughness: 0.6 }), jx2 - 0.32, 0.75, jz2 - 0.5, { receive: false });
   const janCol = W.addCollider(jx1, jx2, jz1, jz2, { floor, tag: 'janitor', active: false });
   jan.visible = false;
 
-  // ── 수유실 (Phase A — 밀착 벽체 + 출입문·문틀·손잡이 + 영문 간판 + 내부 소품)
-  //   예전: 바닥 없는 얇은 베이지 판 4장이 화장실 외벽과 10cm 뜬 채 서 있고 문·간판이 없었다.
+  // ── 수유실 (d38: 문틀·간판은 서쪽 정면(복도 쪽), 내부는 외벽 안쪽 깊이 매립)
   const nurse = new THREE.Group(); g.add(nurse);
-  const nr = opts.nursingRect || { x1: x1 + 0.05, x2: x1 + 1.55, z1: z2 + 0.12, z2: z2 + 1.7 };
   const nx1 = nr.x1, nx2 = nr.x2, nz1 = nr.z1, nz2 = nr.z2;
   const ncx = (nx1 + nx2) / 2, ncz = (nz1 + nz2) / 2, nW = nx2 - nx1, nD = nz2 - nz1;
   const NH = 2.6;
   const creamWall = new THREE.MeshStandardMaterial({ color: 0xf1e9d9, roughness: 0.86 });
   const woodFloor = new THREE.MeshStandardMaterial({ color: 0xc9a77c, roughness: 0.72 });
-  // 바닥 · 천장(조명 패널)
   const nFloor = plane(nW, nD, woodFloor, { rx: -Math.PI / 2, receive: true });
-  nFloor.position.set(ncx, 0.022, ncz); nurse.add(nFloor);
+  nFloor.position.set(ncx, 0.026, ncz); nurse.add(nFloor);
   const nCeil = plane(nW, nD, M.ceiling, { rx: Math.PI / 2, receive: false });
-  nCeil.position.set(ncx, NH, ncz); nurse.add(nCeil);
+  nCeil.position.set(ncx, NH, ncz); nurse.add(hideTop(nCeil));
   addBox(nurse, nW - 0.5, 0.04, nD - 0.5, M.lightPanel, ncx, NH - 0.04, ncz, { receive: false, cast: false });
-  // 벽체 — 바닥(y=0)부터 NH까지 빈틈없이, 북벽은 화장실 남벽에 겹쳐 밀착(틈 0)
-  addBox(nurse, 0.1, NH, nD, creamWall, nx1, NH / 2, ncz, { receive: true });
-  addBox(nurse, 0.1, NH, nD, creamWall, nx2, NH / 2, ncz, { receive: true });
-  addBox(nurse, nW + 0.2, NH, 0.12, creamWall, ncx, NH / 2, nz1, { receive: true });
-  // 남쪽 정면 벽 — 출입문(폭 0.92 · 높이 2.05) 자리를 비우고 좌·우 + 상부
-  const nDoorW = 0.92, nDoorH = 2.05;
-  const nDoorX = ncx;
-  const sideW = (nW - nDoorW) / 2;
-  addBox(nurse, sideW, NH, 0.1, creamWall, nx1 + sideW / 2, NH / 2, nz2, { receive: true });
-  addBox(nurse, sideW, NH, 0.1, creamWall, nx2 - sideW / 2, NH / 2, nz2, { receive: true });
-  addBox(nurse, nDoorW, NH - nDoorH, 0.1, creamWall, nDoorX, (NH + nDoorH) / 2, nz2, { receive: true });
-  // 걸레받이 · 코니스 황동 몰딩
-  for (const [bx, bz, bw, bd] of [[nx1, ncz, 0.06, nD], [nx2, ncz, 0.06, nD], [ncx, nz1, nW, 0.08]]) {
-    addBox(nurse, bw + 0.04, 0.1, bd + 0.04, M.brassDim, bx, 0.05, bz, { receive: false, cast: false });
-    addBox(nurse, bw + 0.04, 0.06, bd + 0.04, M.brass, bx, NH - 0.06, bz, { receive: false, cast: false });
-  }
-  // 출입문 틀(황동) + 문짝(딥그린) + 손잡이(골드 바)
-  for (const sx of [-1, 1]) addBox(nurse, 0.09, nDoorH + 0.06, 0.16, M.brass, nDoorX + sx * (nDoorW / 2 + 0.03), (nDoorH + 0.06) / 2, nz2 + 0.01, { receive: false, cast: false });
-  addBox(nurse, nDoorW + 0.24, 0.1, 0.16, M.brass, nDoorX, nDoorH + 0.08, nz2 + 0.01, { receive: false, cast: false });
-  addBox(nurse, nDoorW + 0.24, 0.03, 0.22, M.stoneTop, nDoorX, 0.015, nz2 + 0.01, { receive: false, cast: false });
-  addBox(nurse, nDoorW - 0.04, nDoorH - 0.04, 0.06, M.deepGreen, nDoorX, nDoorH / 2 + 0.01, nz2 - 0.02, { receive: true });
-  addBox(nurse, nDoorW - 0.3, 0.7, 0.065, M.marblePlain, nDoorX, 1.42, nz2 - 0.018, { receive: false, cast: false });   // 문 위 유리 패널 느낌의 밝은 판
-  addBox(nurse, 0.05, 0.36, 0.05, M.brass, nDoorX + nDoorW / 2 - 0.13, 1.02, nz2 + 0.04, { receive: false, cast: false });
-  addBox(nurse, 0.05, 0.05, 0.16, M.brass, nDoorX + nDoorW / 2 - 0.13, 1.02, nz2 + 0.07, { receive: false, cast: false });
-  // 간판 — 남쪽 정면(홀 쪽) 딥그린 판 + 골드 레터링
-  addBox(nurse, 1.72, 0.5, 0.07, M.deepGreen, nDoorX, 2.34, nz2 + 0.08, { receive: false, cast: false });
-  addBox(nurse, 1.78, 0.04, 0.1, M.brass, nDoorX, 2.61, nz2 + 0.08, { receive: false, cast: false });
-  addBox(nurse, 1.78, 0.04, 0.1, M.brass, nDoorX, 2.07, nz2 + 0.08, { receive: false, cast: false });
-  const nsign = signPlane(1.6, 0.42, 'NURSING ROOM · 1F', 'BABY CARE · PRIVATE', { tone: 'light', px: 1024, glow: 0.9 });
-  nsign.position.set(nDoorX, 2.34, nz2 + 0.12);
+  // 벽체 — 북(nz1)·동(nx2)·남(nz2) 통짜
+  addBox(nurse, nW + 0.16, NH, 0.12, creamWall, ncx, NH / 2, nz1, { receive: true });
+  addBox(nurse, 0.10, NH, nD, creamWall, nx2, NH / 2, ncz, { receive: true });
+  addBox(nurse, nW + 0.16, NH, 0.12, creamWall, ncx, NH / 2, nz2, { receive: true });
+  // 서쪽 정면 — 출입문(폭 0.92 · 높이 2.05) 자리를 비우고 좌·우 + 상부 (본체 문틀과 같은 석재 두께)
+  const nDoorW = 0.92, nDoorH = 2.05, nDoorZ = ncz;
+  const nSideD = Math.max(0.12, (nD - nDoorW) / 2);
+  addBox(nurse, frontThick, NH + 0.1, nSideD, stone, frontMid, (NH + 0.1) / 2, nz1 + nSideD / 2, { receive: true });
+  addBox(nurse, frontThick, NH + 0.1, nSideD, stone, frontMid, (NH + 0.1) / 2, nz2 - nSideD / 2, { receive: true });
+  addBox(nurse, frontThick, NH + 0.1 - nDoorH, nDoorW, stone, frontMid, (NH + 0.1 + nDoorH) / 2, nDoorZ, { receive: true });
+  // 수유실 뒤(미화실 앞) 남는 부속 앞면 마감
+  if (annexZ2 - nx2 > 0.15) addBox(g, frontThick, 2.95, annexZ2 - nx2, stone, frontMid, 1.475, (nx2 + annexZ2) / 2, { receive: true });
+  // 문틀(황동) + 문짝(딥그린) + 손잡이
+  for (const s2 of [-1, 1]) addBox(nurse, 0.16, nDoorH + 0.06, 0.09, M.brass, prefix - 0.01, (nDoorH + 0.06) / 2, nDoorZ + s2 * (nDoorW / 2 + 0.03), { receive: false, cast: false });
+  addBox(nurse, 0.16, 0.10, nDoorW + 0.24, M.brass, prefix - 0.01, nDoorH + 0.08, nDoorZ, { receive: false, cast: false });
+  addBox(nurse, 0.22, 0.03, nDoorW + 0.24, M.stoneTop, prefix - 0.01, 0.015, nDoorZ, { receive: false, cast: false });
+  addBox(nurse, 0.06, nDoorH - 0.04, nDoorW - 0.04, M.deepGreen, prefix + 0.05, nDoorH / 2 + 0.01, nDoorZ, { receive: true });
+  addBox(nurse, 0.065, 0.7, nDoorW - 0.3, M.marblePlain, prefix + 0.048, 1.42, nDoorZ, { receive: false, cast: false });
+  addBox(nurse, 0.05, 0.36, 0.05, M.brass, prefix + 0.01, 1.02, nDoorZ + nDoorW / 2 - 0.13, { receive: false, cast: false });
+  addBox(nurse, 0.05, 0.05, 0.16, M.brass, prefix - 0.02, 1.02, nDoorZ + nDoorW / 2 - 0.13, { receive: false, cast: false });
+  // 간판 — 문 위 서쪽 정면 딥그린 판 + 골드 레터링
+  addBox(nurse, 0.07, 0.5, 1.56, M.deepGreen, prefix - 0.075, 2.36, nDoorZ, { receive: false, cast: false });
+  addBox(nurse, 0.1, 0.04, 1.62, M.brass, prefix - 0.075, 2.63, nDoorZ, { receive: false, cast: false });
+  addBox(nurse, 0.1, 0.04, 1.62, M.brass, prefix - 0.075, 2.09, nDoorZ, { receive: false, cast: false });
+  const nsign = signPlane(1.46, 0.42, `NURSING ROOM · ${label}`, 'BABY CARE · PRIVATE', { tone: 'light', px: 1024, glow: 0.9, mesh: { ry: -Math.PI / 2 } });
+  nsign.position.set(prefix - 0.115, 2.36, nDoorZ);
   nurse.add(nsign);
-  // 서쪽 벽면 쪽 안내 (홀에서도 보이게)
-  const nsignW = signPlane(1.3, 0.34, 'NURSING ROOM', '1F · BABY CARE', { tone: 'light', px: 1024, glow: 0.85, mesh: { ry: -Math.PI / 2 } });
-  nsignW.position.set(nx1 - 0.06, 2.2, ncz);
-  nurse.add(nsignW);
-  // ── 내부 소품 (개방 시 표시)
+  // ── 내부 소품 (개방 시 표시) — 문은 서쪽 중앙, 들어가면 북동쪽 소파 · 동쪽 기저귀 교환대 · 남서쪽 협탁
   const nurseInner = new THREE.Group(); nurse.add(nurseInner);
-  const rugN = plane(1.1, 0.8, new THREE.MeshStandardMaterial({ color: 0xe8d8c8, roughness: 0.98 }), { rx: -Math.PI / 2, receive: true });
-  rugN.position.set(ncx, 0.027, ncz + 0.1); nurseInner.add(rugN);
-  // 수유 소파 (등받이·팔걸이·다리·쿠션)
-  const nsx = nx1 + 0.36, nsz = nz1 + 0.55;
+  const rugN = plane(1.15, 0.85, new THREE.MeshStandardMaterial({ color: 0xe8d8c8, roughness: 0.98 }), { rx: -Math.PI / 2, receive: true });
+  rugN.position.set(ncx, 0.03, ncz); nurseInner.add(rugN);
+  const nsx = nx1 + 1.52, nsz = nz1 + 0.46;
   addBox(nurseInner, 0.64, 0.3, 0.62, M.walnut, nsx, 0.27, nsz, { receive: true, cast: false });
   addBox(nurseInner, 0.6, 0.12, 0.56, M.cloth, nsx, 0.48, nsz, { receive: false, cast: false });
   addBox(nurseInner, 0.64, 0.5, 0.12, M.cloth, nsx, 0.78, nsz - 0.25, { receive: false, cast: false });
   for (const s2 of [-1, 1]) addBox(nurseInner, 0.1, 0.28, 0.56, M.walnutLight, nsx + s2 * 0.28, 0.56, nsz, { receive: false, cast: false });
-  // 기저귀 교환대 (흰 원목 + 매트)
-  const nbx = nx2 - 0.42, nbz = nz1 + 0.6;
+  const nbx = nx2 - 0.46, nbz = ncz;
   addBox(nurseInner, 0.7, 0.78, 0.56, M.ivory, nbx, 0.39, nbz, { receive: true, cast: false });
   addBox(nurseInner, 0.74, 0.06, 0.6, M.brassDim, nbx, 0.81, nbz, { receive: false, cast: false });
   addBox(nurseInner, 0.66, 0.07, 0.52, new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.9 }), nbx, 0.86, nbz, { receive: false, cast: false });
-  addBox(nurseInner, 0.7, 0.3, 0.04, M.ivory, nbx, 1.02, nbz - 0.26, { receive: false, cast: false });   // 안전 가드
-  // 사이드 테이블 + 램프
-  addBox(nurseInner, 0.34, 0.04, 0.34, M.walnutLight, ncx, 0.5, nz1 + 0.5, { receive: false, cast: false });
-  addBox(nurseInner, 0.05, 0.48, 0.05, M.brassDim, ncx, 0.24, nz1 + 0.5, { receive: false, cast: false });
+  addBox(nurseInner, 0.7, 0.3, 0.04, M.ivory, nbx, 1.02, nbz - 0.26, { receive: false, cast: false });
+  // 사이드 테이블 + 램프 (남서쪽)
+  const stx = nx1 + 0.48, stz = nz2 - 0.42;
+  addBox(nurseInner, 0.34, 0.04, 0.34, M.walnutLight, stx, 0.5, stz, { receive: false, cast: false });
+  addBox(nurseInner, 0.05, 0.48, 0.05, M.brassDim, stx, 0.24, stz, { receive: false, cast: false });
   const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.14, 12), new THREE.MeshStandardMaterial({ color: 0xfff0d2, emissive: 0xffd9a0, emissiveIntensity: 0.8, roughness: 0.7 }));
-  lampShade.position.set(ncx, 0.66, nz1 + 0.5); nurseInner.add(lampShade);
-  addBox(nurseInner, 0.04, 0.16, 0.04, M.brassDim, ncx, 0.58, nz1 + 0.5, { receive: false, cast: false });
-  // 벽 선반 (기저귀·물티 정리)
-  addBox(nurseInner, 0.9, 0.04, 0.22, M.walnutLight, ncx, 1.5, nz1 + 0.16, { receive: false, cast: false });
-  for (const [ox, col] of [[-0.26, '#e8dcc8'], [0.0, '#cfe0ea'], [0.26, '#e8dcc8']]) addBox(nurseInner, 0.18, 0.14, 0.14, new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }), ncx + ox, 1.59, nz1 + 0.16, { receive: false, cast: false });
-  const nurseCol = W.addCollider(nx1 - 0.05, nx2 + 0.05, nz1 - 0.02, nz2 + 0.05, { floor, tag: 'nursing' });
+  lampShade.position.set(stx, 0.66, stz); nurseInner.add(lampShade);
+  addBox(nurseInner, 0.04, 0.14, 0.04, M.brassDim, stx, 0.58, stz, { receive: false, cast: false });
+  // 벽 선반 (기저귀·물티 정리 — 북쪽 벽, 소파 위)
+  addBox(nurseInner, 0.9, 0.04, 0.22, M.walnutLight, nsx, 1.5, nz1 + 0.18, { receive: false, cast: false });
+  for (const [ox, col] of [[-0.26, '#e8dcc8'], [0.0, '#cfe0ea'], [0.26, '#e8dcc8']]) addBox(nurseInner, 0.18, 0.14, 0.14, new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }), nsx + ox, 1.59, nz1 + 0.18, { receive: false, cast: false });
 
-  // 조명
+  // 수유실 콜라이더 — 벽과 문(개방 전엔 문을 막고, 개방하면 들어갈 수 있다)
+  W.addCollider(prefix - 0.1, frontBack + 0.02, nz1 - 0.1, nDoorZ - nDoorW / 2, { floor, tag: 'nursing-wall' });
+  W.addCollider(prefix - 0.1, frontBack + 0.02, nDoorZ + nDoorW / 2, nz2 + 0.1, { floor, tag: 'nursing-wall' });
+  W.addCollider(nx1, nx2, nz1 - 0.1, nz1 + 0.02, { floor, tag: 'nursing-wall' });
+  W.addCollider(nx1, nx2, nz2 - 0.02, nz2 + 0.1, { floor, tag: 'nursing-wall' });
+  W.addCollider(nx2 - 0.02, nx2 + 0.1, nz1, nz2, { floor, tag: 'nursing-wall' });
+  const nurseDoorCol = W.addCollider(frontBack - 0.05, frontBack + 0.07, nDoorZ - nDoorW / 2, nDoorZ + nDoorW / 2, { floor, tag: 'nursing-door' });
+  // 기저귀 교환대만 콜라이더(문으로 들어가 교환대 앞에서 멈춘다) — 소파·협탁은 시각 소품
+  const nurseFurnCols = [
+    W.addCollider(nbx - 0.4, nbx + 0.4, nbz - 0.32, nbz + 0.32, { floor, tag: 'nursing-furn', active: false }),
+  ];
+
   // 조명 — 탑뷰에서 바닥이 타버리지 않게 강도를 낮춘다
   const rl = new THREE.PointLight(0xe8f6ff, 18, 11, 2);
   rl.position.set((x1 + x2) / 2, 2.6, (z1 + z2) / 2);
@@ -1719,13 +2053,16 @@ export function buildRestroomUnit(scene, W, opts) {
   const rl3 = new THREE.PointLight(0xffffff, 12, 9, 2);
   rl3.position.set((x1 + x2) / 2, 2.4, z2 - 1.2);
   g.add(rl3);
-  for (const l of [rl, rl2, rl3]) (W.floorLights[floorId] || []).push(l);
-  (W.floorLights[Object.keys(FLOOR_BY_ID).find((k) => FLOOR_BY_ID[k].code === floor)] || []).push(rl);
+  // 수유실·부속 띠 조명 (안이 어둡지 않게)
+  const rl4 = new THREE.PointLight(0xfff2e0, 16, 9, 2);
+  rl4.position.set((nx1 + nx2) / 2, 2.3, (nz1 + nz2) / 2);
+  g.add(rl4);
+  for (const l of [rl, rl2, rl3, rl4]) (W.floorLights[floorId] || []).push(l);
 
   const unit = {
-    id, floor, group: g, x1, x2, z1, z2, men, women, janitor: jan, nursing: nurse, nursingInner: nurseInner,
+    id, floor, group: g, x1, x2, z1, z2, az2: annexZ2, men, women, janitor: jan, nursing: nurse, nursingInner: nurseInner,
     janitorCol: janCol,
-    nursingCol: nurseCol,
+    nursingCol: nurseDoorCol, nurseFurnCols,
     janRect: { x1: jx1, x2: jx2, z1: jz1, z2: jz2 },
     nurseRect: { x1: nx1, x2: nx2, z1: nz1, z2: nz2 },
   };
@@ -1754,8 +2091,9 @@ export function applyRestroomState(unit, st) {
   }
   if (unit.nursing) unit.nursing.visible = true;
   if (unit.nursingInner) unit.nursingInner.visible = !!st.nursing;
+  if (unit.nursingCol) unit.nursingCol.active = !st.nursing;    // 개방 전에는 수유실 문을 막아 둔다
+  if (unit.nurseFurnCols) for (const c of unit.nurseFurnCols) c.active = !!st.nursing;
   unit.janitor.visible = !!st.janitor;
-  if (unit.nursingCol) unit.nursingCol.active = true;
   if (unit.janitorCol) unit.janitorCol.active = !!st.janitor;
   unit.state = { ...st };
 }
