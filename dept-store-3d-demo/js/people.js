@@ -350,8 +350,15 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   // 짐(박스)을 들고 있을 때 — 클립 재생 직후 양팔을 앞으로 구부려 받쳐 드는 포즈로 덮어쓴다
   if (ud.carryPose) {
     const bend = (b, x, y, z) => { if (!b) return; b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; };
-    bend(ud.armL, -1.05, 0.10, 0.30); bend(ud.armR, -1.05, -0.10, -0.30);
-    bend(ud.armLa, -0.95, 0, 0.12); bend(ud.armRa, -0.95, 0, -0.12);
+    // 2026-12-19 시각 검수·손 본 위치 실측: 남·여 모델은 리그 정지 자세가 달라(대기 값이 남 L +0.43 / 여 L -0.03)
+    //   같은 각도를 더해도 한쪽 팔이 뒤로 꺾였다 → look.sex 별로 두 손이 상자 옆면(±0.23, 1.03, 0.37)을 받치는 값을 따로 둔다.
+    if (ud.look && ud.look.sex === 'f') {
+      bend(ud.armL, -0.6, 0.2, -0.3); bend(ud.armR, 1.2, -0.2, 0.3);
+      bend(ud.armLa, 0, 0, 0); bend(ud.armRa, 0, 0, 0.2);
+    } else {
+      bend(ud.armL, 0, -0.4, -0.9); bend(ud.armR, 0, 0, -0.9);
+      bend(ud.armLa, -2.0, 0, 0.6); bend(ud.armRa, -1.4, 0, 0.4);
+    }
   }
   return true;
 }

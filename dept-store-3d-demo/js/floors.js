@@ -182,6 +182,11 @@ export function buildFloors(scene, W) {
     }
     // 1F·2F 부스/계산대/화장실은 그룹으로 옮겨 두었으므로 그룹 visible 로 함께 꺼진다
     if (W.setFloor2Lights) W.setFloor2Lights(code === 1 || code === 2);
+    // 화장실 블록 자리(동쪽 외벽) 개구부 덮개 — 블록이 속한 층 그룹이 숨겨질 때만 덮는다
+    if (W.towerRestFills) for (const f of W.towerRestFills) {
+      const fg = W.floorGroups[f.fid];
+      f.group.visible = !(fg && fg.visible);
+    }
     W.viewFloor = code;
   };
 

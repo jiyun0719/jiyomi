@@ -413,9 +413,11 @@ export function buildStore(scene, renderer) {
         g.add(deck);
       }
       // 모터 하우징 — 바닥보다 높은 검은 블록은 지나가는 손님의 발을 파묻게 했다.
-      //   에스컬레이터 진입부와 같은 높이의 얇은 스테인리스 발판으로 깐다.
-      addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, (S.x1 + S.x2) / 2, 0.02, S.z2 - 0.46, { receive: false });
-      addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, (S.x1 + S.x2) / 2, 0.025, S.z2 - 0.02, { receive: false });
+      //   에스컬레이터 진입부와 같은 높이의 얇은 스틸 문턱으로 깐다.
+      //   2026-12-19: 4cm 두께 밝은 스틸 판이 따뜻한 조명에서 '떠 있는 흰 판'처럼 보이던 문제 →
+      //   바닥과 같은 높이(0.012m)의 얇은 아이보리 착지판(계단 디딤판과 같은 톤) + 황동 노징으로 낮춰 밀착시킨다.
+      addBox(g, S.width - 0.1, 0.012, 0.9, M.ivory, (S.x1 + S.x2) / 2, 0.006, S.z2 - 0.46, { receive: true, cast: false });
+      addBox(g, S.width - 0.1, 0.024, 0.08, M.brassDim, (S.x1 + S.x2) / 2, 0.012, S.z2 - 0.02, { receive: false, cast: false });
       // 1F 승강구 간판 — 1F 손님(남쪽 z+)을 향하도록 정방향(+z). rotation.y=PI 로 두면 뒤집힌 글자가 보였다.
       const sign = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'TO 2F FASHION' : 'TO 1F LOBBY', { tone: 'light', plate: true, glow: 0.8 });
       sign.position.set((S.x1 + S.x2) / 2, 2.32, S.z2 - 0.42);
@@ -759,6 +761,8 @@ function buildShell(scene, W, M) {
   const posters = [
     { x: -17.28, z: 6.4, ry: Math.PI / 2, seed: 1, bx: -17.40, bz: 6.4, bw: 0.05, bd: 1.5 },
     { x: -11.1, z: 19.96, ry: Math.PI, seed: 3, bx: -11.1, bz: 20.08, bw: 1.5, bd: 0.05 },
+    // 2026-12-19: 화보 포스터 4종 중 향수(seed 0 = poster_perfume)가 어디에도 걸리지 않아 남쪽 벽 동측(서측과 대칭)에 건다
+    { x: 11.1, z: 19.96, ry: Math.PI, seed: 0, bx: 11.1, bz: 20.08, bw: 1.5, bd: 0.05 },
   ];
   for (const q of posters) {
     addBox(scene, q.bw, 2.1, q.bd, M.charcoal, q.bx, 2.0, q.bz, { receive: false });
@@ -1335,11 +1339,12 @@ function buildB1Escalator(scene, W, M) {
       g.add(t);
       W.b1Treads.push({ mesh: t, stair: S, i, n: steps, yFn: b1RampY });
     }
-    // 승강구 스틸 플레이트 — 1F(북 z1) 와 B1(남 z2)
-    addBox(g, S.width - 0.1, 0.04, 0.85, M.steel, cx, 0.02, S.z1 - 0.42, { receive: false });
-    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, cx, 0.025, S.z1 - 0.02, { receive: false });
-    addBox(g, S.width - 0.1, 0.04, 0.9, M.steel, cx, -3.99, S.z2 + 0.46, { receive: false });
-    addBox(g, S.width - 0.1, 0.05, 0.08, M.brassDim, cx, -3.98, S.z2 + 0.02, { receive: false });
+    // 승강구 문턱 — 1F(북 z1) 와 B1(남 z2). 2026-12-19: 두터운 밝은 스틸 판이 공중에 뜬 흰 발판처럼 보이던 문제 →
+    //   바닥과 같은 높이(0.012m)의 얇은 아이보리 착지판 + 황동 노징으로 밀착시킨다.
+    addBox(g, S.width - 0.1, 0.012, 0.85, M.ivory, cx, 0.006, S.z1 - 0.42, { receive: true, cast: false });
+    addBox(g, S.width - 0.1, 0.024, 0.08, M.brassDim, cx, 0.012, S.z1 - 0.02, { receive: false, cast: false });
+    addBox(g, S.width - 0.1, 0.012, 0.9, M.ivory, cx, -3.994, S.z2 + 0.46, { receive: true, cast: false });
+    addBox(g, S.width - 0.1, 0.024, 0.08, M.brassDim, cx, -3.988, S.z2 + 0.02, { receive: false, cast: false });
     // 1F 승강구 간판(북쪽 -z 를 바라봄) — 하행: TO B1 / 상행: FROM B1
     const s1 = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'FROM B1 FOOD HALL' : 'TO B1 FOOD HALL', { tone: 'light', plate: true, glow: 0.85 });
     s1.position.set(cx, 2.42, S.z1 - 0.06);
@@ -1998,6 +2003,12 @@ function buildBoutique(scene, W, M, cfg) {
     addBox(group, 0.16, 0.08, BQ.sideZ + 0.02, M.brassDim, sx * (w / 2 - 0.05), 0.04, zB + BQ.sideZ / 2, flat);
   }
   addBox(group, w + 0.16, 0.14, d + 0.16, M.cream, 0, yCanopy, 0, { cast: false, receive: true });
+  // 2026-12-19: 캐노피 윗면 마감 — 2F(에스컬레이터 상단)에서 내려다보면 맨 크림 판 윗면이 '떠 있는 회색 슬래브'처럼 보였다.
+  //   딥그린 지붕 + 황동 테두리로 마감해 2F에서도 부티크 지붕으로 읽히게 한다(1F 아래에서는 안 보임).
+  addBox(group, w - 0.12, 0.05, d - 0.12, M.deepGreen, 0, yCanopy + 0.095, 0, { cast: false, receive: false });
+  for (const [bw, bd, bx, bz] of [[w - 0.02, 0.07, 0, d / 2 - 0.06], [w - 0.02, 0.07, 0, -d / 2 + 0.06], [0.07, d - 0.18, w / 2 - 0.06, 0], [0.07, d - 0.18, -w / 2 + 0.06, 0]]) {
+    addBox(group, bw, 0.07, bd, M.brassDim, bx, yCanopy + 0.10, bz, { cast: false, receive: false });
+  }
   addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, d / 2 - 0.35, flat);
   addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, zB + 0.30, flat);
 
@@ -3317,6 +3328,18 @@ function buildTower(scene, W, M) {
       addBox(lg, hz2 - hz1, H - hy, 0.3, stone, 0, hy + (H - hy) / 2, 0, { receive: false, cast: false });
       addBox(lg, hz2 - hz1, 0.4, 0.3, stone, 0, H - 0.2, 0, { receive: false, cast: false });
       addBox(lg, hz2 - hz1, 0.1, 0.22, bronze, 0, hy + 0.06, 0, { receive: false, cast: false });
+      // 2026-12-19: 블록 자리 개구부 덮개 — 화장실 블록은 층 그룹(3F/4F/5F)과 함께 숨겨지므로,
+      //   아래층(3F·4F)에서 위를 올려다보면 이 자리가 빈 구멍이 되어 밤하늘(검은 직사각형 판)이 보였다.
+      //   같은 석재·리본창 마감의 덮개를 두고, 해당 층 그룹이 보일 때만 숨긴다(setFloorView).
+      const fill = new THREE.Group(); fill.position.set(X2, 0, (hz1 + hz2) / 2); fill.rotation.y = Math.PI / 2; bg.add(fill);
+      const fLen = hz2 - hz1;
+      addBox(fill, fLen, 1.0, 0.3, stone, 0, 0.5, 0, { receive: false, cast: false });
+      addBox(fill, fLen, 2.35, 0.16, ribbon, 0, 1.0 + 2.35 / 2, 0, { receive: false, cast: false });
+      addBox(fill, fLen, 0.4, 0.3, stone, 0, H - 0.2, 0, { receive: false, cast: false });
+      const fn = Math.max(2, Math.round(fLen / 4.2));
+      for (let k = 0; k <= fn; k++) addBox(fill, 0.10, 2.35, 0.22, bronze, -fLen / 2 + (fLen / fn) * k, 1.0 + 2.35 / 2, 0, { receive: false, cast: false });
+      addBox(fill, fLen, 0.10, 0.22, bronze, 0, 1.0 + 2.35, 0, { receive: false, cast: false });
+      (W.towerRestFills = W.towerRestFills || []).push({ fid: tFid, group: fill });
     }
     // 모서리 기둥
     for (const [cx, cz] of [[X1, Z1], [X2, Z1], [X1, Z2], [X2, Z2]]) {

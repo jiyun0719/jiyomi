@@ -2019,6 +2019,7 @@ function queueSlot(reg, i) {
   return { x: s.x, z: s.z };
 }
 function layoutQueue(reg) {
+  const rf = reg.def.floor || 0;   // 2026-12-19: 계산대가 있는 층(1F 0 · B1 -1 · 2F 1 · 3F 3 · 4F 4)에서 줄을 선다
   reg.q.forEach((c, i) => {
     if (!c.alive || c.moving || c.state !== 'queue') return;
     const s = queueSlot(reg, i);
@@ -2028,7 +2029,7 @@ function layoutQueue(reg) {
     if (taken) return;
     if (G.time - (c.lastPathAt || 0) < 1.6) return;
     c.lastPathAt = G.time;
-    if (!c.goTo(s.x, s.z, 0)) { c.pos.set(s.x, 0, s.z); c.layer = 0; }
+    if (!c.goTo(s.x, s.z, rf)) { c.pos.set(s.x, 0, s.z); c.layer = rf; }
   });
 }
 function joinQueue(c, reg) {
@@ -2039,8 +2040,14 @@ function joinQueue(c, reg) {
   layoutQueue(reg);
 }
 function chooseRegister(c) {
-  const cands = G.registers.filter((r) => r.active);
-  if (!cands.length) return null;
+  // 2026-12-19: 손님이 지금 서 있는 층의 계산대를 먼저 고른다(3F·4F 손님은 그 층 계산대에서 결제 → 엘리베이터로 1F 퇴장).
+  //   그 층에 계산대가 없으면(5F 영화관 등) 1F 계산대로. 예전엔 층을 안 가려 1F 손님이 3F 계산대 줄에 서서 엉뚱한 곳에서 계산했다.
+  const all = G.registers.filter((r) => r.active);
+  if (!all.length) return null;
+  const cf = c.layer | 0;
+  let cands = all.filter((r) => (r.def.floor || 0) === cf);
+  if (!cands.length) cands = all.filter((r) => (r.def.floor || 0) === 0);
+  if (!cands.length) cands = all;
   let best = cands[0], bs = 1e9;
   for (const r of cands) {
     const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.staff ? 0 : 0.8) + Math.random() * 0.4;
@@ -2056,7 +2063,7 @@ function advanceQueues() {
     if (Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) > 0.6 && c.queueWait > 1.6) {
       c.state = 'toRegister';
       c.queueWait = 0;
-      c.goTo(reg.def.customer.x, reg.def.customer.z, 0);
+      c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0);
     }
   }
 }
@@ -2597,9 +2604,12 @@ function browse(c, shelf, cb, opts = {}) {
       const wait = opts.fast ? 0.5 + Math.random() * 0.4 : 1.3 + Math.random() * 1.1;
       later(wait, () => takeFromShelf(c, shelf, () => {
         if (!c.alive || c._leaving) return;
+        // 2026-12-19: 3F~5F 손님은 그 층에서 쇼핑을 이어 가고 그 층 계산대에서 결제한 뒤 엘리베이터로 1F 퇴장한다.
+        //   (예전엔 아이템을 집자마자 1F 로 내려가 3F·4F 계산대 XZ 좌표를 1F 에서 쓰는 바람에 순간이동처럼 사라졌다)
+        if (c.layer === 3 || c.layer === 4 || c.layer === 5) { cb && cb(); return; }
         if (c.layer !== 0 && c.layer !== 2 && c.layer !== 7) {
           if (G.transport.elevator) elevatorRide(c, 0, cb);
-          else if (c.layer === 1 || c.layer === -1) cb && cb();   // 2F·B1 은 에스컬레이터 계단으로 내려가 계산·식사한다
+          else if (c.layer === 1 || c.layer === -1) cb && cb();   // 2F·B1 은 자기 층 계산대/매장에서 계산한다
           else { c.layer = 0; c.pos.set(0, 0, 11.6); c.group.position.set(0, 0, 11.6); cb && cb(); }
         } else cb && cb();
       }));
@@ -2607,9 +2617,12 @@ function browse(c, shelf, cb, opts = {}) {
   };
   // 층 이동: 1F↔2F·1F↔B1 은 램프(에스컬레이터)·엘리베이터, 3F~5F 는 엘리베이터로만 이동한다(없으면 방문 포기)
   const curL = c.layer;
+  const upperL = (l) => l === 3 || l === 4 || l === 5;
   if (curL !== layer && curL !== 2 && curL !== 7) {
     if (layer === 0 || layer === 1 || layer === -1) {
-      if (G.transport.elevator && (c.vip || c.basket.length >= 2)) elevatorRide(c, layer, go);
+      // 3F~5F 에서 내려올 때는 엘리베이터가 필수(램프로는 못 내려온다) — VIP·다품목 조건과 무관하게 태운다
+      if (G.transport.elevator && (c.vip || c.basket.length >= 2 || upperL(curL))) elevatorRide(c, layer, go);
+      else if (upperL(curL)) { cb && cb(); return; }
       else go();
     } else if (G.transport.elevator) {
       elevatorRide(c, layer, go);
@@ -2692,6 +2705,20 @@ function goCheckout(c) {
   if (!reg) {
     c.bubble('계산할 곳이 없네', 2.2);
     return later(2, () => leaveStore(c));
+  }
+  const rf = reg.def.floor || 0;
+  if ((c.layer | 0) !== rf) {
+    // 다른 층 계산대로 갈 때(5F → 1F 등) — 엘리베이터로 그 층에 내린 뒤 줄을 선다
+    if (G.transport.elevator) {
+      const rid = reg.def.id;
+      elevatorRide(c, rf, () => {
+        if (!c.alive || c._leaving) return;
+        joinQueue(c, G.registers.find((r) => r.def.id === rid) || reg);
+      });
+      return;
+    }
+    joinQueue(c, reg);
+    return;
   }
   joinQueue(c, reg);
 }
@@ -2810,7 +2837,8 @@ function queueWatchdog(dt) {
       c.stuckT = (c.stuckT || 0) + dt;
       if (c.stuckT > 2.5) {
         c.stuckT = 0;
-        if (!c.goTo(s.x, s.z, 0)) { c.pos.set(s.x, 0, s.z); c.layer = 0; }
+        const rf = reg.def.floor || 0;
+        if (!c.goTo(s.x, s.z, rf)) { c.pos.set(s.x, 0, s.z); c.layer = rf; }
       }
     }
     if (reg.customer && reg.customer.state === 'toRegister' && !reg.customer.moving) {
