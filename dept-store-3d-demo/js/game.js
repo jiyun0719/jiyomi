@@ -5930,9 +5930,10 @@ function updateAmbient(dt) {
     const p = a.group.position;
     let ax = 0, az = 0;
     const push = (tx, tz, R, mul) => {
-      const dx = p.x - tx, dz = p.z - tz;
-      const d = Math.hypot(dx, dz);
-      if (d < R && d > 1e-4) { const w = ((R - d) / R) * mul; ax += (dx / d) * w; az += (dz / d) * w; }
+      let dx = p.x - tx, dz = p.z - tz;
+      let d = Math.hypot(dx, dz);
+      if (d < 1e-4) { dx = 1; dz = 0; d = 1; }   // 정확히 겹쳤을 때도 반드시 밀어낸다
+      if (d < R) { const w = ((R - d) / R) * mul; ax += (dx / d) * w; az += (dz / d) * w; }
     };
     if (player.floor === 0) push(player.pos.x, player.pos.z, 1.05, 1.8);
     for (const b of AMBIENT) {
