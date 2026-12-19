@@ -733,13 +733,25 @@ export function buildItemMesh(p) {
       break;
     }
     case 'plate': {
+      // 2026-12-19: 노란 납작 원판+초록 점 하나가 '음식'으로 안 보이던 문제 — 볼 접시 + 봉긋한 더미 + 토핑·허브
+      //   (리조또·파스타·라멘·라자냐·수프·샐러드·초밥·사시미·우동 공용 · 더미는 상품 대표색 p.color, 토핑은 p.accent)
       const r = w0 / 2;
-      const plate = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.86, 0.022, 22), plain('#f4efe2', 0.5)));
-      plate.position.y = 0.011;
-      const food = add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r * 0.66, 0.036, 20), plain('#e0a34d', 0.6)));
-      food.position.y = 0.036;
-      const herb = add(new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), plain('#5c8f45', 0.7)));
-      herb.position.set(0.02, 0.062, 0.01);
+      const plate = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.8, 0.02, 24), plain('#f4efe2', 0.42)));
+      plate.position.y = 0.01;
+      const rim = add(new THREE.Mesh(new THREE.TorusGeometry(r * 0.95, 0.008, 6, 24), plain('#e3dccb', 0.4)));
+      rim.rotation.x = Math.PI / 2; rim.position.y = 0.02;
+      const mound = add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.76, 16, 10), plain(p.color || '#e0a34d', 0.62)));
+      mound.scale.set(1, 0.42, 1); mound.position.y = 0.022;
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.07 + 0.5, rr = r * (0.16 + 0.30 * (((i * 5) % 3) / 2));
+        const bit = add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.13, 8, 6), plain(p.accent || '#8a6a3a', 0.5)));
+        bit.position.set(Math.cos(a) * rr, 0.026 + r * 0.33 - rr * 0.2, Math.sin(a) * rr);
+        bit.scale.y = 0.75;
+      }
+      for (const [hx, hz] of [[r * 0.10, r * 0.06], [-r * 0.14, -r * 0.06]]) {
+        const leaf = add(new THREE.Mesh(new THREE.ConeGeometry(r * 0.085, r * 0.16, 5), plain('#4f8a3c', 0.8)));
+        leaf.position.set(hx, 0.03 + r * 0.38, hz); leaf.rotation.z = hx > 0 ? -0.55 : 0.55;
+      }
       break;
     }
     case 'cake': {
