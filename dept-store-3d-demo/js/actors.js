@@ -1,6 +1,6 @@
 // 사람다운 비율의 3D 휴머노이드 — 관절 그룹·얼굴·헤어·백화점 착장·직원 유니폼
 import * as THREE from 'three';
-import { bubbleTex, blobShadowTex, vipBadgeTex, textureFrom } from './textures.js';
+import { bubbleTex, blobShadowTex, vipBadgeTex, openRunBadgeTex, textureFrom } from './textures.js';
 import { surfaceY, inRamp, nearestStair, STAIRS, B1_STAIRS, nearestB1Stair } from './layout.js';
 const isRampLayer = (l) => l === 2 || l === 7;
 import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } from './people.js';
@@ -671,6 +671,12 @@ export class Customer {
     this.vip = !!opts.vip;
     this.shady = !!opts.shady;
     this.child = !!opts.child;
+    // 🏃 오픈런 손님 — 정문 앞 대기줄 → 영업 오픈 순간 돌진 입장, 구매 +1~2개 · 평판 보너스 +1~2 PT
+    this.openRunner = !!opts.openRunner;
+    this.rush = false;
+    this.openRunPaid = false;
+    this.openRunQty = 0;
+    this.openRunPt = 1 + (Math.random() < 0.5 ? 1 : 0);
     this.group = makePerson({ role: this.vip ? 'vip' : 'customer', sex: opts.sex, child: this.child });
     this.scene.add(this.group);
     this.group.position.set(opts.x ?? 0, 0, opts.z ?? 26);
@@ -687,6 +693,7 @@ export class Customer {
     const promo = game && game.G && game.G.promo;
     if (promo && promo.active) this.wants = Math.max(this.wants, Math.ceil(this.wants * 1.4) + 1);
     this.wantsGift = this.vip ? true : Math.random() < 0.34;
+    if (this.openRunner) this.wantsGift = false;   // 오픈런 손님은 한정 상품 사재기 모드 — 선물 포장 요청 없음
     this.patience = 999;
     this.alive = true;
     this.trail = [];
@@ -726,6 +733,14 @@ export class Customer {
       sp.renderOrder = 5;
       this.group.add(sp);
       this.vipSprite = sp;
+    }
+    if (this.openRunner) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: openRunBadgeTex(), transparent: true, depthWrite: false }));
+      sp.scale.set(0.46, 0.23, 1);
+      sp.position.set(0, 1.92, 0);
+      sp.renderOrder = 5;
+      this.group.add(sp);
+      this.openRunSprite = sp;
     }
   }
 
@@ -848,7 +863,7 @@ export class Customer {
     sp.scale.set(1.2, 0.52, 1);
     // d18: VIP 배지(1.92m)·퍼스널 쇼퍼 왕관(2.06~2.18m)과 겹치지 않게 말풍선을 그 위로 올린다.
     //   (예전 1.98m 에서는 왕관·VIP 배지가 말풍선 글자를 가렸다)
-    sp.position.set(0, this.vip ? 2.62 : 1.98, 0);
+    sp.position.set(0, this.vip ? 2.62 : (this.openRunSprite ? 2.36 : 1.98), 0);
     sp.renderOrder = 6;
     this.group.add(sp);
     this.sprite = sp;
@@ -924,7 +939,9 @@ export class Customer {
             const rampBoost = ((isRampLayer(this.layer) || isRampLayer(tgtLayer)) && this.game.G && (this.game.G.transport.escalator || this.layer === 7 || tgtLayer === 7)) ? 1.45 : 1;
             // Phase C — 타임세일 중에는 손님 걸음이 빨라진다(구매 가속 연출)
             const saleBoost = (this.game.G && this.game.G.sale && this.game.G.sale.active) ? 1.15 : 1;
-            const step = Math.min(d2, this.speed * dt * this.game.speedScale * rampBoost * saleBoost);
+            // 🏃 오픈런 돌진 — 매대에 도착(browse)할 때까지 빠르게 달린다
+            const rushBoost = this.rush ? 1.75 : 1;
+            const step = Math.min(d2, this.speed * dt * this.game.speedScale * rampBoost * saleBoost * rushBoost);
             if (rampMove) {
               // 램프 위·길목은 옆으로 새지 않게 기존 축 분리 이동 그대로
               const nx = this.pos.x + (ddx / d2) * step;
@@ -941,7 +958,7 @@ export class Customer {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             this.group.rotation.y += diff * Math.min(1, dt * 6);   // 완만한 회전 보간
-            this.group.userData.phase += dt * this.speed * 6.4;
+            this.group.userData.phase += dt * this.speed * (this.rush ? 1.5 : 1) * 6.4;
             this.group.userData.phase2 = this.group.userData.phase;
           }
         }

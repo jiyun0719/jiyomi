@@ -129,6 +129,11 @@ button { font-family: inherit; cursor: pointer; }
 #saleBanner { position: absolute; top: 106px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg, #6d1a17, #a8281f 40%, #6d1a17); border: 1px solid var(--gold-bright); padding: 11px 26px; border-radius: 4px; display: flex; gap: 14px; align-items: baseline; box-shadow: 0 0 20px rgba(232,201,138,0.18); animation: pulse 1.6s infinite; }
 #saleBanner b { font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.16em; color: #ffe9b8; font-size: 16px; }
 #saleBanner span { font-size: 11px; color: #f7d9c0; }
+/* 🏃 오픈런 예고·시작 배너 — 데스크톱은 타임세일 배너 자리, 모바일은 좌상단 HUD 바로 아래 */
+#openRunBanner { position: absolute; top: 106px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg, #3a2710, #8a4a12 45%, #3a2710); border: 1px solid var(--gold-bright); padding: 11px 26px; border-radius: 4px; display: flex; gap: 14px; align-items: baseline; box-shadow: 0 0 20px rgba(232,201,138,0.18); animation: pulse 1.6s infinite; white-space: nowrap; }
+#openRunBanner b { font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.12em; color: #ffe9b8; font-size: 16px; }
+#openRunBanner span { font-size: 11px; color: #f7e3c0; }
+#openRunBanner.rush { background: linear-gradient(90deg, #6d1a17, #d0521e 45%, #6d1a17); border-color: #ffd98a; }
 #popupBadge { position: absolute; top: 78px; left: 50%; transform: translateX(-50%); background: rgba(58, 30, 44, 0.9); border: 1px solid rgba(220,140,180,0.5); padding: 6px 14px; border-radius: 20px; font-size: 11px; }
 #popupBadge b { color: #f2b8d2; letter-spacing: 0.1em; margin-right: 6px; }
 #hintBar { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); background: rgba(18,16,12,0.82); border: 1px solid var(--line); border-radius: 30px; padding: 8px 20px; font-size: 12px; color: var(--ink-dim); white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
@@ -760,6 +765,10 @@ button { font-family: inherit; cursor: pointer; }
   #saleBanner { top: auto; bottom: 100px; padding: 8px 16px; gap: 8px; }
   #saleBanner b { font-size: 13px; }
   #saleBanner span { display: none; }
+  /* 오픈런 배너는 좌상단 HUD 바로 아래·층 레일 왼쪽 (겹침 0px) */
+  #openRunBanner { top: 172px; left: 10px; transform: none; padding: 6px 10px; gap: 3px; flex-direction: column; align-items: flex-start; max-width: calc(100vw - 96px); animation: none; }
+  #openRunBanner b { font-size: 12px; letter-spacing: 0.05em; }
+  #openRunBanner span { font-size: 9.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
 @media (max-width: 520px) {
   .brand-line { font-size: 15px; gap: 6px; }
@@ -847,4 +856,21 @@ button { font-family: inherit; cursor: pointer; }
 /* 모바일: 마스터 모드 계절 바가 하단 HUD 버튼 줄(.hud-right)과 겹치지 않게 그 위로 올린다 */
 @media (max-width: 900px) {
   .master-season { bottom: 84px; }
+}
+
+/* 2026-12-19 정산 모달 — 머리·하단 버튼은 고정, 가운데(영수증·순위·목표)만 스크롤 (버튼 잘림 방지) */
+#dayModal .modal-card { display: flex; flex-direction: column; max-height: 92vh; overflow: hidden; padding: 22px 26px 18px; }
+#dayModal .modal-card > .m-kicker, #dayModal .modal-card > h2 { flex: 0 0 auto; }
+#dayModal .modal-card > h2 { margin: 6px 0 12px; }
+#dayModal .modal-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 6px 2px 0; margin-bottom: 10px; -webkit-overflow-scrolling: touch; }
+#dayModal .modal-card .receipt-wrap, #dayModal .modal-card .rank-wrap { max-height: none; overflow: visible; }
+#dayModal .modal-scroll::-webkit-scrollbar { width: 6px; }
+#dayModal .modal-scroll::-webkit-scrollbar-thumb { background: rgba(201,164,92,0.35); border-radius: 3px; }
+#dayModal .m-actions { flex: 0 0 auto; padding-top: 4px; }
+#dayModal #nextDayBtn { position: static; box-shadow: none; }
+#dayModal .m-comment { margin-bottom: 6px; }
+@media (max-width: 600px) {
+  #dayModal .modal-card { padding: 16px 14px 14px; max-height: 94vh; }
+  #dayModal .modal-card > h2 { font-size: 22px; }
+  #dayModal .m-actions { gap: 6px; }
 }

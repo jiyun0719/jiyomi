@@ -106,6 +106,7 @@
     </div>
 
     <div id="saleBanner" class="hidden"><b>TIME SALE</b><span>25% OFF · 마감 타임세일 진행 중</span></div>
+    <div id="openRunBanner" class="hidden"><b>🏃 OPEN RUN 예고</b><span>영업 오픈 10:00 · 정문 앞 오픈런 대기 5명</span></div>
     <div id="popupBadge" class="hidden"></div>
     <div id="hintBar"><span class="hint-ico">▸</span><span id="hintText">WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿</span></div>
     <div id="toast"></div>
@@ -268,6 +269,7 @@
       <div class="help-row"><kbd>F2 / F3</kbd><span>현금 / 카드 결제.</span></div>
       <div class="help-row"><kbd>T</kbd><span>피크타임 타임세일 — 15:00 이후 하루 1회, 45초간 손님 유입·구매 가속 + 전 품목 25% 할인. 종료 시 가격·간판 원복, 줄 선 손님은 진입 시점 단가로 결제.</span></div>
       <div class="help-row"><kbd>👑 VIP</kbd><span>VIP 퍼스널 쇼퍼 요청 상품을 <b>E</b>로 전달해 완료하면 보상(₩·PT)과 특별 장식(VIP 샹들리에 · 골드 플랜터 · 축하 배너)이 해금됩니다. 태블릿 → 꾸미기에서 배치.</span></div>
+      <div class="help-row"><kbd>🏃 OPEN RUN</kbd><span>영업 오픈 전 정문 앞 광장에 오픈런 대기줄(5~8명)이 서면 예고 배너가 뜹니다. <b>O</b>로 영업을 열면 한꺼번에 돌진 입장해 한정·프리미엄 매대로 달려가고, 계산을 마치면 평판 +1~2 PT · 오픈런 보너스 매출이 붙습니다. 준비 시간 <b>R</b>키로 바로 소환(테스트).</span></div>
       <div class="help-row"><kbd>F1 / M / Q</kbd><span>도움말 / 소리 / 들고 있는 상자 내려놓기.</span></div>
       <div class="help-note">돈은 <b>발주·확장·직원</b>에, 평판 <b>PT</b>는 <b>브랜드 입점</b>에 씁니다. 구역을 열고 브랜드를 채워 매장을 완성하세요.</div>
     </div>
@@ -278,10 +280,12 @@
     <div class="modal-card">
       <div class="m-kicker">DAY <b id="mDay">1</b> · 영업 마감</div>
       <h2>일일 영수증 결산</h2>
-      <div id="mReceipt" class="receipt-wrap"></div>
-      <div id="mRank" class="rank-wrap"></div>
-      <div id="mQuest" class="quest-pick"></div>
-      <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
+      <div class="modal-scroll">
+        <div id="mReceipt" class="receipt-wrap"></div>
+        <div id="mRank" class="rank-wrap"></div>
+        <div id="mQuest" class="quest-pick"></div>
+        <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
+      </div>
       <div class="m-actions">
         <button id="orderNowBtn" class="cta small ghost" title="태블릿 발주 탭까지 바로 엽니다"><span data-i18n="orderNow">바로 발주 열기</span> <small>태블릿 · 발주</small></button>
         <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>

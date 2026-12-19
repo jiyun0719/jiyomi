@@ -270,7 +270,7 @@ const G = {
   unlocked: new Set(),              // Phase C: VIP 보상으로 해금된 특별 장식 kind
   holding: null,
   shopOpen: true,
-  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0 },
+  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0 },
   nextCarAt: 6,
   hover: null,
   speedScale: 1,
@@ -371,6 +371,11 @@ let skyDay = null, skyDusk = null, lastSkyKey = '';
 function hourNow() {
   const total = 10 * 60 + (G.dayElapsed / G.dayLength) * 12 * 60;
   return (Math.floor(total / 60) % 24) + (total % 60) / 60;
+}
+/* 시간(소수) → 'HH:MM' — 정산 영수증 영업시간 표기(조기 마감 시각 포함) */
+function clockHHMM(h) {
+  const t = Math.round((Number(h) || 0) * 60);
+  return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 function applySkyTime(force) {
   if (!W.sky || G.phase === 'title') return;
@@ -708,6 +713,8 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyG') { e.preventDefault(); toggleWrap(); }
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
   if (code === 'KeyO') { e.preventDefault(); openStore(); }
+  // 🏃 오픈런 예고 바로 소환 — 준비 시간(영업 전) 테스트·마스터용 단축키
+  if (code === 'KeyR') { e.preventDefault(); if (!e.repeat) forceOpenRun(); }
   // C 는 오직 앉기만 — 영업 마감은 Shift+C 로만 (키 조합·반복 입력을 확실히 분리)
   if (code === 'KeyC') {
     e.preventDefault();
@@ -1433,6 +1440,7 @@ function updateHUD(force) {
     if (st) st.textContent = `전 품목 25% OFF · 남은 시간 ${Math.ceil(saleRemaining())}초 · 종료 후 원복`;
   }
   else sb.classList.add('hidden');
+  updateOpenRunBanner();
   const pb = $('popupBadge');
   if (G.popup) {
     pb.classList.remove('hidden');
@@ -2173,11 +2181,26 @@ function payRegister(reg, method, byStaff = false) {
   const wrapped = reg.wrap;
   const tip = wantsGift && wrapped ? Math.max(500, Math.round(total * 0.06 / 100) * 100) : 0;
   const popBonus = G.popup ? Math.round(total * G.popup.bonus) : 0;
-  G.money += total + tip + popBonus;
-  G.stats.daySales += total + tip + popBonus;
+  // 🏃 오픈런 손님 — 계산 완료 시 평판 보너스(+1~2 PT) + 오픈런 보너스 매출(10%, 최소 ₩1,000)
+  let openRunBonus = 0, openRunPt = 0;
+  if (c.openRunner && !c.openRunPaid) {
+    c.openRunPaid = true;
+    openRunBonus = Math.max(1000, Math.round(total * OPENRUN_BONUS_RATE / 100) * 100);
+    openRunPt = c.openRunPt || 1;
+    const o = G.openRun;
+    if (o) { o.served = (o.served || 0) + 1; o.bonusPt = (o.bonusPt || 0) + openRunPt; o.bonusSales = (o.bonusSales || 0) + openRunBonus; }
+    G.stats.dayOpenRunServed = (G.stats.dayOpenRunServed || 0) + 1;
+    G.stats.dayOpenRunBonus = (G.stats.dayOpenRunBonus || 0) + openRunBonus;
+    G.stats.openRunServed = (G.stats.openRunServed || 0) + 1;
+    G.stats.openRunBonus = (G.stats.openRunBonus || 0) + openRunBonus;
+    if (c.openRunSprite) { c.group.remove(c.openRunSprite); if (c.openRunSprite.material) c.openRunSprite.material.dispose(); c.openRunSprite = null; }
+  }
+  const paid = total + tip + popBonus + openRunBonus;
+  G.money += paid;
+  G.stats.daySales += paid;
   G.stats.brandSales = G.stats.brandSales || {};
   const _bd = (reg.def && reg.def.brand) || 'lumiere';
-  G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + total + tip + popBonus;
+  G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + paid;
   G.stats.sales += 1;
   try { if (c && c.total) applyPromoOnSale(c, c.total); } catch (e) {}
   G.stats.served += 1; G.stats.dayServed += 1;
@@ -2188,10 +2211,10 @@ function payRegister(reg, method, byStaff = false) {
   if (wantsGift && !wrapped) { ptGain = Math.max(0, ptGain - 2); G.rep = Math.max(0, G.rep - 0.08); }
   ptGain = Math.round(ptGain * ptMul);
   G.pt += ptGain; G.stats.dayPt += ptGain; G.stats.pt += ptGain;
+  if (openRunPt) { G.pt += openRunPt; G.stats.dayPt += openRunPt; G.stats.pt += openRunPt; }
   // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업
-  const paid = total + tip + popBonus;
   // QA 검증용 결제 기록 — 표시 합(total)과 실제 반영(paid)의 차액을 바로 대조할 수 있다
-  G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, paid, snapshotSale: reg.items.some((b) => b.snapSale), at: +G.time.toFixed(2) };
+  G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, openRunBonus, openRunPt, paid, snapshotSale: reg.items.some((b) => b.snapSale), at: +G.time.toFixed(2) };
   const spot = registerPopupSpot(reg);
   if (byStaff) {
     // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
@@ -2207,8 +2230,10 @@ function payRegister(reg, method, byStaff = false) {
     if (wantsGift && wrapped) popupText('🎀 선물 포장 +팁 ' + fmt(tip), 'gift');
     popupFX.show('+' + fmt(paid), 'money' + (combo.step > 0 ? ' hi' + combo.step : ''), spot ? spot.x : null, spot ? spot.y : null);
     if (popBonus) popupFX.show('팝업 보너스 +' + fmt(popBonus), 'info', spot ? spot.x : null, spot ? spot.y + 32 : null, 1100);
+    if (openRunBonus) popupFX.show('🔥 오픈런 보너스 +' + fmt(openRunBonus) + ' · +' + openRunPt + ' PT', 'gift', spot ? spot.x : null, spot ? spot.y + 60 : null, 1300);
   }
   if (c.vip) c.bubble('VIP 서비스 감사합니다!', 3, true);
+  else if (c.openRunner) c.bubble('오픈런 성공! 최고예요!', 2.8);
   else if (wantsGift && wrapped) c.bubble('포장 예쁘네요. 감사합니다!', 2.8);
   else if (wantsGift && !wrapped) c.bubble('포장은 안 해주시나요…', 2.6);
   else c.bubble('감사합니다!', 2.2);
@@ -2265,6 +2290,8 @@ function resolveTheft(c, reg) {
     later(1.1, () => { advanceQueues(); layoutQueue(reg); });
   } else {
     G.stats.stolen += 1; G.stats.dayStolen += 1;
+    G.stats.stolenLoss = (G.stats.stolenLoss || 0) + value;
+    G.stats.dayStolenLoss = (G.stats.dayStolenLoss || 0) + value;
     G.money = Math.max(0, G.money - value);
     G.rep = Math.max(0, G.rep - 0.25);
     G.pt = Math.max(0, G.pt - 2);
@@ -2345,6 +2372,7 @@ function updateCars(dt) {
         later(0.8, () => {
           const n = 1 + (Math.random() > 0.55 ? 1 : 0);
           for (let i = 0; i < n; i++) {
+            if (G.customers.length >= custCap()) break;   // 동시 손님 상한 준수(저사양 포함 · 오픈런 대기줄 포함)
             const c = new Customer(GAME, { vip: Math.random() < vipChance(), shady: Math.random() < diff().theft });
             // 주차 칸(차 사이) 대신 정문 앞 보도로 내린다
             const curb = curbSpot(car.bay.x, 0.25);
@@ -2462,6 +2490,8 @@ function enterStore(c) {
 function planShopping(c) {
   if (!c.alive || c._leaving) return;
   if (G.phase !== 'play') { leaveStore(c); return; }
+  // 🏃 오픈런 손님은 식음료·구경 없이 인기/한정 매대로 곧장 달려간다
+  if (c.openRunner) { planOpenRun(c); return; }
   const foodPool = unlockedShelfPool({ food: true });
   const goFood = G.zones.food && foodPool.length && Math.random() < 0.42;
   if (goFood) {
@@ -2543,7 +2573,7 @@ function shopRounds(c, n) {
   if (!shelf) return goCheckout(c);
   browse(c, shelf, () => shopRounds(c, n - 1));
 }
-function browse(c, shelf, cb) {
+function browse(c, shelf, cb, opts = {}) {
   if (!c.alive || c._leaving || !shelf) return cb && cb();
   c.shelf = shelf;
   c.zone = shelf.zone;
@@ -2557,11 +2587,13 @@ function browse(c, shelf, cb) {
     c.state = 'browse';
     c.goTo(sx2, sz2, layer, () => {
       if (!c.alive || c._leaving) return;
+      c.rush = false;   // 🏃 목적지 매대에 도착 — 돌진 종료, 진열대 앞에서 구경
       c.group.rotation.y = st.yaw;
-      c.bubble(R(BROWSE), 2.2);
+      c.bubble(c.openRunner ? R(OPENRUN_BROWSE) : R(BROWSE), 2.2);
       c.playAnim = 'idle';
       // 상층·지하에서 쇼핑을 마치면 엘리베이터로 1F에 내려와 계산·퇴장한다
-      later(1.3 + Math.random() * 1.1, () => takeFromShelf(c, shelf, () => {
+      const wait = opts.fast ? 0.5 + Math.random() * 0.4 : 1.3 + Math.random() * 1.1;
+      later(wait, () => takeFromShelf(c, shelf, () => {
         if (!c.alive || c._leaving) return;
         if (c.layer !== 0 && c.layer !== 2 && c.layer !== 7) {
           if (G.transport.elevator) elevatorRide(c, 0, cb);
@@ -2626,13 +2658,22 @@ function takeFromShelf(c, shelf, cb) {
   const saleOn = !!G.sale.active;
   // Phase C — 타임세일 중에는 구매 가속: 한 사람이 한 개를 더 집어 갈 확률이 높아진다
   const extra = saleOn && Math.random() < 0.5 ? 1 : 0;
-  const want = c.vip ? Math.min(2 + (cheap ? 1 : 0), shelf.items.length)
+  let want = c.vip ? Math.min(2 + (cheap ? 1 : 0), shelf.items.length)
     : Math.min(1 + (Math.random() > (cheap ? 0.35 : 0.7) ? 1 : 0) + extra, shelf.items.length);
+  // 🏃 오픈런 손님은 사재기 — 일반 손님보다 +1~2개 더 담는다
+  if (c.openRunner) want = Math.min(shelf.items.length, want + 1 + Math.floor(Math.random() * 2));
+  let got = 0;
   for (let i = 0; i < want; i++) {
     const pid = shelf.takeItem(pid0);
     if (!pid) break;
+    got += 1;
     // 단가 스냅샷 — 장바구니에 담는 이 순간의 단가로 고정한다(이후 세일이 끝나도 이 값으로 결제)
     c.basket.push({ pid, price: saleUnitPrice(pid), snapSale: saleOn });
+  }
+  if (c.openRunner && got) {
+    c.openRunQty = (c.openRunQty || 0) + got;
+    G.stats.dayOpenRunQty = (G.stats.dayOpenRunQty || 0) + got;
+    G.stats.openRunQty = (G.stats.openRunQty || 0) + got;
   }
   c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
   c.bubble(R(PICK), 2.2);
@@ -4828,6 +4869,7 @@ function startGame(resume) {
   G.rewards = {};
   G.vipDone = 0; G.vipSeq = 0;
   G.lastPay = null;
+  resetOpenRun();
   clearFreeItems();
   restState('1F');
   syncRestroom('1F');
@@ -4848,6 +4890,7 @@ function startGame(resume) {
   syncFloor2Gate();
   if (MASTER) { for (const k of Object.keys(G.floors)) G.floors[k] = true; }
   syncTower();
+  prepareOpenRunForDay();      // 🏃 첫날(또는 마스터) 오픈런 예고 — 정문 앞 대기줄
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
   toast('빈 매장 — <b>Tab</b> 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요', 'info');
@@ -5080,6 +5123,7 @@ function renderQuestPick() {
 function endDay() {
   G.lastCall = false; G.lastCallEmpty = false;
   if (G.sale.active) setSale(false, true);   // 마감 정산 전 타임세일 종료(간판 원복)
+  finishOpenRun(true);                      // 🏃 마감 정산 전 오픈런 상태·배너 정리
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   const orderSpend = G.stats.daySpend || 0;
@@ -5116,7 +5160,13 @@ function endDay() {
   const worst = todayReviews.slice().sort((a, b) => a.stars - b.stars)[0];
   const praise = best && best.stars >= 4 ? `“${best.text}”` : '';
   const complain = worst && worst.stars <= 3 ? `“${worst.text}”` : '';
-  const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain };
+  // 도난 손실(건수·금액) — 영수증에 항목으로 명시해 순이익·잔고 흐름이 한눈에 맞도록
+  const stolenLoss = G.stats.dayStolenLoss || 0;
+  const stolenCount = (G.stats.dayStolen || 0) + (G.stats.dayShoplift || 0);
+  // 실제 영업 시간 — 조기 마감이면 그 시각을 그대로 표시 (예: 10:00–13:45)
+  const closeTime = clockHHMM(hourNow());
+  const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain,
+    stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime };
   $('mDay').textContent = G.day;
   const rc = $('mReceipt');
   if (rc) rc.innerHTML = dayReceiptHtml(summary);
@@ -5125,7 +5175,7 @@ function endDay() {
   let comment = '차분한 하루였습니다.';
   if (G.stats.daySales > 400000) comment = '매출이 크게 올랐습니다. 브랜드 구성이 좋습니다.';
   else if (G.stats.daySales > 120000) comment = '안정적인 하루. 빈 진열대를 채우면 더 팔립니다.';
-  else if (G.stats.dayStolen > 0) comment = '도난이 있었습니다. CCTV로 사각지대를 줄여보세요.';
+  else if (stolenCount > 0) comment = '도난이 있었습니다. CCTV로 사각지대를 줄여보세요.';
   const cEl = $('mComment');
   if (cEl) cEl.textContent = bonus ? `${comment} · 순위 ${prevRank}위 → ${myRank}위 (보너스 ${fmt(bonus.money)})` : `${comment} · 지역 ${myRank}위`;
   purgeCustomers();
@@ -5170,6 +5220,8 @@ function nextDay() {
   if (W.setSaleMode) W.setSaleMode(false);
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
   G.stats.dayVipPay = 0; G.stats.daySpend = 0; G.stats.dayShoplift = 0; G.stats.brandSales = {};
+  G.stats.dayStolenLoss = 0;
+  G.stats.dayOpenRunServed = 0; G.stats.dayOpenRunBonus = 0; G.stats.dayOpenRunQty = 0;
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
   const beforeSeason = G.season;
@@ -5179,6 +5231,7 @@ function nextDay() {
   G.open = false;
   G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   G.nextCarAt = G.time + 2;
+  prepareOpenRunForDay();      // 🏃 새 날 오픈런 예정이면 준비 시간에 대기줄·예고 배너
   updateHUD(true);
   requestLock();
   // 파산 막힘 방지 — 하루 시작 잔고가 최소 발주 금액보다 적으면 긴급 운영 지원금 지급
@@ -5214,6 +5267,7 @@ function clearFloor() {
   G.cars = [];
   rebuildNav();
   G.nextCarAt = G.time + 2;
+  resetOpenRun(false);        // 🏃 마감·타이틀 복귀 — 오픈런 상태·배너 깨끗이 비움
 }
 function openStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
@@ -5224,7 +5278,9 @@ function openStore() {
   G.sale.until = 0;
   G.nextCarAt = G.time + 1.4;
   audio.door();
-  toast('영업 오픈 — 손님이 입장합니다');
+  // 🏃 오픈런 대기줄이 있으면 영업 오픈 순간 한꺼번에 매장으로 돌진시킨다
+  if (G.openRun && G.openRun.state === 'standby') startOpenRunRush();
+  else toast('영업 오픈 — 손님이 입장합니다');
   updateHUD(true);
   markSave();
 }
@@ -5254,12 +5310,227 @@ function closeStore() {
     if (!c.done) { c.done = true; c.basket = []; }
     leaveStore(c);
   }
+  // 🏃 영업 마감 시 오픈런 이벤트도 바로 종료 (남은 오픈런 손님은 일반 퇴장 흐름으로)
+  if (G.openRun && G.openRun.state === 'rush') finishOpenRun(false);
   if (!G.customers.length) { endDay(); return; }
   G.closing = true;
   G.closeDeadline = G.time + 20;
   toast('영업 마감 — 남은 손님 계산을 마치고 정산합니다');
   updateHUD(true);
   markSave();
+}
+
+/* ================= 🏃 오픈런 이벤트 =================
+   · 영업 오픈 전 준비 시간에 '오픈런 예고' 배너 + 정문 밖 광장에 대기 손님 5~8명이 줄을 선다.
+   · O / [영업 오픈] 순간 "🔥 OPEN RUN! 오픈런 시작!" 알림과 함께 한꺼번에 입장해 인기/한정 매대로 돌진.
+   · 오픈런 손님: 구매 +1~2개 · 인기/한정(PREMIUM·LIMIT·BEST·HIT·NEW·SEASON·GIFT·₩30,000+) 매대 선호 ·
+     계산 완료 시 평판 +1~2 PT + 오픈런 보너스 매출(결제액 10%, 최소 ₩1,000).
+   · 발생 조건: 1일차 · 홀수 날 · 고급도 ★2+ · 평판 5+ · 명성 4.3+ · 마스터 모드(항상) · R키(준비 시간 소환).
+   · 상태(G.openRun.state): idle → standby(대기줄) → rush(돌진·진행, 40초) → done. 마감·새 날·불러오기 때 초기화. */
+const OPENRUN_BONUS_RATE = 0.10;        // 오픈런 보너스 매출 10% (최소 ₩1,000)
+const OPENRUN_RUSH_TIME = 40;          // 오픈 순간부터 오픈런 진행 시간(초)
+const OPENRUN_HOT_BADGES = ['LIMIT', 'PREMIUM', 'BEST', 'HIT', 'NEW', 'SEASON', 'WINTER', 'GIFT'];
+const OPENRUN_SHOUT = ['오픈런!!', '드디어 열었다!', '한정판 간다!!', '빨리 가야 돼!'];
+const OPENRUN_BROWSE = ['드디어 찾았다!', '이거야 이거!', '하나 더 담자!', '빨리빨리!'];
+const OPENRUN_WAIT = ['10시 오픈이래요', '한정판 남아 있으려나', '줄 좀 서 볼게요', '오늘 놓치면 안 돼…'];
+
+function freshOpenRun() {
+  return { state: 'idle', day: 0, count: 0, waiting: [], startedAt: 0, t: 0, until: 0, served: 0, bonusPt: 0, bonusSales: 0, left: 0, forced: false };
+}
+G.openRun = freshOpenRun();
+
+/* 오늘 오픈런이 열리는 날인가 — 확정 조건을 한 곳에 모읍니다(UI·QA 공용) */
+function openRunScheduledToday() {
+  if (MASTER) return true;                                           // 마스터 확인 모드 — 항상
+  if (G.openRun && G.openRun.forced && G.openRun.day === G.day) return true;   // R키 소환
+  if (G.day === 1) return true;                                      // 새 게임 첫날
+  if (G.day % 2 === 1) return true;                                  // 홀수 날마다
+  if (prestigeLevel() >= 2) return true;                             // 고급도 ★2 이상 — 매일
+  if ((G.rep || 0) >= 5) return true;                                // 전날 평판 5 이상
+  if ((G.rating || 0) >= 4.3) return true;                           // 명성 4.3 이상
+  return false;
+}
+/* 매대 인기·한정 점수 — 뱃지(한정·프리미엄·베스트 등) 4점, 고가(₩30,000+) 3점, 일반 1점 */
+function openRunHotScore(s) {
+  if (!s || !s.active || !s.items || !s.items.length) return 0;
+  let best = 0;
+  for (const m of s.items) {
+    const p = BY_ID[m.userData.pid];
+    if (!p) continue;
+    let sc = 1;
+    const tag = p.badge ? String(p.badge).toUpperCase() : '';
+    if (OPENRUN_HOT_BADGES.includes(tag)) sc = 4;
+    if (p.price >= 30000) sc = Math.max(sc, 3);
+    best = Math.max(best, sc);
+  }
+  return best;
+}
+/* 정문(유리문 z 20.25) 바로 앞 광장 — 4명씩 두 줄 */
+function openRunQueueSlot(i) {
+  const xs = [-2.4, -0.8, 0.8, 2.4];
+  const col = i % 4, row = Math.floor(i / 4);
+  return { x: xs[col], z: L.floor.z2 + 1.25 + row * 1.05 };
+}
+function updateOpenRunBanner() {
+  const el = $('openRunBanner');
+  if (!el) return;
+  const o = G.openRun;
+  if (!o || G.phase === 'title' || (o.state !== 'standby' && o.state !== 'rush')) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const b = el.querySelector('b'), sp = el.querySelector('span');
+  if (o.state === 'standby') {
+    el.classList.remove('rush');
+    if (b) b.textContent = '🏃 OPEN RUN 예고';
+    if (sp) sp.textContent = `영업 오픈 10:00 · 정문 앞 오픈런 대기 ${o.count}명`;
+  } else {
+    el.classList.add('rush');
+    if (b) b.textContent = '🔥 OPEN RUN! 오픈런 시작!';
+    if (sp) sp.textContent = `대기 ${o.count}명 입장 · 한정·프리미엄 매대로 돌진! · 응대 ${o.served}/${o.count}`;
+  }
+}
+/* 오픈런 상태·대기줄 정리 — removeWaiting=false 는 층/손님 청소 직후(clearFloor 등)에서 안전하게 상태만 비울 때 */
+function resetOpenRun(removeWaiting = true) {
+  const o = G.openRun;
+  if (o && o.waiting && o.waiting.length) {
+    for (const c of o.waiting) {
+      if (!c) continue;
+      c.openRunner = false; c.rush = false;
+      if (removeWaiting && c.alive) {
+        c.alive = false;
+        if (c.group) scene.remove(c.group);
+        G.customers = G.customers.filter((x) => x !== c);
+      }
+    }
+  }
+  if (Array.isArray(G.customers)) for (const c of G.customers) { if (c.openRunner) { c.openRunner = false; c.rush = false; } }
+  G.openRun = freshOpenRun();
+  updateOpenRunBanner();
+}
+/* 정문 앞 대기줄 소환 + '오픈런 예고' 배너 */
+function beginOpenRunStandby(forced = false) {
+  const o = G.openRun;
+  if (!o || o.state !== 'idle' || G.phase === 'title') return false;
+  if (G.open || G.closing || G.lastCall) return false;
+  const base = 5 + Math.floor(Math.random() * 4);       // 5~8명
+  const cap = custCap();
+  const n = Math.max(1, Math.min(base, cap));
+  o.state = 'standby'; o.day = G.day; o.count = n; o.forced = !!forced; o.waiting = [];
+  for (let i = 0; i < n; i++) {
+    const c = new Customer(GAME, { openRunner: true });
+    let sp = openRunQueueSlot(i);
+    if (!nav.pointFree(0, sp.x, sp.z, 0.3)) {
+      const nf = nav.nearestFree(0, sp.x, sp.z);
+      if (nf) sp = { x: nav.cx(nf.i), z: nav.cz(nf.j) };
+    }
+    c.group.position.set(sp.x, 0, sp.z);
+    c.group.rotation.y = Math.PI;
+    c.layer = 0;
+    c.state = 'openrunWait';
+    c.speed *= 1.06;
+    G.customers.push(c);
+    o.waiting.push(c);
+  }
+  pushAlert('ok', `🏃 오픈런 예고 — 영업 오픈(10:00) 때 정문 앞 ${n}명이 한꺼번에 입장합니다`, 16);
+  toast(`<b>🏃 오픈런 예고</b> — 정문 밖 광장에 ${n}명이 줄을 서 있습니다. <b>O</b> 영업 오픈 순간 한꺼번에 들어옵니다!`, 'ok');
+  updateOpenRunBanner();
+  updateHUD(true);
+  return true;
+}
+function prepareOpenRunForDay() {
+  resetOpenRun();
+  if (!openRunScheduledToday()) return false;
+  return beginOpenRunStandby(false);
+}
+/* 영업 오픈 순간 — 대기줄 전원 돌진 입장 */
+function startOpenRunRush() {
+  const o = G.openRun;
+  if (!o || o.state !== 'standby') return false;
+  o.state = 'rush';
+  o.startedAt = G.time;
+  o.t = 0;
+  o.until = +(G.time + OPENRUN_RUSH_TIME).toFixed(2);
+  const list = o.waiting.filter((c) => c && c.alive);
+  o.left = list.length;
+  for (const c of list) {
+    c.openRunner = true;
+    c.rush = true;
+    c.state = 'enter';
+    if (Math.random() < 0.5) c.bubble(R(OPENRUN_SHOUT), 2.2);
+    enterStore(c);      // → planShopping → (openRunner) planOpenRun → 인기/한정 매대로
+  }
+  o.waiting = [];
+  toast(`<b>🔥 OPEN RUN! 오픈런 시작!</b> — 정문 앞 대기 손님 ${list.length}명이 한꺼번에 입장합니다`, 'ok');
+  popupText('🔥 OPEN RUN!', 'money');
+  pushAlert('ok', `🔥 오픈런 시작 — 대기 손님 ${list.length}명 입장 · 한정·프리미엄 매대로!`, 12);
+  audio.register && audio.register();
+  updateOpenRunBanner();
+  updateHUD(true);
+  markSave();
+  return true;
+}
+/* 오픈런 손님이 달려갈 매대 — 1F(층 코드 0)만 · 80% 확률로 인기/한정 매대, 나머지는 1F 일반 매대.
+   (B1 은 floor -1 이라 maxFloor:0 필터로는 걸러지지 않음 → 층 코드를 정확히 0 으로 고정한다) */
+function pickOpenRunShelf(c, exclude) {
+  const all = unlockedShelfPool({}).filter((s) => s !== exclude && s.items.length > 0 && (s.floor ?? 0) === 0);
+  if (!all.length) return null;
+  const hot = all.filter((s) => openRunHotScore(s) >= 3);
+  if (hot.length && Math.random() < 0.8) return hot[Math.floor(Math.random() * hot.length)];
+  return all[Math.floor(Math.random() * all.length)];
+}
+function planOpenRun(c) {
+  if (!c.alive || c._leaving) return;
+  if (G.phase !== 'play') { leaveStore(c); return; }
+  const shelf = pickOpenRunShelf(c, null);
+  if (!shelf) return goCheckout(c);
+  browse(c, shelf, () => {
+    if (!c.alive || c._leaving) return;
+    if (Math.random() < 0.5) {
+      const s2 = pickOpenRunShelf(c, shelf);
+      if (s2) return browse(c, s2, () => goCheckout(c), { fast: true });
+    }
+    goCheckout(c);
+  }, { fast: true });
+}
+function updateOpenRun(dt) {
+  const o = G.openRun;
+  if (!o || o.state === 'idle' || o.state === 'done') return;
+  if (o.state === 'standby') {
+    // 저사양 전환 등으로 동시 손님 상한이 줄면 대기줄도 상한 안으로 맞춘다
+    while (o.waiting.length > custCap()) {
+      const c = o.waiting.pop();
+      if (c && c.alive) { c.alive = false; if (c.group) scene.remove(c.group); G.customers = G.customers.filter((x) => x !== c); }
+    }
+    if (G.phase === 'play' && G.open && !G.closing) { startOpenRunRush(); return; }
+    if (o.waiting.length && Math.random() < dt * 0.45) {
+      const w = o.waiting[Math.floor(Math.random() * o.waiting.length)];
+      if (w && w.alive && !w.moving && !w.sprite) w.bubble(R(OPENRUN_WAIT), 2.4);
+    }
+    return;
+  }
+  if (o.state === 'rush') {
+    o.t = +(G.time - o.startedAt).toFixed(2);
+    o.left = G.customers.filter((c) => c.alive && c.openRunner && !c.openRunPaid).length;
+    if (o.t > OPENRUN_RUSH_TIME || o.left === 0) finishOpenRun(false);
+  }
+}
+function finishOpenRun(quiet = false) {
+  const o = G.openRun;
+  if (!o || o.state === 'done' || o.state === 'idle') return;
+  const wasRush = o.state === 'rush';
+  o.state = 'done'; o.until = 0; o.left = 0;
+  for (const c of G.customers) if (c.alive && c.openRunner) c.rush = false;
+  if (wasRush && !quiet) pushAlert('ok', `오픈런 종료 — 응대 ${o.served}/${o.count}명 · 평판 +${o.bonusPt} PT · 보너스 ${fmt(o.bonusSales)}`, 10);
+  updateOpenRunBanner();
+  updateHUD(true);
+}
+/* R키·QA — 준비 시간에 오픈런 예고를 바로 소환 (오늘 오픈런 예정이 없어도) */
+function forceOpenRun() {
+  if (G.phase !== 'play' && G.phase !== 'tablet') return false;
+  if (G.open || G.closing || G.lastCall) { toast('영업 중에는 오픈런을 새로 예고할 수 없습니다', 'info'); return false; }
+  const o = G.openRun;
+  if (o && o.state === 'standby') { toast('이미 오픈런 대기줄이 서 있습니다', 'info'); return false; }
+  resetOpenRun();
+  return beginOpenRunStandby(true);
 }
 
 /* ================= 🕵️ CCTV 사각지대 좀도둑 · 분실물 ================= */
@@ -5346,6 +5617,8 @@ function shopliftSucceed() {
   const val = ev.value || 0;
   G.money = Math.max(0, G.money - val);
   G.stats.stolen += 1; G.stats.dayStolen += 1;
+  G.stats.stolenLoss = (G.stats.stolenLoss || 0) + val;
+  G.stats.dayStolenLoss = (G.stats.dayStolenLoss || 0) + val;
   G.rep = Math.max(0, G.rep - 0.2);
   G.rating = Math.max(1, G.rating - 0.06);
   finishShopliftEvent(`사각지대 도난 — ${fmt(val)} 손실 (CCTV를 설치해 막으세요)`, 'bad');
@@ -5779,25 +6052,30 @@ function dayReceiptHtml(s) {
   const wages = s.wages || 0;
   const popFee = s.popFee || 0;
   const order = s.orderSpend || 0;
-  const net = (s.sales || 0) - wages - popFee - order;
+  const stolenLoss = s.stolenLoss || 0;
+  // 팝업 수수료는 백화점이 받는 수익(+), 도난 손실은 영업 중 잔고에서 이미 빠진 손실(-)
+  const net = (s.sales || 0) + popFee - wages - order - stolenLoss;
   const top = G.stats.brandSales ? Object.entries(G.stats.brandSales).sort((a, b) => b[1] - a[1])[0] : null;
   const row = (k, v, cls = '') => `<div class="rc-row ${cls}"><span>${k}</span><b>${v}</b></div>`;
   const goods = Object.entries(G.stats.brandSales || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const stolenN = Math.max(s.stolen || 0, (G.stats.dayStolen || 0) + (G.stats.dayShoplift || 0));
   return `<div class="receipt">
-    <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || '21:00'}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
+    <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || clockHHMM(hourNow())}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
     <div class="rc-sep"></div>
     ${row('총 매출', fmt(s.sales || 0), 'big')}
     ${row('응대 손님', (s.served || 0) + '명')}
     ${row('VIP 대박 매출', fmt(G.stats.dayVipPay || 0))}
+    ${(G.stats.dayOpenRunServed || 0) > 0 ? row('오픈런 응대', `${G.stats.dayOpenRunServed}명 · 보너스 +${fmt(G.stats.dayOpenRunBonus || 0)}`, 'good') : ''}
     <div class="rc-sep"></div>
     ${row('인건비', '-' + fmt(wages))}
-    ${row('팝업 수수료', '-' + fmt(popFee))}
+    ${row('팝업 수수료', (popFee > 0 ? '+' : '') + fmt(popFee), popFee > 0 ? 'good' : '')}
     ${row('상품 발주', '-' + fmt(order))}
+    ${row('도난 손실', (stolenN > 0 ? `${stolenN}건 · ` : '0건') + (stolenLoss > 0 ? '-' + fmt(stolenLoss) : ''), stolenLoss > 0 ? 'bad' : '')}
     ${row('순이익', fmt(net), net >= 0 ? 'good' : 'bad')}
     <div class="rc-sep"></div>
     ${row('판매 1위 브랜드', top ? brandName(top[0]) + ' · ' + fmt(top[1]) : '—')}
     ${goods.length > 1 ? `<div class="rc-mini">${goods.slice(1).map(([b, v]) => `${brandName(b)} ${fmt(v)}`).join(' · ')}</div>` : ''}
-    ${row('도난 / 적발', `${G.stats.dayStolen || 0} / ${G.stats.dayCaught || 0}`)}
+    ${row('도난 적발', `${G.stats.dayCaught || 0}건`)}
     ${row('평판 PT', '+' + (G.stats.dayPt || 0))}
     <div class="rc-sep"></div>
     <div class="rc-review"><b>오늘의 리뷰</b><br>👍 ${s.praise || '특이사항 없음'}<br>👎 ${s.complain || '특이사항 없음'}</div>
@@ -6027,6 +6305,9 @@ function applySave(d) {
   rebuildNav();
   syncTower();
   for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
+  // 🏃 오픈런은 세이브에 저장하지 않고 날·조건으로 다시 세팅 (불러오기·새로고침 오류 0건)
+  resetOpenRun();
+  prepareOpenRunForDay();
   return true;
 }
 
@@ -6551,6 +6832,7 @@ function stepSim(dt) {
   updateTrouble(dt);
   updateSecurityEvents(dt);
   updateVipShopper(dt);
+  updateOpenRun(dt);
   updatePopupZone(dt);
   advanceQueues();
   if (G.time % 1 < dt) renderAlertBar();
@@ -7243,6 +7525,7 @@ window.__DEPT__ = {
       decor: [...G.decor], cctv: [...G.cctv], transport: { ...G.transport },
       stats: { ...G.stats }, hover: G.hover ? G.hover.kind : null,
       regCustomers: G.registers.filter((r) => r.customer).map((r) => ({ id: r.def.id, items: r.items.length, scanned: r.items.filter((b) => b.scanned).length, wrap: r.wrap, gift: r.customer.wantsGift, vip: r.customer.vip })),
+      openRun: { state: G.openRun ? G.openRun.state : 'none', count: G.openRun ? G.openRun.count : 0, served: G.openRun ? G.openRun.served : 0 },
     };
   },
   startGame, openTablet, closeTablet, toggleTablet,
@@ -7404,6 +7687,26 @@ window.__DEPT__ = {
     const keyGuard = completeVipShopper({ uid: (sh && sh.uid) || 'vip-none', rewarded: false });
     return { flagGuard, keyGuard, before, after: snap() };
   },
+  /* 🏃 오픈런 이벤트 — 대기열·돌진·보너스·저장 상태 검수 */
+  openRunInfo() {
+    const o = G.openRun || {};
+    return {
+      state: o.state || 'idle', day: o.day || 0, count: o.count || 0, forced: !!o.forced, served: o.served || 0,
+      bonusPt: o.bonusPt || 0, bonusSales: o.bonusSales || 0, t: +(o.t || 0).toFixed(2), until: +(o.until || 0).toFixed(2),
+      left: G.customers.filter((c) => c.alive && c.openRunner && !c.openRunPaid).length,
+      scheduled: openRunScheduledToday(), cap: custCap(), customers: G.customers.length,
+      waiting: (o.waiting || []).filter((c) => c && c.alive).map((c) => ({ x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), state: c.state, layer: c.layer, yaw: +c.group.rotation.y.toFixed(2), badge: !!c.openRunSprite })),
+      runners: G.customers.filter((c) => c.alive && c.openRunner).map((c) => ({ x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), state: c.state, rush: !!c.rush, paid: !!c.openRunPaid, basket: c.basket.length, qty: c.openRunQty || 0, layer: c.layer, moving: !!c.moving, shelf: c.shelf ? c.shelf.id : null, hot: c.shelf ? openRunHotScore(c.shelf) : 0, stuck: nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.02) || null })),
+      banner: { hidden: $('openRunBanner') ? $('openRunBanner').classList.contains('hidden') : null, text: (($('openRunBanner') && $('openRunBanner').textContent) || '').replace(/\s+/g, ' ').trim(), rush: $('openRunBanner') ? $('openRunBanner').classList.contains('rush') : false },
+      hotShelves: W.shelves.filter((s) => s.active && (s.floor ?? 0) === 0 && s.items.length && openRunHotScore(s) >= 3).map((s) => s.id),
+      stats: { dayServed: G.stats.dayOpenRunServed || 0, dayBonus: G.stats.dayOpenRunBonus || 0, dayQty: G.stats.dayOpenRunQty || 0 },
+    };
+  },
+  openRunForce() { return forceOpenRun(); },
+  openRunOpen() { return openStore(); },
+  scanReg(id) { const reg = G.registers.find((r) => r.def && r.def.id === id); if (!reg) return 0; let n = 0; for (const b of reg.items) if (!b.scanned) { scanItem(b); n++; } return n; },
+  payReg(id, method = 'card') { const reg = G.registers.find((r) => r.def && r.def.id === id); if (!reg) return false; payRegister(reg, method); return true; },
+  openRunnerReg() { const r = G.registers.find((r) => r.customer && r.customer.openRunner); return r ? { id: r.def.id, items: r.items.length, scanned: r.items.filter((b) => b.scanned).length } : null; },
   photoZone() { return { on: !!(W.photoZone && W.photoZone.visible), popup: !!G.popup }; },
   openPopup(id) { contractPopup(id || 'dessert'); return { popup: G.popup ? G.popup.id : null, photo: !!(W.photoZone && W.photoZone.visible) }; },
   ranking() { return regionRanking(); },
@@ -7743,6 +8046,7 @@ window.__DEPT__ = {
     c.group.position.set(reg.def.customer.x, 0, reg.def.customer.z);
     c.group.rotation.y = Math.PI;
     c.wantsGift = opts.gift !== undefined ? !!opts.gift : c.wantsGift;
+    if (opts.openRun) { c.openRunner = true; c.openRunPt = 2; if (opts.gift === undefined) c.wantsGift = false; }
     c.basket = pids.map((pid) => ({ pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active }));
     c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
     c.state = 'atRegister';

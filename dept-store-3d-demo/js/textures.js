@@ -979,43 +979,51 @@ export function drawPOS(ctx, W, H, info) {
   ctx.fillText(badge.t, w - 12 - bw / 2, 30);
 
   // 상품 목록 — 큰 글씨로 최근 3줄(넘치면 마지막 줄 강조 + '외 N종')
-  const listTop = 68;
+  //   (2026-12-19) 상품명 줄 24 → 28px · 좌우 패딩 26px — 금액 ₩0·큰 금액이 화면 가장자리에서 잘리지 않게.
+  const listTop = 64;
+  const rowH = 50;
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   let more = 0;
   if (!lines.length) {
     ctx.fillStyle = '#0c3327'; ctx.font = `800 36px ${KFONT}`; ctx.textAlign = 'center';
-    ctx.fillText('상품을 스캔하세요', w / 2, 118);
+    ctx.fillText('상품을 스캔하세요', w / 2, 116);
     ctx.fillStyle = '#2f4a40'; ctx.font = `700 21px ${KFONT}`;
     ctx.fillText(customer ? '벨트 위 상품을 클릭하거나 조준 후 E' : '손님이 오면 여기서 스캔 · 결제합니다', w / 2, 160);
     ctx.textAlign = 'left';
   } else {
     const shown = lines.slice(-3);
     more = lines.length - shown.length;
-    const rowH = 46;
     shown.forEach((l, i) => {
-      const y = listTop + 23 + i * rowH;
+      const y = listTop + 25 + i * rowH;
       if (i === shown.length - 1) {
-        ctx.fillStyle = 'rgba(255,205,70,0.55)'; roundRect(ctx, 8, y - 22, w - 16, 44, 10); ctx.fill();
-        ctx.strokeStyle = 'rgba(12,51,39,0.35)'; ctx.lineWidth = 2; roundRect(ctx, 8, y - 22, w - 16, 44, 10); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,205,70,0.55)'; roundRect(ctx, 10, y - 24, w - 20, 48, 10); ctx.fill();
+        ctx.strokeStyle = 'rgba(12,51,39,0.35)'; ctx.lineWidth = 2; roundRect(ctx, 10, y - 24, w - 20, 48, 10); ctx.stroke();
       }
-      ctx.fillStyle = '#111612'; ctx.font = `800 24px ${KFONT}`; ctx.textAlign = 'left';
-      ctx.fillText(fitText(ctx, l.name, 250), 20, y);
-      ctx.fillStyle = '#1c4a3b'; ctx.font = `800 20px ${KFONT}`;
-      ctx.fillText('×' + (l.qty || 1), 282, y);
-      ctx.textAlign = 'right'; ctx.fillStyle = '#05502d'; ctx.font = `800 26px ${KFONT}`;
-      ctx.fillText('₩' + Math.round(l.price).toLocaleString('ko-KR'), w - 18, y);
+      ctx.fillStyle = '#111612'; ctx.font = `800 28px ${KFONT}`; ctx.textAlign = 'left';
+      ctx.fillText(fitText(ctx, l.name, 236), 26, y);
+      ctx.fillStyle = '#1c4a3b'; ctx.font = `800 21px ${KFONT}`;
+      ctx.fillText('×' + (l.qty || 1), 272, y);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#05502d'; ctx.font = `800 27px ${KFONT}`;
+      ctx.fillText('₩' + Math.round(l.price).toLocaleString('ko-KR'), w - 26, y);
       ctx.textAlign = 'left';
-      if (i < shown.length - 1) { ctx.strokeStyle = 'rgba(12,51,39,0.22)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(18, y + 23); ctx.lineTo(w - 18, y + 23); ctx.stroke(); }
+      if (i < shown.length - 1) { ctx.strokeStyle = 'rgba(12,51,39,0.22)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(22, y + 25); ctx.lineTo(w - 22, y + 25); ctx.stroke(); }
     });
   }
 
-  // 합계 — 굵은 구분선 + 큰 금액
+  // 합계 — 굵은 구분선 + 큰 금액 (좌우 26px 여백 확보, 금액이 길면 글자 크기 자동 축소)
   ctx.strokeStyle = 'rgba(12,51,39,0.55)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(14, 216); ctx.lineTo(w - 14, 216); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(18, 219); ctx.lineTo(w - 18, 219); ctx.stroke();
+  const payLabel = (payReady ? '결제 금액' : '합계') + (more > 0 ? ` (외 ${more}종)` : '');
   ctx.fillStyle = '#243d34'; ctx.font = `800 21px ${KFONT}`; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(payReady ? '결제 금액' + (more > 0 ? ` (외 ${more}종)` : '') : '합계' + (more > 0 ? ` (외 ${more}종)` : ''), 18, 256);
-  ctx.textAlign = 'right'; ctx.fillStyle = payReady ? '#067a3c' : '#0a1a14'; ctx.font = `800 50px ${KFONT}`;
-  ctx.fillText('₩' + total.toLocaleString('ko-KR'), w - 16, 262);
+  ctx.fillText(payLabel, 26, 254);
+  const labW = ctx.measureText(payLabel).width;
+  const tstr = '₩' + total.toLocaleString('ko-KR');
+  let tfs = 50;
+  ctx.font = `800 ${tfs}px ${KFONT}`;
+  const maxTW = (w - 26) - (26 + labW + 14);
+  while (tfs > 28 && ctx.measureText(tstr).width > maxTW) { tfs -= 2; ctx.font = `800 ${tfs}px ${KFONT}`; }
+  ctx.textAlign = 'right'; ctx.fillStyle = payReady ? '#067a3c' : '#0a1a14';
+  ctx.fillText(tstr, w - 26, 259);
   ctx.textAlign = 'left';
 
   // 하단 안내 배너 — 지금 해야 할 일을 한 줄로(큰 흰/노란 글씨)
@@ -1274,6 +1282,21 @@ export function vipBadgeTex() {
   x.restore();
   x.fillStyle = '#2a2113'; x.font = `600 46px ${SFONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText('VIP', W / 2, 64);
+  x.textAlign = 'left';
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
+/* 오픈런 대기·돌진 손님 머리 위 배지 — 주황·골드 리본 */
+export function openRunBadgeTex() {
+  const W = 256, H = 128, c = cv(W, H), x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  x.save(); x.shadowColor = 'rgba(0,0,0,0.5)'; x.shadowBlur = 12;
+  const g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#ffe0a0'); g.addColorStop(0.5, '#ff9a3a'); g.addColorStop(1, '#c9421a');
+  x.fillStyle = g; roundRect(x, 6, 24, W - 12, 80, 14); x.fill();
+  x.restore();
+  x.fillStyle = '#2a1308'; x.font = `700 42px ${SFONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('OPEN RUN', W / 2, 64);
   x.textAlign = 'left';
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
