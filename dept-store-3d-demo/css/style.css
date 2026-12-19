@@ -101,7 +101,17 @@ button { font-family: inherit; cursor: pointer; }
 .co-right { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--ink-dim); }
 .co-total { font-family: var(--font-ui); font-size: 13px; color: var(--ink-dim); letter-spacing: 0.02em; }
 .co-total b { font-size: 22px; color: var(--gold-bright); }
-.co-keys kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margin-left: 4px; color: var(--gold-bright); }
+.co-keys { display: inline-flex; align-items: center; gap: 6px; }
+.co-keys kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; color: var(--gold-bright); font-family: inherit; font-size: 10px; }
+/* 하단 계산 바 결제 칩 — 실제 클릭 버튼 (G 포장 · F2 현금 · F3 카드) */
+.co-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; font-family: inherit; font-size: 11px; line-height: 1; color: var(--ink); background: rgba(255,255,255,0.07); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; white-space: nowrap; transition: background 0.12s, border-color 0.12s, transform 0.08s; }
+.co-chip:hover { border-color: var(--gold-bright); background: rgba(232,201,138,0.18); }
+.co-chip:active { transform: translateY(1px); }
+.co-chip.on { background: var(--gold-bright); color: #241d12; border-color: var(--gold-bright); font-weight: 700; }
+.co-chip.on kbd { color: #241d12; border-color: rgba(36,29,18,0.45); }
+.co-chip.co-pay.ready { background: var(--gold-bright); color: #1c1607; border-color: var(--gold-bright); font-weight: 700; }
+.co-chip.co-pay.ready kbd { color: #1c1607; border-color: rgba(28,22,7,0.45); }
+.co-chip.co-pay.ready:hover { background: #f3dca4; }
 .co-gift { color: #f2c7a0; border: 1px solid rgba(232,201,138,0.5); padding: 3px 8px; border-radius: 12px; }
 .co-wrap { color: #241d12; background: var(--gold-bright); padding: 3px 9px; border-radius: 12px; font-weight: 600; }
 /* 계산 대기 안내 칩 — 계산대 밖일 때 어디로 가야 하는지 · 계산 바가 뜰 때마다 살짝 튀는 피드백 */
@@ -798,7 +808,8 @@ button { font-family: inherit; cursor: pointer; }
   .co-right { width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 6px 8px; }
   .co-gift, .co-wrap { white-space: nowrap; }
   .co-total b { font-size: 19px; }
-  .co-keys { white-space: nowrap; margin-left: auto; }
+  .co-keys { white-space: nowrap; margin-left: auto; gap: 5px; }
+  .co-chip { padding: 6px 7px; font-size: 10.5px; }
   #checkoutGuide { width: calc(100vw - 24px); flex-wrap: wrap; gap: 2px 8px; border-radius: 12px; white-space: normal; padding: 8px 12px; bottom: 96px; }
   #checkoutGuide b { flex: 1 1 100%; font-size: 12px; }
   #checkoutGuide span { flex: 1 1 100%; }

@@ -1461,28 +1461,46 @@ function buildBoothCounters(scene, W, M) {
     //   벨트 왼쪽 칸(+0.30) 시선을 가리지 않는다.
     addBox(g, 0.04, 0.38, 0.04, M.darkMetal, 0.25, 1.94, -0.17);
     addBox(g, 0.16, 0.04, 0.04, M.darkMetal, 0.19, 2.10, -0.17, { receive: false });
-    addBox(g, 0.40, 0.27, 0.035, M.black, 0.25, 1.63, -0.14);
+    // POS 모니터 하우징 — 얇게(0.03) 두고 화면판을 계산원 쪽(−z)과 손님 쪽(+z) 양면에 따로 붙인다.
+    //   검은 박스 현상 근본 원인: 예전엔 화면판이 계산원 쪽(−z) 한 면뿐이라 손님 쪽·옆 각도에서
+    //   앞면 컬링(FrontSide)으로 화면이 사라지고 검은 하우징 박스만 보였다. 양면 모두 같은 캔버스 텍스처를 공유한다.
+    addBox(g, 0.42, 0.285, 0.03, M.black, 0.25, 1.63, -0.14);
     const pcanvas = TEX.posCanvas();
     TEX.drawPOS(pcanvas.ctx, 512, 320, { lines: [], total: 0, customer: false });
     const ptex = new THREE.CanvasTexture(pcanvas.canvas);
     ptex.colorSpace = THREE.SRGBColorSpace;
     ptex.anisotropy = 8;
-    const screen = plane(0.36, 0.225, new THREE.MeshBasicMaterial({ map: ptex }), { receive: false });
-    screen.position.set(0.25, 1.63, -0.160);
+    // 항상 밝은 크림 바탕: 무광원 MeshBasicMaterial + toneMapped:false (ACES 노출·저사양·조명과 무관하게 원본 색 그대로)
+    const pmat = new THREE.MeshBasicMaterial({ map: ptex, toneMapped: false });
+    const screen = plane(0.38, 0.2375, pmat, { receive: false });
+    screen.position.set(0.25, 1.63, -0.158);      // 하우징 앞면(−0.155)보다 3mm 앞
     screen.rotation.y = Math.PI;
     g.add(screen);
+    const screenBack = plane(0.38, 0.2375, pmat, { receive: false });
+    screenBack.position.set(0.25, 1.63, -0.121);  // 하우징 뒷면(−0.125)보다 4mm 앞 — 손님 쪽 정면
+    g.add(screenBack);
     // 카드 단말기·현금 트레이 (양면 — 계산원 쪽·손님 쪽 어느 쪽에서 조준해도 결제 판정)
     //   Phase C: 벨트 왼쪽 칸(-0.30)을 가리지 않게 카운터 왼쪽 끝(-0.41)으로 붙였다.
     addBox(g, 0.17, 0.05, 0.12, M.darkMetal, -0.41, 0.94, 0.04);
     addBox(g, 0.15, 0.11, 0.09, M.black, -0.41, 1.02, 0.02);
-    const cs2 = plane(0.11, 0.055, new THREE.MeshBasicMaterial({ color: 0x9fffc4, side: THREE.DoubleSide }), { receive: false });
+    const cs2 = plane(0.11, 0.055, new THREE.MeshBasicMaterial({ color: 0x9fffc4, side: THREE.DoubleSide, toneMapped: false }), { receive: false });
     cs2.position.set(-0.41, 1.03, 0.07);
     g.add(cs2);
     // 현금 트레이
-    const cash = plane(0.16, 0.09, new THREE.MeshBasicMaterial({ color: 0xe8c98a }), { receive: false });
+    const cash = plane(0.16, 0.09, new THREE.MeshBasicMaterial({ color: 0xe8c98a, toneMapped: false }), { receive: false });
     cash.position.set(-0.40, 0.925, -0.08);
     cash.rotation.x = -Math.PI / 2;
     g.add(cash);
+    // 클릭 판정 확대용 보이지 않는 히트 박스 — 작은 카드 단말·현금 트레이·POS 모니터를 마우스로 직접 눌러도 잡히게.
+    //   (카드·현금 히트 박스는 서로 겹치지 않게 분리 — 현금 트레이 레이에 카드 판정이 먼저 걸리지 않도록)
+    const mkHit = (w, h, d, x, y, z, kind) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
+      m.position.set(x, y, z);
+      m.userData = { kind, reg: r };
+      g.add(m);
+      W.interactables.push(m);
+      return m;
+    };
     // 영수증 · 봉투 (벨트 오른쪽 칸을 가리지 않게 카운터 오른쪽 끝으로)
     addBox(g, 0.14, 0.12, 0.14, M.ivory, 0.40, 0.98, -0.10, { receive: false });
     addBox(g, 0.16, 0.24, 0.03, M.paper, 0.41, 1.06, 0.03, { receive: false });
@@ -1513,13 +1531,20 @@ function buildBoothCounters(scene, W, M) {
     };
     const r = { def, group: g, active: false, colliders: [], belt, beltY: def.beltY, booth: b, queueSlots: m.queue };
     screen.userData = { kind: 'pos', reg: r };
+    screenBack.userData = { kind: 'pos', reg: r };
     W.interactables.push(screen);
-    r.pos = { tex: ptex, canvas: pcanvas.canvas, ctx: pcanvas.ctx, screen };
+    W.interactables.push(screenBack);
+    r.pos = { tex: ptex, canvas: pcanvas.canvas, ctx: pcanvas.ctx, screen, screenBack, mat: pmat };
     cs2.userData = { kind: 'card', reg: r };
     W.interactables.push(cs2);
     r.cardScreen = cs2;
     cash.userData = { kind: 'cash', reg: r };
     W.interactables.push(cash);
+    r.hitOf = {
+      pos: mkHit(0.44, 0.31, 0.08, 0.25, 1.63, -0.14, 'pos'),
+      card: mkHit(0.20, 0.17, 0.14, -0.41, 1.01, 0.03, 'card'),
+      cash: mkHit(0.20, 0.04, 0.11, -0.40, 0.935, -0.09, 'cash'),
+    };
     // 바닥 마커 '여기에 서서 계산' — 플레이어가 서야 하는 자리(m.player)에 원형 글로우 + 머리 위 안내 표지
     const mdx = m.player.x - m.counter.x, mdz = m.player.z - m.counter.z;
     const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);

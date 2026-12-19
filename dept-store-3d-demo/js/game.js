@@ -745,6 +745,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (G.placing) return;
   // 벨트 상품을 클릭한 거라면 포인터락을 요청하지 않는다 — 클릭 스캔에서 카메라가 튀지 않게(원천 차단)
   if (beltAtEvent(e)) return;
+  if (deviceAtEvent(e)) return;   // 카드 단말·현금 트레이·POS 모니터 직접 클릭 — 포인터락 요청 없이 그 자리에서 결제
   if (!pointerLocked() && performance.now() - lastLockFail > 550) requestLock();   // 실패·해제 뒤에도 다음 클릭에 재시도(fallbackLook 유지 중엔 드래그 룩)
 });
 window.addEventListener('mousemove', (e) => {
@@ -1187,13 +1188,50 @@ function beltAtEvent(e) {
 }
 function clickInteract(e) {
   let nx = 0, ny = 0;
-  if (!pointerLocked() && e && typeof e.clientX === 'number') {
+  const free = !pointerLocked() && e && typeof e.clientX === 'number';   // 포인터락 OFF — 커서 좌표로 직접 판정
+  if (free) {
     const n = eventNdc(e);
     if (n) { nx = n.nx; ny = n.ny; }
   }
   const bp = beltRayPick(nx, ny) || beltAimPick(nx, ny, 0.94) || beltFallbackPick(nx, ny);
   if (bp) { scanItem(bp.item); updateHoverUI(); return; }
+  // 클릭한 그 화면 좌표의 카드 단말·현금 트레이·POS 모니터를 직접 판정 — 시선 중심(G.hover)과 무관하게 결제·열기
+  if (free) {
+    const hit = pickInteractableAt(nx, ny);
+    if (hit) {
+      const prev = G.hover;
+      G.hover = hit;
+      interact();
+      G.hover = prev;
+      updateHoverUI();
+      return;
+    }
+  }
   interact();
+}
+/* 지정한 화면 좌표(NDC)의 상호작용 대상 — 커서로 직접 눌린 카드 단말·현금 트레이·POS 모니터·진열대·상자를 잡는다 */
+function pickInteractableAt(nx, ny) {
+  if (G.phase !== 'play') return null;
+  raycaster.setFromCamera(_beltNdc.set(nx, ny), camera);
+  const hits = raycaster.intersectObjects(activeInteractables(), false);
+  // 사거리: 상자는 4.2m, 나머지는 3.6m. 미스캔 상품이 남은 계산대의 POS 모니터는 건너뛴다(벨트 스캔 방해 방지)
+  const first = hits.find((h) => {
+    const ud = h.object.userData;
+    if (ud.kind === 'pos') { const gr = gameRegisterOf(ud.reg); if (gr && gr.customer && gr.items.some((b) => !b.scanned)) return false; }
+    return ud.kind === 'box'
+      ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
+      : h.distance <= 3.6;
+  });
+  if (!first) return null;
+  const ud = first.object.userData;
+  return { kind: ud.kind, ud, object: first.object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: first.point, dist: first.distance };
+}
+/* 포인터락 OFF — 커서가 직접 가리킨 상호작용 대상(클릭 시 포인터락 요청을 건너뛰기 위함) */
+function deviceAtEvent(e) {
+  if (!e || typeof e.clientX !== 'number' || pointerLocked()) return null;
+  const n = eventNdc(e);
+  if (!n) return null;
+  return pickInteractableAt(n.nx, n.ny);
 }
 function pickHover() {
   if (G.phase !== 'play') { G.hover = null; return; }
@@ -1202,28 +1240,14 @@ function pickHover() {
   if (bDirect) { G.hover = bDirect; return; }
   const bAssist = beltAimPick(0, 0, 0.96);
   if (bAssist) { G.hover = bAssist; return; }
-  raycaster.setFromCamera(center2, camera);
-  const hits = raycaster.intersectObjects(activeInteractables(), false);
-  // 사거리: 상자는 4.2m, 나머지는 기존 3.6m. 손님 응대 중인 계산대의 POS 모니터는 건너뛴다(벨트 스캔 방해 방지)
-  let first = hits.find((h) => {
-    const ud = h.object.userData;
-    if (ud.kind === 'pos') { const gr = gameRegisterOf(ud.reg); if (gr && gr.customer) return false; }
-    return ud.kind === 'box'
-      ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
-      : h.distance <= 3.6;
-  });
+  let first = pickInteractableAt(0, 0);
   if (!first) first = findBoxAimAssist();   // 상자만 관대 조준 허용
   // 빈손으로 진열대 하단(캐비닛 상자)을 내려다볼 때, 진열대의 투명 조준판이 상자보다 먼저 잡히면 상자를 우선한다
-  if (first && !G.holding && first.object.userData.kind === 'shelf') {
+  if (first && first.kind === 'shelf' && !G.holding) {
     const ab = findBoxAimAssist();
-    if (ab && ab.distance <= first.distance + 0.9) first = ab;
+    if (ab && ab.distance <= first.dist + 0.9) first = { kind: 'box', ud: ab.object.userData, object: ab.object, box: ab.object.userData.box, point: ab.point, dist: ab.distance };
   }
-  if (first) {
-    const ud = first.object.userData;
-    G.hover = { kind: ud.kind, ud, object: first.object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: first.point, dist: first.distance };
-    return;
-  }
-  G.hover = null;
+  G.hover = first || null;
 }
 function interact() {
   if (PF.active) { commitFreePlace(); return; }
@@ -1250,6 +1274,8 @@ function interact() {
     if (regA && regA.customer) {
       const it = beltAimPick(0, 0, 0.88) || beltFallbackPick(0, 0);
       if (it) { scanItem(it.item); return; }
+      // 결제 대기(모든 상품 스캔 완료) 상태에서 E — 즉시 카드 결제
+      if (regA.items.length && regA.items.every((b) => b.scanned)) { payRegister(regA, 'card'); return; }
     }
     return;
   }
@@ -1263,7 +1289,12 @@ function interact() {
       if (pick) { scanItem(pick.item); return; }
     }
   }
-  if (h.kind === 'pos') { openTablet('order'); return; }
+  if (h.kind === 'pos') {
+    // 손님 응대 중(결제 대기)이면 즉시 카드 결제 — 손님이 없을 때만 매장 태블릿 발주 열기
+    const regPos = gameRegisterOf(h.reg);
+    if (regPos && regPos.customer) { payRegister(regPos, 'card'); return; }
+    openTablet('order'); return;
+  }
   if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
   // 카드·현금 조준 결제 — 상호작용 대상은 월드 레지스터를 담으므로 게임 레지스터로 바꿔 결제한다
   if (h.kind === 'card') return payRegister(gameRegisterOf(h.reg), 'card');
@@ -1455,9 +1486,16 @@ function updateHoverUI() {
     else if (G.holding.productId === (s.productId || s.tier)) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
     else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
     if (s.free() <= 0) { action = '가득 참'; note = need + ' 진열 완료'; }
-  } else if (h.kind === 'pos') { action = 'POS · 태블릿'; note = 'E'; }
-  else if (h.kind === 'card') { action = '카드 결제'; note = 'F3'; }
-  else if (h.kind === 'cash') { action = '현금 결제'; note = 'F2'; }
+  } else if (h.kind === 'pos') {
+    const gr = gameRegisterOf(h.reg);
+    if (gr && gr.customer) {
+      const ready = gr.items.length > 0 && gr.items.every((b) => b.scanned);
+      action = ready ? 'POS · 카드 결제' : 'POS · 스캔';
+      note = ready ? 'E / 클릭' : '벨트 상품을 스캔하세요';
+    } else { action = 'POS · 태블릿'; note = 'E'; }
+  }
+  else if (h.kind === 'card') { action = '카드 결제'; note = 'E / 클릭 · F3'; }
+  else if (h.kind === 'cash') { action = '현금 결제'; note = 'E / 클릭 · F2'; }
   else if (h.kind === 'self') { action = '셀프 계산대'; note = '무인 운영'; }
   else if (h.kind === 'belt') { action = '바코드 스캔'; note = 'E / 클릭 · ' + BY_ID[h.item.productId].short + ' ' + fmt(h.item.price); }
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
@@ -1483,7 +1521,7 @@ function updateHintText(h) {
   if (reg && reg.customer) {
     const left = reg.items.filter((b) => !b.scanned).length;
     if (left) hint = `벨트 위 상품 ${left}개 — 클릭 또는 조준 후 E 스캔`;
-    else hint = '스캔 완료 — F2 현금 / F3 카드 (G 선물 포장)';
+    else hint = '결제 대기 — 아래 [현금]·[카드] 버튼, E, 또는 카드 단말·POS 모니터 클릭';
   }
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
@@ -1492,6 +1530,11 @@ function updateHintText(h) {
     else if (h.kind === 'belt') hint = `E 또는 클릭 — ${BY_ID[h.item.productId].short} 바코드 스캔 (+${fmt(h.item.price)})`;
     else if (h.kind === 'card') hint = '클릭 또는 E — 카드 결제 (F3)';
     else if (h.kind === 'cash') hint = '클릭 또는 E — 현금 결제 (F2)';
+    else if (h.kind === 'pos') {
+      const gr = gameRegisterOf(h.reg);
+      hint = (gr && gr.customer && gr.items.length && gr.items.every((b) => b.scanned))
+        ? 'POS 모니터 — 클릭 또는 E로 카드 결제 (F3)' : 'E — 매장 태블릿 · 발주 열기';
+    }
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
   }
@@ -1504,11 +1547,18 @@ function updateCheckoutUI() {
   if (reg && reg.customer) {
     co.classList.remove('hidden');
     const left = reg.items.filter((b) => !b.scanned).length;
+    const ready = left === 0 && reg.items.length > 0;
     $('coTitle').textContent = reg.customer.vip ? 'VIP 응대' : (left ? '계산 중' : '결제 대기');
-    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : 'F2 현금 · F3 카드';
+    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : '결제 대기 — [현금]·[카드] 버튼 또는 E';
     $('coTotal').textContent = registerScannedTotal(reg).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
     $('coWrap').classList.toggle('hidden', !reg.wrap);
+    // 하단 결제 칩 상태 — 포장 ON 하이라이트, 스캔이 끝나면 현금·카드 칩을 금색으로 강조
+    const wrapBtn = $('coWrapBtn');
+    if (wrapBtn) { wrapBtn.classList.toggle('on', !!reg.wrap); setText('coWrapLbl', reg.wrap ? '포장 ON' : '포장'); }
+    const cashBtn = $('coCashBtn'), cardBtn = $('coCardBtn');
+    if (cashBtn) cashBtn.classList.toggle('ready', ready);
+    if (cardBtn) cardBtn.classList.toggle('ready', ready);
     $('hintBar').style.opacity = '0';
     if (guide) guide.classList.add('hidden');
     return;
@@ -7002,6 +7052,8 @@ const HUD_BINDS = {
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), btnLowSpec: () => toggleLowSpec(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
   tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), orderNowBtn: () => orderNowFromModal(), closeSettingsBtn: () => closeSettings(),
+  // 하단 계산 바 결제 칩 — 클릭 즉시 포장 토글 / 현금 결제 / 카드 결제 (포인터락 OFF 여부와 무관)
+  coWrapBtn: () => toggleWrap(), coCashBtn: () => payCurrent('cash'), coCardBtn: () => payCurrent('card'),
 };
 for (const [id, fn] of Object.entries(HUD_BINDS)) {
   const el = $(id);

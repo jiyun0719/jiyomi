@@ -86,7 +86,11 @@
         <span id="coGift" class="co-gift hidden">🎀 선물 포장 요청</span>
         <span id="coWrap" class="co-wrap hidden">선물 포장 <b>ON</b></span>
         <span class="co-total">₩<b id="coTotal">0</b></span>
-        <span class="co-keys"><kbd>G</kbd> 포장 <kbd>F2</kbd> 현금 <kbd>F3</kbd> 카드</span>
+        <span class="co-keys">
+          <button id="coWrapBtn" class="co-chip" type="button" title="선물 포장 켜기/끄기 (G)"><kbd>G</kbd><span id="coWrapLbl">포장</span></button>
+          <button id="coCashBtn" class="co-chip co-pay" type="button" title="현금 결제 (F2)"><kbd>F2</kbd><span>현금</span></button>
+          <button id="coCardBtn" class="co-chip co-pay" type="button" title="카드 결제 (F3)"><kbd>F3</kbd><span>카드</span></button>
+        </span>
       </div>
     </div>
 
