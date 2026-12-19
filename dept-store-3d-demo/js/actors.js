@@ -529,6 +529,10 @@ function npcAheadDist(self, game, ly, x, z, ux, uz, maxD, halfW = NPC_HALF_W) {
   if (G && G.boothStaff) {
     for (const k in G.boothStaff) { const st = G.boothStaff[k]; if (st && st.actor) test(st.actor); }
   }
+  // 상주 NPC(경비원·배달원) — 1F(layer 0)
+  for (const a of (game.ambient || [])) {
+    if (a && a.group) test({ pos: a.group.position, layer: 0, alive: true });
+  }
   const pl = game.player;
   if (pl && pl.layer === undefined && pl.floor === ly) {
     const rx = pl.pos.x - x, rz = pl.pos.z - z;
@@ -735,11 +739,12 @@ export class Customer {
     if (this.path.length) this.dest = { ...this.path[this.path.length - 1] };
   }
 
-  /* 사장님(플레이어) 몸을 통과하지 못하게 */
+  /* 사장님(플레이어) 몸을 통과하지 못하게 — 최소 접근 거리 0.95m */
   blockedByPlayer(x, z, ly) {
     const pl = this.game.player;
     if (!pl || pl.floor !== ly) return false;
-    return Math.hypot(x - pl.pos.x, z - pl.pos.z) < 0.85;
+    const pl_ = pl.pos || pl;
+    return Math.hypot(x - pl_.x, z - pl_.z) < 0.95;
   }
 
   repath() {
@@ -769,15 +774,26 @@ export class Customer {
       const w = (R - d) / R;
       ax += (dx / d) * w; az += (dz / d) * w; n++;
     }
-    // 플레이어와도 떨어진다 — 손님이 사장님 몸속에 서서 시야를 가리지 않도록
+    // 플레이어와도 떨어진다 — 손님이 사장님 몸속에 서서 시야를 가리지 않도록(최소 접근 1.1m)
     const pl = this.game.player;
     if (pl && pl.floor === this.layer) {
       const dx = this.pos.x - pl.pos.x, dz = this.pos.z - pl.pos.z;
       const d = Math.hypot(dx, dz);
-      const Rp = 1.05;
+      const Rp = 1.12;
       if (d < Rp && d > 0.0001) {
         const w = (Rp - d) / Rp;
         ax += (dx / d) * w * 1.7; az += (dz / d) * w * 1.7; n++;
+      }
+    }
+    // 상주 NPC(경비원·배달원)와도 서로 몸이 겹치지 않게 부드럽게 밀어낸다
+    const amb = this.game.ambient || [];
+    if (this.layer === 0) {
+      for (const a of amb) {
+        if (!a || !a.group) continue;
+        const dx = this.pos.x - a.group.position.x, dz = this.pos.z - a.group.position.z;
+        const d = Math.hypot(dx, dz);
+        const Ra = 0.95;
+        if (d < Ra && d > 0.0001) { const w = (Ra - d) / Ra; ax += (dx / d) * w; az += (dz / d) * w; n++; }
       }
     }
     if (!n) return;
@@ -1048,6 +1064,13 @@ export class Staff {
   }
 
   get pos() { return this.group.position; }
+
+  /* 사장님(플레이어) 몸을 통과하지 못하게 — 직원도 최소 0.95m 거리 유지 */
+  blockedByPlayer(x, z, ly) {
+    const pl = this.game.player;
+    if (!pl || pl.floor !== ly) return false;
+    return Math.hypot(x - pl.pos.x, z - pl.pos.z) < 0.95;
+  }
 
   speedMul() {
     return 1 - this.fatigue * 0.4;

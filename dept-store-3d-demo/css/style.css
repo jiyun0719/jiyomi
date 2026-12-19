@@ -104,6 +104,14 @@ button { font-family: inherit; cursor: pointer; }
 .co-keys kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margin-left: 4px; color: var(--gold-bright); }
 .co-gift { color: #f2c7a0; border: 1px solid rgba(232,201,138,0.5); padding: 3px 8px; border-radius: 12px; }
 .co-wrap { color: #241d12; background: var(--gold-bright); padding: 3px 9px; border-radius: 12px; font-weight: 600; }
+/* 계산 대기 안내 칩 — 계산대 밖일 때 어디로 가야 하는지 · 계산 바가 뜰 때마다 살짝 튀는 피드백 */
+#checkoutGuide { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: rgba(18,16,12,0.92); border: 1px solid var(--gold); border-radius: 30px; padding: 8px 16px; font-size: 12px; white-space: nowrap; max-width: 88vw; overflow: hidden; }
+#checkoutGuide b { color: var(--gold-bright); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+#checkoutGuide span { color: var(--ink-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+#checkoutBar.bump { animation: coBump 0.32s ease; }
+@keyframes coBump { 0% { transform: translateX(-50%) scale(1); } 35% { transform: translateX(-50%) scale(1.04); border-color: var(--gold-bright); } 100% { transform: translateX(-50%) scale(1); } }
+.pop.money.scan { font-size: 28px; color: #ffe9a8; text-shadow: 0 2px 14px rgba(0,0,0,0.9), 0 0 22px rgba(255,214,120,0.75); animation: floatUpScan 1.0s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes floatUpScan { 0% { opacity: 0; margin-top: 16px; transform: translate(-50%, -50%) scale(0.7); } 18% { opacity: 1; margin-top: 0; transform: translate(-50%, -50%) scale(1.16); } 35% { transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; margin-top: -62px; transform: translate(-50%, -50%) scale(1); } }
 #saleBanner { position: absolute; top: 106px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg, #6d1a17, #a8281f 40%, #6d1a17); border: 1px solid var(--gold-bright); padding: 11px 26px; border-radius: 4px; display: flex; gap: 14px; align-items: baseline; box-shadow: 0 0 20px rgba(232,201,138,0.18); animation: pulse 1.6s infinite; }
 #saleBanner b { font-family: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.16em; color: #ffe9b8; font-size: 16px; }
 #saleBanner span { font-size: 11px; color: #f7d9c0; }
@@ -179,6 +187,11 @@ button { font-family: inherit; cursor: pointer; }
 /* 발주 */
 .order-list { display: flex; flex-direction: column; gap: 6px; }
 .order-brand-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 10px; }
+/* 긴급 운영 지원금 배너 — 발주 탭 맨 위 */
+.relief-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(184,69,44,0.16); border: 1px solid rgba(232,201,138,0.65); border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; font-size: 12px; }
+.relief-box b { color: var(--gold-bright); }
+.relief-box span { color: var(--ink-dim); flex: 1 1 160px; font-size: 11px; }
+.relief-box .mini-btn { background: var(--gold); color: #201a10; border: none; font-weight: 700; border-radius: 4px; padding: 7px 12px; cursor: pointer; }
 .order-brand-tab { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); color: var(--ink-dim); border-radius: 14px; padding: 5px 10px; font-size: 11px; font-family: inherit; cursor: pointer; }
 .order-brand-tab b { font-weight: 600; letter-spacing: 0.02em; color: var(--ink); }
 .order-brand-tab span { font-size: 9px; color: var(--gold-bright); background: rgba(201,164,92,0.14); border-radius: 8px; padding: 0 5px; }
@@ -774,6 +787,20 @@ button { font-family: inherit; cursor: pointer; }
   #hud .stat .k { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #hud .stat b { font-size: 12.5px; white-space: nowrap; }
   .floor-rail { top: 136px; right: 14px; }
+}
+/* 모바일: 계산 바·대기 안내가 좁은 화면에서도 읽히도록 줄바꿈 정리 */
+@media (max-width: 600px) {
+  #checkoutBar { width: calc(100vw - 24px); flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; bottom: 96px; }
+  .co-left { flex: 1 1 100%; min-width: 0; }
+  .co-left b { white-space: nowrap; }
+  .co-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+  .co-right { width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 6px 8px; }
+  .co-gift, .co-wrap { white-space: nowrap; }
+  .co-total b { font-size: 19px; }
+  .co-keys { white-space: nowrap; margin-left: auto; }
+  #checkoutGuide { width: calc(100vw - 24px); flex-wrap: wrap; gap: 2px 8px; border-radius: 12px; white-space: normal; padding: 8px 12px; bottom: 96px; }
+  #checkoutGuide b { flex: 1 1 100%; font-size: 12px; }
+  #checkoutGuide span { flex: 1 1 100%; }
 }
 
 /* d21: 마스터 모드 계절 전환 바 (좌하단) */

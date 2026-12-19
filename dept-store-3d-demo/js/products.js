@@ -1102,6 +1102,57 @@ export function buildItemMesh(p) {
   return root;
 }
 
+/* ---------- 계산대 벨트 상품 — 실제 상품 메시 + 가격표 ---------- */
+const beltTagCache = new Map();
+function beltTagTex(p, price) {
+  const key = p.id + '|' + price;
+  if (beltTagCache.has(key)) return beltTagCache.get(key);
+  const W = 512, H = 160, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  const r = 26;
+  x.beginPath(); x.moveTo(8 + r, 8); x.lineTo(W - 8 - r, 8); x.quadraticCurveTo(W - 8, 8, W - 8, 8 + r);
+  x.lineTo(W - 8, H - 8 - r); x.quadraticCurveTo(W - 8, H - 8, W - 8 - r, H - 8);
+  x.lineTo(8 + r, H - 8); x.quadraticCurveTo(8, H - 8, 8, H - 8 - r);
+  x.lineTo(8, 8 + r); x.quadraticCurveTo(8, 8, 8 + r, 8); x.closePath();
+  x.fillStyle = '#fbf7ec'; x.fill();
+  x.lineWidth = 8; x.strokeStyle = '#c9a45c'; x.stroke();
+  x.fillStyle = '#2a2620'; x.textBaseline = 'middle'; x.textAlign = 'left';
+  x.font = '700 38px "Pretendard","Apple SD Gothic Neo",sans-serif';
+  let name = p.short || p.name;
+  while (name.length > 1 && x.measureText(name).width > W - 52) name = name.slice(0, -1);
+  x.fillText(name, 26, 52);
+  x.fillStyle = '#9b3a1c'; x.font = '800 54px "Pretendard","Apple SD Gothic Neo",sans-serif';
+  x.fillText('₩' + Math.round(price).toLocaleString('ko-KR'), 26, 112);
+  const t = textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+  beltTagCache.set(key, t);
+  return t;
+}
+
+/* 벨트 위에 놓이는 상품 — 흰/빨간 상자 대신 실제 상품 형태(라벨·색상)로 키우고 앞에 가격표를 세운다.
+   반환 그룹은 밑면이 y=0, 중심이 x/z=0, 라벨이 +z(계산원 쪽)을 향한다. */
+export function buildBeltProduct(p, price) {
+  const root = new THREE.Group();
+  const item = buildItemMesh(p);
+  item.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  const bb = new THREE.Box3().setFromObject(item);
+  const size = bb.getSize(new THREE.Vector3());
+  const maxW = Math.max(size.x, size.z, 1e-4), maxH = Math.max(size.y, 1e-4);
+  const sc = Math.min(0.22 / maxW, 0.28 / maxH, 3.6);
+  item.scale.setScalar(sc);
+  item.position.set(-(bb.min.x + bb.max.x) * 0.5 * sc, -bb.min.y * sc, -(bb.min.z + bb.max.z) * 0.5 * sc);
+  root.add(item);
+  const tag = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.21, 0.066),
+    new THREE.MeshBasicMaterial({ map: beltTagTex(p, price), transparent: true }),
+  );
+  tag.position.set(0, 0.04, 0.14);
+  tag.rotation.x = -Math.PI / 3;
+  root.add(tag);
+  root.userData.beltProduct = { id: p.id, size: [+(size.x * sc).toFixed(3), +(size.y * sc).toFixed(3), +(size.z * sc).toFixed(3)] };
+  return root;
+}
+
 function shadeHex(hex, f) {
   const n = parseInt(hex.replace('#', ''), 16);
   const r = Math.min(255, Math.round(((n >> 16) & 255) * f));

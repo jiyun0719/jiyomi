@@ -242,6 +242,7 @@ export function buildStore(scene, renderer) {
         if (r.booth !== b) continue;
         r.active = true;
         r.group.visible = true;
+        if (r.marker) r.marker.root.visible = true;
         for (const c of r.colliders) c.active = true;
       }
     }
@@ -281,6 +282,7 @@ export function buildStore(scene, renderer) {
     if (!r) return;
     r.group.visible = true;
     r.active = true;
+    if (r.marker) r.marker.root.visible = true;
     for (const c of r.colliders) c.active = true;
   };
 
@@ -1432,10 +1434,10 @@ function buildBoothCounters(scene, W, M) {
     screen.position.set(0.16, 1.37, -0.150);
     screen.rotation.y = Math.PI;
     g.add(screen);
-    // 카드 단말기
+    // 카드 단말기 (양면 — 계산원 쪽·손님 쪽 어느 쪽에서 조준해도 결제 판정)
     addBox(g, 0.19, 0.05, 0.13, M.darkMetal, -0.28, 0.94, 0.02);
     addBox(g, 0.17, 0.12, 0.1, M.black, -0.28, 1.02, -0.02);
-    const cs2 = plane(0.12, 0.06, M.screen, { receive: false });
+    const cs2 = plane(0.12, 0.06, new THREE.MeshBasicMaterial({ color: 0x9fffc4, side: THREE.DoubleSide }), { receive: false });
     cs2.position.set(-0.28, 1.03, 0.035);
     g.add(cs2);
     // 현금 트레이
@@ -1457,9 +1459,9 @@ function buildBoothCounters(scene, W, M) {
     const sgn = signPlane(CW * 0.88, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.4 });
     sgn.position.set(0, 2.32, -0.172);
     g.add(sgn);
-    // 벨트(카운터 위 스캔 자리)
+    // 벨트(카운터 위 스캔 자리) — 상품을 키워 간격을 0.30m 로 넓혔다
     const belt = [];
-    for (const dx of [-0.26, 0, 0.26]) {
+    for (const dx of [-0.30, 0, 0.30]) {
       const p = localToWorld(b, m.counterLocal.x + dx, m.counterLocal.z);
       belt.push({ x: p.x, z: p.z });
     }
@@ -1480,6 +1482,26 @@ function buildBoothCounters(scene, W, M) {
     r.cardScreen = cs2;
     cash.userData = { kind: 'cash', reg: r };
     W.interactables.push(cash);
+    // 바닥 마커 '여기에 서서 계산' — 플레이어가 서야 하는 자리(m.player)에 원형 글로우 + 머리 위 안내 표지
+    const mdx = m.player.x - m.counter.x, mdz = m.player.z - m.counter.z;
+    const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+    const mlx = mdx * cyaw - mdz * syaw, mlz = mdx * syaw + mdz * cyaw;
+    const mg = new THREE.Group();
+    mg.position.set(mlx, 0.015, mlz);
+    mg.visible = false;                             // 레지스터가 활성일 때만 (activateBooths/activateRegister)
+    const discMat = new THREE.MeshBasicMaterial({ map: TEX.checkoutMarkerTex(), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const disc = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), discMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.renderOrder = 3;
+    mg.add(disc);
+    const labelMat = new THREE.SpriteMaterial({ map: TEX.checkoutLabelTex(), transparent: true, depthWrite: false });
+    const label = new THREE.Sprite(labelMat);
+    label.scale.set(1.46, 0.365, 1);
+    label.position.set(0, 1.95, 0);
+    label.renderOrder = 4;
+    mg.add(label);
+    g.add(mg);
+    r.marker = { root: mg, disc, label, discMat, labelMat, baseY: 0.015 };
     const col = W.addCollider(m.counter.x - m.cw / 2 - 0.02, m.counter.x + m.cw / 2 + 0.02, m.counter.z - m.cd / 2 - 0.02, m.counter.z + m.cd / 2 + 0.02, {
       floor: m.floor, tag: 'register-' + def.id, active: false, kind: 'register',
     });
@@ -1672,7 +1694,7 @@ function buildBooths(scene, W, M) {
         rod: prod.kind === 'garment',   // 옷걸이 봉 단 — 선반 판이 없으니 옷걸이 상품만
         zone, floor: fl,
         max: lv.slots, items: [], slots, localSlots: locals, active: false, level: li, y: lv.y,
-        label: prod.short, booth: cfg, group, slotPid: new Array(lv.slots).fill(null),
+        label: prod.short, booth: cfg, group, slotPid: new Array(lv.slots).fill(null), everStocked: false,
       };
       // 인터랙션 타깃
       const target = new THREE.Mesh(new THREE.BoxGeometry(span * 1.05, 0.4, d * 0.7), M.invisible);
@@ -1726,6 +1748,7 @@ function buildBooths(scene, W, M) {
         s.slotPid[si] = p;
         s.productId = p;
         s.label = prod.short;
+        s.everStocked = true;          // 한 번이라도 진열된 적 있어야 ‘품절’로 센다 (빈 새 진열대는 품절 아님)
         mesh.scale.setScalar(SC);
         if (animate) {
           mesh.scale.setScalar(0.05);
@@ -1756,6 +1779,7 @@ function buildBooths(scene, W, M) {
         s.items = [];
         s.slotPid.fill(null);
         s.productId = null;
+        s.everStocked = false;        // 재고를 창고로 되돌리는 등 ‘비운’ 상태는 품절이 아니다
       };
       shelves.push(s);
       W.shelves.push(s);
@@ -2012,7 +2036,7 @@ function makeShelfObj(W, group, o) {
   const s = {
     id: o.id, boothId: o.boothId, brand: o.brand, productId: null, tier: o.tier, zone: o.zone, floor: o.floor,
     max: n, items: [], slots, localSlots, active: false, level: o.level || 0, y: localSlots[0].y,
-    label: o.label, booth: o.cfg, group, slotPid: new Array(n).fill(null),
+    label: o.label, booth: o.cfg, group, slotPid: new Array(n).fill(null), everStocked: false,
     stand: o.stand || { x: group.position.x, z: group.position.z, yaw: group.rotation.y + Math.PI },
     isIsland: !!o.island,
   };
@@ -2058,6 +2082,7 @@ function makeShelfObj(W, group, o) {
     s.slotPid[si] = p;
     s.productId = p;
     s.label = prod.short;
+    s.everStocked = true;
     mesh.scale.setScalar(SC);
     if (animate) {
       mesh.scale.setScalar(0.05);
@@ -2087,6 +2112,7 @@ function makeShelfObj(W, group, o) {
     s.items = [];
     s.slotPid.fill(null);
     s.productId = null;
+    s.everStocked = false;
   };
   return s;
 }

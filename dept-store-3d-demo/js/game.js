@@ -7,8 +7,8 @@ import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewMo
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock } from './layout.js';
-import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb } from './products.js';
-import { warnTex, KFONT, SFONT, skyTex, signTexAspect } from './textures.js';
+import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb, buildBeltProduct } from './products.js';
+import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
@@ -198,6 +198,7 @@ const GAME = {
   get customers() { return G.customers; },
   get time() { return G.time; },
   get player() { return player; },
+  get ambient() { return AMBIENT; },
   speedScale: 1,
 };
 
@@ -274,6 +275,7 @@ const G = {
   lastDaySummary: null,
   prices: {},
   priceRejects: 0,
+  reliefDay: 0,
   quest: null,
   theme: 'cream',
   difficulty: 'normal',
@@ -299,9 +301,10 @@ const STAFF_SPEC = {
 /* 부스별 전용 캐셔 — 부스 하나당 한 명, 카운터 뒤에 상주 */
 /* 난이도 — 인내심·도매가·도난·인건비 */
 const DIFFICULTY = {
-  easy: { label: '쉬움', patience: 1.35, price: 0.9, theft: 0.022, wage: 0.85, sens: 0.8 },
-  normal: { label: '보통', patience: 1.0, price: 1.0, theft: 0.055, wage: 1.0, sens: 1.0 },
-  hard: { label: '어려움', patience: 0.75, price: 1.12, theft: 0.095, wage: 1.2, sens: 1.35 },
+  // 도난율 밸런스(계산 정상화 후) — 예전 0.022/0.055/0.095 는 계산 매출 없이 잔고만 축나던 과도한 수치
+  easy: { label: '쉬움', patience: 1.35, price: 0.9, theft: 0.010, wage: 0.85, sens: 0.8 },
+  normal: { label: '보통', patience: 1.0, price: 1.0, theft: 0.026, wage: 1.0, sens: 1.0 },
+  hard: { label: '어려움', patience: 0.75, price: 1.12, theft: 0.050, wage: 1.2, sens: 1.35 },
 };
 const diff = () => DIFFICULTY[G.difficulty] || DIFFICULTY.normal;
 
@@ -599,7 +602,8 @@ function liveAlertList() {
     const z = c ? zoneLabelOf(c.pos.x, c.pos.z) : '매장';
     out.push({ kind: 'trouble', icon: '⚠', text: `진상 손님 · ${z}` });
   }
-  const soldout = W.shelves.filter((s) => s.active && s.items.length === 0).length;
+  // 품절 = 한 번이라도 진열됐다가 다 팔린 진열대만. 새로 입점해 아직 채우지 않은 빈 진열대는 품절로 세지 않는다
+  const soldout = W.shelves.filter((s) => s.active && s.everStocked && s.items.length === 0).length;
   if (soldout > 0) out.push({ kind: 'stock', icon: '▣', text: `품절 진열대 ${soldout}곳` });
   const queues = G.registers.reduce((n, r) => n + (r.active ? r.q.length : 0), 0);
   if (queues >= 3) out.push({ kind: 'queue', icon: '⏱', text: `계산 대기 ${queues}명` });
@@ -632,6 +636,8 @@ function buildPlayerAvatar() {
 }
 
 /* ================= 입력 ================= */
+// 시선 상·하한 — 아래를 더 깊게 내려다볼 수 있게 완화(벨트 위 상품을 내려다보며 조준)
+const PITCH_DOWN = -1.45, PITCH_UP = 1.2;
 const keys = new Set();
 let dragging = false, dragDist = 0;
 let fallbackLook = AUTOMATED;
@@ -640,6 +646,9 @@ function pointerLocked() { return document.pointerLockElement === canvas; }
 function requestLock() {
   if (AUTOMATED) { fallbackLook = true; return; }
   if (!canvas.requestPointerLock) { fallbackLook = true; return; }
+  // 잠금 요청~전환 사이의 큰 movement 스파이크(카메라 천장·바닥 튐)를 미리 막는다
+  lookGuard = Math.max(lookGuard, performance.now() + 380);
+  lockGuardMoves = Math.max(lockGuardMoves, 6);
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { fallbackLook = true; }); } catch (e) { fallbackLook = true; }
   clearTimeout(lockTimer);
   lockTimer = setTimeout(() => { if (!pointerLocked()) fallbackLook = true; }, 700);
@@ -650,7 +659,7 @@ let lookGuard = 0;
 let lockGuardMoves = 0;      // 포인터락 직후 첫몇 mousemove 의 movement 스파이크(카메라 천장 튐) 무시용
 let lastUnlockAt = -9999;    // 포인터락 해제 시각 — Esc 로 잠금이 풀릴 때 설정창이 같이 열리지 않게
 document.addEventListener('pointerlockchange', () => {
-  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 500; lockGuardMoves = 3; dragging = false; dragDist = 0; }
+  if (pointerLocked()) { fallbackLook = false; clearTimeout(lockTimer); lookGuard = performance.now() + 600; lockGuardMoves = 8; dragging = false; dragDist = 0; }
   else { dragging = false; dragDist = 0; lastUnlockAt = performance.now(); }
 });
 // HUD·버튼·모달 등 UI 요소 클릭은 카메라 드래그/포인터 잠금 재요청으로 넘기지 않는다
@@ -731,6 +740,8 @@ canvas.addEventListener('mousedown', (e) => {
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
   if (G.placing) return;
+  // 벨트 상품을 클릭한 거라면 포인터락을 요청하지 않는다 — 클릭 스캔에서 카메라가 튀지 않게(원천 차단)
+  if (beltAtEvent(e)) return;
   if (!pointerLocked() && performance.now() - lastLockFail > 550) requestLock();   // 실패·해제 뒤에도 다음 클릭에 재시도(fallbackLook 유지 중엔 드래그 룩)
 });
 window.addEventListener('mousemove', (e) => {
@@ -739,17 +750,19 @@ window.addEventListener('mousemove', (e) => {
   if (performance.now() < lookGuard) return;
   if (performance.now() - uiDownAt < 350) return;   // HUD 클릭 직후의 큰 movementX/Y 무시(카메라 튐 방지)
   let dx = e.movementX || 0, dy = e.movementY || 0;
-  // 포인터락 직후 첫몇 이벤트의 비정상 스파이크(수백~수천 픽셀)는 시선을 천장으로 튀게 한다 — 버린다
+  // 비정상 스파이크(수백~수천 픽셀 movement)는 언제나 버린다 — 포인터락 직후 카메라가 천장/바닥으로 튀던 원인
+  if (Math.abs(dx) > 170 || Math.abs(dy) > 170) return;
+  // 포인터락 직후 첫몇 이벤트의 큰 movement 도 한 번 더 거른다
   if (pointerLocked() && lockGuardMoves > 0) {
     lockGuardMoves--;
-    if (Math.abs(dx) > 55 || Math.abs(dy) > 55) return;
+    if (Math.abs(dx) > 40 || Math.abs(dy) > 40) return;
   }
   dx = Math.max(-45, Math.min(45, dx)); dy = Math.max(-45, Math.min(45, dy));
   if (dragging) dragDist += Math.abs(dx) + Math.abs(dy);
   const sens = settings.sens || 1;
   if (pointerLocked()) { player.yaw -= dx * 0.0022 * sens; player.pitch -= dy * 0.0022 * sens; }
-  else if (dragging) { player.yaw -= dx * 0.0028 * sens; player.pitch -= dy * 0.0028 * sens; }
-  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+  else if (dragging && dragDist > 4) { player.yaw -= dx * 0.0028 * sens; player.pitch -= dy * 0.0028 * sens; }   // 클릭(미세 이동)과 드래그 회전을 구분
+  player.pitch = Math.max(PITCH_DOWN, Math.min(PITCH_UP, player.pitch));
 });
 window.addEventListener('mouseup', (e) => {
   if (!dragging) return;
@@ -758,7 +771,8 @@ window.addEventListener('mouseup', (e) => {
   if (G.phase !== 'play') return;
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
-  if (dragDist < 10 && (pointerLocked() || fallbackLook)) interact();
+  // 클릭 = 상호작용. 포인터락 전환 중(잠금 직전 첫 클릭)에도 반드시 동작하도록 상태를 가리지 않는다.
+  if (dragDist < 10) clickInteract(e);
 });
 
 /* ================= 이동 ================= */
@@ -1084,32 +1098,100 @@ function findBoxAimAssist() {
   }
   return best;
 }
-function pickHover() {
-  if (G.phase !== 'play') { G.hover = null; return; }
-  raycaster.setFromCamera(center2, camera);
-  if (beltMeshes.length) {
-    const hits = raycaster.intersectObjects(beltMeshes, true);
-    if (hits.length && hits[0].distance < 3.2) {
-      let o = hits[0].object;
-      while (o && !o.userData.beltRef) o = o.parent;
-      if (o) { G.hover = { kind: 'belt', item: o.userData.beltRef, object: o }; return; }
+const BELT_REACH = 3.2;              // 벨트 상품 상호작용 거리
+const _beltNdc = new THREE.Vector2();
+const _beltV = new THREE.Vector3();
+/* 벨트 상품 직접 레이 — 확대 히트 박스(보이지 않는 구)와 실제 메시를 함께 검사 */
+function beltRayPick(nx, ny, maxDist = BELT_REACH) {
+  if (!beltMeshes.length) return null;
+  raycaster.setFromCamera(_beltNdc.set(nx, ny), camera);
+  const hits = raycaster.intersectObjects(beltMeshes, true);
+  for (const hit of hits) {
+    if (hit.distance > maxDist) break;
+    let o = hit.object;
+    while (o && !(o.userData && o.userData.beltRef)) o = o.parent;
+    if (!o) continue;
+    const item = o.userData.beltRef;
+    if (item.scanned) continue;                       // 이미 스캔되어 사라지는 중인 상품은 건너뛴다
+    if (!item.reg || !item.reg.customer) continue;
+    return { kind: 'belt', item, object: o, reg: item.reg, dist: hit.distance, point: hit.point.clone() };
+  }
+  return null;
+}
+/* 관대한 벨트 조준 — 시야 방향과 상품 중심의 각도가 작으면 히트 박스를 살짝 벗어나도 잡는다 */
+function beltAimPick(nx, ny, maxCos = 0.985, maxDist = BELT_REACH) {
+  const origin = camera.position;
+  _beltV.set(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
+  const dx0 = _beltV.x, dy0 = _beltV.y, dz0 = _beltV.z;
+  let best = null, bestScore = -1;
+  for (const reg of G.registers) {
+    if (!reg.active || !reg.customer) continue;
+    if (!registerInView(reg)) continue;
+    for (const it of reg.items) {
+      if (it.scanned) continue;
+      const gp = it.group.position;
+      const dx = gp.x - origin.x, dy = (gp.y + 0.12) - origin.y, dz = gp.z - origin.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 0.05 || d > maxDist) continue;
+      const dot = (dx * dx0 + dy * dy0 + dz * dz0) / d;
+      if (dot < maxCos) continue;
+      const score = dot * 2 - d * 0.04;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { kind: 'belt', item: it, object: it.group, reg, dist: d, point: new THREE.Vector3(gp.x, gp.y + 0.12, gp.z) };
+      }
     }
   }
+  return best;
+}
+/* 좌클릭 — 클릭한 화면 좌표에서 벨트 상품을 관대하게 찾아 바로 스캔(포인터락 중이면 화면 중앙) */
+function eventNdc(e) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return { nx: ((e.clientX - rect.left) / rect.width) * 2 - 1, ny: -((e.clientY - rect.top) / rect.height) * 2 + 1 };
+}
+function beltAtEvent(e) {
+  if (!e || typeof e.clientX !== 'number' || pointerLocked()) return null;
+  const n = eventNdc(e);
+  if (!n) return null;
+  return beltRayPick(n.nx, n.ny) || beltAimPick(n.nx, n.ny, 0.97);
+}
+function clickInteract(e) {
+  let nx = 0, ny = 0;
+  if (!pointerLocked() && e && typeof e.clientX === 'number') {
+    const n = eventNdc(e);
+    if (n) { nx = n.nx; ny = n.ny; }
+  }
+  const bp = beltRayPick(nx, ny) || beltAimPick(nx, ny, 0.97);
+  if (bp) { scanItem(bp.item); updateHoverUI(); return; }
+  interact();
+}
+function pickHover() {
+  if (G.phase !== 'play') { G.hover = null; return; }
+  // 1) 벨트 상품 우선 — 확대 히트 박스 + 관대 조준(POS 모니터가 시선 앞에 있어도 벨트를 잡는다)
+  const bDirect = beltRayPick(0, 0);
+  if (bDirect) { G.hover = bDirect; return; }
+  const bAssist = beltAimPick(0, 0, 0.985);
+  if (bAssist) { G.hover = bAssist; return; }
+  raycaster.setFromCamera(center2, camera);
   const hits = raycaster.intersectObjects(activeInteractables(), false);
-  // 사거리: 상자는 4.2m, 나머지는 기존 3.6m
-  let first = hits.find((h) => (h.object.userData.kind === 'box'
-    ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
-    : h.distance <= 3.6));
+  // 사거리: 상자는 4.2m, 나머지는 기존 3.6m. 손님 응대 중인 계산대의 POS 모니터는 건너뛴다(벨트 스캔 방해 방지)
+  let first = hits.find((h) => {
+    const ud = h.object.userData;
+    if (ud.kind === 'pos') { const gr = gameRegisterOf(ud.reg); if (gr && gr.customer) return false; }
+    return ud.kind === 'box'
+      ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
+      : h.distance <= 3.6;
+  });
   if (!first) first = findBoxAimAssist();   // 상자만 관대 조준 허용
   // 빈손으로 진열대 하단(캐비닛 상자)을 내려다볼 때, 진열대의 투명 조준판이 상자보다 먼저 잡히면 상자를 우선한다
   if (first && !G.holding && first.object.userData.kind === 'shelf') {
     const ab = findBoxAimAssist();
     if (ab && ab.distance <= first.distance + 0.9) first = ab;
   }
-  if (hits.length && first) hits[0] = first; else hits.length = 0;
-  if (hits.length) {
-    const ud = hits[0].object.userData;
-    G.hover = { kind: ud.kind, ud, object: hits[0].object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: hits[0].point, dist: hits[0].distance };
+  if (first) {
+    const ud = first.object.userData;
+    G.hover = { kind: ud.kind, ud, object: first.object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: first.point, dist: first.distance };
     return;
   }
   G.hover = null;
@@ -1132,13 +1214,22 @@ function interact() {
     if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 2.6) { resolveTrouble('player'); return; }
   }
   const h = G.hover;
-  if (!h) return;
+  if (!h) {
+    // 조준이 살짝 빗나가도 계산대에 손님이 있으면 벨트 스캔을 시도한다(±26° 안에서 가장 잘 보이는 상품)
+    const regA = currentRegister();
+    if (regA && regA.customer) {
+      const it = beltAimPick(0, 0, 0.90);
+      if (it) { scanItem(it.item); return; }
+    }
+    return;
+  }
   if (h.kind === 'box') return pickupBox(h.box);
   if (h.kind === 'shelf') return fillShelf(h.shelf, h.point);
   if (h.kind === 'pos') { openTablet('order'); return; }
   if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
-  if (h.kind === 'card') return payRegister(h.reg, 'card');
-  if (h.kind === 'cash') return payRegister(h.reg, 'cash');
+  // 카드·현금 조준 결제 — 상호작용 대상은 월드 레지스터를 담으므로 게임 레지스터로 바꿔 결제한다
+  if (h.kind === 'card') return payRegister(gameRegisterOf(h.reg), 'card');
+  if (h.kind === 'cash') return payRegister(gameRegisterOf(h.reg), 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
   if (h.kind === 'lost') {
@@ -1326,7 +1417,7 @@ function updateHoverUI() {
   else if (h.kind === 'card') { action = '카드 결제'; note = 'F3'; }
   else if (h.kind === 'cash') { action = '현금 결제'; note = 'F2'; }
   else if (h.kind === 'self') { action = '셀프 계산대'; note = '무인 운영'; }
-  else if (h.kind === 'belt') { action = '바코드 스캔'; note = BY_ID[h.item.productId].short; }
+  else if (h.kind === 'belt') { action = '바코드 스캔'; note = 'E / 클릭 · ' + BY_ID[h.item.productId].short + ' ' + fmt(h.item.price); }
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
   else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
   $('hoverAction').textContent = action;
@@ -1335,37 +1426,67 @@ function updateHoverUI() {
   updateHint(h);
 }
 function updateHint(h) {
+  updateHintText(h);
+  updateCheckoutUI();
+}
+/* G.hover 를 읽어 힌트 문구를 바로 갱신 (선물 포장 토글·스캔 직후 호출용) */
+function updateHintUI() {
+  updateHintText(G.hover);
+  updateCheckoutUI();
+}
+function updateHintText(h) {
   let hint = G.guideOrder ? 'Tab 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요 · WASD 이동 · C 앉기 · Tab 태블릿' : 'WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿';
   const reg = currentRegister();
   if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개)`;
   if (reg && reg.customer) {
     const left = reg.items.filter((b) => !b.scanned).length;
-    if (left) hint = `벨트 위 상품 ${left}개 — 클릭해 스캔하세요`;
+    if (left) hint = `벨트 위 상품 ${left}개 — 클릭 또는 조준 후 E 스캔`;
     else hint = '스캔 완료 — F2 현금 / F3 카드 (G 선물 포장)';
   }
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
     else if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
     else if (h.kind === 'shelf') hint = '클릭해 상품을 진열합니다';
-    else if (h.kind === 'belt') hint = '클릭하면 바코드가 찍힙니다';
+    else if (h.kind === 'belt') hint = `E 또는 클릭 — ${BY_ID[h.item.productId].short} 바코드 스캔 (+${fmt(h.item.price)})`;
+    else if (h.kind === 'card') hint = '클릭 또는 E — 카드 결제 (F3)';
+    else if (h.kind === 'cash') hint = '클릭 또는 E — 현금 결제 (F2)';
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
   }
   setText('hintText', hint);
-  const co = $('checkoutBar');
+}
+/* 계산대 하단 바 · 계산 대기 안내 — 진입 조건(어디에 서야 하는지)을 항상 분명하게 보여 준다 */
+function updateCheckoutUI() {
+  const co = $('checkoutBar'), guide = $('checkoutGuide');
+  const reg = currentRegister();
   if (reg && reg.customer) {
     co.classList.remove('hidden');
     const left = reg.items.filter((b) => !b.scanned).length;
     $('coTitle').textContent = reg.customer.vip ? 'VIP 응대' : (left ? '계산 중' : '결제 대기');
-    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 스캔` : 'F2 현금 · F3 카드';
+    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : 'F2 현금 · F3 카드';
     $('coTotal').textContent = reg.items.filter((b) => b.scanned).reduce((s, b) => s + b.price, 0).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
     $('coWrap').classList.toggle('hidden', !reg.wrap);
     $('hintBar').style.opacity = '0';
-  } else {
-    co.classList.add('hidden');
-    $('hintBar').style.opacity = '1';
+    if (guide) guide.classList.add('hidden');
+    return;
   }
+  co.classList.add('hidden');
+  $('hintBar').style.opacity = '1';
+  if (!guide) return;
+  const w = (G.phase === 'play' || G.phase === 'tablet') ? nearestWaitingRegister() : null;
+  if (!w) { guide.classList.add('hidden'); return; }
+  const r = w.reg;
+  const brand = r.def.brand ? brandName(r.def.brand) : '카운터';
+  const fd = FLOORS.find((f) => f.code === (r.def.floor || 0));
+  const flId = fd ? fd.id : '1F';
+  const waiting = !!r.customer;
+  const gb = $('cgTitle'), gn = $('cgNote');
+  if (gb) gb.textContent = `💳 ${brand} ${r.def.kind === 'self' ? '셀프 계산대' : '카운터'} — ${waiting ? '손님 계산 대기' : '손님 줄 서는 중'}`;
+  if (gn) gn.textContent = w.sameFloor
+    ? `${Math.max(1, Math.round(w.dist))}m 이동 · 바닥 '계산 위치' 마커에 서서 스캔·결제`
+    : `${flId} 층 계산대 · 엘리베이터로 이동해 '계산 위치' 마커에 서세요`;
+  guide.classList.remove('hidden');
 }
 
 function updateBizButtons() {
@@ -1461,6 +1582,30 @@ function boxPriceOf(pid) {
   const p = BY_ID[pid];
   const d = wholesaleOf(pid);
   return Math.round(p.boxPrice * (1 - d) * diff().price);
+}
+/* ================= 긴급 운영 지원금 (파산 막힘 방지) =================
+   잔고가 가장 싼 상자 값보다 적어지면 하루 1회 ₩30,000 을 지급해 재발주·회복이 가능하게 한다.
+   (하루 시작에 자동 지급 + 태블릿 발주 탭에서 직접 받기 버튼) */
+const RELIEF_AMOUNT = 30000;
+function cheapestBoxPrice() {
+  let min = Infinity;
+  for (const p of PRODUCTS) if (G.brands.has(p.brand)) min = Math.min(min, boxPriceOf(p.id));
+  return isFinite(min) ? min : 0;
+}
+function reliefEligible() {
+  if ((G.reliefDay || 0) === G.day) return false;
+  const min = cheapestBoxPrice();
+  return min > 0 && G.money < min;
+}
+function grantRelief(silent) {
+  if ((G.reliefDay || 0) === G.day) return false;
+  G.money += RELIEF_AMOUNT;
+  G.reliefDay = G.day;
+  G.stats.relief = (G.stats.relief || 0) + RELIEF_AMOUNT;
+  if (!silent) toast(`🆘 긴급 운영 지원금 <b>${fmt(RELIEF_AMOUNT)}</b> 지급 — 잔고 ${fmt(G.money)}`, 'ok');
+  updateHUD(true);
+  markSave();
+  return true;
 }
 function applyTheme(id) {
   G.theme = id || 'cream';
@@ -1720,12 +1865,40 @@ function initRegisters() {
   syncBoothStaff();
 }
 function regActive(reg) { return reg.active; }
+/* 상호작용 대상(userData.reg)은 월드 레지스터를 담는다 — 게임 레지스터(G.registers)로 변환 */
+function gameRegisterOf(wreg) {
+  if (!wreg) return null;
+  if (wreg.items && wreg.def) return wreg;
+  return G.registers.find((g) => g.world === wreg || (g.def && wreg.def && g.def.id === wreg.def.id)) || null;
+}
+/* 계산대 응대 판정 — 부스 안(계산원 자리)이든 밖(손님 쪽 카운터 앞)이든 카운터 공간 반경 4.4m 안이면 잡는다.
+   예전엔 계산원 자리(def.player)에서 3.4m 로 좁아, 부스 밖에 선 플레이어가 바로 계산대에 못 붙는 일이 있었다. */
+const REGISTER_ZONE_R = 4.4;
+function registerDist(reg) {
+  const d1 = Math.hypot(player.pos.x - reg.def.cx, player.pos.z - reg.def.cz);
+  const d2 = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
+  return Math.min(d1, d2);
+}
 function currentRegister() {
-  let best = null, bd = 3.4;
+  let best = null, bd = REGISTER_ZONE_R;
+  for (const reg of G.registers) {
+    if (!reg.active || !reg.customer) continue;
+    if (!registerInView(reg)) continue;
+    const d = registerDist(reg);
+    if (d < bd) { bd = d; best = reg; }
+  }
+  return best;
+}
+/* 계산을 기다리는(응대 중이거나 줄 서 있는) 가장 가까운 계산대 — 플레이어가 아직 계산대 밖일 때 안내용 */
+function nearestWaitingRegister() {
+  let best = null, bd = 1e9;
   for (const reg of G.registers) {
     if (!reg.active) continue;
-    const d = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
-    if (d < bd && reg.customer) { bd = d; best = reg; }
+    if (!reg.customer && !(reg.q && reg.q.length)) continue;
+    const d = Math.hypot(player.pos.x - reg.def.cx, player.pos.z - reg.def.cz);
+    // 같은 층 계산대를 먼저(가까운 순). 다른 층은 거리 페널티 없이 보조로만
+    const score = d + (registerInView(reg) ? 0 : 40);
+    if (score < bd) { bd = score; best = { reg, dist: d, sameFloor: registerInView(reg) }; }
   }
   return best;
 }
@@ -1808,31 +1981,58 @@ function atRegister(c, reg) {
 }
 function addBeltItem(reg, it, slot) {
   const p = BY_ID[it.pid];
-  const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.12), new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color), roughness: 0.6 }));
-  m.position.y = 0.05; g.add(m);
-  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.05), new THREE.MeshBasicMaterial({ color: 0xf7f1e4 }));
-  tag.position.set(0, 0.06, 0.062); g.add(tag);
-  const s = reg.world.belt[slot % reg.world.belt.length];
-  g.position.set(s.x, reg.world.beltY + 0.02, s.z);
-  g.rotation.y = Math.PI;
+  const g = buildBeltProduct(p, it.price);        // 실제 상품 형태·라벨·가격표 (크기 확대)
+  // 벨트 3칸을 넘는 상품은 손님 쪽으로 한 줄 더 놓는다(예전엔 같은 자리에 겹쳐 놓였다)
+  const nB = reg.world.belt.length;
+  const row = Math.floor(slot / nB);
+  const s = reg.world.belt[slot % nB];
+  let ox = 0, oz = 0;
+  if (row > 0) {
+    const dxc = reg.def.customer.x - reg.def.cx, dzc = reg.def.customer.z - reg.def.cz;
+    const dl = Math.hypot(dxc, dzc) || 1;
+    ox = (dxc / dl) * 0.17 * row; oz = (dzc / dl) * 0.17 * row;
+  }
+  g.position.set(s.x + ox, reg.world.beltY + 0.02, s.z + oz);
+  g.rotation.y = Math.PI;                          // 라벨·가격표가 계산원(북쪽) 쪽을 향하게
+  // 넉넉한 히트 박스 — 정확히 상품을 맞히지 않아도 스캔되도록 보이지 않는 구를 함께 넣는다
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(0, 0.12, 0);
+  g.add(hit);
   scene.add(g);
   const item = { group: g, productId: p.id, price: it.price, scanned: false, reg };
   g.traverse((o) => { o.userData.beltRef = item; });
   reg.items.push(item);
   beltMeshes.push(g);
-  reg.world.beltY;
 }
 function refreshPOS(reg) {
-  const lines = reg.items.filter((b) => b.scanned).map((b) => ({ name: BY_ID[b.productId].short, price: b.price }));
-  const total = reg.items.filter((b) => b.scanned).reduce((s, b) => s + b.price, 0);
-  if (reg.world.pos) {
-    const { drawPOS } = W.TEXPOS || {};
-    const pos = reg.world.pos;
-    drawPOSLocal(pos, { lines, total, customer: !!reg.customer, wrap: reg.wrap });
+  const scannedItems = reg.items.filter((b) => b.scanned);
+  const byPid = new Map();
+  for (const b of scannedItems) {
+    const cur = byPid.get(b.productId);
+    if (cur) { cur.qty += 1; cur.price += b.price; }
+    else byPid.set(b.productId, { name: BY_ID[b.productId].short, price: b.price, qty: 1 });
   }
-  const allScanned = reg.items.length > 0 && reg.items.every((b) => b.scanned);
+  const lines = [...byPid.values()];
+  const total = scannedItems.reduce((s, b) => s + b.price, 0);
+  const pending = reg.items.length - scannedItems.length;
+  if (reg.world.pos) {
+    drawPOSLocal(reg.world.pos, {
+      lines, total, customer: !!reg.customer, wrap: reg.wrap, pending,
+      brandName: reg.def && reg.def.brand ? brandName(reg.def.brand) : '',
+    });
+  }
+  const allScanned = reg.items.length > 0 && pending === 0;
   if (reg.world.cardScreen) reg.world.cardScreen.material.color.setHex(allScanned ? 0x9fffbe : 0x9fffc4);
+}
+let coBumpTimer = 0;
+function bumpCheckoutBar() {
+  const bar = $('checkoutBar');
+  if (!bar) return;
+  bar.classList.remove('bump');
+  void bar.offsetWidth;
+  bar.classList.add('bump');
+  clearTimeout(coBumpTimer);
+  coBumpTimer = setTimeout(() => bar.classList.remove('bump'), 340);
 }
 function scanItem(item) {
   if (!item || item.scanned) return;
@@ -1840,11 +2040,16 @@ function scanItem(item) {
   if (!reg.customer) return;
   item.scanned = true;
   audio.beep();
-  popupText('삑! ' + BY_ID[item.productId].short, 'beep');
-  refreshPOS(reg);
+  // 스캔할 때마다 금액이 그 자리에서 바로 튀어 오른다 (+₩2,800)
   const g = item.group;
+  const spot = screenPosOf(g.position.x, g.position.y + 0.18, g.position.z) || registerPopupSpot(reg);
+  popupFX.show('+' + fmt(item.price), 'money scan', spot ? spot.x : null, spot ? spot.y : null, 1000);
+  popupFX.show('삑! ' + BY_ID[item.productId].short, 'beep', spot ? spot.x : null, spot ? spot.y + 30 : null, 900);
+  refreshPOS(reg);
+  bumpCheckoutBar();
   W.addAnim(0.3, (k) => { g.position.y = reg.world.beltY + 0.02 + k * 0.1; g.scale.setScalar(Math.max(0.001, 1 - k)); }, () => { scene.remove(g); beltMeshes = beltMeshes.filter((x) => x !== g); });
   updateHUD(true);
+  if (G.phase === 'play') updateHoverUI();
 }
 function toggleWrap() {
   const reg = currentRegister();
@@ -1852,6 +2057,8 @@ function toggleWrap() {
   if (reg.def.kind === 'self') return;
   reg.wrap = !reg.wrap;
   refreshPOS(reg);
+  bumpCheckoutBar();
+  if (G.phase === 'play') updateHintUI();
   toast(reg.wrap ? '🎀 선물 포장 ON — 결제하면 팁을 받습니다' : '선물 포장 OFF');
 }
 function payCurrent(method) { const reg = currentRegister(); if (reg) payRegister(reg, method); }
@@ -3778,8 +3985,12 @@ function viewOrder() {
   const totalAll = items.reduce((s, p) => s + boxPriceOf(p.id), 0);
   const st = booth ? boothStock(booth.id) : { boxes: 0, items: {} };
   const stList = Object.keys(st.items).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
+  const reliefBox = reliefEligible()
+    ? `<div class="relief-box"><b>🆘 긴급 운영 지원금</b><span>잔고가 최소 발주 금액(${fmt(cheapestBoxPrice())})보다 적습니다 · 오늘 1회 ${fmt(RELIEF_AMOUNT)} 지급</span><button data-relief="1" class="mini-btn">${fmt(RELIEF_AMOUNT)} 받기</button></div>`
+    : '';
   return `
   <div class="sec-title">발주 <span>입점 브랜드 ${G.brands.size}개 · ${PRODUCTS.filter((p) => G.brands.has(p.brand)).length}개 상품</span></div>
+  ${reliefBox}
   <div class="order-brand-tabs">${admitted.map(tabBtn).join('')}</div>
   <div class="order-brand-head">
     <div><b>${brand.name}</b><span>${brand.kor} · ${brand.desc} · ${items.length}종</span></div>
@@ -4250,7 +4461,7 @@ function drawPlan(mode) {
       ctx.restore();
     }
   }
-  const soldOut = W.shelves.filter((sh) => sh.active && ((sh.floor === undefined ? 0 : sh.floor) === layer) && sh.items.length === 0);
+  const soldOut = W.shelves.filter((sh) => sh.active && sh.everStocked && ((sh.floor === undefined ? 0 : sh.floor) === layer) && sh.items.length === 0);
   for (const sh of soldOut.slice(0, 14)) {
     const sp = sh.slots[0];
     if (!sp) continue;
@@ -4307,6 +4518,7 @@ function bindTabBody() {
   document.querySelectorAll('[data-promo]').forEach((b) => b.addEventListener('click', () => buyPromo(Number(b.dataset.promo))));
   document.querySelectorAll('[data-promostop]').forEach((b) => b.addEventListener('click', () => stopPromo()));
   const body = $('tabBody');
+  body.querySelectorAll('button[data-relief]').forEach((b) => b.addEventListener('click', () => { if (grantRelief()) renderTablet(); }));
   body.querySelectorAll('button[data-order]').forEach((b) => b.addEventListener('click', () => { orderBox(b.dataset.order); renderTablet(); }));
   body.querySelectorAll('button[data-obrand]').forEach((b) => b.addEventListener('click', () => { orderBrandId = b.dataset.obrand; renderTablet(); }));
   body.querySelectorAll('button[data-orderall]').forEach((b) => b.addEventListener('click', () => { orderBrandAll(b.dataset.orderall); renderTablet(); }));
@@ -4795,6 +5007,11 @@ function nextDay() {
   G.nextCarAt = G.time + 2;
   updateHUD(true);
   requestLock();
+  // 파산 막힘 방지 — 하루 시작 잔고가 최소 발주 금액보다 적으면 긴급 운영 지원금 지급
+  if (G.money < cheapestBoxPrice()) {
+    grantRelief(true);
+    toast(`🆘 잔고가 최소 발주 금액보다 적어 긴급 운영 지원금 <b>${fmt(RELIEF_AMOUNT)}</b>을 지급했습니다`, 'ok');
+  }
   const info = seasonInfo(G.day);
   if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
   else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
@@ -4993,8 +5210,8 @@ function updateSecurityEvents(dt) {
   if (!G.secEvent && G.open && G.phase === 'play') {
     G.secCool -= dt;
     if (G.secCool <= 0) {
-      G.secCool = 65 + Math.random() * 70;
-      if (Math.random() < 0.55) spawnShoplifter();
+      G.secCool = 85 + Math.random() * 80;
+      if (Math.random() < 0.42) spawnShoplifter();
     }
   }
   updateLostItems(dt);
@@ -5402,6 +5619,7 @@ function saveGame(manual) {
       booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
     },
     prices: { ...G.prices },
+    reliefDay: G.reliefDay || 0,
     theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty, region: G.region,
     shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
     booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
@@ -5513,6 +5731,7 @@ function applySave(d) {
   G.brands = new Set(d.brands && d.brands.length ? d.brands : ['lumiere']);
   for (const bid of G.brands) W.activateBooths(bid);
   G.prices = { ...(d.prices || {}) };
+  G.reliefDay = d.reliefDay || 0;
   G.wholesale = d.wholesale || { day: 0, map: {} };
   G.difficulty = d.difficulty || 'normal';
   G.region = d.region || 'city';
@@ -5624,8 +5843,8 @@ function initAmbientCrew() {
     AMBIENT.push(rec);
     return rec;
   };
-  // 정문 안쪽 경비실 앞 — 손님을 맞는 보안요원
-  add('sec_m_01', -4.6, 16.6, 0.35, 'idle');
+  // 정문 안쪽 경비실 앞 — 손님을 맞는 보안요원 (순찰 레인 z 14.4와 3m 이상 떨어진 자리로 분리)
+  add('sec_m_01', -3.6, 17.4, 0.35, 'idle');
   // 로비를 천천히 순찰하는 보안요원 — 팝업 카운터(z 18.1)와 겹쳐 카운터를 뚫고 다녔다(제보 27).
   //   로비 안쪽(z 14.4)으로 레인을 내려 팝업·포토존을 피해 걷게 한다.
   add('sec_m_01', -8.4, 14.4, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 14.4 });
@@ -5656,7 +5875,7 @@ function updateAmbient(dt) {
         const dirSign = Math.sign(dx);
         const px = a.group.position.x, pz = a.group.position.z;
         const step = Math.min(Math.abs(dx), a.speed * dt);
-        // 순찰 중 전방 0.9m 레이 체크 — 콜라이더·손님에 막히면 옆(z)으로 슬라이딩, 그래도 막히면 돌아선다
+        // 순찰 중 전방 0.9m 레이 체크 — 콜라이더·손님·플레이어·다른 상주 NPC에 막히면 옆(z)으로 슬라이딩, 그래도 막히면 돌아선다
         const LOOK = 0.9;
         let blocked = nav.clearDist(0, px, pz, dirSign, 0, LOOK, 0.32) < LOOK - 1e-4;
         if (!blocked) {
@@ -5665,6 +5884,18 @@ function updateAmbient(dt) {
             const rx = c.pos.x - px, rz = c.pos.z - pz;
             const along = rx * dirSign;
             if (along > 0.05 && along < LOOK * 0.85 && Math.abs(rz) < 0.55) { blocked = true; break; }
+          }
+        }
+        // 플레이어·다른 상주 NPC 근처로는 걸어 들어가지 않는다 (카메라 코앞 접근 방지)
+        if (!blocked && player.floor === 0) {
+          const rx = player.pos.x - px, rz = player.pos.z - pz;
+          if (Math.hypot(rx, rz) < 1.1 && rx * dirSign > -0.2) blocked = true;
+        }
+        if (!blocked) {
+          for (const b of AMBIENT) {
+            if (b === a || !b.group) continue;
+            const rx = b.group.position.x - px, rz = b.group.position.z - pz;
+            if (Math.hypot(rx, rz) < 1.05 && rx * dirSign > -0.25) { blocked = true; break; }
           }
         }
         if (blocked) {
@@ -5692,6 +5923,32 @@ function updateAmbient(dt) {
       poseHuman(ud, t, 'walk', dt);
     } else {
       poseHuman(ud, t, 'idle', dt);
+    }
+  }
+  // 상주 NPC끼리·플레이어와 겹치지 않게 최소 간격 유지 — 경비원 두 명이 겹쳐 서거나 카메라 코앞까지 오던 현상 방지
+  for (const a of AMBIENT) {
+    const p = a.group.position;
+    let ax = 0, az = 0;
+    const push = (tx, tz, R, mul) => {
+      const dx = p.x - tx, dz = p.z - tz;
+      const d = Math.hypot(dx, dz);
+      if (d < R && d > 1e-4) { const w = ((R - d) / R) * mul; ax += (dx / d) * w; az += (dz / d) * w; }
+    };
+    if (player.floor === 0) push(player.pos.x, player.pos.z, 1.05, 1.8);
+    for (const b of AMBIENT) {
+      if (b === a || !b.group) continue;
+      push(b.group.position.x, b.group.position.z, 1.05, 1.0);
+    }
+    for (const c of G.customers) {
+      if (!c.alive || c.layer !== 0) continue;
+      push(c.pos.x, c.pos.z, 0.95, 0.9);
+    }
+    const len = Math.hypot(ax, az);
+    if (len > 0.001) {
+      const k = Math.min(1, len) * Math.min(1, dt * 8) * 0.9;
+      const nx = p.x + ax * k, nz = p.z + az * k;
+      if (nav.pointFree(0, nx, p.z, 0.28)) p.x = nx;
+      if (nav.pointFree(0, p.x, nz, 0.28)) p.z = nz;
     }
   }
 }
@@ -6053,6 +6310,27 @@ function stepSim(dt) {
   for (const reg of G.registers) if (reg.active) layoutQueue(reg);
   queueWatchdog(dt);
 }
+/* 계산대 바닥 마커 펄스 — 손님이 오면 더 밝게·크게 숨쉬듯 */
+function updateCheckoutMarkers(t = G.time) {
+  for (const reg of G.registers) {
+    const mk = reg.world && reg.world.marker;
+    if (!mk || !mk.root.visible) continue;
+    const waiting = !!reg.customer;
+    const queued = !!(reg.q && reg.q.length);
+    const pulse = 0.5 + 0.5 * Math.sin(t * (waiting ? 5.2 : 2.4));
+    const base = waiting ? 0.95 : queued ? 0.8 : 0.62;
+    mk.discMat.opacity = base * (0.72 + 0.28 * pulse);
+    const sc = (waiting ? 1.12 : 1) + (waiting ? 0.06 : 0.02) * pulse;
+    mk.disc.scale.set(sc, sc, 1);
+    // 머리 위 안내 표지는 마커에 가까이 섰을 때 숨긴다(시야 가림 방지 — 그땐 하단 계산 바가 안내)
+    const pd = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
+    const onSpot = pd < 1.35 && registerInView(reg);
+    mk.label.visible = !onSpot;
+    mk.labelMat.opacity = waiting ? 1 : 0.86;
+    mk.label.position.y = 1.95 + (waiting ? 0.03 * pulse : 0.015 * pulse);
+    mk.label.scale.set(waiting ? 1.5 : 1.36, waiting ? 0.375 : 0.34, 1);
+  }
+}
 let QA_CAM = null;
 function animate() {
   const rawDt = clock.getDelta();
@@ -6118,6 +6396,7 @@ function animate() {
     b.haloMat.opacity += (t - b.haloMat.opacity) * Math.min(1, dt * 8);
   }
   updateElevatorDoors(dt);
+  updateCheckoutMarkers(G.time);
   // d19: 저사양 모드에서는 날씨 파티클(수백 개 위치 갱신)을 3프레임에 한 번만 돌린다
   if (!lowSpec) weatherFX.update(dt, player.pos);
   else if (frameNo % 3 === 0) weatherFX.update(dt * 3, player.pos);
@@ -6445,23 +6724,7 @@ rollWholesale(G.day);
 applyTheme('cream');
 W.activateBooths('lumiere');
 rebuildNav();
-W.texModule = { drawPOS: (ctx, w, h, info) => {
-  // 간단 POS 렌더 (textures.js 없이도 동작)
-  ctx.fillStyle = '#14150f'; ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#2c2a22'; ctx.fillRect(0, 0, w, 42);
-  ctx.fillStyle = '#d9bc7d'; ctx.font = `600 18px ${SFONT}`; ctx.fillText('MY GRAND DEPARTMENT', 14, 28);
-  ctx.fillStyle = '#a89a78'; ctx.font = '500 12px Pretendard,sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText(info.customer ? (info.wrap ? 'GIFT WRAP' : 'CHECKOUT') : 'READY', w - 14, 27); ctx.textAlign = 'left';
-  info.lines.slice(-5).forEach((l, i) => {
-    const y = 84 + i * 32;
-    ctx.fillStyle = '#f0e7d2'; ctx.font = '500 17px Pretendard,sans-serif'; ctx.fillText(l.name, 22, y);
-    ctx.textAlign = 'right'; ctx.fillStyle = '#e2c383'; ctx.fillText(l.price.toLocaleString(), w - 22, y); ctx.textAlign = 'left';
-  });
-  ctx.strokeStyle = 'rgba(201,164,92,0.3)'; ctx.beginPath(); ctx.moveTo(14, 240); ctx.lineTo(w - 14, 240); ctx.stroke();
-  ctx.fillStyle = '#a89a78'; ctx.font = '500 13px Pretendard,sans-serif'; ctx.fillText('TOTAL', 22, 270);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#f3dfa9'; ctx.font = `600 30px ${KFONT}`;
-  ctx.fillText('₩' + (info.total || 0).toLocaleString(), w - 22, 274); ctx.textAlign = 'left';
-} };
+W.texModule = { drawPOS: drawPOSCanvas };
 for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
 setStoreName('MAISON LUMIÈRE');
 // Phase A: 새 게임은 매장이 텅 빈 상태로 시작한다 — 부팅 시 자동 진열·시작 상자 없음.
@@ -7210,6 +7473,28 @@ window.__DEPT__ = {
   },
   scanAll() { const reg = G.registers.find((r) => r.customer); if (reg) reg.items.forEach((b) => { if (!b.scanned) scanItem(b); }); },
   pay(method = 'card') { const reg = G.registers.find((r) => r.customer); if (reg) payRegister(reg, method); },
+  /* 계산대 패치 검증 — 마커·안내 바·가이드·벨트 상품·POS 상태 */
+  checkoutInfo() {
+    const reg = currentRegister();
+    const w = nearestWaitingRegister();
+    return {
+      current: reg ? reg.def.id : null,
+      waiting: w ? { id: w.reg.def.id, dist: +w.dist.toFixed(2), sameFloor: w.sameFloor, customer: !!w.reg.customer, queue: w.reg.q ? w.reg.q.length : 0 } : null,
+      barHidden: $('checkoutBar').classList.contains('hidden'),
+      guideHidden: $('checkoutGuide').classList.contains('hidden'),
+      guideTitle: $('cgTitle') ? $('cgTitle').textContent : '',
+      guideNote: $('cgNote') ? $('cgNote').textContent : '',
+      hover: G.hover ? { kind: G.hover.kind, pid: G.hover.item ? G.hover.item.productId : null, dist: G.hover.dist ? +G.hover.dist.toFixed(2) : null } : null,
+      pitchDeg: +(player.pitch * 180 / Math.PI).toFixed(1),
+      regs: G.registers.filter((r) => r.active).map((r) => ({
+        id: r.def.id, customer: !!r.customer, queue: r.q.length, markerVisible: !!(r.world.marker && r.world.marker.root.visible),
+        items: r.items.map((b) => ({ pid: b.productId, price: b.price, scanned: b.scanned, pos: [+b.group.position.x.toFixed(2), +b.group.position.y.toFixed(2), +b.group.position.z.toFixed(2)], kids: b.group.children.length, tag: !!(b.group.userData.beltProduct) })),
+        pos: r.world.pos ? { w: r.world.pos.canvas.width, h: r.world.pos.canvas.height } : null,
+      })),
+    };
+  },
+  reliefInfo() { return { money: G.money, reliefDay: G.reliefDay || 0, day: G.day, cheapest: cheapestBoxPrice(), eligible: reliefEligible(), amount: RELIEF_AMOUNT }; },
+  grantRelief() { return grantRelief(); },
   toggleWrap() { toggleWrap(); },
   register(id) { return G.registers.find((r) => r.def.id === id); },
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
