@@ -634,5 +634,15 @@
   "mb": 1.33,
   "tris": 19400,
   "extensions": []
+ },
+ {
+  "file": "escalator-realistic.glb",
+  "source": "grab3d",
+  "title": "Escalator (1 storey, 3m rise) — 게임용 가공: 경사·착지판 정규화, 지지기둥 제거, 딥그린·황동 재색",
+  "url": "https://grab3d.com/models/buildings/escalator/",
+  "license": "CC0 1.0",
+  "mb": 1.54,
+  "tris": 16275,
+  "extensions": []
  }
 ]

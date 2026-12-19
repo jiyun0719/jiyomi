@@ -1281,12 +1281,15 @@ function buildLivingShowroom(g, W, M, def) {
   bx(0.05, 0.34, 2.9, M.charcoal, -16.46, 0.27, -12.0, { receive: false });
   for (const dz of [-1.1, -0.2, 0.7]) bx(0.03, 0.03, 0.5, M.brass, -16.43, 0.3, -12.0 + dz, { receive: false });
   col(-17.05, -16.4, -13.5, -10.5, 'display');
-  // 대형 TV (벽걸이)
+  // 대형 TV (벽걸이) — 베젤 1.5×2.66(월드), 화면은 베젤 안쪽에 사방 6cm 여백으로 딱 맞춘다.
+  //   2026-12-20: 예전엔 화면 평면 폭을 EXP 확장 배율로 나누지 않아 3.19m 폭으로 베젤 밖까지 삐져나오고,
+  //   하단 금테(y=1.24)가 화면을 관통했다 → 화면을 베젤 내부(2.54×1.38)로 줄이고 금테를 베젤 상·하단으로 정합.
   bx(0.1, 1.5, 2.66, M.charcoal, -17.04, 1.62, -12.0, { receive: false });
-  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 2.4, -12.0, { receive: false });
-  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 1.24, -12.0, { receive: false });
-  const tv2 = plane(2.36, 1.24, new THREE.MeshStandardMaterial({ map: TEX.posterPhotoTex(14), emissive: 0xffffff, emissiveMap: TEX.posterPhotoTex(14), emissiveIntensity: 0.42, roughness: 0.3 }), { ry: Math.PI / 2, receive: false });
-  tv2.position.set(X(-16.97), 1.64, X(-12.0)); g.add(tv2);
+  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 2.4, -12.0, { receive: false });    // 상단 금테 — 베젤 윗변(2.37) 위
+  bx(0.12, 0.06, 2.74, M.brassDim, -17.03, 0.84, -12.0, { receive: false });   // 하단 금테 — 베젤 아랫변(0.87) 아래(화면을 가리지 않음)
+  const tvTex = TEX.posterPhotoTex(14);
+  const tv2 = plane(2.54 / EXP, 1.38, new THREE.MeshStandardMaterial({ map: tvTex, emissive: 0xffffff, emissiveMap: tvTex, emissiveIntensity: 0.42, roughness: 0.3 }), { ry: Math.PI / 2, receive: false });
+  tv2.position.set(X(-16.978), 1.62, X(-12.0)); g.add(tv2);
   // 타워 스피커 2대 + 사운드바 + 서브우퍼
   for (const dz of [-1.85, 1.85]) {
     bx(0.46, 1.32, 0.42, M.charcoal, -16.82, 0.66, -12.0 + dz);

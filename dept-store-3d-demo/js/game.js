@@ -8199,6 +8199,21 @@ window.__DEPT__ = {
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
   glbInfo() { return glbStats(); },
   glbPreload(keys) { preloadGLBs(keys); return true; },
+  // g5 검수: 실사형 에스컬레이터 GLB 4대(1F↔2F 2 · 1F↔B1 2) 배치·폴백 상태
+  escalatorInfo() {
+    const st = W.escalatorGLB || { total: 0, mounted: 0, applied: false, holders: [] };
+    return {
+      key: 'escalator-realistic', loaded: glbStats().loaded.includes('escalator-realistic'), failed: glbStats().failed.includes('escalator-realistic'),
+      total: st.total, mounted: st.mounted, applied: !!st.applied,
+      codeVisible: { stairs: !!(W.stairs && W.stairs.visible), escalator: !!(W.escalator && W.escalator.visible), b1Escalator: !!(W.b1Escalator && W.b1Escalator.visible) },
+      units: (st.holders || []).map((h) => ({
+        applied: !!h.userData.glbApplied, parent: h.parent === scene, pos: [+h.position.x.toFixed(2), +h.position.y.toFixed(3), +h.position.z.toFixed(3)],
+        dims: h.userData.escalator ? Object.fromEntries(Object.entries(h.userData.escalator).map(([k, v]) => [k, +v.toFixed(3)])) : null,
+        children: h.children.length, visible: h.visible,
+      })),
+      treads: { esc: (W.escalatorTreads || []).length, b1: (W.b1Treads || []).length },
+    };
+  },
   nav: {
     version: () => nav.version,
     path: (x0, z0, l0, x1, z1, l1) => nav.findPath(x0, z0, l0, x1, z1, l1),

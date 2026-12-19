@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as TEX from './textures.js';
 import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
-import { mountGLB, onGLB } from './glb.js';
+import { mountGLB, onGLB, mountEscalatorGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole } from './floors.js';
 import { buildCarModel } from './carmodel.js';
 
@@ -155,6 +155,7 @@ export function buildStore(scene, renderer) {
   buildShaft(scene, W, M);
   buildStairs(scene, W, M);
   buildB1Escalator(scene, W, M);
+  mountEscalatorsGLB(scene, W);
   buildPartitions(scene, W, M);
   buildBooths(scene, W, M);
   buildBoothCounters(scene, W, M);
@@ -239,6 +240,13 @@ export function buildStore(scene, renderer) {
     }
     // 샹들리에 회전
     if (W.chandelier) W.chandelier.rotation.y = t * 0.05;
+    // 실사형 에스컬레이터 — 손잡이 빛줄기 흐름(트레드 진행 느낌). UP 은 offset↑ → 북(꼭대기)으로 흐른다
+    if (W.escGlide) {
+      W.escGlide.t += dt;
+      const o = W.escGlide.t * W.escGlide.speed;
+      W.escGlide.texUp.offset.y = o % 1;
+      W.escGlide.texDn.offset.y = (-o) % 1;
+    }
     if (W.atriumMobile) W.atriumMobile.rotation.y = t * 0.08;
     if (W.updateFountain) W.updateFountain(dt);
     // 조명 미세 흔들림
@@ -429,6 +437,8 @@ export function buildStore(scene, renderer) {
     W.escalator = g;
     // 정적 계단 발판은 숨긴다 — 움직이는 트레드와 교차하며 떨리는 원인이었다(제보 21)
     if (W.stairSteps) W.stairSteps.visible = false;
+    // 실사형 에스컬레이터 GLB 가 이미 적용됐으면 코드 메쉬는 통째로 숨긴다(간판 sign 은 g 바깥 scene 에 있어 그대로 남는다)
+    if (W.escalatorGLB && W.escalatorGLB.applied) { g.visible = false; if (W.stairs) W.stairs.visible = false; }
   };
 
   W.installElevator = () => {
@@ -1303,13 +1313,13 @@ function buildStairs(scene, W, M) {
       W.addCollider(sx - 0.15, sx + 0.15, S.z1, S.z2, { floor: 0, tag: 'escalator-side' });
       W.addCollider(sx - 0.15, sx + 0.15, S.z1, S.z2, { floor: 1, tag: 'escalator-side' });
     }
-    // 측면 핸드레일 · 수직 기둥
+    // 측면 핸드레일 · 수직 기둥 — 같은 그룹 g 에 넣어 실사형 GLB 적용 시 정적 계단과 함께 숨긴다
     for (const x of [S.x1 + 0.05, S.x2 - 0.05]) {
-      const rail = addBox(scene, 0.05, 0.05, Math.hypot(total, H), M.brassDim, x, H * 0.5 + 0.95, (S.z1 + S.z2) / 2, { receive: false });
+      const rail = addBox(g, 0.05, 0.05, Math.hypot(total, H), M.brassDim, x, H * 0.5 + 0.95, (S.z1 + S.z2) / 2, { receive: false });
       rail.rotation.x = Math.atan2(H, total);
       for (let i = 0; i <= 8; i++) {
         const z = S.z1 + (total / 8) * i;
-        addBox(scene, 0.04, 1.0, 0.04, M.brassDim, x, rampY(z) + 0.5, z, { receive: false, cast: false });
+        addBox(g, 0.04, 1.0, 0.04, M.brassDim, x, rampY(z) + 0.5, z, { receive: false, cast: false });
       }
     }
   }
@@ -1372,18 +1382,19 @@ function buildB1Escalator(scene, W, M) {
     addBox(g, S.width - 0.1, 0.012, 0.9, M.ivory, cx, -3.994, S.z2 + 0.46, { receive: true, cast: false });
     addBox(g, S.width - 0.1, 0.024, 0.08, M.brassDim, cx, -3.988, S.z2 + 0.02, { receive: false, cast: false });
     // 1F 승강구 간판(북쪽 -z 를 바라봄) — 하행: TO B1 / 상행: FROM B1
+    //   간판은 g 바깥(scene)에 둔다 — 실사형 GLB 적용으로 코드 에스컬레이터 메쉬(g)를 숨겨도 간판은 남는다.
     const s1 = signPlane(2.1, 0.52, S.isUp ? 'ESCALATOR ▲ UP' : 'ESCALATOR ▼ DOWN', S.isUp ? 'FROM B1 FOOD HALL' : 'TO B1 FOOD HALL', { tone: 'light', plate: true, glow: 0.85 });
     s1.position.set(cx, 2.42, S.z1 - 0.06);
     s1.rotation.y = Math.PI;
     s1.material.side = THREE.FrontSide;
-    g.add(s1);
+    scene.add(s1);
     addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x1 + 0.1, 1.15, S.z1 - 0.04, { receive: false });
     addBox(g, 0.05, 2.3, 0.05, M.brassDim, S.x2 - 0.1, 1.15, S.z1 - 0.04, { receive: false });
     // B1 승강구 간판(남쪽 +z 를 바라봄) — 상행: UP · 1F LOBBY / 하행: DOWN · B1 FOOD HALL
     const s2 = signPlane(2.1, 0.52, S.isUp ? '▲ UP · 1F LOBBY' : '▼ DOWN · B1 FOOD HALL', S.isUp ? 'ESCALATOR · UP' : 'ESCALATOR · DOWN', { tone: 'light', plate: true, glow: 0.85 });
     s2.position.set(cx, -0.9, S.z2 + 0.05);
     s2.material.side = THREE.FrontSide;
-    g.add(s2);
+    scene.add(s2);
     addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x1 + 0.1, -2.75, S.z2 + 0.03, { receive: false });
     addBox(g, 0.05, 2.5, 0.05, M.brassDim, S.x2 - 0.1, -2.75, S.z2 + 0.03, { receive: false });
   }
@@ -1404,6 +1415,70 @@ function buildB1Escalator(scene, W, M) {
     W.addCollider(S.x2 - 0.42, S.x2 + 0.05, S.z2 - 0.55, S.z2 + 0.05, { floor: -1, tag: 'b1-stair-edge' });
   }
   W.b1Escalator = g;
+}
+
+/* ================= 실사형 에스컬레이터 GLB (g5 — 1F↔2F 2대 · 1F↔B1 2대) =================
+   · GLB 로드가 끝나면 기존 코드 메쉬(정적 계단·핸드레일·움직이는 트레드·딥그린 패널)를 숨기고
+     실사형 .glb 로 대체한다. 로딩 중·실패(?noglb=1 포함)에는 기존 코드 메쉬가 그대로 폴백으로 남는다.
+   · 걷기 바닥 높이(rampY · b1RampY) · inRamp/inB1Ramp · 콜라이더 · UP/DOWN 간판은 건드리지 않는다.
+   · 배치: 정규화 모델(폭 1.0 · 디딤판 상승 1.0 · 경사 z∈[-1,1])을 각 램프의 폭 · 층간 높이 · 경사 길이에
+     stretch 스케일로 맞춘다. 아래 착지판은 1F/B1 바닥 위 1.5cm, 위 착지판은 2F/1F 바닥 위 2.5cm 로 얹힌다. */
+function mountEscalatorsGLB(scene, W) {
+  const units = [
+    ...STAIRS.map((S) => ({ x1: S.x1, x2: S.x2, z1: S.z1, z2: S.z2, yBottom: 0.015, rise: S.rise + 0.03 })),
+    ...B1_STAIRS.map((S) => ({ x1: S.x1, x2: S.x2, z1: S.z1, z2: S.z2, yBottom: -4.0 + 0.015, rise: S.rise })),
+  ];
+  const state = W.escalatorGLB = { total: units.length, mounted: 0, applied: false, holders: [] };
+  const onApplied = () => {
+    state.mounted++;
+    if (state.applied) return;
+    state.applied = true;      // 같은 템플릿이라 첫 인스턴스가 붙는 순간 4대가 함께 준비된다 — 코드 메쉬를 숨긴다
+    if (W.stairs) W.stairs.visible = false;
+    if (W.escalator) W.escalator.visible = false;
+    if (W.b1Escalator) W.b1Escalator.visible = false;
+    if (W.escGlide) for (const s of W.escGlide.list) s.visible = true;   // 흐름 빛줄기는 GLB 가 붙은 뒤에만 보인다
+  };
+  for (const u of units) {
+    state.holders.push(mountEscalatorGLB(scene, 'escalator-realistic', { ...u, castShadow: false, receiveShadow: true, onApplied }));
+  }
+  // 트레드 진행 느낌 유지 — 실사 GLB 는 정지 메쉬라, 옮기던 트레드의 '움직임'을 손잡이 꼭대기를 흐르는 은은한 빛줄기(합성광)로 살린다.
+  //   UP 은 꼭대기(북·-z), DOWN 은 아래(남·+z) 방향으로 흐른다. 텍스처 offset 만 굴려 비용이 거의 없다.
+  {
+    const cv = document.createElement('canvas'); cv.width = 8; cv.height = 128;
+    const c2 = cv.getContext('2d');
+    const gr = c2.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0.0, 'rgba(255,240,210,0)'); gr.addColorStop(0.40, 'rgba(255,240,210,0)');
+    gr.addColorStop(0.58, 'rgba(255,247,228,0.95)'); gr.addColorStop(0.74, 'rgba(255,240,210,0)'); gr.addColorStop(1.0, 'rgba(255,240,210,0)');
+    c2.fillStyle = gr; c2.fillRect(0, 0, 8, 128);
+    const mkTex = () => {
+      const t = new THREE.CanvasTexture(cv);
+      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    const texUp = mkTex(), texDn = mkTex();
+    const mkMat = (tex) => new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const matUp = mkMat(texUp), matDn = mkMat(texDn);
+    const glide = W.escGlide = { t: 0, texUp, texDn, list: [], speed: 0.62 };
+    // 손잡이 직선 구간 — 정규화 모델 실측: 손잡이 꼭대기 y = 램프선 + 0.395, x = ±0.395(폭 1.0 기준), 직선 z_n ∈ [-0.95, 0.72]
+    for (const u of [...STAIRS, ...B1_STAIRS]) {
+      const isB1 = B1_STAIRS.includes(u);
+      const yB = isB1 ? -4.0 + 0.015 : 0.015, rise = isB1 ? u.rise : u.rise + 0.03;
+      const run = u.z2 - u.z1, cx = (u.x1 + u.x2) / 2, w = u.x2 - u.x1;
+      const zc = u.z1 + run * 0.4425, len = Math.hypot(run * 0.835, rise * 0.835), ang = Math.atan2(rise, run);
+      const tex = u.isUp ? texUp : texDn, mat = u.isUp ? matUp : matDn;
+      tex.repeat.set(1, Math.max(1, Math.round(len / 2.2)));
+      for (const sx of [-0.395, 0.395]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.012, len), mat);
+        strip.position.set(cx + sx * w, yB + rise * (1 - 0.4425) + rise * 0.395 + 0.012, zc);
+        strip.rotation.x = ang;
+        strip.renderOrder = 3;
+        strip.castShadow = false; strip.receiveShadow = false;
+        strip.visible = false;            // 폴백(코드 메쉬) 위에 뜨지 않게 GLB 적용 전까진 숨김
+        scene.add(strip);
+        glide.list.push(strip);
+      }
+    }
+  }
 }
 
 /* ================= 파티션 ================= */
@@ -2659,15 +2734,21 @@ function buildFloor2(scene, W, M) {
   rug.position.set(lx, F.h1 + 0.035, lz); scene.add(rug);
   const sofa = new THREE.Group(); sofa.position.set(lx, F.h1, lz + 1.1); sofa.rotation.y = Math.PI; scene.add(sofa);
   // 2F 라운지 소파 — 좌판(쿠션)이 북쪽 커피 테이블(lz-0.1)을 바라보고 등받이가 바깥(남)을 향하게 180° 돌렸다(지윤 님 제보).
-  // 소파 조립 — 예전엔 쿠션 사이·팔걸이 밑이 벌어져 부품이 뜬 것처럼 보였다(제보 28)
-  addBox(sofa, 2.4, 0.36, 0.95, M.walnut, 0, 0.18, 0);                      // 베이스(바닥까지)
-  addBox(sofa, 2.36, 0.12, 0.9, M.cloth, 0, 0.42, 0);                       // 좌판 프레임
-  for (const s of [-1, 1]) addBox(sofa, 0.22, 0.62, 0.95, M.cloth, s * 1.06, 0.5, 0);   // 팔걸이(몸통 안쪽으로 5cm 물려 결합)
-  addBox(sofa, 2.4, 0.62, 0.2, M.cloth, 0, 0.72, -0.38);                    // 등받이
+  // 2026-12-20: 코드 블록 소파 → 실사형 GLB(beige-three-seat-sofa) 교체. 콜라이더·위치·회전은 그대로,
+  //   GLB 로딩 전/실패 시엔 아래 코드 소파(sofaCode)가 폴백으로 남는다. 바닥은 그룹 y=F.h1 에 맞춰 정렬.
+  const sofaCode = new THREE.Group(); sofa.add(sofaCode);
+  addBox(sofaCode, 2.4, 0.36, 0.95, M.walnut, 0, 0.18, 0);                      // 베이스(바닥까지)
+  addBox(sofaCode, 2.36, 0.12, 0.9, M.cloth, 0, 0.42, 0);                       // 좌판 프레임
+  for (const s of [-1, 1]) addBox(sofaCode, 0.22, 0.62, 0.95, M.cloth, s * 1.06, 0.5, 0);   // 팔걸이(몸통 안쪽으로 5cm 물려 결합)
+  addBox(sofaCode, 2.4, 0.62, 0.2, M.cloth, 0, 0.72, -0.38);                    // 등받이
   // 쿠션 3개 — 틈 없이 맞대어 깐다
-  for (let i = 0; i < 3; i++) addBox(sofa, 0.728, 0.16, 0.84, M.ivory, -0.732 + i * 0.732, 0.55, 0.02, { receive: false });
+  for (let i = 0; i < 3; i++) addBox(sofaCode, 0.728, 0.16, 0.84, M.ivory, -0.732 + i * 0.732, 0.55, 0.02, { receive: false });
   // 등쿠션 3개
-  for (let i = 0; i < 3; i++) addBox(sofa, 0.7, 0.42, 0.16, M.ivory, -0.73 + i * 0.73, 0.82, -0.24, { receive: false });
+  for (let i = 0; i < 3; i++) addBox(sofaCode, 0.7, 0.42, 0.16, M.ivory, -0.73 + i * 0.73, 0.82, -0.24, { receive: false });
+  mountGLB(sofa, 'beige-three-seat-sofa', {
+    position: [0, 0, 0], size: [2.4, 0.94, 0.98], mode: 'stretch', castShadow: true, receiveShadow: true, shadowMaxTris: 20000,
+    onApplied: () => { sofaCode.visible = false; },
+  });
   W.addCollider(lx - 1.25, lx + 1.25, lz + 0.62, lz + 1.58, { floor: 1, tag: 'sofa' });
   const table = new THREE.Group(); table.position.set(lx, F.h1, lz - 0.1); scene.add(table);
   addBox(table, 1.3, 0.06, 0.7, M.walnutLight, 0, 0.42, 0);

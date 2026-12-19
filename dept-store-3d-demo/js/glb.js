@@ -11,6 +11,11 @@ const BASE = './assets/glb/';
 
 /* key = assets/glb/{key}.glb — src = 원본 바운딩박스(m) 근사치(로드 전 크기 계산용, 로드 후 실측값으로 대체) */
 export const GLB = {
+  // ── 에스컬레이터 (g5 실사형 교체 — 1F↔2F 2대 · 1F↔B1 2대 공용 · 먼저 로드)
+  //   원본 grab3d Escalator(CC0)를 게임 램프 규격에 맞게 가공: 폭 1.0 · 디딤판 상승 1.0(아래 착지판 0, 위 착지판 1) ·
+  //   경사 구간 z∈[-1,1](2단위), 양끝 착지판은 0.06 비율로 압축(층 바닥 위에 짧게 얹힘). 딥그린·황동·스틸 재색.
+  //   배치는 mountEscalatorGLB() 가 램프 폭·층간 상승·경사 길이에 맞춰 stretch 스케일한다.
+  'escalator-realistic': { file: 'escalator-realistic.glb', src: [1.0, 1.42, 2.12], fixture: true },
   // ── 진열대 · 쇼케이스 · 행거 · 거울 · 마네킹 (1차 우선)
   'island-display-table': { file: 'island-display-table.glb', src: [1.8, 0.9, 0.9], exclude: [/Device.?screens/i, /Dummy.?devices/i, /Security.?stands/i, /Blank.?sign/i], fixture: true },
   'glass-jewelry-display-case': { file: 'glass-jewelry-display-case.glb', src: [1.386, 1.012, 0.655], fixture: true },
@@ -360,6 +365,36 @@ export function mountGLB(parent, key, opts = {}) {
     // inst 자체도 바닥 y=0 기준이므로 holder 위치가 곧 받침 높이
     holder.add(inst);
     holder.userData.glbApplied = true;
+    try { if (opts.onApplied) opts.onApplied(inst, holder); } catch (e) { console.warn('[glb] onApplied', key, e); }
+    return true;
+  };
+  if (!apply()) onGLB(key, () => { if (!holder.userData.glbApplied) apply(); });
+  return holder;
+}
+
+/* 에스컬레이터 전용 배치 — 정규화 모델(x 폭 1.0 · y 디딤판 상승 1.0, 아래 착지판=0 · z 경사 ∈[-1,1], 꼭대기=-z)을
+   게임 램프 규격에 맞춰 비균등 스케일(stretch)로 앉힌다.
+   · opts: x1,x2(웰 폭) · z1(북·꼭대기), z2(남·아래) · yBottom(아래 착지판 윗면 월드 y) · rise(층간 상승)
+   · 로드 전/실패 시엔 holder 만 있고 아무것도 그리지 않는다(호출한 쪽의 코드 메쉬가 폴백). */
+export function mountEscalatorGLB(parent, key, opts = {}) {
+  const holder = new THREE.Group();
+  holder.name = 'glbEsc:' + key;
+  parent.add(holder);
+  const apply = () => {
+    if (holder.userData.glbApplied) return true;
+    const t = templates.get(key);
+    if (!t) return false;
+    const cx = (opts.x1 + opts.x2) / 2;
+    const w = Math.abs(opts.x2 - opts.x1), run = Math.abs(opts.z2 - opts.z1), rise = opts.rise || 4.0;
+    // z 경사 구간이 정규화 ±1(2단위)이므로 kz = run/2 → 경사 시작~끝이 정확히 z1..z2 에 닿는다.
+    const ky = rise, kz = run / 2;
+    const inst = makeGLBInstance(key, { size: [w, t.size.y * ky, t.size.z * kz], mode: 'stretch', castShadow: !!opts.castShadow, receiveShadow: opts.receiveShadow !== false });
+    if (!inst) return false;
+    // makeGLBInstance 는 min.y → 0 · x/z 중심 → 0 으로 맞추므로, 정규화 y=0(아래 착지판)이 yBottom 에 오도록 내린다.
+    holder.position.set(cx, (opts.yBottom || 0) + t.min.y * ky, (opts.z1 + opts.z2) / 2);
+    holder.add(inst);
+    holder.userData.glbApplied = true;
+    holder.userData.escalator = { w, run, rise, kx: w / t.size.x, ky, kz };
     try { if (opts.onApplied) opts.onApplied(inst, holder); } catch (e) { console.warn('[glb] onApplied', key, e); }
     return true;
   };
