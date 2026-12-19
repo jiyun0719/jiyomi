@@ -336,5 +336,303 @@
   "mb": 1.18,
   "tris": 19878,
   "extensions": []
+ },
+ {
+  "file": "flat-screen-tv.glb",
+  "source": "mint",
+  "title": "Flat Screen TV",
+  "url": "https://mint.gg/free-3d-models/flat-screen-tv",
+  "license": "CC0 1.0",
+  "mb": 1.17,
+  "tris": 19570,
+  "extensions": []
+ },
+ {
+  "file": "double-door-refrigerator.glb",
+  "source": "mint",
+  "title": "Double Door Refrigerator",
+  "url": "https://mint.gg/free-3d-models/double-door-refrigerator",
+  "license": "CC0 1.0",
+  "mb": 1.39,
+  "tris": 19400,
+  "extensions": []
+ },
+ {
+  "file": "front-load-washing-machine.glb",
+  "source": "mint",
+  "title": "Front Load Washing Machine",
+  "url": "https://mint.gg/free-3d-models/front-load-washing-machine",
+  "license": "CC0 1.0",
+  "mb": 1.05,
+  "tris": 18638,
+  "extensions": []
+ },
+ {
+  "file": "tower-air-purifier.glb",
+  "source": "innerscene",
+  "title": "Tower air purifier 220 x 220 x 600 mm",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/tower-air-purifier-220-x-220-x-600-mm-7bcde330",
+  "license": "CC0 1.0",
+  "mb": 0.54,
+  "tris": 12372,
+  "extensions": []
+ },
+ {
+  "file": "wall-air-conditioner.glb",
+  "source": "mint",
+  "title": "Wall Air Conditioner",
+  "url": "https://mint.gg/free-3d-models/wall-air-conditioner",
+  "license": "CC0 1.0",
+  "mb": 1.11,
+  "tris": 19364,
+  "extensions": []
+ },
+ {
+  "file": "portable-speaker.glb",
+  "source": "mint",
+  "title": "Portable Speaker",
+  "url": "https://mint.gg/free-3d-models/portable-speaker",
+  "license": "CC0 1.0",
+  "mb": 2.51,
+  "tris": 19556,
+  "extensions": []
+ },
+ {
+  "file": "beige-three-seat-sofa.glb",
+  "source": "mint",
+  "title": "Beige Three-Seat Sofa",
+  "url": "https://mint.gg/free-3d-models/beige-three-seat-sofa",
+  "license": "CC0 1.0",
+  "mb": 1.71,
+  "tris": 19572,
+  "extensions": []
+ },
+ {
+  "file": "armchair_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Arm Chair 01",
+  "url": "https://polyhaven.com/a/ArmChair_01",
+  "license": "CC0 1.0",
+  "mb": 0.73,
+  "tris": 5626,
+  "extensions": []
+ },
+ {
+  "file": "wooden_table_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Wooden Table 01",
+  "url": "https://polyhaven.com/a/WoodenTable_01",
+  "license": "CC0 1.0",
+  "mb": 0.53,
+  "tris": 952,
+  "extensions": []
+ },
+ {
+  "file": "side_table_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Side Table 01",
+  "url": "https://polyhaven.com/a/side_table_01",
+  "license": "CC0 1.0",
+  "mb": 0.48,
+  "tris": 2756,
+  "extensions": []
+ },
+ {
+  "file": "reed-diffuser.glb",
+  "source": "innerscene",
+  "title": "Quiet Scent - Home Accessory (Reed Diffuser)",
+  "url": "https://www.innerscene.com/tools/library/3d-parts/quiet-scent-home-accessory-645e5159",
+  "license": "CC0 1.0",
+  "mb": 0.74,
+  "tris": 9336,
+  "extensions": [
+   "KHR_materials_clearcoat",
+   "KHR_materials_transmission",
+   "KHR_materials_ior"
+  ]
+ },
+ {
+  "file": "ceramic_vase_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Ceramic Vase 01",
+  "url": "https://polyhaven.com/a/ceramic_vase_01",
+  "license": "CC0 1.0",
+  "mb": 0.4,
+  "tris": 10296,
+  "extensions": []
+ },
+ {
+  "file": "large-terracotta-plant-pot.glb",
+  "source": "mint",
+  "title": "Large Terracotta Plant Pot",
+  "url": "https://mint.gg/free-3d-models/large-terracotta-plant-pot",
+  "license": "CC0 1.0",
+  "mb": 0.99,
+  "tris": 19238,
+  "extensions": []
+ },
+ {
+  "file": "glass-candle-jar.glb",
+  "source": "mint",
+  "title": "Glass Candle Jar",
+  "url": "https://mint.gg/free-3d-models/glass-candle-jar",
+  "license": "CC0 1.0",
+  "mb": 1.22,
+  "tris": 19716,
+  "extensions": []
+ },
+ {
+  "file": "tea_set_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Tea Set 01",
+  "url": "https://polyhaven.com/a/tea_set_01",
+  "license": "CC0 1.0",
+  "mb": 2.17,
+  "tris": 40296,
+  "extensions": []
+ },
+ {
+  "file": "tea-cup-and-saucer.glb",
+  "source": "mint",
+  "title": "Tea Cup and Saucer",
+  "url": "https://mint.gg/free-3d-models/tea-cup-and-saucer",
+  "license": "CC0 1.0",
+  "mb": 1.32,
+  "tris": 19764,
+  "extensions": []
+ },
+ {
+  "file": "ceramic_pot_1k.glb",
+  "source": "polyhaven",
+  "title": "Ceramic Pot",
+  "url": "https://polyhaven.com/a/ceramic_pot",
+  "license": "CC0 1.0",
+  "mb": 1.56,
+  "tris": 3592,
+  "extensions": [
+   "KHR_materials_specular"
+  ]
+ },
+ {
+  "file": "throw_pillows_01_1k.glb",
+  "source": "polyhaven",
+  "title": "Throw Pillows 01",
+  "url": "https://polyhaven.com/a/throw_pillows_01",
+  "license": "CC0 1.0",
+  "mb": 1.14,
+  "tris": 6362,
+  "extensions": []
+ },
+ {
+  "file": "modern-floor-lamp.glb",
+  "source": "mint",
+  "title": "Modern Floor Lamp",
+  "url": "https://mint.gg/free-3d-models/modern-floor-lamp",
+  "license": "CC0 1.0",
+  "mb": 1.32,
+  "tris": 18784,
+  "extensions": []
+ },
+ {
+  "file": "hardcover-book.glb",
+  "source": "mint",
+  "title": "Hardcover Book",
+  "url": "https://mint.gg/free-3d-models/hardcover-book",
+  "license": "CC0 1.0",
+  "mb": 1.22,
+  "tris": 18688,
+  "extensions": []
+ },
+ {
+  "file": "composition-notebook.glb",
+  "source": "mint",
+  "title": "Composition Notebook",
+  "url": "https://mint.gg/free-3d-models/composition-notebook",
+  "license": "CC0 1.0",
+  "mb": 2.2,
+  "tris": 19116,
+  "extensions": []
+ },
+ {
+  "file": "ballpoint-pen.glb",
+  "source": "mint",
+  "title": "Ballpoint Pen",
+  "url": "https://mint.gg/free-3d-models/ballpoint-pen",
+  "license": "CC0 1.0",
+  "mb": 1.23,
+  "tris": 19024,
+  "extensions": []
+ },
+ {
+  "file": "plush-teddy-bear-white.glb",
+  "source": "mint",
+  "title": "Plush Teddy Bear White",
+  "url": "https://mint.gg/free-3d-models/plush-teddy-bear-white",
+  "license": "CC0 1.0",
+  "mb": 1.55,
+  "tris": 18762,
+  "extensions": []
+ },
+ {
+  "file": "black-baseball-cap.glb",
+  "source": "mint",
+  "title": "Black Baseball Cap",
+  "url": "https://mint.gg/free-3d-models/black-baseball-cap",
+  "license": "CC0 1.0",
+  "mb": 1.12,
+  "tris": 19438,
+  "extensions": []
+ },
+ {
+  "file": "wooden-chess-set.glb",
+  "source": "mint",
+  "title": "Wooden Chess Set",
+  "url": "https://mint.gg/free-3d-models/wooden-chess-set",
+  "license": "CC0 1.0",
+  "mb": 1.26,
+  "tris": 19212,
+  "extensions": [
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "milk-carton.glb",
+  "source": "mint",
+  "title": "Milk Carton",
+  "url": "https://mint.gg/free-3d-models/milk-carton",
+  "license": "CC0 1.0",
+  "mb": 1.11,
+  "tris": 19186,
+  "extensions": []
+ },
+ {
+  "file": "egg-carton.glb",
+  "source": "mint",
+  "title": "Egg Carton",
+  "url": "https://mint.gg/free-3d-models/egg-carton",
+  "license": "CC0 1.0",
+  "mb": 1.48,
+  "tris": 19432,
+  "extensions": []
+ },
+ {
+  "file": "grab3d-salad-bowl.glb",
+  "source": "grab3d",
+  "title": "Salad Bowl",
+  "url": "https://grab3d.com/models/food/salad-bowl/",
+  "license": "CC0 1.0",
+  "mb": 1.19,
+  "tris": 19196,
+  "extensions": []
+ },
+ {
+  "file": "sesame-bagel.glb",
+  "source": "mint",
+  "title": "Sesame Bagel",
+  "url": "https://mint.gg/free-3d-models/sesame-bagel",
+  "license": "CC0 1.0",
+  "mb": 1.33,
+  "tris": 19400,
+  "extensions": []
  }
 ]

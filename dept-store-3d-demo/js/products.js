@@ -373,6 +373,43 @@ export const PRODUCT_GLB = {
   udon: ['ramen-bowl', { mode: 'contain' }],
   wine: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
   sparkling: ['wine_bottles_01_1k', { mode: 'height', maxW: 0.62 }],
+  /* ── 2차 교체: 3F 리빙 · 주방 · 가전 · 가구 · 오브제 ── */
+  lamp: ['modern-floor-lamp', { mode: 'height', maxW: 0.26, maxD: 0.26 }],
+  candle: ['glass-candle-jar', { mode: 'contain' }],
+  diffuser: ['reed-diffuser', { mode: 'contain' }],
+  vase: ['ceramic_vase_01_1k', { mode: 'contain' }],
+  planter: ['large-terracotta-plant-pot', { mode: 'contain' }],
+  cushion: ['throw_pillows_01_1k', { mode: 'contain' }],
+  tv: ['flat-screen-tv', { mode: 'stretch' }],
+  fridge: ['double-door-refrigerator', { mode: 'contain' }],
+  washer: ['front-load-washing-machine', { mode: 'contain' }],
+  purifier: ['tower-air-purifier', { mode: 'contain' }],
+  aircon: ['wall-air-conditioner', { mode: 'contain' }],
+  speaker: ['portable-speaker', { mode: 'contain' }],
+  sofa: ['beige-three-seat-sofa', { mode: 'contain' }],
+  armchair: ['armchair_01_1k', { mode: 'contain' }],
+  dtable: ['wooden_table_01_1k', { mode: 'contain' }],
+  nightstand: ['side_table_01_1k', { mode: 'contain' }],
+  pot_set: ['ceramic_pot_1k', { mode: 'contain' }],
+  // 본차이나 식기 = 컵·소서(높이 비율이 맞아 선반에서 또렷) · 머그 4종 = 티 세트(주전자+컵)
+  tableware: ['tea-cup-and-saucer', { mode: 'contain' }],
+  mug: ['tea_set_01_1k', { mode: 'contain' }],
+  /* ── 2차 교체: 4F 도서 · 컬처 · 키즈 ── */
+  novel: ['composition-notebook', { mode: 'contain' }],
+  artbook: ['hardcover-book', { mode: 'stretch' }],
+  poetry: ['composition-notebook', { mode: 'contain' }],
+  travelguide: ['composition-notebook', { mode: 'contain' }],
+  planner: ['composition-notebook', { mode: 'contain' }],
+  notebook: ['composition-notebook', { mode: 'contain' }],
+  fountainpen: ['ballpoint-pen', { mode: 'contain' }],
+  plush: ['plush-teddy-bear-white', { mode: 'contain' }],
+  boardgame: ['wooden-chess-set', { mode: 'contain' }],
+  kidcap: ['black-baseball-cap', { mode: 'contain' }],
+  /* ── 2차 교체: B1 잔여 식품 · 델리 ── */
+  milk: ['milk-carton', { mode: 'contain' }],
+  eggs: ['egg-carton', { mode: 'contain' }],
+  salad: ['grab3d-salad-bowl', { mode: 'contain' }],
+  pretzel: ['sesame-bagel', { mode: 'contain' }],
 };
 for (const p of PRODUCTS) {
   const m = PRODUCT_GLB[p.id];

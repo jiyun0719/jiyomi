@@ -283,7 +283,7 @@ const G = {
   unlocked: new Set(),              // Phase C: VIP 보상으로 해금된 특별 장식 kind
   holding: null,
   shopOpen: true,
-  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0 },
+  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayGoods: 0, dayFloorSales: 0, dayGiftTip: 0, dayPopBonus: 0, dayVipPay: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0 },
   nextCarAt: 6,
   hover: null,
   speedScale: 1,
@@ -2220,6 +2220,10 @@ function payRegister(reg, method, byStaff = false) {
   const paid = total + tip + popBonus + openRunBonus;
   G.money += paid;
   G.stats.daySales += paid;
+  // 정산 영수증 항목 분리 — 총매출(daySales) = 상품 판매 + 선물 포장 수익 + 팝업/오픈런/VIP 보너스 로 1원 단위 합계 일치
+  G.stats.dayGoods = (G.stats.dayGoods || 0) + total;
+  if (tip) G.stats.dayGiftTip = (G.stats.dayGiftTip || 0) + tip;
+  if (popBonus) G.stats.dayPopBonus = (G.stats.dayPopBonus || 0) + popBonus;
   G.stats.brandSales = G.stats.brandSales || {};
   const _bd = (reg.def && reg.def.brand) || 'lumiere';
   G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + paid;
@@ -4049,6 +4053,7 @@ function updateFloorSales() {
     G.pt += 0.08;
     G.stats.sales += price;
     G.stats.daySales += price;
+    G.stats.dayFloorSales = (G.stats.dayFloorSales || 0) + price;
     G.stats.served += 1;
     G.stats.dayServed += 1;
     s.takeItem(pid);
@@ -5222,8 +5227,9 @@ function endDay() {
   const stolenCount = (G.stats.dayStolen || 0) + (G.stats.dayShoplift || 0);
   // 실제 영업 시간 — 조기 마감이면 그 시각을 그대로 표시 (예: 10:00–13:45)
   const closeTime = clockHHMM(hourNow());
+  const breakdown = dayReceiptBreakdown(G.stats.daySales);
   const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain,
-    stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime };
+    stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime, breakdown };
   $('mDay').textContent = G.day;
   const rc = $('mReceipt');
   if (rc) rc.innerHTML = dayReceiptHtml(summary);
@@ -5278,6 +5284,7 @@ function nextDay() {
   G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
   G.stats.dayVipPay = 0; G.stats.daySpend = 0; G.stats.dayShoplift = 0; G.stats.brandSales = {};
   G.stats.dayStolenLoss = 0;
+  G.stats.dayGoods = 0; G.stats.dayFloorSales = 0; G.stats.dayGiftTip = 0; G.stats.dayPopBonus = 0;
   G.stats.dayOpenRunServed = 0; G.stats.dayOpenRunBonus = 0; G.stats.dayOpenRunQty = 0;
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
@@ -6114,30 +6121,63 @@ function regionRanking() {
   list.sort((a, b) => b.score - a.score);
   return list;
 }
+/* ── 정산 영수증 항목 분리 ──
+   영업 중 발생하는 매출을 종류별로 나눠 집계한다: 상품 판매 / 층별 자동 매출 / 선물 포장 수익 / 팝업 보너스 /
+   오픈런 보너스 / VIP 퍼스널 쇼핑. 합계(내역 합계)가 총 매출(daySales)과 1원 단위까지 일치하도록
+   구버전 세이브·미집계 잔액은 '기타 매출'로 흡수해 보장한다. */
+function dayReceiptBreakdown(sales) {
+  const st = G.stats || {};
+  const total = Math.round(Number(sales) || 0);
+  const goods = Math.round(st.dayGoods || 0);
+  const floor = Math.round(st.dayFloorSales || 0);
+  const giftTip = Math.round(st.dayGiftTip || 0);
+  const popBonus = Math.round(st.dayPopBonus || 0);
+  const openRunBonus = Math.round(st.dayOpenRunBonus || 0);
+  const vip = Math.round(st.dayVipPay || 0);
+  let other = total - (goods + floor + giftTip + popBonus + openRunBonus + vip);
+  let goodsShown = goods;
+  if (other < 0) { goodsShown = Math.max(0, goods + other); other = 0; }
+  const sum = goodsShown + floor + giftTip + popBonus + openRunBonus + vip + other;
+  return { goods: goodsShown, floor, giftTip, popBonus, openRunBonus, vip, other, sum, total };
+}
 function dayReceiptHtml(s) {
   const wages = s.wages || 0;
   const popFee = s.popFee || 0;
   const order = s.orderSpend || 0;
   const stolenLoss = s.stolenLoss || 0;
+  const sales = s.sales || 0;
+  const bd = s.breakdown || dayReceiptBreakdown(sales);
   // 팝업 수수료는 백화점이 받는 수익(+), 도난 손실은 영업 중 잔고에서 이미 빠진 손실(-)
-  const net = (s.sales || 0) + popFee - wages - order - stolenLoss;
+  const net = sales + popFee - wages - order - stolenLoss;
   const top = G.stats.brandSales ? Object.entries(G.stats.brandSales).sort((a, b) => b[1] - a[1])[0] : null;
   const row = (k, v, cls = '') => `<div class="rc-row ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  const sub = (k, v, cls = '') => `<div class="rc-row rc-sub ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  const subZ = (k, v) => sub(k, v, 'rc-zero');
   const goods = Object.entries(G.stats.brandSales || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const stolenN = Math.max(s.stolen || 0, (G.stats.dayStolen || 0) + (G.stats.dayShoplift || 0));
+  const bdOk = bd.sum === sales;
   return `<div class="receipt">
     <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || clockHHMM(hourNow())}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
     <div class="rc-sep"></div>
-    ${row('총 매출', fmt(s.sales || 0), 'big')}
+    ${row('총 매출', fmt(sales), 'big')}
+    ${sub('· 상품 판매', fmt(bd.goods))}
+    ${bd.giftTip > 0 ? sub('· 선물 포장 수익', '+' + fmt(bd.giftTip), 'good') : subZ('· 선물 포장 수익', fmt(0))}
+    ${bd.popBonus > 0 ? sub('· 팝업 보너스', '+' + fmt(bd.popBonus), 'good') : subZ('· 팝업 보너스', fmt(0))}
+    ${bd.openRunBonus > 0 ? sub('· 오픈런 보너스', '+' + fmt(bd.openRunBonus), 'good') : subZ('· 오픈런 보너스', fmt(0))}
+    ${bd.vip > 0 ? sub('· VIP 퍼스널 쇼핑 보너스', '+' + fmt(bd.vip), 'good') : subZ('· VIP 퍼스널 쇼핑 보너스', fmt(0))}
+    ${bd.floor > 0 ? sub('· 층별 자동 매출', '+' + fmt(bd.floor)) : ''}
+    ${bd.other > 0 ? sub('· 기타 매출', '+' + fmt(bd.other)) : ''}
+    ${sub('내역 합계', fmt(bd.sum), bdOk ? 'rc-sum' : 'bad')}
+    <div class="rc-sep"></div>
     ${row('응대 손님', (s.served || 0) + '명')}
-    ${row('VIP 대박 매출', fmt(G.stats.dayVipPay || 0))}
-    ${(G.stats.dayOpenRunServed || 0) > 0 ? row('오픈런 응대', `${G.stats.dayOpenRunServed}명 · 보너스 +${fmt(G.stats.dayOpenRunBonus || 0)}`, 'good') : ''}
+    ${(G.stats.dayOpenRunServed || 0) > 0 ? row('오픈런 응대', `${G.stats.dayOpenRunServed}명`) : ''}
     <div class="rc-sep"></div>
     ${row('인건비', '-' + fmt(wages))}
     ${row('팝업 수수료', (popFee > 0 ? '+' : '') + fmt(popFee), popFee > 0 ? 'good' : '')}
     ${row('상품 발주', '-' + fmt(order))}
     ${row('도난 손실', (stolenN > 0 ? `${stolenN}건 · ` : '0건') + (stolenLoss > 0 ? '-' + fmt(stolenLoss) : ''), stolenLoss > 0 ? 'bad' : '')}
     ${row('순이익', fmt(net), net >= 0 ? 'good' : 'bad')}
+    <div class="rc-calc">순이익 = 총 매출 + 팝업 수수료 − 인건비 − 상품 발주 − 도난 손실</div>
     <div class="rc-sep"></div>
     ${row('판매 1위 브랜드', top ? brandName(top[0]) + ' · ' + fmt(top[1]) : '—')}
     ${goods.length > 1 ? `<div class="rc-mini">${goods.slice(1).map(([b, v]) => `${brandName(b)} ${fmt(v)}`).join(' · ')}</div>` : ''}

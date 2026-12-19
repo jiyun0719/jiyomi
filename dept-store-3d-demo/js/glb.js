@@ -47,6 +47,39 @@ export const GLB = {
   'bread-roll': { file: 'bread-roll.glb', src: [1.9, 1.223, 1.905] },
   'apple-pie': { file: 'apple-pie.glb', src: [1.892, 0.59, 1.893] },
   'cheesecake-slice': { file: 'cheesecake-slice.glb', src: [1.608, 1.071, 1.892] },
+  // ── 3F 리빙 · 주방 · 가전 · 가구 · 오브제 (2차 교체)
+  'flat-screen-tv': { file: 'flat-screen-tv.glb', src: [1.892, 1.311, 0.403] },
+  'double-door-refrigerator': { file: 'double-door-refrigerator.glb', src: [0.901, 1.921, 0.792] },
+  'front-load-washing-machine': { file: 'front-load-washing-machine.glb', src: [1.361, 1.933, 1.34] },
+  'tower-air-purifier': { file: 'tower-air-purifier.glb', src: [0.22, 0.58, 0.224] },
+  'wall-air-conditioner': { file: 'wall-air-conditioner.glb', src: [1.89, 0.721, 0.598] },
+  'portable-speaker': { file: 'portable-speaker.glb', src: [1.899, 0.835, 0.776] },
+  'beige-three-seat-sofa': { file: 'beige-three-seat-sofa.glb', src: [1.902, 0.86, 0.859] },
+  'armchair_01_1k': { file: 'armchair_01_1k.glb', src: [0.848, 1.065, 0.766] },
+  'wooden_table_01_1k': { file: 'wooden_table_01_1k.glb', src: [1.8, 0.549, 0.657] },
+  'side_table_01_1k': { file: 'side_table_01_1k.glb', src: [0.55, 0.551, 0.45] },
+  'reed-diffuser': { file: 'reed-diffuser.glb', src: [0.146, 0.349, 0.145] },
+  'ceramic_vase_01_1k': { file: 'ceramic_vase_01_1k.glb', src: [0.204, 0.4, 0.204] },
+  'large-terracotta-plant-pot': { file: 'large-terracotta-plant-pot.glb', src: [1.895, 1.606, 1.895] },
+  'glass-candle-jar': { file: 'glass-candle-jar.glb', src: [1.899, 1.186, 1.889] },
+  'tea_set_01_1k': { file: 'tea_set_01_1k.glb', src: [0.918, 0.165, 0.484] },
+  'tea-cup-and-saucer': { file: 'tea-cup-and-saucer.glb', src: [1.897, 0.969, 1.896] },
+  'ceramic_pot_1k': { file: 'ceramic_pot_1k.glb', src: [0.656, 0.372, 0.502] },
+  'throw_pillows_01_1k': { file: 'throw_pillows_01_1k.glb', src: [1.022, 0.45, 0.627] },
+  'modern-floor-lamp': { file: 'modern-floor-lamp.glb', src: [0.576, 1.907, 0.574] },
+  // ── 4F 도서 · 컬처 · 키즈 (2차 교체)
+  'hardcover-book': { file: 'hardcover-book.glb', src: [1.442, 1.915, 1.717] },
+  'composition-notebook': { file: 'composition-notebook.glb', src: [1.413, 1.903, 0.272] },
+  // 볼펜 모델은 원본에서 YZ 평면 45° 대각선 자세 → quat 으로 X축(수평)으로 눕혀서 상품 칸에 맞춘다
+  'ballpoint-pen': { file: 'ballpoint-pen.glb', src: [2.58, 0.31, 0.31], quat: [0, 0.516219, 0.493483, 0.699995] },
+  'plush-teddy-bear-white': { file: 'plush-teddy-bear-white.glb', src: [1.649, 1.911, 1.314] },
+  'black-baseball-cap': { file: 'black-baseball-cap.glb', src: [1.218, 1.063, 1.903] },
+  'wooden-chess-set': { file: 'wooden-chess-set.glb', src: [1.9, 0.385, 1.896] },
+  // ── B1 잔여 식품 · 델리 (2차 교체)
+  'milk-carton': { file: 'milk-carton.glb', src: [0.829, 1.894, 0.825] },
+  'egg-carton': { file: 'egg-carton.glb', src: [1.896, 1.158, 1.544] },
+  'grab3d-salad-bowl': { file: 'grab3d-salad-bowl.glb', src: [0.256, 0.147, 0.256] },
+  'sesame-bagel': { file: 'sesame-bagel.glb', src: [1.9, 0.774, 1.902] },
 };
 
 export const FIXTURE_KEYS = Object.keys(GLB).filter((k) => GLB[k].fixture);
@@ -94,6 +127,20 @@ const failed = new Set();
 const pending = new Map();       // key -> Set<cb>
 let _loader = null;
 const stats = { loaded: [], failed: [], loadedBytes: 0, instances: 0, productSwaps: 0, texShrunk: 0 };
+
+/* 회전된 메시는 geometry.boundingBox 꼭짓점 변환(Box3.setFromObject)이 AABB 를 크게 부풀린다.
+   quat 로 자세를 돌린 모델은 정점을 직접 변환해 정확한 바운딩박스를 잰다(로드 시 1회). */
+function accurateBox(root) {
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); box.expandByPoint(v); }
+  });
+  return box;
+}
 
 function getLoader() {
   if (!_loader) {
@@ -163,8 +210,11 @@ export function loadGLB(key) {
               return out;
             };
             // 텍스처 메모리 절약 — GLB 텍스처를 진열대 512px · 상품 256px 로 한 번만 줄여 GPU 메모리·모바일 로딩을 가볍게
+            //   축소한 원본 ImageBitmap 은 닫아서(close) 디코드 메모리를 바로 비운다(같은 이미지를 쓰는 텍스처는 캔버스를 공유).
             const TEX_MAX = def.fixture ? 512 : 256;
-            const shrunk = new Map();
+            const shrunk = new Map();     // tex -> 경량 텍스처
+            const canvases = new Map();   // 원본 이미지 -> 축소 캔버스(공유)
+            const releaseImgs = new Set();
             const shrink = (tex, max = TEX_MAX) => {
               if (!tex || !tex.image) return tex;
               if (shrunk.has(tex)) return shrunk.get(tex);
@@ -172,10 +222,15 @@ export function loadGLB(key) {
               const iw = img.width || 0, ih = img.height || 0;
               if (!iw || !ih || Math.max(iw, ih) <= max) { shrunk.set(tex, tex); return tex; }
               try {
-                const sc = max / Math.max(iw, ih);
-                const c = document.createElement('canvas');
-                c.width = Math.max(1, Math.round(iw * sc)); c.height = Math.max(1, Math.round(ih * sc));
-                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                let c = canvases.get(img);
+                if (!c) {
+                  const sc = max / Math.max(iw, ih);
+                  c = document.createElement('canvas');
+                  c.width = Math.max(1, Math.round(iw * sc)); c.height = Math.max(1, Math.round(ih * sc));
+                  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                  canvases.set(img, c);
+                  if (typeof img.close === 'function') releaseImgs.add(img);
+                }
                 const nt = new THREE.Texture(c);
                 nt.name = tex.name; nt.flipY = tex.flipY; nt.colorSpace = tex.colorSpace;
                 nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT; nt.magFilter = tex.magFilter; nt.minFilter = THREE.LinearMipmapLinearFilter;
@@ -197,9 +252,15 @@ export function loadGLB(key) {
               };
               o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
             });
+            for (const img of releaseImgs) { try { img.close(); } catch (e) { /* noop */ } }
+            releaseImgs.clear(); canvases.clear();
+          }
+          // def.quat 가 있으면 원본 자세를 먼저 돌린다(대각선으로 놓인 모델을 축에 맞춤)
+          if (def.quat) {
+            try { scene.quaternion.set(def.quat[0], def.quat[1], def.quat[2], def.quat[3]); } catch (e) { /* noop */ }
           }
           scene.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(scene);
+          const box = def.quat ? accurateBox(scene) : new THREE.Box3().setFromObject(scene);
           const size = box.getSize(new THREE.Vector3());
           const center = box.getCenter(new THREE.Vector3());
           const t = { key, scene, size, min: box.min.clone(), center };

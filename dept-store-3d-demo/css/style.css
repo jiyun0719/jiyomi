@@ -597,6 +597,15 @@ button { font-family: inherit; cursor: pointer; }
 .receipt .rc-row.big b { font-size: 20px; letter-spacing: -0.02em; }
 .receipt .rc-row.good b { color: #1c7a4a; }
 .receipt .rc-row.bad b { color: #a83232; }
+.receipt .rc-sub { padding-left: 14px; font-size: 12px; color: #4a4033; }
+.receipt .rc-sub span { opacity: 0.86; }
+.receipt .rc-sub b { font-weight: 600; }
+.receipt .rc-sub.rc-zero { color: #8a8070; }
+.receipt .rc-sub.rc-zero b { font-weight: 500; }
+.receipt .rc-sub.good b { color: #1c7a4a; font-weight: 700; }
+.receipt .rc-row.rc-sum { border-top: 1px solid rgba(120, 104, 78, 0.35); margin-top: 3px; padding-top: 5px; font-weight: 700; }
+.receipt .rc-row.rc-sum b { color: #1c7a4a; }
+.receipt .rc-calc { font-size: 10px; color: #6b6154; text-align: right; margin-top: 2px; }
 .receipt .rc-mini { font-size: 10.5px; color: #6b6154; text-align: right; margin-top: -2px; }
 .receipt .rc-review { font-size: 11px; line-height: 1.55; color: #3a3227; }
 .receipt .rc-review b { letter-spacing: 0.08em; font-size: 10px; color: #8a7a5c; }
