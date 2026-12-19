@@ -6,57 +6,124 @@
 ---
 
 ## 1. 작업 날짜 및 버전
-- **작성 시각**: 2026-12-20 05:05 KST
-- **현재 라이브 기준 커밋**: `7d9a889` (`main`, 에스컬레이터 실사 `.glb` 교체 + 2F 소파 + 3F TV 베젤 + CSS 캐시 버스팅 반영 완료)
-- **현재 진행 중인 작업**: B1 식품관(`g9`) 실사화 및 전용 진열대·주류 코너 개편 (**로컬 테스트 중 · 미배포**)
+- **작성 시각**: 2026-12-20 07:05 KST
+- **이번 작업 코드·에셋·스크린샷 커밋**: `42cb2a5` (`main`, B1 식품관(g9) 개편)
+- **직전 라이브 커밋**: `296ff89` (게임 코드 기준 `7d9a889`, `296ff89`·`b6e43f3`은 문서 커밋)
+- **라이브 URL**: `https://jiyun0719.github.io/jiyomi/dept-store-3d-demo/?master=1`
+- **라이브 반영 확인(푸시 후 실측)**:
+  - `js/floors.js` 200 · 192,598 bytes · `buildB1Modern` 4회 매치
+  - `js/store.js` 200 · `buildFoodBooth` 2회 매치
+  - `assets/glb/bar-back-spirit.glb` HTTP 200 (`content-type: model/gltf-binary`)
+  - Playwright 라이브 진입(`?master=1&noglb=1`, 900×560): `floorView()` = B1 only, `b1-modern-foodhall` 존재, GLB 등록 91키, 콜라이더 638개, **pageerror 0 · console error 0 · requestfailed 0** → `docs/screenshots/b1_foodhall_live.png`
 
-## 2. 완료한 작업 (라이브 `7d9a889` 기준)
-- `g5` 에스컬레이터 4대 실사형 `.glb`(`escalator-realistic.glb`) 적용 및 4방향 도보 탑승/NPC 통행 검증 완료
-- 2F 라운지 공용 소파 실사 `.glb`(`beige-three-seat-sofa.glb`) 교체 완료
-- 3F 홈시어터 TV 포스터 베젤 정합 수정 완료
-- `style.css?v=20261220` 캐시 버스팅 적용 완료
+## 2. 완료한 작업 (B1 식품관 g9)
+- **표기 원칙**: 간판·UI·코드 어디에도 실존 브랜드 명칭을 쓰지 않고 **"식품관"**(영문 `FOOD HALL` / `WINE & LIQUOR` / `BAKERY` / `FRESH MARKET` / `FOOD COURT` / `BEVERAGE`)만 사용. 기존 시집 상품 설명 "현대 시선" → "모던 시선"으로 정리.
+- **공간 톤**: B1 바닥 스톤 타일(`stoneTileTex`, #92918D), 적벽돌 기둥 5개(`brickTex` + 블랙 스틸 베이스·코너 앵글·캡, 콜라이더), 다크 차콜 천장(#262626) + 블랙 노출 트러스·환기 덕트·레일 스포트라이트, 웜 포인트라이트 6개(`0xffdfb5`, castShadow=false).
+- **음식별 전용 진열대 (`buildFoodBooth`, 부스 ID별)** — 기존 3단 레벨·슬롯 좌표(z=0.31)·수용량 그대로:
+  - `bo_bakery`(베이커리): 우드 하부장·화이트 상판·하단 웜 LED·경사 유리 쇼케이스·블랙 스틸 프레임, `bo_cafe`(CAFÉ NOIR): 대리석 하부·원목 슬랫·유리 쇼케이스 + 에스프레소 머신 GLB,
+  - `bo_trat`/`bo_deli`/`bo_sushi`: 스테인리스 조리대·유리 가드·냄비/팬 소품·오픈키친 창, `bo_grocer`: 화이트 세로형 유리 도어 냉장 진열장 + 쿨 LED, `bo_green`: 블랙 스틸 하부·원목 경사 크레이트·하단 LED, `bo_gift`: 블랙 스틸 와인 셀러·원목 선반·와인잔 걸이·간접 조명.
+  - 선반 판 윗면을 상품 바닥(`lv.y + 0.026`)에 정확히 맞춰 뜸/파묻힘 제거.
+- **식품관 아일랜드**:
+  - **BAKERY**(좌측 전경): 대리석 하단 + 웜 LED + 경사 유리 2단 쇼케이스(우드 트레이) + 웜 백패널 + 실사 빵·케이크(코드 메시 + GLB 하이브리드) + 상단 `BAKERY` 백라이트 간판. 서벽에 실사형 GLB 쇼케이스 6대(`wicker-basket-display`, `bread-shelf-bakery`, `pastry-case`, `cake-showcase`, `bread-display-bay`…) + `BAKERY` 간판.
+  - **FRESH MARKET**(중앙): 실사형 `produce-display`(과일 5종 코드 메시 bbox 정렬) + 원목 크레이트·라탄 바구니(`apple-crate`, `vegetable-crate`, `dovetail-wooden-crate`, `wicker_basket_01_1k`, `wicker-basket-display`) + `FRESH MARKET` 간판. 적벽돌 기둥에 `FRESH` 세로 사인.
+  - **FOOD COURT**(안쪽 중앙): 화이트 상판 + 다크우드 ㄷ자 바 카운터(우드 슬랫, 하단 웜 LED) + 원형 우드 스툴 8개 + 블랙 철제 메쉬 상부 조명 선반(바구니·그리너리·스포트 4개) + 오픈키친 창(웜 조명 recess) + `FOOD COURT` 사인. 기존 중앙 원형/사각 테이블 12개는 그대로 유지(상판만 아이보리+차콜 트림).
+  - **BEVERAGE**(동벽 남쪽): 세로형 유리 도어 냉장고 4대 + 레트로 소다 쿨러 1대(`upright-freezer`×4, `drink-cooler-outdoor`) + `BEVERAGE` 간판.
+  - **WINE & LIQUOR**(북동 모서리): 백바 6베이(`bar-back-spirit`×2, `bar-mirrored-bay`, `bar-bottle-steps`, `bar-glass-run`, `bar-fridge-bay`) + `bar-wine-rack`×3 + 프로모션 우드 박스 아일랜드 + 히어로 상품(아이스 버킷·샴페인·골드 선물박스·와인·위스키·맥주·샴페인 플루트) + `WINE & LIQUOR` / `PROMOTION` 간판. 병 진열은 `InstancedMesh` 3개(몸통·목·라벨)로 저비용 렌더.
+  - 신선·델리 아일랜드: `deli-counter` GLB + `refrigerated-display` 오픈 칠러 2대(유제품).
+  - 그리너리 화분 5개(코드 화분+잎 클러스터), 천장 행잉 양면 배너 3개(`B1 FOOD HALL`, `FRESH MARKET`, `BEVERAGE`).
+  - 월드 좌표 전용 그룹 `b1-modern-foodhall`을 `W.floorGroups['B1']`에, 천장 디테일(`b1-ceiling-detail`)은 `W.floorCeils['B1']`에 등록 → 배치모드 탑뷰(`setTopView(true)`)에서 천장과 함께 숨김. 콜라이더는 `W._rawAddCollider`로 확장 배율 없이 등록(에스컬레이터·엘리베이터·화장실·기존 부스 좌표 불간섭).
+- **상품 GLB 매핑**: `wine` → `green-wine-bottle`, `sparkling` → `new-year-champagne-bottle`, `gift_set` → `gold-gift-box` (상품 ID·가격·브랜드 구성 불변).
+- **GLB 등록**: 신규 28개 파일 추가, 등록 키 91개(진열대 33 + 상품 58), 전부 `credits.json` CC0 1.0 기록.
 
 ## 3. 수정한 파일 및 함수
-- 현재 리포트 초기 생성 커밋에서는 `DEVELOPMENT_REPORT.md`만 추가 (게임 코드 미변경)
-- 진행 중인 B1(`g9`) 작업 대상 파일: `dept-store-3d-demo/js/floors.js`, `store.js`, `textures.js`, `glb.js`, `products.js` (완료 후 상세 함수·변경점 기록 예정)
+- `dept-store-3d-demo/js/textures.js`
+  - 추가: `brickTex()`(적벽돌 캔버스 텍스처), `stoneTileTex()`(그레이 스톤 타일), `meshTex()`(철제 메쉬 알파 텍스처)
+- `dept-store-3d-demo/js/floors.js`
+  - 수정: `themeMaterials('food')`(스톤 바닥·웜 월), `buildFloor`(B1 차콜 천장·B1 웜 포인트라이트 6개·`W._rawAddCollider` 저장), `buildFoodHall`(테이블 상판 톤, 기존 STANDS 제거 → `buildB1Modern` 호출, 사인 문구 `B1 FOOD HALL` / `FRESH MARKET · BAKERY · WINE`)
+  - 추가: `buildB1Modern(scene, W, def, M, T, H_)` — 트러스/덕트/스포트 레일, 적벽돌 기둥, BAKERY·FRESH MARKET·FOOD COURT·BEVERAGE·WINE & LIQUOR·델리/칠러 아일랜드, 인스턴싱 병 진열, 화분·배너, 콜라이더
+- `dept-store-3d-demo/js/store.js`
+  - 수정: `buildBooths`의 `cfg.kind === 'food'` 분기 → `buildFoodBooth(group, cfg, M, w, d, h)` 호출, `buildGLBFixtures`의 기존 B1 북동쪽 캐비닛·원목 선반장 제거(WINE & LIQUOR 코너로 대체)
+  - 추가: `foodBoothMats(M)`, `buildFoodBooth(group, cfg, M, w, d, h)` (부스 ID별 8종 스타일)
+- `dept-store-3d-demo/js/glb.js`
+  - 수정: GLB 레지스트리에 신규 21개 진열대(`fixture: true`) + 7개 상품 키 등록(총 91키). 텍스처 축소·`ImageBitmap.close()` 기존 규칙 유지.
+- `dept-store-3d-demo/js/products.js`
+  - 수정: `PRODUCT_GLB.wine/sparkling/gift_set` 매핑, `'현대 시선 · 양장'` → `'모던 시선 · 양장'`
+- `dept-store-3d-demo/assets/glb/` 신규 `.glb` 28개 + `credits.json`(91건)
+- `docs/screenshots/b1_foodhall_*.png` (아래 4번), `DEVELOPMENT_REPORT.md`
 
-## 4. 실제 인게임 스크린샷
-- 직전 완료 배포(`7d9a889`) 라이브 확인 이미지:
-  - 1F 에스컬레이터: `downloads/glb_esc_live_1f_east.png` (로컬 워크스페이스 확인)
-  - B1(`g9`) 실제 인게임 스크린샷: **배포 완료 후 `docs/screenshots/`에 첨부 예정**
+## 4. 실제 인게임 스크린샷 (저장소 `docs/screenshots/` 커밋)
+| 화면 | 파일 | 촬영 조건 |
+|---|---|---|
+| B1 도착 전경(신선·기둥·푸드코트) | `docs/screenshots/b1_foodhall_hall_glb_early.png` (1280×800) · `docs/screenshots/b1_foodhall_fresh.png` | master=1, 텍스처 512/256 축소 GLB 로드 중 촬영. **배너 위치 수정(17.3m) 이전 캡처** |
+| B1 전경(1024×640, 최신) | `docs/screenshots/b1_foodhall_hall.png` | 최신 코드, 신선 아일랜드 GLB 7종 로드 |
+| 베이커리 쇼케이스 근접 | `docs/screenshots/b1_foodhall_bakery.png` (900×560) | 최신 코드. 확대 크롭에서 빵·타르트·케이크가 트레이 위에 얹혀 보임 확인 |
+| 푸드코트 ㄷ자 바 | `docs/screenshots/b1_foodhall_foodcourt.png` (1280×800) | 최신 코드, 바·메쉬 선반·키친 창·간판 |
+| 음료 냉장고 줄 | `docs/screenshots/b1_foodhall_beverage.png` (900×560) | 최신 코드, `upright-freezer`×4 + `drink-cooler-outdoor` + 간판 |
+| WINE & LIQUOR 코너 | `docs/screenshots/b1_foodhall_wine.png` (1280×800) | 최신 코드, **GLB 백바 3베이만 로드**(나머지 3베이는 헤드리스 GPU 한계로 미로드 상태 — 벽면 인스턴싱 병만 보임) |
+| 북쪽 부스(델리·그로서 등) | `docs/screenshots/b1_foodhall_booths_north.png` (1024×640) | 브랜드 활성·진열(코드 폴백 메시) |
+| 서쪽 부스(CAFÉ NOIR·트라토리아) | `docs/screenshots/b1_foodhall_booths_west.png` (1024×640) | 브랜드 활성·진열 |
+| 390px 모바일 HUD | `docs/screenshots/b1_foodhall_mobile.png` (390×844) | 신선 아일랜드 GLB 7종, HUD 겹침 없음 확인 |
+| 배치모드 탑뷰(천장·트러스 숨김) | `docs/screenshots/b1_foodhall_topview.png` (1280×800) | `startPlace('bidet')` + pos(0,-4,11.4), 카메라 fy+3.15m·fov96 |
+| 라이브 배포 확인 | `docs/screenshots/b1_foodhall_live.png` (900×560) | GitHub Pages `?master=1&noglb=1` |
+
+- **검수 결과**: 파묻힘 0건(베이커리 트레이는 높이를 1.20/1.58m로 낮춘 뒤 확대 크롭으로 확인), 공중 뜸 0건(과일·크레이트·베이커리 bbox 정렬), 통로 막힘 0건(아래 7번 `navFree`·`navPath` 7경로 통과), 390px HUD 겹침 0건.
+- **한계(정직 표기)**: 헤드리스 소프트웨어 렌더러(GPU 없음, 4 vCPU·4GB 공유, 부하 평균 4~5)에서 **전체 GLB 91종을 한 화면에 올린 1280×800 캡처는 실패**(WebGL 프로그램 검증 실패/컨텍스트 로스트, 8번 참조). 위 스크린샷은 화면별로 필요한 GLB만 허용한 세션에서 촬영했고, 전체 91종 로드 성공 여부는 `glbInfo()`로 별도 확인(91/91, 실패 0).
 
 ## 5. 적용한 GLB 에셋 및 라이선스
-- 현재 라이브(`7d9a889`)까지 62종+ 실사 CC0 `.glb` 적용 완료 (`dept-store-3d-demo/assets/glb/credits.json` 참고)
-- 별도 로컬 수집 완료: 실사 CC0 `.glb` 누적 401종 (`Poly Haven`, `3DAssets.dev`, `Grab3D`, `Mint`, `Innerscene` 등 — B1(`g9`)부터 순차 연결 중)
+- 신규 28개(전부 **CC0 1.0**, `dept-store-3d-demo/assets/glb/credits.json` 91건):
+  - **3dassets.dev(13)**: `deli-counter`, `refrigerated-display`, `bread-shelf-bakery`, `pastry-case`, `cake-showcase`, `bread-display-bay`, `bar-back-spirit`, `bar-bottle-steps`, `bar-wine-rack`, `bar-glass-run`, `bar-mirrored-bay`, `bar-fridge-bay`, `espresso-machine`
+  - **Grab3D(5)**: `upright-freezer`, `drink-cooler-outdoor`, `produce-display`, `dovetail-wooden-crate`, `grab3d-champagne-ice-bucket`
+  - **Mint(9)**: `green-wine-bottle`, `new-year-champagne-bottle`, `gold-gift-box`, `glass-whiskey-bottle`, `brown-beer-bottle`, `champagne-flute`, `vegetable-crate`, `wicker-basket-display`, `wicker_basket_01_1k`
+  - **Poly Haven(1)**: `apple-crate` (※ `credits.json` source 기준 집계 — 91건 전체 CC0 1.0)
+- 등록 키: 91개 = 진열대 33 + 상품 58. 텍스처 512px(상품 256px) 축소 + `ImageBitmap.close()` 기존 규칙 유지(`texShrunk 294`).
+- 미사용·과중으로 판단해 뺀 후보 5종: `bar-counter`, `tiered-produce-riser`, `deli-display-case`, `bar-foot-rail`, `wooden-produce-crate` (등록·파일 제외)
+- 기존 `green-wine-bottle`/`new-year-champagne-bottle` 등은 `PRODUCT_GLB` 상품 GLB로도 재사용.
 
-## 6. FPS 및 성능 측정 결과
-- `7d9a889` 기준 390px 모바일 HUD 겹침 0px, 콘솔 에러 0건 확인
-- B1(`g9`) 적용 전/후 FPS·Draw Call 수치: **B1 작업 완료 후 측정·기록 예정 (미측정)**
+## 6. FPS 및 성능 측정 결과 (`__DEPT__.perf()`)
+| 조건 | 결과 |
+|---|---|
+| B1, `?master=1&noglb=1`(GLB 미로드), 640×420, SwiftShader | **rAF 평균 4.0 fps**, `calls 4338`, `tris 346,191`, `meshes 17,402`, `programs 105`, `textures 469`, B1 층 meshes 3,370 · casters 503 · tris 146,813 |
+| 1F, 전체 GLB 91/91 로드, 640×420, SwiftShader | rAF 평균 **60.3 fps**(rAF 상한), `instances 442`, `swaps 353`, `texShrunk 294`, 로드 완료까지 160s |
+| B1, 이전 전체 로드·전 부스 활성·전 선반 3개 진열 상태(구 96키) | `calls 3329`, `tris 2,248,954`, `geometries 1625`, `textures 417`, B1 tris 2,440,932 (진열 상품 코드/GLB 메시 포함) |
+| 회귀 세션(noglb, 1F→B1 왕복 후) | `calls 1917`, `tris 255,922`, `hoverMs 0.21`, `navMs 14.8`, `hudMs 0.5`, `post false`, `pixelRatio 0.62` |
+- **실기기 GPU FPS는 여전히 미측정**(이 서버는 GPU 없는 Headless 컨테이너, 위 fps는 CPU 소프트웨어 렌더러 수치로 실기기 성능 대표값이 아님).
+- 경량화 조치: 베이커리 아일랜드 빵·케이크 20개 중 5개만 GLB, 나머지 코드 메시(로드 시 숨김) / 병 진열은 `InstancedMesh` 3개 / 미사용 GLB 5종 제외 / B1 그림자 캐스터 `castShadow: false` 유지.
 
 ## 7. 기존 기능과 저장 데이터 검증 결과
-- 직전 코어 루프(스캔→포장→결제→정산) 및 `grand-dept-save-v1` 보존 유지 중
-- B1(`g9`) 적용 후 `__DEPT__` 전체 회귀 테스트: **실행 예정 (미완료)**
+- **저장 데이터 호환성**: 상품 ID·부스 구성·가격·슬롯 수·경제 로직·저장 키(`grand-dept-save-v1`, master `grand-dept-save-master-v1`) 변경 없음. 새 저장 필드 없음. (기존 세이브 파일을 직접 불러오는 테스트는 미실시 — 스키마 무변경으로 호환 추정)
+- **회귀 테스트 실측** (`?master=1&noglb=1`, 800×600):
+  - `floorView()` B1 단독 표시 · `colliders 638` · `tables()` B1 12개(중앙 테이블 보존)
+  - `navPath` 7개 경로 전부 경로 반환: 에스컬레이터 도착(−14,14.3)→신선 앞 / →베이커리 앞 / 신선→푸드코트 / →베이커리 부스(−12.6,−16.9) / →와인 코너(12.6,−12.0) / →음료 앞(14.5,18.4) / →에스컬레이터 도착(순환)
+  - `navFree`: 통로(0,19.0 / −6,19.0 / 0,13.0 / 바 내부 0,10.5 / 에스컬레이터 랜딩 −14,13.8) = true, 막힘(적벽돌 기둥 −1.6,14.6 / 베이커리·신선·프로모션 아일랜드 / 백바 / 음료 냉장고 줄 / 에스컬레이터 개구부) = false
+  - 진열 상호작용: `activateBooths('bakery')` → `bo_bakery_0` 슬롯 8/8, `takeItem()` → `'baguette'` 반환 ✓ (`addItem`은 만석으로 false — 정상)
+  - `shelfInfo()` 활성 87개 중 B1 10개 · `lowSpec(true/false)` 정상 전환(그림자 512/env off ↔ 1024/env on) · `checkoutInfo()` 정상 · `escalatorInfo()` 4대 구조 유지 · `elevatorInfo` 존재
+  - 전체 GLB 로드: `glbInfo()` **total 91 / loaded 91 / failed 0** · pageerror 0 · console error 0
+- **미검증**: 실제 주문→픽업→진열→스캔→결제→정산까지의 풀 코어 루프 시나리오 플레이(이번에는 컴포넌트 단위·경로 단위 확인만), 기존 세이브 파일 직접 로드.
 
 ## 8. 발견한 오류 및 미해결 문제
-- **현재 작업 중 이슈 (B1 `g9` 로컬 테스트)**: B1 진입 시 화면이 하얗게 뜨는(과발광/메시 겹침 추정) 현상 디버깅 중
-- **뮤즈 비서실 제보 7건 (대기 중 · B1 다음 패치 예정)**:
-  1. `C` 단독 입력이 앉기가 아니라 마감·정산을 실행함 (`Shift+C`와 구분 필요)
-  2. 진상 손님 거리/방향 안내 부재 및 `E` 제지 미동작
-  3. 도난 위치 마커 부재
-  4. 카메라가 카운터·벽·유리를 관통함
-  5. 새 게임 패널 하단·정산 하단 목표·우측 보너스 토스트 잘림
-  6. 퀘스트 안내가 발주·진열 후에도 하루 종일 남아 있음
-  7. 태블릿 열람 중 입고 진행 멈춤
+- **B1 백화(하얀 화면) 현상의 실제 원인 — 결론: 씬 재질(과발광·transmission·블룸) 문제가 아니라 헤드리스 SwiftShader의 WebGL 프로그램/컨텍스트 실패였음.**
+  - 근거 1(배제): `lowSpecInfo()` = `quality 'low'`, `post false`, `shadow false` → **Bloom 미사용**. `ACESFilmicToneMapping`·Exposure 0.58(게임.js 94~95행)·`buildEnvironment()` PMREM(store.js)은 기존 시스템 그대로 사용, 새로 추가하지 않음. `transmission` 재질 없음, `depthWrite:false`는 기존 사인·유리와 동일.
+  - 근거 2(직접 증거): 백화 순간 콘솔에 `THREE.WebGLProgram: Shader Error 0 / 1282 - VALIDATE_STATUS false`(Program Info Log 빈 문자열) → `WebGL: INVALID_OPERATION: useProgram: program not valid` → `CONTEXT_LOST_WEBGL`이 연쇄 발생. 다른 세션에서는 `Page.screenshot: Unable to capture screenshot`, `Page.evaluate: Target crashed`로 브라우저 탭 자체가 크래시. 흰 화면은 캔버스가 컨텍스트를 잃어 투명해지며 페이지 배경(밝은 그라디언트)이 드러난 것.
+  - 근거 3(환경 요인): GPU 없는 4 vCPU·3.84GB 컨테이너(공유, 부하 평균 4~5)에서 소프트웨어 렌더러로 GLB 텍스처를 40종 이상 올리면(textures 398~469) 재현. 같은 카메라·같은 코드가 적은 GLB 세션에서는 정상 렌더(예: `b1_foodhall_beverage.png`, `b1_foodhall_foodcourt.png`, `b1_foodhall_hall.png`).
+  - 대응: 화면별 GLB 허용목록으로 세션당 GLB 수를 줄여 검증, 코드 쪽은 베이커리 GLB 인스턴스 20→5, 미사용 GLB 5종 제거로 상시 로드량을 줄임.
+- **미해결 1**: 실기기 GPU에서의 B1 fps·전체 GLB(91종) 동시 렌더 스크린샷 미확인.
+- **미해결 2**: `b1_foodhall_hall_glb_early.png`·`b1_foodhall_fresh.png`는 배너 위치 수정 전 캡처(당시 배너 텍스트가 상단 HUD에 가려 빈 판처럼 보임). 수정 후 텍스트 정상 표시는 `b1_foodhall_mobile.png`에서 확인.
+- **미해결 3**: 와인 코너 스크린샷은 백바 3베이만 GLB가 올라간 상태(나머지 3베이·`bar-wine-rack`·히어로 상품 GLB 6종의 동시 렌더 미확인). 단일 `bar-back-spirit` 렌더에서 선반 높이와 인스턴싱 병(1.02/1.42/1.80m) 정렬은 확인.
+- **미해결 4**: 서벽 BAKERY GLB 쇼케이스 5종(`bread-shelf-bakery`, `pastry-case`, `cake-showcase`, `bread-display-bay`, `wicker-basket-display`)의 인게임 스크린샷 미촬영(코드 작성·로드 91/91 확인만).
+- **미해결 5**: 배치모드 탑뷰는 카메라가 지면 위 3.15m·fov96 고정이라 B1 중심부(푸드코트)만 촬영됨 — 층 전체 탑뷰는 미제공.
+- **기존 대기 제보(이번 작업 범위 밖, 유지)**: 뮤즈 비서실 제보 7건(`C` 단독 입력 마감 실행, 진상 손님 안내·제지 미동작, 도난 마커 부재, 카메라 관통, 패널 잘림, 퀘스트 안내 잔존, 태블릿 열람 중 입고 정지).
 
 ## 9. 다음 작업 계획
-1. **B1 식품관(`g9`)** 디버깅 완료 및 라이브 배포 + 스크린샷/성능 리포트 업데이트
-2. **뮤즈 제보 7건** 버그 패치 및 코어 루프 재검수
-3. **3F 가전·리빙관(`g6`)** 실사화 (`MGD_6_FLOORS_IMPLEMENTATION_SPEC.md` 및 쇼룸 시안 기반)
-4. **1F·2F(`g7`) → 4F·5F·B2(`g8`)** 순차 실사화
+1. 실기기(또는 GPU 있는 환경)에서 B1 91키 전량 로드 상태 스크린샷·fps 재측정, 미촬영 화면(서벽 BAKERY GLB 행, WINE & LIQUOR 전체 베이) 보완
+2. 뮤즈 제보 7건 버그 패치 및 코어 루프(픽업→진열→스캔→결제→정산) 재검수
+3. 3F 가전·리빙관(g6) → 1F·2F(g7) → 4F·5F·B2(g8) 순차 실사화
+4. B1 성능 최적화(정적 메시 병합·GLB 인스턴싱 확대·draw call 감축)
 
 ## 10. GPT에게 검토받고 싶은 사항
-- `jiyun0719/jiyomi` 루트의 `DEVELOPMENT_REPORT.md` 파일 접근 및 가독성 확인
-- B1(`g9`) 배포 후 스크린샷과 FPS/Draw Call 수치가 올라오면, Three.js r158 웹 환경에서 **PMREM 환경 반사 + 바닥 접촉 그림자 데칼**을 어느 범위까지 먼저 시범 적용할지 우선순위 검토 요청
+- SwiftShader 백화 대응으로 **GLB 텍스처 상한(현재 진열대 512px·상품 256px)을 낮추거나, 새로운 GLB 등록 시 텍스처 수·키 총량을 제한**하는 정책이 타당한지
+- B1 `calls 4338`(noglb, 소프트웨어 렌더러)을 줄이기 위한 우선순위: 정적 아일랜드 메시 병합 / 천장 트러스·스포트 `InstancedMesh`화 / GLB 서브메시 단순화 중 무엇을 먼저 할지
+- `b1-modern-foodhall` 월드 좌표 빌더(확장 배율 미적용)와 기존 `cg` 설계 좌표계 병존 구조가 이후 층 개편(g6~g8)에도 유지해도 되는지
+
 ---
 
 ## [서버 개발 환경 점검 및 도구 설치 보고]
