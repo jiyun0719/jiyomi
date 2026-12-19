@@ -49,10 +49,11 @@ function signMat(tex, i = 0.6) {
 // 간판 — 투명 배경 스카시 레터링. 3D 평면 비율에 캔버스를 맞춰 글자 찌그러짐을 없앤다.
 function signPlane(w, h, main, sub, o = {}) {
   const { glow = 0.5, px, mesh = {}, ...tex } = o;
-  const res = px || Math.min(1024, Math.max(192, Math.round(w * 150)));
+  // d22: 전 층 간판 공통 해상도 규칙 — 최소 512px · 200px/m · 최대 1536px (textures.js SIGN)
+  const res = TEX.signRes(w, h, px);
   const t = TEX.signTexAspect(main, sub, w / h, { px: res, ...tex });
   const m = plane(w, h, signMat(t, glow), { receive: false, ...mesh });
-  m.userData.sign = { main, w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
+  m.userData.sign = { main, sub: sub || '', tone: tex.tone || 'light', w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
   return m;
 }
 
@@ -564,7 +565,7 @@ function buildElevatorCore(scene, W, def, g, M) {
   g.add(lintel);
   // 층 표시등 — 어두운 유리 판에 밝은 글씨로 ▲ 층 ▼
   addBox(g, 0.012, 0.26, 1.06, new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.6, metalness: 0.25 }), x2 + 0.322, dh + 0.16, cz, { receive: false });
-  const indTex = TEX.signTexAspect(`▲   ${def.id}   ▼`, null, 0.96 / 0.24, { tone: 'light', px: 512, glow: 1.0, serif: false });
+  const indTex = TEX.signTexAspect(`▲   ${def.id}   ▼`, null, 0.96 / 0.24, { tone: 'light', px: TEX.signRes(0.96, 0.24), glow: 1.0, serif: false });
   const ind = plane(0.96, 0.22, signMat(indTex, 1.0), { ry: Math.PI / 2, receive: false });
   ind.position.set(x2 + 0.332, dh + 0.16, cz);
   g.add(ind);
@@ -692,7 +693,7 @@ function buildFoodHall(scene, W, def, g, M, T) {
     addBox(g, 0.46, 0.78, 0.42, M.steel, 12.0, 0.39, bz, { receive: false });
     addBox(g, 0.5, 0.06, 0.46, new THREE.MeshStandardMaterial({ color: binCols[i], roughness: 0.6 }), 12.0, 0.81, bz, { receive: false });
     addBox(g, 0.24, 0.05, 0.05, M.charcoal, 12.0, 0.85, bz, { receive: false });
-    const lbl = plane(0.3, 0.1, new THREE.MeshStandardMaterial({ map: TEX.signTexAspect(binNames[i], '', 3, { tone: 'light', px: 256, glow: 0.4 }) }), { ry: -Math.PI / 2, receive: false });
+    const lbl = plane(0.3, 0.1, new THREE.MeshStandardMaterial({ map: TEX.signTexAspect(binNames[i], '', 3, { tone: 'light', px: TEX.signRes(0.3, 0.1), glow: 0.4 }) }), { ry: -Math.PI / 2, receive: false });
     lbl.position.set(11.76, 0.5, bz); g.add(lbl);
   }
   W.addCollider(11.7, 12.3, -10.5, -9.2, { floor: def.code, tag: 'trash' });
@@ -1350,14 +1351,17 @@ function buildCultureHall(scene, W, def, g, M, T) {
 // 부스 앞 통로에 매다는 층 안내 간판 — 천장에서 내려오는 황동 지지대 포함
 function hallSign(g, M, main, sub, x, z, ceilY) {
   const y = 2.72, h = 0.62, w = 4.2;
-  const tex = TEX.signTexAspect(main, sub, w / h, { tone: 'dark', px: 1024, glow: 0.3 });
+  // d22: 층 안내 간판도 공통 해상도 규칙(200px/m → 840px)으로 통일
+  const tex = TEX.signTexAspect(main, sub, w / h, { tone: 'dark', px: TEX.signRes(w, h), glow: 0.3 });
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.55, metalness: 0.08, side: THREE.FrontSide });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   panel.position.set(x, y, z);
+  panel.userData.sign = { main, sub, w, h, aspect: +(w / h).toFixed(3), tex: [tex.image.width, tex.image.height], kind: 'hall' };
   g.add(panel);
   // 뒤쪽에서 봐도 글자가 뒤집히지 않게 반대면 판을 따로 붙인다(예: 5F VIP LOUNGE)
   const panelBack = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   panelBack.position.set(x, y, z - 0.012); panelBack.rotation.y = Math.PI;
+  panelBack.userData.sign = panel.userData.sign;
   g.add(panelBack);
   addBox(g, w + 0.06, 0.05, 0.05, M.brassDim, x, y + h / 2 + 0.03, z, { receive: false });
   addBox(g, w + 0.06, 0.05, 0.05, M.brassDim, x, y - h / 2 - 0.03, z, { receive: false });
@@ -1402,7 +1406,7 @@ function buildCinema(scene, W, def, g, M, T) {
   const slot = plane(0.26, 0.03, new THREE.MeshBasicMaterial({ color: 0xffe0a0 }), { receive: false });
   slot.position.set(-10.55, 1.44, TKZ + 0.11); g.add(slot);
   // 상영 시간표 보드 (매표소 뒤 벽) — 벽(카운터 뒤 0.9m)에 붙인다
-  const schedTex = TEX.signTexAspect('NOW SHOWING', 'SCREEN 1  10:30 · 13:10 · 16:40 · 19:50\nSCREEN 2  11:20 · 14:00 · 17:30 · 20:40', 1.9 / 0.9, { tone: 'dark', bar: true, px: 1024, glow: 0.2 });
+  const schedTex = TEX.signTexAspect('NOW SHOWING', 'SCREEN 1  10:30 · 13:10 · 16:40 · 19:50\nSCREEN 2  11:20 · 14:00 · 17:30 · 20:40', 1.9 / 0.9, { tone: 'dark', bar: true, px: TEX.signRes(1.9, 0.9, 1024), glow: 0.2 });   // 시간표 게시판은 글자가 많아 1024 유지
   const sched = plane(1.9, 0.9, new THREE.MeshStandardMaterial({ map: schedTex, emissive: 0xffffff, emissiveMap: schedTex, emissiveIntensity: 0.3, roughness: 0.7 }), { receive: false });
   // 손님 동선은 엘리베이터 쪽(북쪽 · -z)에서 오므로 시간표는 북쪽을 향하게 돌린다
   sched.position.set(-9.6, 1.95, TKZ - 0.64); sched.rotation.y = Math.PI; g.add(sched);
@@ -1833,7 +1837,7 @@ export function buildRestroomUnit(scene, W, opts) {
     addBox(g, 0.07, 2.10, 1.02, which === 'MEN' ? doorMatMen : doorMatWomen, prefix + 0.05, 1.06, dz, { receive: false });
     addBox(g, 0.05, 0.9, 0.03, M.brassDim, prefix + 0.01, 1.06, dz + 0.36, { receive: false });
     // 도어 명판 — MEN / WOMEN (정면 = 서쪽)
-    const plqTex = TEX.signTexAspect(which, which === 'MEN' ? '♂ RESTROOM' : '♀ RESTROOM', 0.86 / 0.32, { tone: 'light', px: 512, glow: 0.8 });
+    const plqTex = TEX.signTexAspect(which, which === 'MEN' ? '♂ RESTROOM' : '♀ RESTROOM', 0.86 / 0.32, { tone: 'light', px: TEX.signRes(0.86, 0.32), glow: 0.8 });
     const plq = plane(0.78, 0.29, signMat(plqTex, 0.8), { ry: -Math.PI / 2, receive: false });
     plq.position.set(prefix + 0.01, 1.64, dz);
     g.add(plq);
@@ -1846,7 +1850,7 @@ export function buildRestroomUnit(scene, W, opts) {
   addBox(g, 0.07, 0.52, 2.16, new THREE.MeshStandardMaterial({ color: 0x241f1a, roughness: 0.7 }), prefix - 0.035, 2.42, (doorZm + doorZw) / 2, { receive: false });
   addBox(g, 0.09, 0.04, 2.22, M.brassDim, prefix - 0.045, 2.71, (doorZm + doorZw) / 2, { receive: false });
   addBox(g, 0.09, 0.04, 2.22, M.brassDim, prefix - 0.045, 2.13, (doorZm + doorZw) / 2, { receive: false });
-  const bigTex = TEX.signTexAspect(`RESTROOM · ${label}`, 'MEN · WOMEN · NURSING · JANITOR', 2.0 / 0.46, { tone: 'light', px: 1024, glow: 0.9 });
+  const bigTex = TEX.signTexAspect(`RESTROOM · ${label}`, 'MEN · WOMEN · NURSING · JANITOR', 2.0 / 0.46, { tone: 'light', px: TEX.signRes(2.0, 0.46), glow: 0.9 });
   const big = plane(2.0, 0.46, signMat(bigTex, 0.9), { ry: -Math.PI / 2, receive: false });
   big.position.set(prefix - 0.075, 2.42, (doorZm + doorZw) / 2);
   g.add(big);
@@ -2003,7 +2007,7 @@ export function buildRestroomUnit(scene, W, opts) {
   addBox(nurse, 0.07, 0.5, 1.56, M.deepGreen, prefix - 0.075, 2.36, nDoorZ, { receive: false, cast: false });
   addBox(nurse, 0.1, 0.04, 1.62, M.brass, prefix - 0.075, 2.63, nDoorZ, { receive: false, cast: false });
   addBox(nurse, 0.1, 0.04, 1.62, M.brass, prefix - 0.075, 2.09, nDoorZ, { receive: false, cast: false });
-  const nsign = signPlane(1.46, 0.42, `NURSING ROOM · ${label}`, 'BABY CARE · PRIVATE', { tone: 'light', px: 1024, glow: 0.9, mesh: { ry: -Math.PI / 2 } });
+  const nsign = signPlane(1.46, 0.42, `NURSING ROOM · ${label}`, 'BABY CARE · PRIVATE', { tone: 'light', px: TEX.signRes(1.46, 0.42), glow: 0.9, mesh: { ry: -Math.PI / 2 } });
   nsign.position.set(prefix - 0.115, 2.36, nDoorZ);
   nurse.add(nsign);
   // ── 내부 소품 (개방 시 표시) — 문은 서쪽 중앙, 들어가면 북동쪽 소파 · 동쪽 기저귀 교환대 · 남서쪽 협탁

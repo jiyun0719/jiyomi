@@ -547,6 +547,7 @@ export class Customer {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: vipBadgeTex(), transparent: true, depthWrite: false }));
       sp.scale.set(0.34, 0.17, 1);
       sp.position.set(0, 1.92, 0);
+      sp.renderOrder = 5;
       this.group.add(sp);
       this.vipSprite = sp;
     }
@@ -683,7 +684,9 @@ export class Customer {
     if (gold) m.color.setHex(0xffe3a8);
     const sp = new THREE.Sprite(m);
     sp.scale.set(1.2, 0.52, 1);
-    sp.position.set(0, 1.98, 0);
+    // d18: VIP 배지(1.92m)·퍼스널 쇼퍼 왕관(2.06~2.18m)과 겹치지 않게 말풍선을 그 위로 올린다.
+    //   (예전 1.98m 에서는 왕관·VIP 배지가 말풍선 글자를 가렸다)
+    sp.position.set(0, this.vip ? 2.62 : 1.98, 0);
     sp.renderOrder = 6;
     this.group.add(sp);
     this.sprite = sp;

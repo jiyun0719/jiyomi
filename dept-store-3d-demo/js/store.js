@@ -44,10 +44,11 @@ function signMat(tex, intensity = 0.5) {
 //   o.tone 'light'(어두운 배경 위 밝은 글자) / 'dark'(밝은 벽 위 진한 글자), o.glow 발광 강도
 function signPlane(w, h, main, sub, o = {}) {
   const { glow = 0.5, px, mesh = {}, ...tex } = o;
-  const res = px || Math.min(1024, Math.max(192, Math.round(w * 150)));
+  // d22: 전 층 간판 공통 해상도 규칙 — 최소 512px · 200px/m · 최대 1536px (textures.js SIGN)
+  const res = TEX.signRes(w, h, px);
   const t = TEX.signTexAspect(main, sub, w / h, { px: res, ...tex });
   const m = plane(w, h, signMat(t, glow), { receive: false, ...mesh });
-  m.userData.sign = { main, w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
+  m.userData.sign = { main, sub: sub || '', tone: tex.tone || 'light', w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
   return m;
 }
 // 2F 사인 띠 — 2F 슬래브 앞면에 다는 마감 띠. 천장 조명·격자 바를 이 구간에서는 끊어 글씨를 가리지 않게 한다.
@@ -220,11 +221,11 @@ export function buildStore(scene, renderer) {
   W.setStoreName = (name) => {
     W.storeName = name;
     if (W.fasciaMat) {
-      const tex = TEX.signTexAspect(name, 'DEPARTMENT STORE · 1F', 14.4 / 1.7, { tone: 'dark', bar: true, px: 1536 });
+      const tex = TEX.signTexAspect(name, 'DEPARTMENT STORE · 1F', 14.4 / 1.7, { tone: 'dark', bar: true, px: TEX.signRes(14.4, 1.7) });
       W.fasciaMat.map = tex; W.fasciaMat.emissiveMap = tex; W.fasciaMat.needsUpdate = true;
     }
     if (W.innerSignMat) {
-      const small = TEX.signTexAspect(name, 'WELCOME · 1F', 8.8 / 0.85, { tone: 'dark', bar: true });
+      const small = TEX.signTexAspect(name, 'WELCOME · 1F', 8.8 / 0.85, { tone: 'dark', bar: true, px: TEX.signRes(8.8, 0.85) });
       W.innerSignMat.map = small; W.innerSignMat.emissiveMap = small; W.innerSignMat.needsUpdate = true;
     }
   };
@@ -401,7 +402,7 @@ export function buildStore(scene, renderer) {
       addBox(g, x2 - x1, L.floor.h1, 0.06, M.glass, cx, y0 + L.floor.h1 / 2, z1, { receive: false });
       addBox(g, x2 - x1, L.floor.h1, 0.06, M.glass, cx, y0 + L.floor.h1 / 2, z2, { receive: false });
       addBox(g, 0.06, L.floor.h1, z2 - z1, M.glass, x1, y0 + L.floor.h1 / 2, cz, { receive: false });
-      const doorTex = TEX.signTexAspect(lv.id, 'ELEVATOR', 0.62 / 2.0, { tone: 'light', plate: true, px: 512 });
+      const doorTex = TEX.signTexAspect(lv.id, 'ELEVATOR', 0.62 / 2.0, { tone: 'light', plate: true, px: TEX.signRes(0.62, 2.0) });
       const doorMat = new THREE.MeshStandardMaterial({ map: doorTex, emissive: 0xffffff, emissiveMap: doorTex, emissiveIntensity: 0.7, roughness: 0.5, metalness: 0.4 });
       for (const s of [-1, 1]) {
         const d1 = plane(0.62, 2.0, doorMat, { ry: Math.PI / 2, receive: false });
@@ -2734,7 +2735,7 @@ function buildEntrance(scene, W, M) {
   W.autoDoor.left = W.autoDoor.panels[2];
   W.autoDoor.right = W.autoDoor.panels[3];
   // 유리문 시트지 (NOW OPEN · 영업시간) — 유리 위 크림 레터링
-  const decalTex = TEX.signTexAspect('NOW OPEN', 'AM 10:00 — PM 08:00', 1, { tone: 'light', px: 512, glow: 0.4 });
+  const decalTex = TEX.signTexAspect('NOW OPEN', 'AM 10:00 — PM 08:00', 1, { tone: 'light', px: TEX.signRes(0.78, 0.78), glow: 0.4 });
   for (const [dx, s] of [[-0.95, -1], [0.95, 1]]) {
     const decal = plane(0.78, 0.78, new THREE.MeshStandardMaterial({ map: decalTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: decalTex, emissiveIntensity: 0.25 }), { receive: false });
     decal.position.set(dx, 2.15, 0.045);
@@ -2747,7 +2748,7 @@ function buildEntrance(scene, W, M) {
   addBox(scene, 24, 1.7, 0.4, M.facadeStone, 0, 4.62, F.z2 + 0.3, { receive: false });
   addBox(scene, 24.2, 0.05, 0.44, M.brassDim, 0, 5.49, F.z2 + 0.3, { receive: false });
   addBox(scene, 24.2, 0.05, 0.44, M.brassDim, 0, 3.75, F.z2 + 0.3, { receive: false });
-  const tex = TEX.signTexAspect(W.storeName, 'DEPARTMENT STORE · 1F', 19 / 1.7, { tone: 'dark', bar: true, px: 1536 });
+  const tex = TEX.signTexAspect(W.storeName, 'DEPARTMENT STORE · 1F', 19 / 1.7, { tone: 'dark', bar: true, px: TEX.signRes(19, 1.7) });
   W.fasciaMat = signMat(tex, 0.35);
   const fascia = plane(19, 1.7, W.fasciaMat, { receive: false });
   fascia.position.set(0, 4.62, F.z2 + 0.52);
@@ -2757,7 +2758,7 @@ function buildEntrance(scene, W, M) {
   addBox(scene, 9.2, 0.95, 0.07, innerPanelMat, 0, 4.32, F.z2 - 0.05, { receive: false });
   addBox(scene, 9.3, 0.04, 0.10, M.brassDim, 0, 4.81, F.z2 - 0.05, { receive: false });
   addBox(scene, 9.3, 0.04, 0.10, M.brassDim, 0, 3.83, F.z2 - 0.05, { receive: false });
-  const innerTex = TEX.signTexAspect(W.storeName, 'WELCOME · 1F', 8.8 / 0.85, { tone: 'dark', bar: false });
+  const innerTex = TEX.signTexAspect(W.storeName, 'WELCOME · 1F', 8.8 / 0.85, { tone: 'dark', bar: false, px: TEX.signRes(8.8, 0.85) });
   W.innerSignMat = signMat(innerTex, 0.6);
   const inner = plane(8.8, 0.85, W.innerSignMat, { receive: false });
   inner.position.set(0, 4.32, F.z2 - 0.095); inner.rotation.y = Math.PI;
@@ -2837,7 +2838,7 @@ function buildRestroom(scene, W, M) {
     scene.add(mirror);
   }
   // 안내판 — 대리석 벽 위 진한 레터링 (양면)
-  const signTex = TEX.signTexAspect('RESTROOM', 'MEN · WOMEN', 2.0 / 0.5, { tone: 'dark', px: 1024, glow: 0.25 });
+  const signTex = TEX.signTexAspect('RESTROOM', 'MEN · WOMEN', 2.0 / 0.5, { tone: 'dark', px: TEX.signRes(2.0, 0.5), glow: 0.25 });
   const signMatR = signMat(signTex, 0.3);
   signMatR.side = THREE.DoubleSide;
   const sign = plane(2.0, 0.5, signMatR, { receive: false });

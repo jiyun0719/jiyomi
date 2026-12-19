@@ -25,13 +25,24 @@ const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, hudFold: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
+const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, hudFold: false, lowSpec: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
 } catch (e) {}
 let quality = AUTOMATED ? 'low' : 'high';
+/* d19: 저사양 최적화 모드 — 화질 설정과 별개로 그림자 해상도·픽셀 비율(devicePixelRatio 1.0 제한)·
+   반사(환경맵)·후처리 블룸·날씨 파티클·NPC 밀도를 낮춰 모바일/저사양 기기 프레임을 안정시킨다. */
+let lowSpec = !!settings.lowSpec;
+const LOWSPEC_RATIO = 1.0;                 // 저사양: devicePixelRatio 를 1.0 으로 제한
+const SHADOW_FULL = 1024, SHADOW_LOWSPEC = 512;   // 그림자 맵 해상도 (store.js 기본 1024)
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+function basePixelRatio(q = quality) { return q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO; }
+function effectivePixelRatio(q = quality) { const r = basePixelRatio(q); return lowSpec ? Math.min(r, LOWSPEC_RATIO) : r; }
+function shadowWanted(q = quality) { return q !== 'low'; }
+function postWanted(q = quality) { return q === 'high' && !lowSpec; }
+function custCap() { return lowSpec ? 6 : 11; }      // 동시에 매장에 있는 손님 상한 (저사양: 절반 이하)
+function walkerCap() { return lowSpec ? 4 : 8; }     // 광장 행인 상한
 
 /* ================= 다국어 (i18n) ================= */
 let LANG = settings.lang || 'en';
@@ -68,19 +79,20 @@ function initLang() {
 function setQuality(q) {
   quality = q;
   settings.quality = q;
-  renderer.setPixelRatio(q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO);
-  renderer.shadowMap.enabled = q !== 'low';
+  renderer.setPixelRatio(effectivePixelRatio(q));
+  renderer.shadowMap.enabled = shadowWanted(q);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  usePost = q === 'high';
+  usePost = postWanted(q);
   if (typeof composer !== 'undefined') sizePost();
+  applyLowSpecVisuals();
   return quality;
 }
-renderer.setPixelRatio(settings.quality === 'low' ? 0.62 : settings.quality === 'mid' ? 0.85 : HI_RATIO);
+renderer.setPixelRatio(effectivePixelRatio(settings.quality));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.58;
-renderer.shadowMap.enabled = settings.quality !== 'low';
+renderer.shadowMap.enabled = shadowWanted(settings.quality);
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // 그림자 맵은 6프레임에 한 번만 갱신 (매 프레임 씬 전체 재렌더 방지)
 renderer.shadowMap.autoUpdate = false;
@@ -96,7 +108,7 @@ try { composer.renderTarget1.samples = 4; composer.renderTarget2.samples = 4; } 
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * 0.55), Math.round(window.innerHeight * 0.55)), 0.18, 0.55, 0.94);
 composer.addPass(bloom);
-let usePost = settings.quality === 'high';
+let usePost = postWanted(settings.quality);
 function sizePost() {
   const w = window.innerWidth, h = window.innerHeight;
   composer.setSize(w, h);
@@ -700,6 +712,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'F2') { e.preventDefault(); payCurrent('cash'); }
   if (code === 'F3') { e.preventDefault(); payCurrent('card'); }
   if (code === 'KeyQ') dropHeld();
+  if (code === 'KeyL') { e.preventDefault(); if (!e.repeat) toggleLowSpec(); }
   if (code === 'KeyV') { e.preventDefault(); toggleThird(); }
   if (code === 'Space') { e.preventDefault(); jump(); }
 }, { capture: true });
@@ -927,6 +940,87 @@ function jump() {
   player.grounded = false;
   player.vy = 4.4;                 // 약 0.72m 점프
   audio.step && audio.step();
+}
+
+/* ================= d18: 1·3인칭 카메라 충돌 =================
+   3인칭: 머리 뒤 3.2m 까지 2D 콜라이더(벽·기둥·매대)로 레이를 촬영해 벽에 파고들기 전에 거리를 줄인다.
+   1인칭: 눈 위치가 벽·기둥에 0.14m 안으로 들어가면 밖으로 밀어내고, 둘 다 천장(엘베 카 2.42m 포함) 아래로 묶는다. */
+const CAM3 = { dist: 3.2, minDist: 0.16, pad: 0.24, radius: 0.14 };
+// 카메라보다 낮은 소품(0.6m 이하)은 2D 레이에서 무시한다
+const CAM_LOW_TAGS = new Set(['bench', 'curb', 'bollard', 'trash']);
+function camCollidersFor(layer, px, pz) {
+  const out = [];
+  for (const c of W.colliders) {
+    if (c.active === false) continue;
+    if (c.tag && CAM_LOW_TAGS.has(c.tag)) continue;
+    // 발밑에 깔린 콜라이더(램프 위에서 바닥 개구부 표시 등)는 벽이 아니므로 무시
+    if (px > c.x1 && px < c.x2 && pz > c.z1 && pz < c.z2) continue;
+    const f = c.floor;
+    if (f === null || f === undefined || f === layer) { out.push(c); continue; }
+    // 램프 레이어(2: 1F↔2F, 7: 1F↔B1, 6: 야외↔B2)는 양 끝 층의 벽·난간도 장애물이다
+    if (layer === 2 && (f === 0 || f === 1)) out.push(c);
+    else if (layer === 7 && (f === 0 || f === -1)) out.push(c);
+    else if (layer === 6 && (f === 0 || f === -2)) out.push(c);
+  }
+  return out;
+}
+function raySlab2D(ox, oz, dx, dz, c, maxD) {
+  let tmin = 0, tmax = maxD;
+  if (Math.abs(dx) < 1e-6) { if (ox < c.x1 || ox > c.x2) return Infinity; }
+  else { let t1 = (c.x1 - ox) / dx, t2 = (c.x2 - ox) / dx; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return Infinity; }
+  if (Math.abs(dz) < 1e-6) { if (oz < c.z1 || oz > c.z2) return Infinity; }
+  else { let t1 = (c.z1 - oz) / dz, t2 = (c.z2 - oz) / dz; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return Infinity; }
+  return tmin >= 0 ? tmin : Infinity;
+}
+function camCeilY(floor, x, z, baseY) {
+  // 엘리베이터 카 내부(천장 2.42m)는 더 낮다
+  if (x > ELEV_CAB.x1 - 0.1 && x < ELEV_CAB.x2 + 0.3 && z > ELEV_CAB.z1 - 0.1 && z < ELEV_CAB.z2 + 0.1) return baseY + 2.42;
+  return baseY + 3.62;      // 층 천장 4.0m 아래 여유
+}
+function applyThirdPersonCamera() {
+  const baseY = playerY();
+  const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
+  const eyeY = baseY + eyeOff + player.bob + player.jumpY;
+  const dx = Math.sin(player.yaw), dz = Math.cos(player.yaw);
+  let dist = CAM3.dist;
+  for (const c of camCollidersFor(player.floor, player.pos.x, player.pos.z)) {
+    const t = raySlab2D(player.pos.x, player.pos.z, dx, dz, c, dist);
+    if (t < dist) dist = t;
+  }
+  dist = Math.max(CAM3.minDist, dist - CAM3.pad);
+  player.camDist3 = dist;
+  let cy = eyeY + 0.42;
+  const ceilY = camCeilY(player.floor, player.pos.x + dx * dist, player.pos.z + dz * dist, baseY);
+  if (cy > ceilY) cy = Math.max(baseY + 0.4, ceilY - 0.12);
+  if (cy < baseY + 0.3) cy = baseY + 0.3;
+  camera.position.set(player.pos.x + dx * dist, cy, player.pos.z + dz * dist);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch * 0.75 - 0.06;
+  camera.rotation.z = 0;
+}
+function applyFirstPersonCamera() {
+  const baseY = playerY();
+  const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
+  let cy = baseY + eyeOff + player.bob + player.jumpY;
+  let cx = player.pos.x, cz = player.pos.z;
+  // d34: 앉아도 시선 높이는 항상 현재 층 바닥(floorY) 위로 0.85m 이상 확보
+  const R = CAM3.radius;
+  const cols = camCollidersFor(player.floor, player.pos.x, player.pos.z);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of cols) {
+      if (cx > c.x1 - R && cx < c.x2 + R && cz > c.z1 - R && cz < c.z2 + R) {
+        const dl = cx - (c.x1 - R), dr = (c.x2 + R) - cx, dn = cz - (c.z1 - R), ds = (c.z2 + R) - cz;
+        const m = Math.min(dl, dr, dn, ds);
+        if (m === dl) cx = c.x1 - R; else if (m === dr) cx = c.x2 + R; else if (m === dn) cz = c.z1 - R; else cz = c.z2 + R;
+      }
+    }
+  }
+  const ceilY = camCeilY(player.floor, cx, cz, baseY) - 0.15;
+  if (cy > ceilY) cy = Math.max(baseY + 0.35, ceilY);
+  camera.position.set(cx, cy, cz);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+  camera.rotation.z = Math.sin(player.walkPhase) * 0.004 * (player.moving ? 1 : 0.2);
 }
 
 /* ================= 상호작용 ================= */
@@ -1196,9 +1290,25 @@ function updateCarry() {
   $('carryName').textContent = p.short + ' 상자';
   $('carryUnits').textContent = G.holding.units + '개 남음';
 }
+function vipShopperNear(maxD = 3.2) {
+  const sh = G.vipShopper;
+  if (!sh || sh.done || !sh.c || !sh.c.alive) return null;
+  if (sh.c.layer !== player.floor) return null;
+  return Math.hypot(sh.c.pos.x - player.pos.x, sh.c.pos.z - player.pos.z) <= maxD ? sh : null;
+}
 function updateHoverUI() {
   const tag = $('hoverTag'), cross = $('crosshair');
   const h = G.hover;
+  const vipNear = G.phase === 'play' ? vipShopperNear(3.2) : null;
+  // d18: VIP 퍼스널 쇼퍼가 3.2m 안에 있으면 E 전달 안내를 항상 띄운다 (interact() 가 VIP 를 최우선 처리)
+  if (vipNear) {
+    const left = (vipNear.c.vipWants || []).filter((w) => !w.delivered).length;
+    $('hoverAction').textContent = 'VIP 상품 전달';
+    $('hoverNote').textContent = `E · 남은 요청 ${left}종`;
+    tag.classList.remove('hidden'); cross.classList.add('hot');
+    updateHint({ kind: 'vip', left });
+    return;
+  }
   if (!h || G.phase !== 'play') {
     tag.classList.add('hidden'); cross.classList.remove('hot'); updateHint(null); return;
   }
@@ -1234,7 +1344,8 @@ function updateHint(h) {
     else hint = '스캔 완료 — F2 현금 / F3 카드 (G 선물 포장)';
   }
   if (h) {
-    if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
+    if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
+    else if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
     else if (h.kind === 'shelf') hint = '클릭해 상품을 진열합니다';
     else if (h.kind === 'belt') hint = '클릭하면 바코드가 찍힙니다';
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
@@ -1938,7 +2049,7 @@ function updateCars(dt) {
             enterStore(c);
           }
           // 부모 손님과 함께 온 어린이 (4F 키즈관·장난감 구경)
-          if (Math.random() < 0.3 && G.customers.length < 11) {
+          if (Math.random() < 0.3 && G.customers.length < custCap()) {
             const kid = new Customer(GAME, { child: true });
             const kcurb = curbSpot(car.bay.x, 0.65);
             kid.group.position.set(kcurb.x, 0, kcurb.z);
@@ -5163,7 +5274,7 @@ function updatePopupZone(dt) {
   // 포토존 앞에 잠깐 서서 사진 찍는 손님
   G.customers; // noop
   const pos = { x: 4.6 + (Math.random() - 0.5) * 0.8, z: 13.3 };
-  if (G.phase === 'play' && G.customers.length < 12) {
+  if (G.phase === 'play' && G.customers.length < (lowSpec ? 6 : 12)) {
     const c = new Customer(GAME, {});
     c.group.position.set(4.6, 0, 14.2);
     c.layer = 0;
@@ -5601,7 +5712,7 @@ function updateStreet(dt) {
     pushOutOfCars(w.pos);
     // 오픈 중에는 가끔 매장으로 들어온다
     if (G.open && !G.closing && w.state === 'walk' && Math.abs(w.pos.x) < 9.4 && w.pos.z < 27 && Math.random() < dt * 0.10) {
-      if (G.customers.length < 11) {
+      if (G.customers.length < custCap()) {
         w.dispose();
         G.walkers = G.walkers.filter((x) => x !== w);
         const child = Math.random() < 0.2;
@@ -5615,7 +5726,7 @@ function updateStreet(dt) {
     }
   }
   // 행인이 줄면 새로 보충
-  if (G.walkers.length < 8) {
+  if (G.walkers.length < walkerCap()) {
     const P = L.parking;
     const sidewalk = Math.random() < 0.7;
     const w = new Walker(GAME, {
@@ -5629,7 +5740,59 @@ function updateStreet(dt) {
 }
 
 /* ================= 환경설정 · 메뉴 ================= */
+/* ================= d19: 저사양 최적화 모드 ================= */
+let fullEnvMap;               // 원래 scene.environment (PMREM) — 저사양 OFF 때 복원
+let fullEnvSaved = false;
+function applyLowSpecVisuals() {
+  // ① 그림자 해상도 1024 → 512 (맵 교체 후 다음 프레임에 다시 굽는다)
+  if (typeof W !== 'undefined' && W && W.sun && W.sun.shadow) {
+    const sm = W.sun.shadow;
+    const size = lowSpec ? SHADOW_LOWSPEC : SHADOW_FULL;
+    if (sm.mapSize.x !== size) {
+      sm.mapSize.set(size, size);
+      if (sm.map) { try { sm.map.dispose(); } catch (e) {} sm.map = null; }
+      if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+    }
+  }
+  // ② 반사(환경맵) — 저사양에서는 PMREM 환경맵 반사를 끈다
+  if (!fullEnvSaved) { fullEnvMap = scene.environment; fullEnvSaved = true; }
+  const wantEnv = lowSpec ? null : fullEnvMap;
+  if (scene.environment !== wantEnv) scene.environment = wantEnv;
+  // ③ 고비용 이펙트 — 블룸(후처리)은 postWanted() 로 이미 끄고, 날씨 파티클은 갱신을 줄인다
+  if (typeof weatherFX !== 'undefined' && weatherFX) weatherFX.lowSpec = lowSpec;
+  // ④ NPC 밀도 — 저사양으로 켜면 이미 상한을 넘은 행인만 정리(손님은 다음 스폰부터 상한 적용)
+  if (lowSpec && typeof G !== 'undefined' && G && Array.isArray(G.walkers)) {
+    while (G.walkers.length > walkerCap()) {
+      const w = G.walkers.pop();
+      if (w && w.dispose) w.dispose();
+    }
+  }
+  syncLowSpecUI();
+}
+function setLowSpec(on, silent) {
+  settings.lowSpec = !!on;
+  lowSpec = !!on;
+  saveSettings();
+  applySettings();
+  if (!silent) toast(lowSpec
+    ? '<b>저사양 모드 ON</b> — 그림자 해상도·반사·후처리·NPC 밀도를 낮춰 프레임을 확보합니다'
+    : '저사양 모드 OFF — 기본 화질로 돌아갑니다', lowSpec ? 'ok' : 'info');
+  return lowSpec;
+}
+function toggleLowSpec() { return setLowSpec(!lowSpec); }
+function syncLowSpecUI() {
+  const b = $('btnLowSpec');
+  if (b) {
+    const sp = b.querySelector('span');
+    if (sp) sp.textContent = lowSpec ? '저사양 ON' : '저사양';
+    b.classList.toggle('on-air', lowSpec);
+    b.setAttribute('aria-pressed', lowSpec ? 'true' : 'false');
+  }
+  const t = $('lowSpecToggle');
+  if (t) t.checked = !!lowSpec;
+}
 function applySettings() {
+  lowSpec = !!settings.lowSpec;
   setQuality(settings.quality || 'mid');
   audio.setVolume(settings.volume);
   audio.setEnabled(!settings.muted);
@@ -5642,6 +5805,7 @@ function applySettings() {
   if (mt) mt.checked = !!settings.muted;
   const sl = $('soundLabel');
   if (sl) sl.textContent = settings.muted ? '소리 OFF' : '소리 ON';   // 저장된 음소거 상태를 HUD에도 반영
+  syncLowSpecUI();
 }
 function syncSettingsUI() { applySettings(); }
 /* ===== 좌상단 HUD 1줄 접이식 ===== */
@@ -5826,7 +5990,7 @@ function stepSim(dt) {
   if (G.time - (G.questTick || 0) > 0.4) { G.questTick = G.time; checkQuest(); }
   // 차량 · 손님 스폰
   const now = G.time;
-  if (G.phase === 'play' && G.open && !G.closing && now >= G.nextCarAt && G.customers.length < 10) {
+  if (G.phase === 'play' && G.open && !G.closing && now >= G.nextCarAt && G.customers.length < (lowSpec ? 6 : 10)) {
     if (spawnCarGroup()) {
       const traffic = 1 + (G.popup ? G.popup.traffic : 0) + (G.sale.active ? 1.1 : 0) + (G.parkingCap - 4) * 0.1;
       G.nextCarAt = now + Math.max(2.6, (9.5 / traffic) * (0.75 + Math.random() * 0.6));
@@ -5876,20 +6040,9 @@ function animate() {
     camera.rotation.x = -0.075 + Math.sin(a * 0.09) * 0.02;
     camera.rotation.z = 0;
   } else if (player.third) {
-    const eyeY = playerY() + Math.max(0.85, player.eyeCur || player.eye) + player.bob + player.jumpY;
-    const dist = 3.2;
-    camera.position.set(player.pos.x + Math.sin(player.yaw) * dist, eyeY + 0.42, player.pos.z + Math.cos(player.yaw) * dist);
-    camera.rotation.y = player.yaw;
-    camera.rotation.x = player.pitch * 0.75 - 0.06;
-    camera.rotation.z = 0;
+    applyThirdPersonCamera();
   } else {
-  // d34: 앉아도 시선 높이는 항상 현재 층 바닥(floorY) 위로 0.85m 이상 확보
-  const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
-  const eyeY = playerY() + eyeOff + player.bob + player.jumpY;
-  camera.position.set(player.pos.x, eyeY, player.pos.z);
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
-  camera.rotation.z = Math.sin(player.walkPhase) * 0.004 * (player.moving ? 1 : 0.2);
+    applyFirstPersonCamera();
   }
   // 손에 든 상자 (1인칭 뷰모델) — 3인칭에서는 아바타 가슴 앞 소품으로 따로 보여 준다
   if (heldBox.visible) {
@@ -5923,7 +6076,9 @@ function animate() {
     b.haloMat.opacity += (t - b.haloMat.opacity) * Math.min(1, dt * 8);
   }
   updateElevatorDoors(dt);
-  weatherFX.update(dt, player.pos);
+  // d19: 저사양 모드에서는 날씨 파티클(수백 개 위치 갱신)을 3프레임에 한 번만 돌린다
+  if (!lowSpec) weatherFX.update(dt, player.pos);
+  else if (frameNo % 3 === 0) weatherFX.update(dt * 3, player.pos);
   // 문 근처
   // 자동문 감지 — 문 앞 5.5m·폭 8m 안이면 미리 열린다(코앞에서 반응하던 것을 앞당김)
   const doorNear = (Math.abs(player.pos.z - 19.6) < 5.5 && Math.abs(player.pos.x) < 8.2)
@@ -5933,10 +6088,10 @@ function animate() {
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
   if (G.phase === 'play' && !WARMUP.done && frameNo % 30 === 0) warmupShadersStep();
   updatePlayerAvatar(dt);
-  if (renderer.shadowMap.enabled && frameNo % 6 === 0) {
+  if (renderer.shadowMap.enabled && frameNo % (lowSpec ? 12 : 6) === 0) {
     // 움직이는 것이 없으면 그림자 맵을 3배 간격으로만 갱신 (정지 상태 스터터 제거)
     const busy = (G.phase === 'play' && player.moving) || (G.customers && G.customers.some((c) => c.moving));
-    if (busy || frameNo % 18 === 0) renderer.shadowMap.needsUpdate = true;
+    if (busy || frameNo % (lowSpec ? 36 : 18) === 0) renderer.shadowMap.needsUpdate = true;
   }
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
@@ -6166,7 +6321,8 @@ function toggleThird() {
 }
 
 function updatePlayerAvatar(dt) {
-  const show = player.third && G.phase !== 'title' && G.phase !== 'modal';
+  // d18: 벽에 막혀 3인칭 카메라가 머리 바로 뒤까지 당겨지면 아바타 내부가 보이지 않게 아바타를 통째로 숨긴다
+  const show = player.third && G.phase !== 'title' && G.phase !== 'modal' && (player.camDist3 === undefined || player.camDist3 > 0.55);
   playerAvatar.visible = show;
   // 3인칭 들고 있는 상자 — 아바타 가슴·양손 앞(몸통을 통과하지 않는 위치)에 붙인다
   if (carryAvatar.parent !== playerAvatar) playerAvatar.add(carryAvatar);
@@ -6306,6 +6462,7 @@ $('qualitySeg').addEventListener('click', (e) => {
   applySettings();
   saveSettings();
 });
+$('lowSpecToggle')?.addEventListener('change', (e) => { setLowSpec(e.target.checked); });
 $('sensRange').addEventListener('input', (e) => {
   settings.sens = Number(e.target.value);
   $('sensVal').textContent = settings.sens.toFixed(1) + '×';
@@ -6341,7 +6498,7 @@ const HUD_BINDS = {
   btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true),
   quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
-  btnSound: () => toggleSound(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
+  btnSound: () => toggleSound(), btnLowSpec: () => toggleLowSpec(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
   tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), orderNowBtn: () => orderNowFromModal(), closeSettingsBtn: () => closeSettings(),
 };
 for (const [id, fn] of Object.entries(HUD_BINDS)) {
@@ -6536,6 +6693,41 @@ window.__DEPT__ = {
   },
   startGame, openTablet, closeTablet, toggleTablet,
   setQuality(q) { return setQuality(q); },
+  lowSpec(on) { if (on === undefined) return lowSpec; return setLowSpec(on, true); },
+  lowSpecInfo() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}').lowSpec; } catch (e) {}
+    const btn = $('btnLowSpec');
+    return {
+      on: lowSpec, saved: !!saved, quality, pixelRatio: +renderer.getPixelRatio().toFixed(2),
+      shadow: !!renderer.shadowMap.enabled, shadowMap: W.sun && W.sun.shadow ? W.sun.shadow.mapSize.x : null,
+      post: !!usePost, env: !!scene.environment, npcCap: custCap(), walkerCap: walkerCap(),
+      customers: G.customers.length, walkers: (G.walkers || []).length,
+      btnLabel: btn ? (btn.querySelector('span') || {}).textContent : null, btnOn: !!(btn && btn.classList.contains('on-air')),
+      toggleChecked: !!($('lowSpecToggle') && $('lowSpecToggle').checked),
+    };
+  },
+  camInfo() {
+    return {
+      third: !!player.third, camDist3: player.camDist3 != null ? +player.camDist3.toFixed(2) : null,
+      cam: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)],
+      player: [+player.pos.x.toFixed(2), +player.pos.y.toFixed(2), +player.pos.z.toFixed(2)], floor: player.floor,
+      camInside: nav.insideCollider(player.floor, camera.position.x, camera.position.z, 0.0) || null,
+      avatarVisible: !!playerAvatar.visible,
+    };
+  },
+  signsInfo() {
+    const out = [];
+    const v = new THREE.Vector3();
+    scene.traverse((o) => {
+      if (o.userData && o.userData.sign) {
+        o.getWorldPosition(v);
+        out.push({ ...o.userData.sign, visible: o.visible, texId: (o.material && o.material.map && o.material.map.uuid) || null,
+          pos: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)] });
+      }
+    });
+    return out;
+  },
   navFree(x, z, floor = 0) { return nav.pointFree(floor, x, z, 0.29); },
   crouch() { return !!player.crouch; },
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },

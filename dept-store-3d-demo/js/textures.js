@@ -674,15 +674,36 @@ function drawSpaced(ctx, str, cx, cy, size, sp, weight, family, paint = {}, alig
 }
 
 // 3D 평면(w×h)의 가로세로 비율에 캔버스 픽셀을 맞춘다 — 글자가 가로로 늘어나거나 찌그러지지 않게.
+/* d22: 전 층 간판 텍스처·타이포 공통 규칙(통일)
+   · 해상도: 긴 변 = clamp(512, 1536, max(px, 긴 변 미터 × 200px/m)) — 작은 간판도 최소 512px,
+     큰 간판은 200px/m 로 올려 멀리서도 또렷하게. 메모리 상한 1536px.
+   · 여백 0.86w · 메인 글자 0.46h(서브 없으면 0.56h) · 서브 0.16h(메인의 0.44 이하) · 두께는
+     번들된 Pretendard(600·700)/Playfair(600) 만 사용하고 비등방성 필터(aniso 16)로 비스듬한 시선도 선명하게. */
+export const SIGN = {
+  minPx: 512, maxPx: 1536, pxPerMeter: 200, aniso: 16,
+  margin: 0.86, mainH: 0.46, mainHNoSub: 0.56, subH: 0.16, subRatio: 0.44,
+};
+export function signRes(w, h, px) {
+  const bySize = Math.round(Math.max(w || 0, h || 0) * SIGN.pxPerMeter);
+  return Math.min(SIGN.maxPx, Math.max(SIGN.minPx, Math.round(px || 0), bySize));
+}
 export function signTexAspect(main, sub, aspect, opts = {}) {
-  const long = opts.px || 1024;
+  const long = Math.min(SIGN.maxPx, Math.max(SIGN.minPx, Math.round(opts.px || 1024)));
   const a = Math.min(24, Math.max(0.05, aspect || 1));
   const minSide = 96;
   let w, h;
-  if (a >= 1) { h = Math.max(minSide, Math.round(long / a)); w = Math.round(h * a); }
-  else { w = Math.max(minSide, Math.round(long * a)); h = Math.round(w / a); }
-  return signTex(main, sub, { ...opts, w, h });
+  // 긴 변이 정확히 long 픽셀이 되게 맞춘다(반올림으로 511px 이 되는 것 방지)
+  if (a >= 1) { w = long; h = Math.max(minSide, Math.round(long / a)); }
+  else { h = long; w = Math.max(minSide, Math.round(long * a)); }
+  // d22: 글자·비율·해상도·옵션이 같은 간판은 텍스처 하나를 공유한다(STOCK·STAFF·E 등 22개씩 중복 생성 방지)
+  const key = [main, sub, opts.sub2 || '', (Math.round(aspect * 1000) / 1000), long, opts.tone || 'light', opts.serif === false ? 0 : 1,
+    opts.plate ? 1 : 0, opts.bar ? 1 : 0, opts.align || 'center', opts.accent || '', opts.glow ?? ''].join('|');
+  if (signTexCache.has(key)) return signTexCache.get(key);
+  const t = signTex(main, sub, { ...opts, w, h });
+  signTexCache.set(key, t);
+  return t;
 }
+const signTexCache = new Map();
 
 export function signTex(main, sub, opts = {}) {
   const {
@@ -697,13 +718,13 @@ export function signTex(main, sub, opts = {}) {
     .map((s) => s.trim()).filter(Boolean);
   const hasSub = subList.length > 0;
   const family = serif ? SFONT : KFONT;
-  const weight = serif ? 500 : 600;
+  const weight = serif ? 600 : 700;   // 번들된 두께(Playfair 600 · Pretendard 600/700)만 사용 — 가는 합성 굵기 금지
 
   // ── 크기·자리 계산 (폭을 넘으면 자동 축소)
   const aspect = w / h;
-  let size = Math.round(Math.min(h * (hasSub ? 0.4 : 0.5), w * (aspect > 6 ? 0.16 : 0.2)));
+  let size = Math.round(Math.min(h * (hasSub ? SIGN.mainH : SIGN.mainHNoSub), w * (aspect > 6 ? 0.17 : 0.22)));
   let sp = size * (serif ? 0.12 : 0.07);
-  const maxW = w * 0.88;
+  const maxW = w * SIGN.margin;
   x.font = `${weight} ${size}px ${family}`;
   const measure = () => {
     const chs = [...mainStr];
@@ -718,7 +739,7 @@ export function signTex(main, sub, opts = {}) {
     x.font = `${weight} ${size}px ${family}`;
     mainW = measure();
   }
-  const subSize = Math.max(11, Math.round(Math.min(h * 0.13, size * 0.42)));
+  const subSize = Math.max(11, Math.round(Math.min(h * SIGN.subH, size * SIGN.subRatio)));
   const lineH = subSize * 1.5;
   const blockH = size * 0.74 + (hasSub ? subSize * 0.9 + lineH * subList.length : 0);
   const top = (h - blockH) / 2;
@@ -782,12 +803,12 @@ export function signTex(main, sub, opts = {}) {
     x.save();
     x.shadowColor = T.shadow; x.shadowBlur = Math.max(1, subSize * 0.2); x.shadowOffsetY = 1;
     subList.forEach((line, i) => {
-      const sSize = Math.min(subSize, Math.max(10, Math.round(subSize * Math.min(1, (w * 0.86) / Math.max(1, line.length * subSize * 0.72)))));
-      drawSpaced(x, line, w / 2, subTop + i * lineH + sSize * 0.5, sSize, sSize * 0.16, 500, KFONT, { fill: accent || T.sub }, align);
+      const sSize = Math.min(subSize, Math.max(10, Math.round(subSize * Math.min(1, (w * SIGN.margin) / Math.max(1, line.length * subSize * 0.72)))));
+      drawSpaced(x, line, w / 2, subTop + i * lineH + sSize * 0.5, sSize, sSize * 0.16, 600, KFONT, { fill: accent || T.sub }, align);
     });
     x.restore();
   }
-  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping, aniso: SIGN.aniso });
 }
 
 export function brandPlateTex(brand, sub) {

@@ -68,6 +68,8 @@
       <button id="btnSale" class="ghost-btn sale-btn"><span data-i18n="sale">타임세일</span><kbd>T</kbd></button>
       <button id="btnHelp" class="ghost-btn"><span data-i18n="help">도움말</span><kbd>F1</kbd></button>
       <button id="btnSound" class="ghost-btn"><span id="soundLabel">소리 ON</span><kbd>M</kbd></button>
+      <!-- d19: 저사양 최적화 모드 토글 (그림자·해상도·반사·NPC 밀도 절감, localStorage 저장) -->
+      <button id="btnLowSpec" class="ghost-btn lowspec-btn" aria-pressed="false" title="저사양 최적화 모드 (그림자·해상도·반사·NPC 밀도 절감)"><span>저사양</span><kbd>L</kbd></button>
     </div>
 
     <div id="crosshair"><span class="ring"></span><span class="dot"></span></div>
@@ -203,6 +205,9 @@
         <div class="seg" id="qualitySeg">
           <button data-q="low">저</button><button data-q="mid">중</button><button data-q="high">고</button>
         </div>
+      </div>
+      <div class="set-row"><b>저사양 모드</b>
+        <label class="switch"><input id="lowSpecToggle" type="checkbox" /><span></span></label>
       </div>
       <div class="set-row"><b data-i18n="sens">마우스 감도</b>
         <input id="sensRange" type="range" min="0.3" max="2.4" step="0.1" value="1" />

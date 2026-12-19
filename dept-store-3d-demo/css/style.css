@@ -796,3 +796,12 @@ button { font-family: inherit; cursor: pointer; }
   .master-season .ms-btn b { font-size: 11px; }
   .master-season .ms-btn em { display: none; }
 }
+
+/* d19: 저사양 최적화 모드 토글 버튼 — 켜면 골드로 강조 */
+.ghost-btn.lowspec-btn { border-color: rgba(201,164,92,0.45); }
+.ghost-btn.lowspec-btn.on-air { border-color: var(--gold-bright); background: rgba(201,164,92,0.24); color: var(--gold-bright); font-weight: 700; }
+
+/* 모바일: 마스터 모드 계절 바가 하단 HUD 버튼 줄(.hud-right)과 겹치지 않게 그 위로 올린다 */
+@media (max-width: 900px) {
+  .master-season { bottom: 84px; }
+}
