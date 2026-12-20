@@ -1141,6 +1141,7 @@ export class Staff {
     this.onArrive = cb || null;
     this.moving = true;
     this.dest = { x, z, layer: layer ?? this.layer };
+    this._arriveFailed = false;   // 새 경로 출발 — 이전 재경로 실패 플래그 초기화(MGD-009)
     this._stuckT = 0; this._stuckSX = undefined; this._steerAng = 0; this._avoidHold = 0;
     return true;
   }

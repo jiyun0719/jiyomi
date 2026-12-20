@@ -3297,6 +3297,90 @@ function upgradeStaff(role, grade) {
   markSave();
 }
 
+/* ── 진열 직원(updateStocker) 경로·도착 안전 가드 (MGD-009) ─────────────────────
+   goTo 실패(false)·재경로 실패(_arriveFailed)는 moving=false 가 되므로, !moving 만으로
+   도착을 판정하면 직원이 박스/매대에서 멀리 떨어진 채 원격 픽업·원격 진열을 저지른다.
+   - 픽업·진열 전에는 반드시 goTo 반환값·재경로 실패·실제 스탠드 거리(≤1.0m)·층·매대 유효성을 검증한다.
+   - 실패/무효 시 상자는 소멸시키지 않는다(원래 부스 창고로 복귀, 바닥 상자는 바닥에 내려놓기) → idle + 재시도 대기. */
+const STOCKER_REACH_DIST = 1.0;   // 정상 도착 실측 0.10~0.14m — 1.0m 초과는 도착으로 인정하지 않는다
+const STOCKER_RETRY_CD = 2.5;     // 경로 실패 후 재시도 대기(초) — 매 틱 goTo 남발 방지(상자는 보존)
+
+function stockerBoxLayer(box) {
+  if (!box) return 0;
+  if (box.booth) return box.booth.floor ?? (box.booth.floorY ? 1 : 0);
+  return box.layer ?? 0;
+}
+function stockerShelfLayer(sh) {
+  if (!sh) return null;
+  return sh.floor ?? (sh.zone === 'floor2' ? 1 : 0);
+}
+/* 직원 목적 매대 유효성 — 손님용 shelfSelectable 과 달리 '재고 있음'은 요구하지 않는다(빈 칸을 채우러 감).
+   활성·표시·구역 해금·층 해금·부스 점유·층 일치·스탠드 좌표를 모두 확인한다(fail-closed). */
+function stockerShelfUsable(sh, layer = null) {
+  if (!sh || !sh.id || !sh.boothId) return false;
+  if (!sh.active) return false;
+  if (!sh.group || !sh.group.visible) return false;
+  const floor = sh.floor ?? 0;
+  if (stockerShelfLayer(sh) !== floor) return false;
+  if (!Object.prototype.hasOwnProperty.call(SHELF_ZONE_FLOOR, sh.zone)) return false;
+  if (!shelfZoneOpen(sh.zone, floor)) return false;
+  if (!floorUnlocked(floorIdOfCode(floor))) return false;
+  const booth = shelfBooth(sh);
+  if (!booth || !booth.group || !booth.group.visible) return false;
+  if ((booth.floor ?? 0) !== floor) return false;
+  if (!sh.stand) return false;
+  if (layer !== null && layer !== undefined && (layer | 0) !== floor) return false;
+  return true;
+}
+function stockerShelfFor(pid, boothId = null) {
+  const ok = (sh) => stockerShelfUsable(sh) && sh.accepts(pid) && !shelfHasOther(sh, pid) && sh.free() > 0;
+  return W.shelves.find((sh) => ok(sh) && (!boothId || sh.boothId === boothId))
+    || W.shelves.find((sh) => ok(sh)) || null;
+}
+/* 직원이 들고 있는 상자를 세상에 안전하게 되돌린다 — 소멸 금지(부스 창고 복귀 또는 바닥 내려놓기) */
+function stockerReturnCarried(s) {
+  if (!s) return false;
+  const pid = s.boxPid;
+  const units = s.units | 0;
+  const fromBoothId = s.boxFromBooth || null;
+  s.setCarry(null);
+  if (!pid || units <= 0 || !BY_ID[pid]) { s.boxPid = null; s.units = 0; s.boxFromBooth = null; return false; }
+  const booth = fromBoothId ? W.booths.find((b) => b.id === fromBoothId && b.group && b.group.visible && b.rack && b.rack.slots) : null;
+  if (booth) {
+    addBoxToBooth(booth, pid, units);   // 원래 부스 창고 랙으로 복귀
+  } else {
+    // 바닥 상자(플레이어가 내려놓은 상자) — 직원 발밑에 같은 규격으로 내려놓는다
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
+    m.position.y = 0.15; m.castShadow = true; g.add(m);
+    const bx = s.pos.x, bz = s.pos.z, ly = s.layer ?? 0;
+    g.position.set(bx, surfaceY(bx, bz, ly), bz);
+    scene.add(g);
+    let stx = bx, stz = bz;   // 스탠드 = 상자 자리(직원이 서 있는 칸) — 막혀 있으면 가까운 빈 칸
+    if (nav && nav.pointFree && !nav.pointFree(ly, stx, stz, 0.28)) {
+      for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.6, 0.6], [-0.6, -0.6]]) {
+        if (nav.pointFree(ly, bx + ox, bz + oz, 0.28)) { stx = bx + ox; stz = bz + oz; break; }
+      }
+    }
+    const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid].name, booth: null, stand: { x: stx, z: stz }, layer: ly };
+    m.userData = { kind: 'box', box };
+    W.interactables.push(m);
+    G.boxes.push(box);
+  }
+  s.boxPid = null; s.units = 0; s.boxFromBooth = null;
+  return true;
+}
+/* 경로 실패(또는 매대 무효) — 상자를 안전하게 되돌리고 작업 취소 후 idle 복귀 */
+function stockerAbortTask(s, returnBox) {
+  if (returnBox) stockerReturnCarried(s);
+  s._arriveFailed = false;
+  s.targetBox = null;
+  s.targetShelf = null;
+  s.state = 'idle';
+  s.retryT = STOCKER_RETRY_CD;
+  s.path = []; s.onArrive = null; s.moving = false;
+}
+
 function updateStocker(dt) {
   const s = G.staff.stocker;
   if (!s) return;
@@ -3304,14 +3388,23 @@ function updateStocker(dt) {
   s.update(dt, G.time);
   s.workTimer += dt;
   s.fatigue = Math.min(1, s.fatigue + dt * 0.005);
+  if (s.retryT > 0) s.retryT = Math.max(0, s.retryT - dt);
   if (s.state === 'rest') {
     if (s.workTimer > 14) { s.workTimer = 0; s.state = 'idle'; s.fatigue = Math.max(0, s.fatigue - 0.55); if (s.path.length === 0) s.goTo(s.home.x, s.home.z, 0); }
     return;
   }
   if (s.state === 'toBox') {
+    const box = s.targetBox;
     if (!s.moving) {
-      const box = s.targetBox;
-      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; return; }
+      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; s.targetBox = null; s._arriveFailed = false; return; }
+      // 도착 판정 — 경로 실패(false)·재경로 실패(_arriveFailed)·스탠드 거리/층 초과는 '도착'이 아니다
+      const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
+      const farFromStand = Math.hypot(s.pos.x - bp.x, s.pos.z - bp.z) > STOCKER_REACH_DIST || s.layer !== stockerBoxLayer(box);
+      if (s._arriveFailed || farFromStand) {
+        // 경로 실패 — 픽업 금지(상자·부스 랙·G.boxes 보존) · 작업 취소 후 idle 복귀
+        stockerAbortTask(s, false);
+        return;
+      }
       G.holding = null;
       if (box.booth) {
         box.booth.group.remove(box.group);
@@ -3319,30 +3412,59 @@ function updateStocker(dt) {
       } else scene.remove(box.group);
       W.interactables = W.interactables.filter((o) => o !== box.mesh);
       G.boxes = G.boxes.filter((b) => b !== box);
-      const p = BY_ID[box.productId];
       const carry = new THREE.Group();
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.38, 0.4), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
       carry.add(m);
       s.setCarry(carry);
       s.boxPid = box.productId; s.units = box.units;
-      const shelf = W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0 && (!box.booth || sh.boothId === box.booth.id))
-        || W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0);
-      if (!shelf) { s.setCarry(null); s.state = 'idle'; return; }
+      s.boxFromBooth = box.booth ? box.booth.id : null;
+      const shelf = stockerShelfFor(box.productId, box.booth ? box.booth.id : null);
+      if (!shelf) {
+        // 채울 수 있는 유효 매대가 없음 — 상자를 버리지 않고 원래 자리로 되돌린다
+        stockerAbortTask(s, true);
+        return;
+      }
       s.targetShelf = shelf;
       s.state = 'toShelf';
       const st = shelf.stand;
-      s.goTo(st.x, st.z, shelf.zone === 'floor2' ? 1 : 0);
+      s._arriveFailed = false;
+      const ok = s.goTo(st.x, st.z, stockerShelfLayer(shelf));
+      if (!ok) {
+        // 매대 경로 실패(goTo false) — filling 전환·원격 진열 금지: 상자 안전 복귀 후 idle
+        stockerAbortTask(s, true);
+        return;
+      }
     }
     return;
   }
   if (s.state === 'toShelf') {
-    if (!s.moving) {
-      s.state = 'filling';
-      s.workTimer = 0;
-      s.faceTo(s.targetShelf.booth.x, s.targetShelf.booth.z);
+    const sh = s.targetShelf;
+    const shLayer = stockerShelfLayer(sh);
+    const st = sh && sh.stand;
+    const standDist = st ? Math.hypot(s.pos.x - st.x, s.pos.z - st.z) : Infinity;
+    if (s.moving) {
+      // 이동 중에도 매대가 사라졌거나(비활성·해금 해제·가득 참·다른 상품) 경로가 실패하면 계속 가지 않는다
+      if (s._arriveFailed || !sh || !st || !stockerShelfUsable(sh) || sh.free() <= 0 || !sh.accepts(s.boxPid) || shelfHasOther(sh, s.boxPid)) {
+        stockerAbortTask(s, true);
+        return;
+      }
+      s.turnT = (s.turnT || 0) + dt;
+      if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(sh.booth.x, sh.booth.z); }
+      return;
     }
+    // 도착 판정 — 경로 실패·재경로 실패·층/스탠드 거리 초과·매대 무효는 '도착'이 아니다
+    const badArrive = !!s._arriveFailed || !sh || !st || s.layer !== shLayer || standDist > STOCKER_REACH_DIST
+      || !stockerShelfUsable(sh, s.layer) || sh.free() <= 0 || !sh.accepts(s.boxPid) || shelfHasOther(sh, s.boxPid);
+    if (badArrive) {
+      // 원격 진열 금지 — filling 으로 넘어가지 않고 상자를 안전하게 되돌린 뒤 idle 복귀
+      stockerAbortTask(s, true);
+      return;
+    }
+    s.state = 'filling';
+    s.workTimer = 0;
+    s.faceTo(sh.booth.x, sh.booth.z);
     s.turnT = (s.turnT || 0) + dt;
-    if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(s.targetShelf.booth.x, s.targetShelf.booth.z); }
+    if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(sh.booth.x, sh.booth.z); }
     return;
   }
   if (s.state === 'filling') {
@@ -3350,17 +3472,31 @@ function updateStocker(dt) {
     if (s.workTimer >= interval) {
       s.workTimer = 0;
       const sh = s.targetShelf;
-      if (!sh || sh.free() <= 0 || s.units <= 0) {
+      const st = sh && sh.stand;
+      const standDist = st ? Math.hypot(s.pos.x - st.x, s.pos.z - st.z) : Infinity;
+      // 매 틱 재검증: 매대 유효성(활성·해금·부스)·층·스탠드 거리·상품 정합 — 어긋나면 addItem 금지
+      const guardOk = !!sh && !!st && stockerShelfUsable(sh, s.layer) && standDist <= STOCKER_REACH_DIST
+        && sh.accepts(s.boxPid) && !shelfHasOther(sh, s.boxPid);
+      if (!guardOk) {
+        // 원격 진열 가드 — 진열하지 않고 상자를 안전하게 되돌린 뒤 idle 복귀
+        stockerAbortTask(s, true);
+        return;
+      }
+      if (sh.free() <= 0 || s.units <= 0) {
         s.setCarry(null);
         s.state = 'idle';
         s.targetShelf = null;
+        s.boxFromBooth = null;
         return;
       }
       if (sh.addItem(true, s.boxPid)) {
         s.units -= 1;
         audio.fill();
-        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; }
-      } else { s.setCarry(null); s.state = 'idle'; }
+        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; s.boxFromBooth = null; }
+      } else {
+        // 매대가 진열을 거부 — 상자 소멸 대신 안전하게 되돌린다
+        stockerAbortTask(s, true);
+      }
     }
     return;
   }
@@ -3371,13 +3507,20 @@ function updateStocker(dt) {
     s.goTo(W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
     return;
   }
-  const box = G.boxes.find((b) => W.shelves.some((sh) => sh.active && sh.accepts(b.productId) && sh.free() > 0));
-  if (box) {
-    s.targetBox = box;
-    s.state = 'toBox';
-    const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
-    s.goTo(bp.x, bp.z, box.booth ? box.booth.floorY ? 1 : 0 : 0);
-    return;
+  if (!(s.retryT > 0)) {
+    const box = G.boxes.find((b) => W.shelves.some((sh) => stockerShelfUsable(sh) && !shelfHasOther(sh, b.productId) && sh.free() > 0 && sh.accepts(b.productId)));
+    if (box) {
+      const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
+      s.targetBox = box;
+      s.state = 'toBox';
+      s._arriveFailed = false;
+      const ok = s.goTo(bp.x, bp.z, stockerBoxLayer(box));
+      if (!ok) {
+        // 박스 스탠드 경로 없음 — toBox 에 머무르지 않고 즉시 작업 취소(상자 보존) 후 재시도 대기
+        stockerAbortTask(s, false);
+      }
+      return;
+    }
   }
   if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
     s.goTo(s.home.x, s.home.z, 0);
