@@ -2000,7 +2000,7 @@ function returnUnits(pid, units, reason = 'return', boothId = null) {
   if (BY_ID[pid]) {
     let b = boothId ? W.booths.find((x) => x.id === boothId) : null;
     if (!b || !b.group || !b.group.visible) b = boothForProduct(pid);
-    if (b && b.rack) {
+    if (b && b.rack && b.group && b.group.visible) {
       try {
         boothAddUnits(b.id, pid, units);
         Econ.logMove(G, { pid, qty: units, from: reason, to: 'booth:' + b.id });
@@ -8556,6 +8556,7 @@ window.__DEPT__ = {
   priceReport() { return { rejects: G.priceRejects, sales: (G.legacy && G.legacy.salesMixed) || 0, salesMixedLegacy: (G.legacy && G.legacy.salesMixed) || 0 }; },
   setStoreName, setDayRaw(n) { G.day = n; updateHUD(true); },
   order(id) { orderBox(id); renderTablet(); },
+  orderRaw(id) { return orderBox(id, true); },
   fastDelivery() { for (const o of G.orders) o.at = G.time; },
   buy(id) { buyExpansion(id); renderTablet(); },
   admit(id) { admitBrand(id); renderTablet(); },
@@ -8872,6 +8873,7 @@ window.__DEPT__ = {
   armDrop(v) { setArmDrop(v); return v; },
   boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, floor: b.booth ? (b.booth.floor ?? 0) : (b.floor ?? 0), stand: b.stand })); },
   stockerInfo() { const s = G.staff.stocker; if (!s) return null; return { state: s.state, layer: s.layer, x: +s.pos.x.toFixed(2), z: +s.pos.z.toFixed(2), moving: !!s.moving, boxPid: s.boxPid || null, units: s.units || 0, targetShelf: s.targetShelf ? s.targetShelf.id : null, boxBoothId: s.boxBoothId || null, path: (s.path || []).length, fatigue: +(s.fatigue || 0).toFixed(2), carry: !!s.carry }; },
+  qaFloorBox(pid) { if (!BY_ID[pid]) return false; const s = G.staff.stocker; const x = s ? s.pos.x + 0.5 : -8.5, z = s ? s.pos.z : 8.0, f = s ? (s.layer | 0) : 0; spawnFloorBox(pid, BY_ID[pid].qty, x, z, f); return true; },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },
   popup(id) { contractPopup(id); renderTablet(); },
