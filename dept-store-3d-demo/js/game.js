@@ -6588,7 +6588,27 @@ function createStocker(grade) {
   G.staff.stocker = st;
   return st;
 }
+/* P0-04: 중복 ID 'cushion' 해체 — 소속(매대·부스·브랜드) 정보로 판별. 소속 불명은 변환하지 않고 보존한다. */
+function resolveLegacyProductId(pid, ctx = {}) {
+  if (pid !== 'cushion') return { pid };
+  const shelfId = String(ctx.shelfId || '');
+  const boothId = String(ctx.boothId || '');
+  let brand = ctx.brand || null;
+  if (!brand && boothId) { const b = W.booths.find((x) => x.id === boothId); brand = b ? b.brand : null; }
+  if (shelfId.startsWith('bo_chic') || boothId === 'bo_chic' || brand === 'chic') return { pid: 'makeup_cushion' };
+  if (shelfId.startsWith('bo_terra') || boothId === 'bo_terra' || brand === 'terra') return { pid: 'linen_cushion' };
+  return { pid: 'cushion', unknown: true };
+}
+function migrateLegacySave(d) {
+  return Econ.migrateSave(d, {
+    resolveLegacyPid: resolveLegacyProductId,
+    resolveLegacyPrice: (pid, v) => ({ makeup_cushion: v, linen_cushion: v }),
+    now: Date.now(),
+  });
+}
 function applySave(d) {
+  // P0-04/P0-05: 구버전 세이브 마이그레이션 (멱등 — 반복 적용 해도 동일 결과)
+  d = migrateLegacySave(d);
   if (d.character) { playerLook = { ...PRESETS.ceo_m, ...d.character, role: 'player' }; buildPlayerAvatar(); }
   G.saveName = d.saveName || '1호점 플레이';
   G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;

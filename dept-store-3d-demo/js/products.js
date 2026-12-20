@@ -16,7 +16,7 @@ export const PRODUCTS = [
   P('perfume', 'lumiere', '오 드 퍼퓸', '미니향수', 'Fig & Neroli · 30ml', '향수', 5500, 3000, 6, '#f0e2c4', '#a8842f', 'flacon', 'flacon', 0.075, 0.13, 0.06, 'BEST'),
   P('haircare', 'botanic', '실크 헤어 오일', '헤어오일', '아르간 · 100ml', '헤어케어', 12000, 6800, 6, '#d9c39a', '#8a6a3a', 'haircare', 'haircare', 0.06, 0.19, 0.06),
   P('bodymist', 'botanic', '시트러스 바디 미스트', '바디미스트', '상쾌한 시트러스 · 200ml', '바디케어', 14000, 7800, 6, '#e8e2c8', '#7a8a3a', 'bodymist', 'bodymist', 0.065, 0.2, 0.065),
-  P('cushion', 'chic', '글로우 쿠션', '쿠션', 'SPF50 · 본품+리필', '색조', 32000, 18500, 4, '#e4cfc4', '#b08d57', 'makeup', 'makeup', 0.09, 0.03, 0.09, 'HIT'),
+  P('makeup_cushion', 'chic', '글로우 쿠션', '쿠션', 'SPF50 · 본품+리필', '색조', 32000, 18500, 4, '#e4cfc4', '#b08d57', 'makeup', 'makeup', 0.09, 0.03, 0.09, 'HIT'),
   P('lipstick', 'chic', '매트 립스틱', '립스틱', '로지 브릭 · 3.5g', '색조', 21000, 11500, 6, '#8a2a34', '#e8c98a', 'lipstick', 'lipstick', 0.035, 0.09, 0.035),
 
   /* ── 패션 · 잡화 ── */
@@ -147,7 +147,7 @@ export const PRODUCTS = [
   P('roomspray', 'maisonL', '룸 스프레이', '룸스프레이', 'FIG LEAF · 150ml', '홈프래그런스', 24000, 13500, 5, '#e8e2d0', '#7a8a5a', 'bodymist', 'bodymist', 0.065, 0.19, 0.065),
   P('photoframe', 'maisonL', '황동 포토 프레임', '포토프레임', 'BRASS · 5×7', '오브제', 29000, 16000, 4, '#c9a45c', '#4a3524', 'smallbox', 'smallbox', 0.2, 0.02, 0.15),
   P('planter', 'terra', '세라믹 플랜터', '플랜터', 'MATTE · SAND', '오브제', 26000, 14500, 4, '#d8ccb4', '#6a5a4a', 'vase', 'vase', 0.2, 0.26, 0.2),
-  P('cushion', 'terra', '린넨 쿠션', '쿠션', 'WASHED LINEN · 45cm', '패브릭', 32000, 18000, 4, '#ddd6c6', '#8a7a5a', 'throw', 'throw', 0.3, 0.12, 0.3),
+  P('linen_cushion', 'terra', '린넨 쿠션', '쿠션', 'WASHED LINEN · 45cm', '패브릭', 32000, 18000, 4, '#ddd6c6', '#8a7a5a', 'throw', 'throw', 0.3, 0.12, 0.3),
   P('speaker', 'techno', '무선 스피커', '스피커', '360° SOUND · 30W', '음향가전', 219000, 138000, 2, '#2a2a2e', '#8fb6d8', 'smallbox', 'smallbox', 0.18, 0.18, 0.18, 'NEW'),
   P('aircon', 'techno', '벽걸이 에어컨', '에어컨', '18평 · 인버터', '생활가전', 1290000, 860000, 1, '#f4f4f0', '#7a9ab8', 'purifier', 'purifier', 0.5, 0.24, 0.2),
   P('armchair', 'form', '라운지 체어', '체어', 'BOUCLÉ · IVORY', '가구', 640000, 400000, 1, '#e4dcc8', '#6a4a2a', 'sofa', 'sofa', 0.44, 0.34, 0.4),
@@ -183,7 +183,7 @@ const EN = {
   perfume: ['EAU DE PARFUM', 'FIG & NEROLI · 30ML', 'PERFUME'],
   haircare: ['SILK HAIR OIL', 'ARGAN · 100ML', 'HAIR OIL'],
   bodymist: ['CITRUS BODY MIST', 'FRESH CITRUS · 200ML', 'BODY MIST'],
-  cushion: ['GLOW CUSHION', 'SPF50+ · REFILL SET', 'CUSHION'],
+  makeup_cushion: ['GLOW CUSHION', 'SPF50+ · REFILL SET', 'CUSHION'],
   lipstick: ['MATTE LIPSTICK', 'ROSY BRICK · 3.5G', 'LIPSTICK'],
   coat: ['TRENCH COAT', 'COTTON GABARDINE · CAMEL', 'TRENCH COAT'],
   dress: ['KNIT DRESS', 'WOOL 70% · CHARCOAL', 'KNIT DRESS'],
@@ -291,7 +291,7 @@ const EN = {
   roomspray: ['ROOM SPRAY', 'FIG LEAF · 150ML', 'ROOM SPRAY'],
   photoframe: ['BRASS PHOTO FRAME', 'BRASS · 5×7', 'PHOTO FRAME'],
   planter: ['CERAMIC PLANTER', 'MATTE · SAND', 'PLANTER'],
-  cushion: ['LINEN CUSHION', 'WASHED LINEN · 45CM', 'CUSHION'],
+  linen_cushion: ['LINEN CUSHION', 'WASHED LINEN · 45CM', 'CUSHION'],
   speaker: ['WIRELESS SPEAKER', '360° SOUND · 30W', 'SPEAKER'],
   aircon: ['WALL AIR CONDITIONER', '18 PYEONG · INVERTER', 'AIR CON'],
   armchair: ['LOUNGE CHAIR', 'BOUCLÉ · IVORY', 'CHAIR'],
@@ -331,7 +331,7 @@ export const PRODUCT_GLB = {
   perfume: ['perfume-bottle', { mode: 'contain' }],
   lipstick: ['lipstick', { mode: 'height' }],
   mascara: ['lipstick', { mode: 'height' }],
-  cushion: ['cosmetic-jar', { mode: 'contain' }],
+  makeup_cushion: ['cosmetic-jar', { mode: 'contain' }],
   bodycream: ['cosmetic-jar', { mode: 'contain' }],
   bodymist: ['pump-bottle', { mode: 'contain' }],
   roomspray: ['pump-bottle', { mode: 'contain' }],
@@ -380,7 +380,7 @@ export const PRODUCT_GLB = {
   diffuser: ['reed-diffuser', { mode: 'contain' }],
   vase: ['ceramic_vase_01_1k', { mode: 'contain' }],
   planter: ['large-terracotta-plant-pot', { mode: 'contain' }],
-  cushion: ['throw_pillows_01_1k', { mode: 'contain' }],
+  linen_cushion: ['throw_pillows_01_1k', { mode: 'contain' }],
   tv: ['flat-screen-tv', { mode: 'stretch' }],
   fridge: ['double-door-refrigerator', { mode: 'contain' }],
   washer: ['front-load-washing-machine', { mode: 'contain' }],
@@ -427,7 +427,7 @@ export function productEffSize(p) {
 export const BRANDS = [
   { id: 'lumiere', name: 'LUMIÈRE', kor: '루미에르', zone: 'starter', pt: 0, desc: '스킨케어 · 프래그런스', color: '#b08d57', products: ['handcream', 'lipbalm', 'perfume', 'cleanser', 'sunessence'] },
   { id: 'botanic', name: 'BOTANIC LAB', kor: '보타닉 랩', zone: 'starter', pt: 10, desc: '헤어 · 바디 케어', color: '#7a8a3a', products: ['haircare', 'bodymist', 'shampoo', 'bodycream'] },
-  { id: 'chic', name: 'CHANELLA', kor: '샤넬라', zone: 'starter', pt: 18, desc: '기능성 색조 · 향수', color: '#b05a68', products: ['cushion', 'lipstick', 'palette', 'mascara'] },
+  { id: 'chic', name: 'CHANELLA', kor: '샤넬라', zone: 'starter', pt: 18, desc: '기능성 색조 · 향수', color: '#b05a68', products: ['makeup_cushion', 'lipstick', 'palette', 'mascara'] },
 
   { id: 'atelier', name: 'DIORR', kor: '디오르', zone: 'fashion', pt: 15, desc: '여성복 · 오트쿠튀르', color: '#8a5a34', products: ['coat', 'dress', 'scarf', 'fedora', 'gloves'] },
   { id: 'maisonH', name: 'LOI VUITTON', kor: '로이비통', zone: 'fashion', pt: 35, desc: '남성복 · 트렁크 · 명품', color: '#2b3444', products: ['suit', 'shoulderbag', 'loafers', 'wallet', 'cufflinks'] },
@@ -445,7 +445,7 @@ export const BRANDS = [
   { id: 'shoebox', name: 'SHOE BOX', kor: '슈박스', zone: 'floor2', floor: 1, pt: 28, desc: '슈즈 · 레더 액세서리', color: '#6a5140', products: ['oxford', 'sandal', 'belt', 'loafer', 'carekit'] },
 
   { id: 'maisonL', name: 'SAINT LOREN', kor: '생로렌', zone: 'floor3', floor: 3, pt: 30, desc: '조명 · 홈프래그런스 라인', color: '#a8842f', products: ['lamp', 'candle', 'diffuser', 'roomspray', 'photoframe'] },
-  { id: 'terra', name: 'TERRA', kor: '테라', zone: 'floor3', floor: 3, pt: 22, desc: '세라믹 · 패브릭 오브제', color: '#8a7a5a', products: ['vase', 'throw', 'rug', 'planter', 'cushion'] },
+  { id: 'terra', name: 'TERRA', kor: '테라', zone: 'floor3', floor: 3, pt: 22, desc: '세라믹 · 패브릭 오브제', color: '#8a7a5a', products: ['vase', 'throw', 'rug', 'planter', 'linen_cushion'] },
   { id: 'techno', name: 'TECHNO', kor: '테크노', zone: 'floor3', floor: 3, pt: 45, desc: '생활가전 · TV · 냉장고', color: '#3a3a40', products: ['tv', 'fridge', 'washer', 'purifier', 'speaker', 'aircon'] },
   { id: 'form', name: 'FORM', kor: '폼', zone: 'floor3', floor: 3, pt: 38, desc: '가구 · 침구', color: '#6a4a2a', products: ['sofa', 'dtable', 'bedding', 'armchair', 'nightstand'] },
   { id: 'kitchen', name: 'KITCHEN LAB', kor: '키친 랩', zone: 'floor3', floor: 3, pt: 26, desc: '주방용품 · 테이블웨어', color: '#5a5a60', products: ['pot_set', 'tableware', 'knife', 'mug'] },
@@ -485,7 +485,7 @@ export const BOOTHS = [
     levels: [{ pid: 'haircare', y: 1.02, slots: 7 }, { pid: 'bodymist', y: 1.62, slots: 7 }, { pid: 'haircare', y: 2.16, slots: 7 }],
     island: { pid: 'bodycream', slots: 8 } },
   { id: 'bo_chic', brand: 'chic', kind: 'boutique', x: -14.65, z: -16.20, face: 'E', w: 5.6, d: 5.4, cs: 1,
-    levels: [{ pid: 'cushion', y: 1.02, slots: 7 }, { pid: 'lipstick', y: 1.62, slots: 7 }, { pid: 'cushion', y: 2.16, slots: 7 }],
+    levels: [{ pid: 'makeup_cushion', y: 1.02, slots: 7 }, { pid: 'lipstick', y: 1.62, slots: 7 }, { pid: 'makeup_cushion', y: 2.16, slots: 7 }],
     island: { pid: 'mascara', slots: 8 } },
 
   // ── 1F 명품관 — 입구 동측 플래그십 1 + 북쪽 갤러리 3 (같은 부티크 프리팹 · 통로 더 넓게)
@@ -1309,4 +1309,31 @@ export function productThumb(p) {
 }
 
 export const STAGE_LABEL = { starter: '1F 뷰티', fashion: '1F 명품관', food: '1F 델리·카페', floor2: '2F 패션관', floor3: '3F 리빙·가전', floor4: '4F 컬처·키즈', b1: 'B1 푸드·식품' };
+
+/* P0-04: 상품 ID 유일성 · 번역/GLB/브랜드/매대 참조 무결성 자동 검사 (모듈 로드 시 1회) */
+export function validateProductData() {
+  const ids = new Set(); const dup = [];
+  for (const p of PRODUCTS) { if (ids.has(p.id)) dup.push(p.id); ids.add(p.id); }
+  const noEn = PRODUCTS.filter((p) => !EN[p.id]).map((p) => p.id);
+  const orphanEn = Object.keys(EN).filter((k) => !ids.has(k));
+  const glbKeys = Object.keys(PRODUCT_GLB || {});
+  const orphanGlb = glbKeys.filter((k) => !ids.has(k));
+  const noGlb = PRODUCTS.filter((p) => p.glbKey && !Object.values(PRODUCT_GLB).some((v) => v[0] === p.glbKey)).map((p) => p.id);
+  const badBrand = [];
+  for (const b of BRANDS) for (const pid of b.products || []) {
+    if (!ids.has(pid)) badBrand.push(`${b.id}:${pid}(missing)`);
+    else if (BY_ID[pid].brand !== b.id) badBrand.push(`${b.id}:${pid}(brand=${BY_ID[pid].brand})`);
+  }
+  const badBooth = [];
+  for (const bo of BOOTHS) {
+    for (const lv of bo.levels || []) if (!ids.has(lv.pid)) badBooth.push(`${bo.id}:${lv.pid}`);
+    if (bo.island && !ids.has(bo.island.pid)) badBooth.push(`${bo.id}:island:${bo.island.pid}`);
+  }
+  const noBrand = PRODUCTS.filter((p) => !BRAND_BY_ID[p.brand]).map((p) => p.id);
+  const ok = dup.length === 0 && noEn.length === 0 && orphanEn.length === 0 && orphanGlb.length === 0 && badBrand.length === 0 && badBooth.length === 0 && noBrand.length === 0;
+  return { ok, count: PRODUCTS.length, dup, noEn, orphanEn, orphanGlb, noGlb, badBrand, badBooth, noBrand,
+    hasMakeupCushion: !!BY_ID.makeup_cushion, hasLinenCushion: !!BY_ID.linen_cushion, hasLegacyCushion: !!BY_ID.cushion };
+}
+export const PRODUCT_DATA_AUDIT = validateProductData();
+if (!PRODUCT_DATA_AUDIT.ok) console.error('[products] 상품 ID·참조 무결성 오류', PRODUCT_DATA_AUDIT);
 export { L };
