@@ -950,7 +950,7 @@ function ejectFromStair() {
   else { player.pos.x = 0; player.pos.z = 15.5; }
   player.floor = 0;
 }
-function syncFloor2Gate() {
+function syncFloor2Gate(opts = {}) {
   const open = floor2Open();
   // 2F 가 열려 있으면 에스컬레이터 입구 가벽(좌·우)을 실제로 연다
   if (open && W.openPartition) { W.openPartition('stairsL'); W.openPartition('stairsR'); }
@@ -958,7 +958,7 @@ function syncFloor2Gate() {
   // 2F 계약 전에 계단 입구를 막던 파티션 콜라이더도 함께 푼다(에스컬레이터 램프에 갇히지 않게)
   for (const c of W.colliders) if (c.tag === 'partition-stairs') c.active = !open;
   for (const p2 of W.partitions || []) if (p2.id && p2.id.indexOf('stairs') === 0) for (const g2 of p2.groups) g2.visible = !open;
-  rebuildNav();
+  if (!opts || !opts.skipNav) rebuildNav();
 }
 function updatePlayer(dt) {
   let ix = 0, iz = 0;
@@ -1446,8 +1446,21 @@ function setPrice(pid, v) {
 }
 const sleepers = [];
 /* P0 R3: 예약 작업은 예약 시점의 recoveryEpoch 를 함께 보관한다.
-   -prev/백업 롤백으로 세대가 격상되면 롤백 이전에 예약된 stale 콜백은 실행하지 않는다(epoch 불일치). */
-function later(sec, fn) { G.timers.push({ at: G.time + sec, fn, epoch: Econ.currentRecoveryEpoch(G) }); }
+   -prev/백업 롤백으로 세대가 격상되면 롤백 이전에 예약된 stale 콜백은 실행하지 않는다(epoch 불일치).
+   MGD-009: 핸들을 반환하고 취소할 수 있다. 취소된 타이머는 목록에서 바로 빼고
+   실행 루프에서도 cancelled 를 한 번 더 확인해 stale 실행을 막는다. */
+function later(sec, fn) {
+  const t = { at: G.time + sec, fn, cancelled: false, epoch: Econ.currentRecoveryEpoch(G) };
+  G.timers.push(t);
+  return t;
+}
+function cancelLater(t) {
+  if (!t || typeof t !== 'object') return false;
+  t.cancelled = true;
+  const i = G.timers.indexOf(t);
+  if (i >= 0) G.timers.splice(i, 1);
+  return true;
+}
 
 let lastToastHtml = '', lastToastAt = -9999;
 function toast(html, cls = '') {
@@ -2619,14 +2632,110 @@ function drawPOSLocal(pos, info) {
 const BROWSE = ['이거 괜찮네', '선물용으로 좋겠다', '색이 예쁘다', '가격 괜찮은데?', '이번 시즌 인기라며', '고민되네…'];
 const PICK = ['이거 주세요', '이걸로 할게요', '하나만 더', '포장해 주세요'];
 const FOOD = ['여기 커피 맛있네', '디저트도 사야지', '잠깐 앉았다 갈까', '냄새 좋다…'];
+/* ── 매대 선택·도착 검증의 단일 기준(MGD-009, fail-closed) ─────────────────────
+   unlockedShelfPool·browse·takeFromShelf 가 모두 같은 규칙을 쓴다.
+   미확인 zone 은 false(통과 금지), zone→층 매핑이 실제 부스 층과 다르면 false. */
+const SHELF_ZONE_FLOOR = { starter: 0, fashion: 0, food: -1, b1: -1, floor2: 1, floor3: 3, floor4: 4, floor5: 5 };
+function shelfZoneOpen(zone, floor) {
+  if (SHELF_ZONE_FLOOR[zone] === undefined || SHELF_ZONE_FLOOR[zone] !== floor) return false;
+  switch (zone) {
+    case 'starter': return !!G.zones.starter;
+    case 'fashion': return !!G.zones.fashion;
+    // food(식당가) · b1(베이커리·식품관)은 모두 B1(층 코드 -1) 매대다 — B1 해금 전에는 선택 금지
+    case 'food':
+    case 'b1': return !!(G.floors.B1 && G.zones.b1);
+    // 2F 는 게이트가 실제로 열려 있어야 한다(해금 플래그만으로는 부족)
+    case 'floor2': return floor2Open() && !(W.floor2Gate || []).some((c) => c.active !== false);
+    case 'floor3': return !!(G.floors['3F'] && G.zones.floor3);
+    case 'floor4': return !!(G.floors['4F'] && G.zones.floor4);
+    case 'floor5': return !!(G.floors['5F'] && G.zones.floor5);
+    default: return false;
+  }
+}
+let SHELF_BOOTH_MAP = null;
+function shelfBooth(s) {
+  if (!s || !s.boothId || !W.booths) return null;
+  if (!SHELF_BOOTH_MAP || SHELF_BOOTH_MAP.size !== W.booths.length) SHELF_BOOTH_MAP = new Map(W.booths.map((b) => [b.id, b]));
+  return SHELF_BOOTH_MAP.get(s.boothId) || null;
+}
+/* 재고 정합 — 실제 슬롯에 연결된 유효 상품만 재고로 인정한다(빈 슬롯·유령 상품 제외) */
+function shelfHasStock(s) {
+  if (!s || !s.slotPid || !Array.isArray(s.items) || !s.items.length) return false;
+  for (const m of s.items) {
+    const ud = m && m.userData;
+    if (!ud || !ud.pid || !BY_ID[ud.pid]) continue;
+    const si = ud.slotIndex;
+    if (si === undefined || si === null || s.slotPid[si] !== ud.pid) continue;
+    return true;
+  }
+  return false;
+}
+/* 매대 정면(yaw) 기준 좌우(off)·앞뒤(dep) 오프셋을 월드 좌표로 — 월드 x/z 에 그대로 더하면
+   동/서 방향 매대에서 목표가 벽·아일랜드 콜라이더로 파고든다(구 MGD-001 D-03). */
+function shelfStandTarget(shelf, off = 0, dep = 0) {
+  const st = shelf.stand;
+  const yaw = st.yaw ?? 0;
+  const sideX = Math.cos(yaw), sideZ = -Math.sin(yaw);
+  const fwdX = Math.sin(yaw), fwdZ = Math.cos(yaw);
+  return { x: st.x + sideX * off + fwdX * dep, z: st.z + sideZ * off + fwdZ * dep };
+}
+/* 접근 가능 영역 — 스탠드와 좌우 오프셋 지점이 실제 이동 가능 칸(콜라이더·영역 밖 아님)인지 */
+function shelfApproachFree(s) {
+  const st = s && s.stand;
+  if (!st) return false;
+  const layer = s.floor ?? 0;
+  if (!nav.pointFree(layer, st.x, st.z, 0.2)) return false;
+  for (const off of [0, 0.325, -0.325, 0.65, -0.65]) {
+    const p = shelfStandTarget(s, off, 0);
+    if (nav.pointFree(layer, p.x, p.z, 0.2)) return true;
+  }
+  return false;
+}
+/* 해금·층·점유(활성/가시/브랜드/부스 표시)·재고 정합·접근 가능 영역·층 이동 수단을 전부 검증.
+   fromLayer 를 주면 손님이 지금 있는 층에서 실제로 갈 수 있는 매대인지도 확인한다. */
+function shelfSelectable(s, fromLayer = null) {
+  if (!s || !s.id || !s.boothId) return false;
+  if (!s.active) return false;
+  if (!s.group || !s.group.visible) return false;
+  if (!G.brands || !G.brands.has(s.brand)) return false;
+  const floor = s.floor ?? 0;
+  if (!Object.prototype.hasOwnProperty.call(SHELF_ZONE_FLOOR, s.zone)) return false;   // 미확인 zone → fail-closed
+  if (!shelfZoneOpen(s.zone, floor)) return false;
+  if (!floorUnlocked(floorIdOfCode(floor))) return false;
+  const booth = shelfBooth(s);
+  if (!booth || !booth.group || !booth.group.visible) return false;                    // 매장 점유(열린 부스) 확인
+  if ((booth.floor ?? 0) !== floor) return false;
+  if (!shelfHasStock(s)) return false;
+  if (!shelfApproachFree(s)) return false;
+  // 층 이동 수단 — 3F~5F 는 엘리베이터 전용(램프·계단 링크 없음)
+  if (floor > 1 && !(G.transport && G.transport.elevator)) return false;
+  if (fromLayer !== null && fromLayer !== undefined) {
+    const fl = fromLayer | 0;
+    if (fl !== floor) {
+      if (fl === 2) { if (floor !== 0 && floor !== 1) return false; }             // 2F 램프 위
+      else if (fl === 7) { if (floor !== 0 && floor !== -1) return false; }       // B1 램프 위
+      else if (fl > 1 || floor > 1) { if (!(G.transport && G.transport.elevator)) return false; }  // 3F~5F
+      else if ((fl === 0 && floor === 1) || (fl === 1 && floor === 0)) { if (!floor2Open()) return false; }
+      else if ((fl === 0 && floor === -1) || (fl === -1 && floor === 0)) { if (!(G.floors.B1 && G.zones.b1)) return false; }
+      else if (fl < -1 || floor < -1) { return false; }   // B2(주차장) ↔ 매장층 직접 경로 없음
+    }
+  }
+  return true;
+}
 function unlockedShelfPool(opts = {}) {
-  return W.shelves.filter((s) => s.active && s.items.length > 0 && floorUnlocked(floorIdOfCode(s.floor ?? 0)) && (!opts.zone || s.zone === opts.zone) && (!opts.notFood || s.zone !== 'food') && (!opts.food || s.zone === 'food') && (opts.floor === undefined || s.floor === opts.floor) && (opts.maxFloor === undefined || (s.floor ?? 0) <= opts.maxFloor));
+  const fromLayer = opts.fromLayer === undefined ? null : opts.fromLayer;
+  return W.shelves.filter((s) => shelfSelectable(s, fromLayer)
+    && (!opts.zone || s.zone === opts.zone)
+    && (!opts.notFood || s.zone !== 'food')
+    && (!opts.food || s.zone === 'food')
+    && (opts.floor === undefined || s.floor === opts.floor)
+    && (opts.maxFloor === undefined || (s.floor ?? 0) <= opts.maxFloor));
 }
 function pickShelfFor(c, opts = {}) {
-  let pool = unlockedShelfPool({ ...opts, maxFloor: opts.maxFloor ?? 1 });
+  let pool = unlockedShelfPool({ ...opts, maxFloor: opts.maxFloor ?? 1, fromLayer: opts.fromLayer !== undefined ? opts.fromLayer : (c ? c.layer : null) });
   if (!pool.length) return null;
   if (c.vip) {
-    pool = [...pool].sort((a, b) => BY_ID[b.productId].price - BY_ID[a.productId].price).slice(0, 6);
+    pool = [...pool].sort((a, b) => (BY_ID[b.productId] || BY_ID[b.tier]).price - (BY_ID[a.productId] || BY_ID[a.tier]).price).slice(0, 6);
   }
   return pool[Math.floor(Math.random() * pool.length)];
 }
@@ -2787,7 +2896,9 @@ function enterStore(c) {
   const lane = c.lane || (Math.random() < 0.5 ? -1 : 1);
   // Phase A: 모든 손님이 같은 한 점(0, 11.6)을 거치며 5~6명이 겹쳐 뭉치던 문제 → 레인·좌표를 랜덤 분산
   const hx = (Math.random() - 0.5) * 5.2, hz = 10.4 + Math.random() * 1.6;
-  c.goTo(lane * (1.3 + Math.random() * 1.9), 12.2 + Math.random() * 1.6, 0, () => c.goTo(hx, hz, 0, () => planShopping(c)));
+  // goTo 실패 시 도착 콜백은 호출되지 않는다(MGD-009) — 실패하면 다음 구간/쇼핑 단계로 안전하게 넘긴다
+  const toShop = () => { if (!c.goTo(hx, hz, 0, () => planShopping(c))) planShopping(c); };
+  if (!c.goTo(lane * (1.3 + Math.random() * 1.9), 12.2 + Math.random() * 1.6, 0, toShop)) toShop();
 }
 function planShopping(c) {
   if (!c.alive || c._leaving) return;
@@ -2795,12 +2906,13 @@ function planShopping(c) {
   if (G.phase !== 'play' && G.phase !== 'tablet') { leaveStore(c); return; }
   // 🏃 오픈런 손님은 식음료·구경 없이 인기/한정 매대로 곧장 달려간다
   if (c.openRunner) { planOpenRun(c); return; }
-  const foodPool = unlockedShelfPool({ food: true });
+  const foodPool = unlockedShelfPool({ food: true, fromLayer: c.layer });
   const goFood = G.zones.food && foodPool.length && Math.random() < 0.42;
-  if (goFood) {
-    const shelf = pickShelfFor(c, { food: true });
+  const shelf = goFood ? pickShelfFor(c, { food: true }) : null;
+  if (shelf) {
     c.ate = true;
     browse(c, shelf, () => {
+      if (!c.alive || c._leaving) return;
       // 푸드코트 테이블에 잠깐 앉기 — 현재 있는 층(B1 등)의 테이블을 고르고 같은 레이어로 간다
       if (!W.tables.length) return afterFood(c);
       const sameFloor = W.tables.filter((t) => (t.floor ?? 0) === c.layer);
@@ -2818,12 +2930,14 @@ function planShopping(c) {
         }
       }
       c.state = 'sit';
-      c.goTo(sx2, sz2, tLayer, () => {
+      const okSeat = c.goTo(sx2, sz2, tLayer, () => {
         c.group.rotation.y = seat.yaw;
         c.bubble('음~ 맛있다', 2.6);
         audio.pop();
         later(2.6, () => { c.state = 'walk'; afterFood(c); });
       });
+      // 착석 경로 실패 — 앉은 척하지 않고 바로 다음 단계로 복귀
+      if (!okSeat) { c.state = 'walk'; afterFood(c); }
     });
   } else {
     const n = c.vip ? 2 + Math.floor(Math.random() * 2) : (c.basket.length ? 1 : 1 + (Math.random() > 0.55 ? 1 : 0));
@@ -2853,7 +2967,7 @@ function afterFood(c) {
 function afterFoodShop(c) {
   if (!c.alive || c._leaving) return;
   // 식음료 후 1층 잡화/패션 한 번 더 (시너지)
-  const pool = unlockedShelfPool({ notFood: true });
+  const pool = unlockedShelfPool({ notFood: true, fromLayer: c.layer });
   if (pool.length) {
     G.stats.food += 1;
     const shelf = pool[Math.floor(Math.random() * pool.length)];
@@ -2868,12 +2982,13 @@ function shopRounds(c, n) {
     if (Math.random() < 0.12 && W.restroom) { visitRestroom(c, () => goCheckout(c)); return; }
     return goCheckout(c);
   }
+  const fl = c.layer;
   const prefer2F = G.zones.floor2 && (c.vip ? Math.random() < 0.55 : Math.random() < 0.3 + (G.transport.elevator ? 0.08 : 0));
-  const pool2 = unlockedShelfPool({ zone: 'floor2' });
-  const pool1 = unlockedShelfPool({ notFood: true, maxFloor: 1 });
+  const pool2 = unlockedShelfPool({ zone: 'floor2', fromLayer: fl });
+  const pool1 = unlockedShelfPool({ notFood: true, maxFloor: 1, fromLayer: fl });
   // 3F~5F 매대 — 엘리베이터가 있을 때 · B1 푸드홀 매대 — 1F↔B1 에스컬레이터로 걸어서 오간다
-  const poolUp = unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) > 1);
-  const poolB1 = unlockedShelfPool({ notFood: true }).filter((sh) => (sh.floor ?? 0) === -1);
+  const poolUp = unlockedShelfPool({ notFood: true, fromLayer: fl }).filter((sh) => (sh.floor ?? 0) > 1);
+  const poolB1 = unlockedShelfPool({ notFood: true, fromLayer: fl }).filter((sh) => (sh.floor ?? 0) === -1);
   let shelf = null;
   const r = Math.random();
   if (prefer2F && pool2.length) shelf = pool2[Math.floor(Math.random() * pool2.length)];
@@ -2885,38 +3000,111 @@ function shopRounds(c, n) {
   if (!shelf) return goCheckout(c);
   browse(c, shelf, () => shopRounds(c, n - 1));
 }
+/* browse 진행 상태 정리 — 예약 타이머 취소 + 매대 연결 해제 */
+function endBrowse(c, snap = null) {
+  if (!c) return;
+  if (snap) {
+    if (snap.timer) { cancelLater(snap.timer); snap.timer = null; }
+    if (c._browse !== snap) return;   // stale 스냅샷은 현재 상태를 건드리지 않는다
+  }
+  if (c._browse) {
+    if (c._browse.timer) { cancelLater(c._browse.timer); c._browse.timer = null; }
+    c._browse = null;
+  }
+  c.shelf = null; c.zone = null;
+}
+/* browse 실패(경로·도착 검증·매대 재검증 실패) — 상품을 집지 않고 다음 단계로 안전하게 복귀 */
+function failBrowse(c, snap) {
+  if (!c || !snap || c._browse !== snap || snap.failed) return;
+  snap.failed = true;
+  if (snap.timer) { cancelLater(snap.timer); snap.timer = null; }
+  c._browse = null;
+  c.shelf = null; c.zone = null;
+  c.rush = false;
+  if (c.state === 'browse' || c.state === 'elevator') c.state = 'walk';
+  const cont = snap.cb;
+  if (!c.alive || c._leaving || typeof cont !== 'function') return;
+  later(0.05, () => { if (c.alive && !c._leaving) { try { cont(); } catch (e) { console.warn(e); } } });
+}
 function browse(c, shelf, cb, opts = {}) {
   if (!c.alive || c._leaving || !shelf) return cb && cb();
+  const layer = shelf.floor !== undefined ? shelf.floor : (shelf.zone === 'floor2' ? 1 : 0);
+  // 이전 매대에 남은 예약 타이머가 있으면 취소(다른 매대로 옮긴 뒤의 stale 구매 방지)
+  if (c._browse) endBrowse(c, c._browse);
+  let aborted = false;
+  const abort = () => {
+    if (aborted) return;
+    aborted = true;
+    if (c._browse) endBrowse(c, c._browse);
+    else { c.shelf = null; c.zone = null; }
+    c.rush = false;
+    if (c.state === 'browse' || c.state === 'elevator') c.state = 'walk';
+    if (c.alive && !c._leaving && typeof cb === 'function') later(0.05, () => { if (c.alive && !c._leaving) { try { cb(); } catch (e) { console.warn(e); } } });
+  };
+  // 선택 시점(이동 전)에도 해금·층·점유·재고·접근 영역을 재검증한다 — 부적격 매대는 고르지 않는다
+  if (!shelfSelectable(shelf, c.layer)) { abort(); return; }
   c.shelf = shelf;
   c.zone = shelf.zone;
-  const layer = shelf.floor !== undefined ? shelf.floor : (shelf.zone === 'floor2' ? 1 : 0);
   const go = () => {
+    if (!c.alive || c._leaving || aborted) return;
+    if (c._browse) return;   // 이미 이 손님의 다른 browse 가 진행 중
+    // 엘리베이터로 층을 옮긴 뒤 다시 검증 — 해금이 바뀌었거나 매대가 사라졌으면 진행하지 않는다
+    if (!shelfSelectable(shelf, c.layer)) { abort(); return; }
     const st = shelf.stand;
-    // 같은 매대를 여러 손님이 볼 때 한 점에 겹쳐 서지 않게 좌우로 살짝 흩어 세운다
+    if (!st) { abort(); return; }
+    // 같은 매대를 여러 손님이 볼 때 한 점에 겹쳐 서지 않게 좌우로 살짝 흩어 세운다.
+    // 오프셋은 매대 정면(yaw) 기준 좌우 축으로 돌려 적용한다(월드 x/z 가산 금지 — 구 MGD-001 D-03).
     if (c._standOff === undefined) c._standOff = (Math.random() - 0.5) * 1.3;
     c.standOff = c._standOff;
-    const sx2 = st.x + c.standOff, sz2 = st.z + (Math.random() - 0.5) * 0.35;
+    const dep = (Math.random() - 0.5) * 0.35;
+    let target = null;
+    for (const k of [1, 0.75, 0.5, 0.25, 0]) {
+      const p = shelfStandTarget(shelf, c.standOff * k, dep * k);
+      if (nav.pointFree(layer, p.x, p.z, 0.2)) { target = p; break; }
+    }
+    if (!target) { abort(); return; }
+    const sx2 = target.x, sz2 = target.z;
     c.state = 'browse';
-    c.goTo(sx2, sz2, layer, () => {
-      if (!c.alive || c._leaving) return;
+    const token = (c._browseSeq = (c._browseSeq || 0) + 1);
+    const snap = { token, shelfId: shelf.id, boothId: shelf.boothId, layer, sx: sx2, sz: sz2, standX: st.x, standZ: st.z, phase: 'to', timer: null, cb, failed: false };
+    c._browse = snap;
+    const onArrive = () => {
+      if (c._browse !== snap || snap.failed) return;   // 매대가 바뀐 뒤 도착한 stale 콜백은 무시
+      if (!c.alive || c._leaving || c.state !== 'browse') { failBrowse(c, snap); return; }
+      // 도착 반경·층·매대 재검증 — 스탠드 2.0m 이내이면서 목표 지점 0.7m 이내일 때만 "도착"으로 인정한다
+      const standDist = Math.hypot(c.pos.x - st.x, c.pos.z - st.z);
+      const targetDist = Math.hypot(c.pos.x - sx2, c.pos.z - sz2);
+      if (c.shelf !== shelf || c.layer !== layer || standDist > 2.0 || targetDist > 0.7 || !shelfSelectable(shelf, c.layer)) {
+        failBrowse(c, snap); return;
+      }
       c.rush = false;   // 🏃 목적지 매대에 도착 — 돌진 종료, 진열대 앞에서 구경
       c.group.rotation.y = st.yaw;
       c.bubble(c.openRunner ? R(OPENRUN_BROWSE) : R(BROWSE), 2.2);
       c.playAnim = 'idle';
+      snap.phase = 'wait';
       // 상층·지하에서 쇼핑을 마치면 엘리베이터로 1F에 내려와 계산·퇴장한다
       const wait = opts.fast ? 0.5 + Math.random() * 0.4 : 1.3 + Math.random() * 1.1;
-      later(wait, () => takeFromShelf(c, shelf, () => {
-        if (!c.alive || c._leaving) return;
-        // 2026-12-19: 3F~5F 손님은 그 층에서 쇼핑을 이어 가고 그 층 계산대에서 결제한 뒤 엘리베이터로 1F 퇴장한다.
-        //   (예전엔 아이템을 집자마자 1F 로 내려가 3F·4F 계산대 XZ 좌표를 1F 에서 쓰는 바람에 순간이동처럼 사라졌다)
-        if (c.layer === 3 || c.layer === 4 || c.layer === 5) { cb && cb(); return; }
-        if (c.layer !== 0 && c.layer !== 2 && c.layer !== 7) {
-          if (G.transport.elevator) elevatorRide(c, 0, cb);
-          else if (c.layer === 1 || c.layer === -1) cb && cb();   // 2F·B1 은 자기 층 계산대/매장에서 계산한다
-          else { c.layer = 0; c.pos.set(0, 0, 11.6); c.group.position.set(0, 0, 11.6); cb && cb(); }
-        } else cb && cb();
-      }));
-    });
+      snap.timer = later(wait, () => {
+        snap.timer = null;
+        if (c._browse !== snap || !c.alive || c._leaving) return;   // 취소·이탈된 stale 타이머는 실행하지 않는다
+        snap.phase = 'pick';
+        takeFromShelf(c, shelf, () => {
+          if (c._browse === snap) c._browse = null;
+          if (!c.alive || c._leaving) return;
+          // 2026-12-19: 3F~5F 손님은 그 층에서 쇼핑을 이어 가고 그 층 계산대에서 결제한 뒤 엘리베이터로 1F 퇴장한다.
+          //   (예전엔 아이템을 집자마자 1F 로 내려가 3F·4F 계산대 XZ 좌표를 1F 에서 쓰는 바람에 순간이동처럼 사라졌다)
+          if (c.layer === 3 || c.layer === 4 || c.layer === 5) { cb && cb(); return; }
+          if (c.layer !== 0 && c.layer !== 2 && c.layer !== 7) {
+            if (G.transport.elevator) elevatorRide(c, 0, cb, () => { if (c.alive && !c._leaving) cb && cb(); });
+            else if (c.layer === 1 || c.layer === -1) cb && cb();   // 2F·B1 은 자기 층 계산대/매장에서 계산한다
+            else { c.layer = 0; c.pos.set(0, 0, 11.6); c.group.position.set(0, 0, 11.6); cb && cb(); }
+          } else cb && cb();
+        }, snap);
+      });
+    };
+    const ok = c.goTo(sx2, sz2, layer, onArrive);
+    // 경로 실패 — goTo 가 도착 콜백을 부르지 않으므로 도착으로 취급하지 않고 다음 단계로 복귀
+    if (!ok) failBrowse(c, snap);
   };
   // 층 이동: 1F↔2F·1F↔B1 은 램프(에스컬레이터)·엘리베이터, 3F~5F 는 엘리베이터로만 이동한다(없으면 방문 포기)
   const curL = c.layer;
@@ -2924,42 +3112,78 @@ function browse(c, shelf, cb, opts = {}) {
   if (curL !== layer && curL !== 2 && curL !== 7) {
     if (layer === 0 || layer === 1 || layer === -1) {
       // 3F~5F 에서 내려올 때는 엘리베이터가 필수(램프로는 못 내려온다) — VIP·다품목 조건과 무관하게 태운다
-      if (G.transport.elevator && (c.vip || c.basket.length >= 2 || upperL(curL))) elevatorRide(c, layer, go);
-      else if (upperL(curL)) { cb && cb(); return; }
+      if (G.transport.elevator && (c.vip || c.basket.length >= 2 || upperL(curL))) elevatorRide(c, layer, go, abort);
+      else if (upperL(curL)) { abort(); return; }
       else go();
     } else if (G.transport.elevator) {
-      elevatorRide(c, layer, go);
-    } else { cb && cb(); return; }
+      elevatorRide(c, layer, go, abort);
+    } else { abort(); return; }
   } else go();
 }
 function Layer(l) { return l === 1 ? 1 : 0; }
-function elevatorRide(c, floor, cb) {
+function elevatorRide(c, floor, cb, onFail = null) {
   const p = W.elevatorPad || { x: -16.56, z: -2.5 };
-  c.state = 'elevator';
   const cur = c.layer;
-  if (cur === floor) { cb && cb(); return; }
+  if (cur === floor) { cb && cb(); return true; }
+  // 경로·승강구 실패 — 도착 콜백(cb)을 부르지 않고 호출자의 실패 처리(onFail)로 안전하게 복귀한다
+  const fail = () => {
+    if (c.state === 'elevator') c.state = 'walk';
+    if (c.alive && !c._leaving && typeof onFail === 'function') onFail();
+    return false;
+  };
+  c.state = 'elevator';
   c.bubble('엘리베이터', 1.2);
   const arrive = () => {
     later(1.3, () => {
+      if (!c.alive || c._leaving) return;
       c.pos.set(p.x, 0, p.z);
       c.layer = floor;
       c.group.position.set(p.x, surfaceY(p.x, p.z, floor), p.z);
       cb && cb();
     });
   };
-  if (!nav.pointFree(cur, p.x, p.z, 0.25)) { arrive(); return; }
+  // 승강구가 문 닫힘 등으로 막혀 있어도(pointFree 실패) arrive()를 곧바로 부르지 않는다 —
+  // 실제 경로(승강구 앞 빈 칸으로 스냅)를 찾아 걸어간 뒤에만 도착 처리하고, 경로조차 없으면 실패한다.
   const ok = c.goTo(p.x, p.z, cur, arrive);
-  if (!ok) arrive();
+  if (!ok) return fail();
+  // 스냅된 경로 끝이 승강구에서 너무 멀이면(승강구 일대가 막혀 접근 불가) 도착으로 처리하지 않는다
+  const last = c.path && c.path.length ? c.path[c.path.length - 1] : null;
+  if (!last || Math.hypot(last.x - p.x, last.z - p.z) > 2.0) {
+    c.moving = false; c.path = []; c.onArrive = null;
+    return fail();
+  }
+  return true;
 }
-function takeFromShelf(c, shelf, cb) {
+function takeFromShelf(c, shelf, cb, snap = null) {
   if (!c.alive || c._leaving) return;
-  if (!shelf || shelf.items.length === 0) {
+  // 진입 전 재검증 — 위치·층·매대 활성/해금·재고·스냅샷 정합. "2m 거리"만으로는 통과시키지 않는다.
+  const st = shelf && shelf.stand;
+  const layer = shelf ? (shelf.floor ?? 0) : null;
+  const nearStand = !!(st && Math.hypot(c.pos.x - st.x, c.pos.z - st.z) <= 2.0);
+  const snapOk = snap == null || (c._browse === snap && snap.shelfId === shelf.id && snap.phase === 'pick');
+  const valid = !!shelf && nearStand && snapOk && c.state === 'browse' && c.layer === layer
+    && shelfSelectable(shelf, c.layer) && shelfHasStock(shelf);
+  if (!valid) {
+    // 매대 앞이 아니거나 매대가 더 이상 유효하지 않다 — 상품을 집지 않고 다음 단계로 복귀
+    if (snap) {
+      if (snapOk) failBrowse(c, snap);
+      else if (snap.timer) { cancelLater(snap.timer); snap.timer = null; }
+      return;
+    }
+    endBrowse(c);
+    later(0.05, () => { if (c.alive && !c._leaving) cb && cb(); });
+    return;
+  }
+  const noStock = () => {
     c.bubble('재고가 없네…', 2.0);
     G.rep = Math.max(0, G.rep - 0.03);
-    return cb && cb();
-  }
+    endBrowse(c, snap);
+  };
   const pid0 = shelf.pickPid();
-  if (!pid0) { c.bubble('재고가 없네…', 2.0); return cb && cb(); }
+  if (!pid0 || !BY_ID[pid0]) { noStock(); return cb && cb(); }
+  // 고른 상품이 실제 슬롯에 남아 있는지(빈 슬롯·유령 상품 방지)
+  const slotOk = shelf.slotPid.some((p, i) => p === pid0 && shelf.items.some((m) => m.userData && m.userData.pid === pid0 && m.userData.slotIndex === i));
+  if (!slotOk) { noStock(); return cb && cb(); }
   const baseP = BY_ID[pid0];
   const ratio = priceOf(baseP.id) / baseP.price;
   // 가격 탄력성: 권장가보다 비싸면 구매 포기 확률
@@ -2969,6 +3193,7 @@ function takeFromShelf(c, shelf, cb) {
       c.bubble('너무 비싸네…', 2.2);
       G.priceRejects += 1;
       G.rep = Math.max(0, G.rep - 0.01);
+      endBrowse(c, snap);
       return cb && cb();
     }
   }
@@ -2991,7 +3216,12 @@ function takeFromShelf(c, shelf, cb) {
     c.basket.push(unit);
     Econ.logMove(G, { pid, qty: 1, uid: unit.uid, from: 'shelf:' + shelf.id, to: 'basket' });
   }
-  if (c.openRunner && got) {
+  if (got <= 0) {
+    // got=0 — 아무것도 못 집었으면 PICK 대사·장바구니 적재·결제 진행을 하지 않고 안전하게 복귀한다
+    noStock();
+    return later(0.05, () => { if (c.alive && !c._leaving) cb && cb(); });
+  }
+  if (c.openRunner) {
     c.openRunQty = (c.openRunQty || 0) + got;
     G.stats.dayOpenRunQty = (G.stats.dayOpenRunQty || 0) + got;
     G.stats.openRunQty = (G.stats.openRunQty || 0) + got;
@@ -3017,10 +3247,11 @@ function goCheckout(c) {
     // 다른 층 계산대로 갈 때(5F → 1F 등) — 엘리베이터로 그 층에 내린 뒤 줄을 선다
     if (G.transport.elevator) {
       const rid = reg.def.id;
-      elevatorRide(c, rf, () => {
+      const join = () => {
         if (!c.alive || c._leaving) return;
         joinQueue(c, G.registers.find((r) => r.def.id === rid) || reg);
-      });
+      };
+      elevatorRide(c, rf, join, join);   // 엘리베이터 실패 시에도 같은 줄 서기로 복귀(도착 콜백 오용 없음)
       return;
     }
     joinQueue(c, reg);
@@ -3035,6 +3266,8 @@ function leaveStore(c) {
   if (!c.alive) return;
   if (!c.trouble && !c.done) { try { addReview(c); } catch (e) { console.warn(e); } }
   if (c._leaving && c.moving) return;         // 이미 나가는 중
+  // 매대 예약 타이머 정리 — 퇴장 뒤 stale 타이머가 상품을 집지 않게
+  endBrowse(c);
   c._leaving = true;
   c.state = 'leave';
   c.done = true;
@@ -3067,19 +3300,18 @@ function leaveStore(c) {
   };
   // 계산을 마친 손님은 백화점 쇼핑백을 들어 보이게
   try { const bg = c.group.userData && c.group.userData.bag; if (bg) bg.visible = true; } catch (e) {}
+  const rideFallback = () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); };
   if (c.layer === 1) {
     // 2F — 계단 입구로 먼저 내려간 뒤 1F 복도 중앙을 지나 문으로
-    c.goTo(10.6, 2.8, 1, () => c.goTo(0, 11.4, 0, inside));
+    c.goTo(10.6, 2.8, 1, () => { if (!c.alive) return; if (!c.goTo(0, 11.4, 0, inside)) inside(); });
   } else if (c.layer === 3 || c.layer === 4 || c.layer === 5) {
     // 3F~5F — 엘리베이터 문 앞까지 걸어가 엘리베이터를 타고 1F로 내려온 뒤 정문으로 걸어 나간다
     //   (예전엔 findPath 가 층 간 연결을 못 찾아 즉시 cb → 그 자리에서 순간이동 소멸)
-    if (G.transport.elevator) {
-      elevatorRide(c, 0, () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); });
-    } else { c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); }
+    if (G.transport.elevator) elevatorRide(c, 0, () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); }, rideFallback);
+    else rideFallback();
   } else {
     // 1F·B1(-1)·B2(-2)·램프(2·7) — findPath 가 램프/계단 경유 경로를 잇는다
-    c.goTo(0, 11.4, 0, inside);
-    if (!c.moving) inside();
+    if (!c.goTo(0, 11.4, 0, inside)) inside();
   }
   if (c.layer === 1 && !c.moving) inside();
 }
@@ -3092,6 +3324,8 @@ function updateCustomers(dt, t) {
   for (const c of [...G.customers]) {
     if (c.alive && !c.moving) unstickCustomer(c);
     c.update(dt, t);
+    // browse 이동 중 경로가 사라진 경우(repath 실패·스텍 복구 재경로 실패 등) — 도착하지 못한 채 멈추지 않게 안전 복귀
+    if (c.alive && !c._leaving && c.state === 'browse' && c._browse && c._browse.phase === 'to' && !c.moving) failBrowse(c, c._browse);
     if (c._leaving && c.state !== 'leave') c.state = 'leave';
     if (c.state === 'queue') { c.queueWait = (c.queueWait || 0) + dt; if (c._leaving) { c.state = 'leave'; } }
     if (c.state === 'toRegister') {
@@ -3283,7 +3517,7 @@ function staffTeleportFloor(s, layer) {
   const pad = W.elevatorPad || { x: -16.56, z: -2.5 };
   s.layer = layer;
   s.pos.set(pad.x, 0, pad.z);
-  s.path = []; s.moving = false; s.onArrive = null;
+  s.path = []; s.moving = false; s.onArrive = null; s._arriveFailed = false;
   s.group.position.set(pad.x, surfaceY(pad.x, pad.z, layer), pad.z);
 }
 function staffGoTo(s, x, z, layer) {
@@ -3303,22 +3537,122 @@ function staffGoTo(s, x, z, layer) {
       s.group.position.set(s.pos.x, surfaceY(s.pos.x, s.pos.z, target), s.pos.z);
       if (s.goTo(x, z, target)) return true;
     }
+    s._arriveFailed = false;
     s.path = [{ x, z, layer: target }]; s.moving = true; s.onArrive = null;
     return true;
   }
   return false;
 }
-function stockerShelfFor(pid, boothId) {
-  const ok = (sh) => sh.active && sh.accepts(pid) && sh.free() > 0 && floorUnlocked(floorIdOfCode(sh.floor ?? 0));
-  return W.shelves.find((sh) => ok(sh) && (!boothId || sh.boothId === boothId)) || W.shelves.find(ok) || null;
+
+/* ── 진열 직원(updateStocker) 경로·도착 안전 가드 (MGD-009) ─────────────────────
+   goTo 실패(false)·재경로 실패(_arriveFailed)는 moving=false 가 되므로, !moving 만으로
+   도착을 판정하면 직원이 박스/매대에서 멀리 떨어진 채 원격 픽업·원격 진열을 저지른다.
+   - 픽업·진열 전에는 반드시 goTo 반환값·재경로 실패·실제 스탠드 거리(≤1.0m)·층·매대 유효성을 검증한다.
+   - 실패/무효 시 상자는 소멸시키지 않는다(원래 부스 창고로 복귀, 바닥 상자는 바닥에 내려놓기) → idle + 재시도 대기. */
+const STOCKER_REACH_DIST = 1.0;   // 정상 도착 실측 0.10~0.14m — 1.0m 초과는 도착으로 인정하지 않는다
+const STOCKER_RETRY_CD = 2.5;     // 경로 실패 후 재시도 대기(초) — 매 틱 goTo 남발 방지(상자는 보존)
+
+function stockerBoxLayer(box) {
+  if (!box) return 0;
+  if (box.booth) return box.booth.floor ?? (box.booth.floorY ? 1 : 0);
+  return box.floor ?? box.layer ?? 0;
 }
-function stockerReturnUnits(s, reason) {
-  if (!s.boxPid || !(s.units > 0)) { s.boxPid = null; s.units = 0; s.boxBoothId = null; s.targetShelf = null; return 0; }
-  const n = s.units;
-  const r = returnUnits(s.boxPid, n, reason, s.boxBoothId || null);
-  Econ.logMove(G, { pid: s.boxPid, qty: n, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow' });
-  s.boxPid = null; s.units = 0; s.boxBoothId = null; s.targetShelf = null;
-  return n;
+function stockerShelfLayer(sh) {
+  if (!sh) return null;
+  return sh.floor ?? (sh.zone === 'floor2' ? 1 : 0);
+}
+/* 직원 목적 매대 유효성 — 손님용 shelfSelectable 과 달리 '재고 있음'은 요구하지 않는다(빈 칸을 채우러 감).
+   활성·표시·구역 해금·층 해금·부스 점유·층 일치·스탠드 좌표를 모두 확인한다(fail-closed). */
+function stockerShelfUsable(sh, layer = null) {
+  if (!sh || !sh.id || !sh.boothId) return false;
+  if (!sh.active) return false;
+  if (!sh.group || !sh.group.visible) return false;
+  const floor = sh.floor ?? 0;
+  if (stockerShelfLayer(sh) !== floor) return false;
+  if (!Object.prototype.hasOwnProperty.call(SHELF_ZONE_FLOOR, sh.zone)) return false;
+  if (!shelfZoneOpen(sh.zone, floor)) return false;
+  if (!floorUnlocked(floorIdOfCode(floor))) return false;
+  const booth = shelfBooth(sh);
+  if (!booth || !booth.group || !booth.group.visible) return false;
+  if ((booth.floor ?? 0) !== floor) return false;
+  if (!sh.stand) return false;
+  if (layer !== null && layer !== undefined && (layer | 0) !== floor) return false;
+  return true;
+}
+function stockerShelfFor(pid, boothId = null) {
+  const ok = (sh) => stockerShelfUsable(sh) && sh.accepts(pid) && !shelfHasOther(sh, pid) && sh.free() > 0;
+  return W.shelves.find((sh) => ok(sh) && (!boothId || sh.boothId === boothId))
+    || W.shelves.find((sh) => ok(sh)) || null;
+}
+/* 직원이 들고 있는 상자를 세상에 안전하게 되돌린다 — 소멸 금지(부스 창고 복귀 또는 바닥 내려놓기).
+   MGD-008 경제 P0 원장(Econ.logMove·overflow)과 호환: 반환 이동도 원장에 남기고, 귀속 부스·매대가
+   없는 상품은 returnUnits 규약(부스 → overflow)으로 보존한다. */
+function stockerReturnCarried(s, reason = 'stocker_return') {
+  if (!s) return false;
+  const pid = s.boxPid;
+  const units = s.units | 0;
+  const fromBoothId = s.boxFromBooth || null;
+  s.setCarry(null);   // 잔량 필드 정리 전에 해제 — setCarry 기록에서 남은 units 를 확인할 수 있게
+  if (!pid || units <= 0) {
+    s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
+    return false;
+  }
+  if (!BY_ID[pid]) {
+    // 미등록 상품 — 삭제하지 않고 임시 보관(overflow)으로 보존
+    ensureInv();
+    Econ.overflowAdd(G, pid, units);
+    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'overflow', reason });
+    s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
+    return true;
+  }
+  const booth = fromBoothId ? W.booths.find((b) => b.id === fromBoothId && b.group && b.group.visible && b.rack && b.rack.slots) : null;
+  if (booth) {
+    addBoxToBooth(booth, pid, units);   // 원래 부스 창고 랙으로 복귀
+    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'booth:' + booth.id, reason });
+  } else if (!fromBoothId) {
+    // 플레이어가 내려놓은 바닥 상자 — 상품의 부스·매대가 살아 있으면 직원 발밑에 같은 규격의 바닥 상자로 복귀
+    const pb = boothForProduct(pid);
+    const liveBooth = !!(pb && pb.group && pb.group.visible && pb.shelves && pb.shelves.some((sh) => stockerShelfUsable(sh) && (sh.tier === pid || sh.productId === pid || sh.accepts(pid))));
+    if (liveBooth) {
+      const g = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
+      m.position.y = 0.15; m.castShadow = true; g.add(m);
+      const bx = s.pos.x, bz = s.pos.z, ly = s.layer ?? 0;
+      g.position.set(bx, surfaceY(bx, bz, ly), bz);
+      scene.add(g);
+      let stx = bx, stz = bz;   // 스탠드 = 상자 자리(직원이 서 있는 칸) — 막혀 있으면 가까운 빈 칸
+      if (nav && nav.pointFree && !nav.pointFree(ly, stx, stz, 0.28)) {
+        for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.6, 0.6], [-0.6, -0.6]]) {
+          if (nav.pointFree(ly, bx + ox, bz + oz, 0.28)) { stx = bx + ox; stz = bz + oz; break; }
+        }
+      }
+      const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid].name, booth: null, floor: ly, layer: ly, stand: { x: stx, z: stz } };
+      m.userData = { kind: 'box', box };
+      W.interactables.push(m);
+      G.boxes.push(box);
+      Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'floorBox', reason });
+    } else {
+      // 매대도 부스도 없는 상품 — returnUnits 규약(부스 → overflow)으로 보존
+      const r = returnUnits(pid, units, reason, null);
+      Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+    }
+  } else {
+    // 원래 부스가 비활성·소실 — returnUnits 규약(다른 활성 부스 → overflow)으로 보존
+    const r = returnUnits(pid, units, reason, fromBoothId);
+    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+  }
+  s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
+  return true;
+}
+/* 경로 실패(또는 매대 무효) — 상자를 안전하게 되돌리고 작업 취소 후 idle 복귀 */
+function stockerAbortTask(s, returnBox, reason = 'stocker_return') {
+  if (returnBox) stockerReturnCarried(s, reason);
+  s._arriveFailed = false;
+  s.targetBox = null;
+  s.targetShelf = null;
+  s.state = 'idle';
+  s.retryT = STOCKER_RETRY_CD;
+  s.path = []; s.onArrive = null; s.moving = false;
 }
 function updateStocker(dt) {
   const s = G.staff.stocker;
@@ -3327,15 +3661,24 @@ function updateStocker(dt) {
   s.update(dt, G.time);
   s.workTimer += dt;
   s.fatigue = Math.min(1, s.fatigue + dt * 0.005);
+  if (s.retryT > 0) s.retryT = Math.max(0, s.retryT - dt);
   if (s.state === 'rest') {
     if (s.workTimer > 14) { s.workTimer = 0; s.state = 'idle'; s.fatigue = Math.max(0, s.fatigue - 0.55); if (s.path.length === 0) staffGoTo(s, s.home.x, s.home.z, 0); }
     return;
   }
   if (s.state === 'toBox') {
+    const box = s.targetBox;
     if (!s.moving) {
-      const box = s.targetBox;
-      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; s.targetBox = null; return; }
-      // 상자 집기 — 플레이어가 든 박스(G.holding)는 절대 건드리지 않는다
+      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; s.targetBox = null; s._arriveFailed = false; return; }
+      // 도착 판정 — 경로 실패(false)·재경로 실패(_arriveFailed)·스탠드 거리/층 초과는 '도착'이 아니다 (MGD-009)
+      const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
+      const farFromStand = Math.hypot(s.pos.x - bp.x, s.pos.z - bp.z) > STOCKER_REACH_DIST || s.layer !== stockerBoxLayer(box);
+      if (s._arriveFailed || farFromStand) {
+        // 경로 실패 — 픽업 금지(상자·부스 랙·G.boxes 보존) · 작업 취소 후 idle 복귀
+        stockerAbortTask(s, false);
+        return;
+      }
+      // 상자 집기 — 플레이어가 든 박스(G.holding)는 절대 건드리지 않는다 (P0-06)
       if (box.booth) {
         box.booth.group.remove(box.group);
         box.booth.rack.boxes = box.booth.rack.boxes.filter((x) => x !== box);
@@ -3347,35 +3690,53 @@ function updateStocker(dt) {
       carry.add(m);
       s.setCarry(carry);
       s.boxPid = box.productId; s.units = box.units || 0;
-      s.boxBoothId = box.booth ? box.booth.id : null;
+      s.boxFromBooth = box.booth ? box.booth.id : null;
+      s.boxBoothId = s.boxFromBooth;   // P0-06 호환 필드(동일 값)
       s.targetBox = null;
       Econ.logMove(G, { pid: s.boxPid, qty: s.units, from: box.booth ? 'booth:' + box.booth.id : 'floorBox', to: 'stocker' });
-      const shelf = stockerShelfFor(s.boxPid, s.boxBoothId);
+      const shelf = stockerShelfFor(s.boxPid, s.boxFromBooth);
       if (!shelf) {
-        // 진열할 매대가 없으면 상품을 삭제하지 않고 창고/임시 보관으로 되돌린다
-        stockerReturnUnits(s, 'stocker_noshelf');
-        s.setCarry(null); s.state = 'idle';
+        // 진열할 매대가 없으면 상품을 삭제하지 않고 원래 자리(부스/바닥/overflow)로 되돌린다
+        stockerAbortTask(s, true, 'stocker_noshelf');
         return;
       }
       s.targetShelf = shelf;
       s.state = 'toShelf';
-      if (!staffGoTo(s, shelf.stand.x, shelf.stand.z, staffFloorOfShelf(shelf))) {
-        stockerReturnUnits(s, 'stocker_unreachable');
-        s.setCarry(null); s.state = 'idle';
+      s._arriveFailed = false;
+      const ok = staffGoTo(s, shelf.stand.x, shelf.stand.z, staffFloorOfShelf(shelf));
+      if (!ok) {
+        // 매대 경로 실패(goTo false) — filling 전환·원격 진열 금지: 상자 안전 복귀 후 idle
+        stockerAbortTask(s, true, 'stocker_unreachable');
       }
     }
     return;
   }
   if (s.state === 'toShelf') {
     const sh = s.targetShelf;
-    if (!sh || !sh.active || sh.free() <= 0) {
-      if (!s.moving) { stockerReturnUnits(s, 'stocker_cancel'); s.setCarry(null); s.state = 'idle'; return; }
+    const shLayer = stockerShelfLayer(sh);
+    const st = sh && sh.stand;
+    const standDist = st ? Math.hypot(s.pos.x - st.x, s.pos.z - st.z) : Infinity;
+    if (s.moving) {
+      // 이동 중에도 매대가 사라졌거나(비활성·해금 해제·가득 참·다른 상품) 경로가 실패하면 계속 가지 않는다
+      if (s._arriveFailed || !sh || !st || !stockerShelfUsable(sh) || sh.free() <= 0 || !sh.accepts(s.boxPid) || shelfHasOther(sh, s.boxPid)) {
+        stockerAbortTask(s, true, 'stocker_cancel');
+        return;
+      }
+      s.turnT = (s.turnT || 0) + dt;
+      if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(sh.booth.x, sh.booth.z); }
+      return;
     }
-    if (!s.moving) {
-      s.state = 'filling';
-      s.workTimer = 0;
-      s.faceTo(sh.booth.x, sh.booth.z);
+    // 도착 판정 — 경로 실패·재경로 실패·층/스탠드 거리 초과·매대 무효는 '도착'이 아니다
+    const badArrive = !!s._arriveFailed || !sh || !st || s.layer !== shLayer || standDist > STOCKER_REACH_DIST
+      || !stockerShelfUsable(sh, s.layer) || sh.free() <= 0 || !sh.accepts(s.boxPid) || shelfHasOther(sh, s.boxPid);
+    if (badArrive) {
+      // 원격 진열 금지 — filling 으로 넘어가지 않고 상자를 안전하게 되돌린 뒤 idle 복귀
+      stockerAbortTask(s, true);
+      return;
     }
+    s.state = 'filling';
+    s.workTimer = 0;
+    s.faceTo(sh.booth.x, sh.booth.z);
     s.turnT = (s.turnT || 0) + dt;
     if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(sh.booth.x, sh.booth.z); }
     return;
@@ -3385,18 +3746,46 @@ function updateStocker(dt) {
     if (s.workTimer >= interval) {
       s.workTimer = 0;
       const sh = s.targetShelf;
-      if (!sh || !sh.active || sh.free() <= 0 || s.units <= 0) {
-        stockerReturnUnits(s, 'stocker_stop');
-        s.setCarry(null); s.state = 'idle'; s.targetShelf = null;
+      const st = sh && sh.stand;
+      const standDist = st ? Math.hypot(s.pos.x - st.x, s.pos.z - st.z) : Infinity;
+      // 매 틱 재검증: 매대 유효성(활성·해금·부스)·층·스탠드 거리·상품 정합 — 어긋나면 addItem 금지
+      const guardOk = !!sh && !!st && stockerShelfUsable(sh, s.layer) && standDist <= STOCKER_REACH_DIST
+        && sh.accepts(s.boxPid) && !shelfHasOther(sh, s.boxPid);
+      if (!guardOk) {
+        // 원격 진열 가드 — 진열하지 않고 상자를 안전하게 되돌린 뒤 idle 복귀
+        stockerAbortTask(s, true, 'stocker_stop');
+        return;
+      }
+      if (s.units <= 0) {
+        // 상자를 완전히 비움 — 잔여 단위 0일 때만 상자 소모 완료
+        s.setCarry(null);
+        s.state = 'idle';
+        s.targetShelf = null;
+        s.boxPid = null; s.boxFromBooth = null; s.boxBoothId = null;
+        return;
+      }
+      if (sh.free() <= 0) {
+        // FB-009-FIX-01: 매대가 가득 차 더 진열할 칸이 없어도 상자에 남은 단위(units > 0)는 폐기하지 않는다.
+        // 원래 부스 랙(또는 바닥 상자)으로 남은 units 그대로 안전 복귀·보존 후 idle + 재시도 대기.
+        stockerAbortTask(s, true, 'stocker_full');
         return;
       }
       if (sh.addItem(true, s.boxPid)) {
         s.units -= 1;
         audio.fill();
-        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; s.boxPid = null; s.boxBoothId = null; }
+        if (s.units <= 0) {
+          // 마지막 단위까지 진열 완료 — 이제 상자 소모 완료 (잔량 0)
+          s.setCarry(null);
+          s.state = 'idle';
+          s.targetShelf = null;
+          s.boxPid = null; s.boxFromBooth = null; s.boxBoothId = null;
+        } else if (sh.free() <= 0) {
+          // 이번 진열로 매대가 가득 참 — 남은 단위는 폐기하지 않고 안전 복귀·보존(FB-009-FIX-01)
+          stockerAbortTask(s, true, 'stocker_full');
+        }
       } else {
-        stockerReturnUnits(s, 'stocker_full');
-        s.setCarry(null); s.state = 'idle'; s.targetShelf = null;
+        // 매대가 진열을 거부 — 상자 소멸 대신 안전하게 되돌린다
+        stockerAbortTask(s, true, 'stocker_full');
       }
     }
     return;
@@ -3408,14 +3797,20 @@ function updateStocker(dt) {
     staffGoTo(s, W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
     return;
   }
-  const box = G.boxes.find((b) => stockerShelfFor(b.productId, b.booth ? b.booth.id : null) !== null);
-  if (box) {
-    s.targetBox = box;
-    s.state = 'toBox';
-    const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
-    const bl = box.booth ? (box.booth.floor !== undefined ? box.booth.floor : 0) : (box.floor !== undefined ? box.floor : 0);
-    if (!staffGoTo(s, bp.x, bp.z, bl)) { s.targetBox = null; s.state = 'idle'; }
-    return;
+  if (!(s.retryT > 0)) {
+    const box = G.boxes.find((b) => W.shelves.some((sh) => stockerShelfUsable(sh) && !shelfHasOther(sh, b.productId) && sh.free() > 0 && sh.accepts(b.productId)));
+    if (box) {
+      const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
+      s.targetBox = box;
+      s.state = 'toBox';
+      s._arriveFailed = false;
+      const ok = staffGoTo(s, bp.x, bp.z, stockerBoxLayer(box));
+      if (!ok) {
+        // 박스 스탠드 경로 없음 — toBox 에 머무르지 않고 즉시 작업 취소(상자 보존) 후 재시도 대기
+        stockerAbortTask(s, false);
+      }
+      return;
+    }
   }
   if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
     staffGoTo(s, s.home.x, s.home.z, 0);
@@ -3880,7 +4275,7 @@ function buyExpansion(id) {
     if (ex.floor) {
       G.floors[ex.floor] = true;
       restState(ex.floor);
-      if (ex.floor === '2F') { W.openPartition('stairsL'); W.openPartition('stairsR'); W.setFloor2Lights(true); }
+      if (ex.floor === '2F') W.setFloor2Lights(true);
       if (ex.floor === '3F' || ex.floor === '4F' || ex.floor === '5F') { /* 새 층 전용 공간은 이미 지어져 있다 */ }
       // P0 추가발견 B: B1 계약 완료 → food 구역 활성화 + 이미 입점한 food 브랜드 부스 활성화
       if (ex.floor === 'B1') {
@@ -3889,9 +4284,11 @@ function buyExpansion(id) {
       }
     }
     if (id === 'fashion') { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
-    if (id === 'floor2') { W.openPartition('stairsL'); W.openPartition('stairsR'); W.setFloor2Lights(true); }
     W.setZoneLights(ex.zone, true);
     syncTower();
+    // MGD-009: 2F 확장 직후 잠금 게이트(floor2-gate)를 즉시 해제하고 내비를 1회만 동기화한다.
+    //   예전엔 openPartition 만 부르고 syncFloor2Gate 를 부르지 않아 리로드 전까지 1F↔2F 경로가 막혀 있었다.
+    if (ex.floor === '2F' || id === 'floor2') syncFloor2Gate({ skipNav: true });
     rebuildNav();
     audio.door();
     toast(`<b>${ex.label}</b> — ${ex.floor ? ex.floor + ' 층이 열렸습니다! 엘리베이터로 이동하세요' : '명품 부티크가 열렸습니다! 브랜드를 입점시켜 채워보세요'}`);
@@ -5987,7 +6384,7 @@ function startOpenRunRush() {
 /* 오픈런 손님이 달려갈 매대 — 1F(층 코드 0)만 · 80% 확률로 인기/한정 매대, 나머지는 1F 일반 매대.
    (B1 은 floor -1 이라 maxFloor:0 필터로는 걸러지지 않음 → 층 코드를 정확히 0 으로 고정한다) */
 function pickOpenRunShelf(c, exclude) {
-  const all = unlockedShelfPool({}).filter((s) => s !== exclude && s.items.length > 0 && (s.floor ?? 0) === 0);
+  const all = unlockedShelfPool({ fromLayer: c ? c.layer : null }).filter((s) => s !== exclude && (s.floor ?? 0) === 0);
   if (!all.length) return null;
   const hot = all.filter((s) => openRunHotScore(s) >= 3);
   if (hot.length && Math.random() < 0.8) return hot[Math.floor(Math.random() * hot.length)];
@@ -6106,9 +6503,11 @@ function spawnShoplifter() {
   const covered = cctvCovers(shelf.stand.x, shelf.stand.z, _sf) || zoneCctvCovers(shelf.zone);
   const ev = { c, shelf, covered, state: 'approach', t: 0, done: false, value: 0, taken: [], marker: makeTheftMarker(shelf) };
   G.secEvent = ev;
-  c.goTo(shelf.stand.x, shelf.stand.z, 0, () => {
+  // 경로 실패 시 goTo 가 도착 콜백을 부르지 않는다(오류 수정 MGD-009) — 이벤트가 멈추지 않게 상태를 진행시킨다
+  const okApproach = c.goTo(shelf.stand.x, shelf.stand.z, 0, () => {
     if (!ev.done) { ev.state = covered ? 'auto' : 'alert'; ev.t = 0; }
   });
+  if (!okApproach) { ev.state = covered ? 'auto' : 'alert'; ev.t = 0; }
   pushAlert('trouble', '수상한 손님 — 매대에서 물건을 살피고 있어요', 10);
   return ev;
 }
@@ -6392,12 +6791,7 @@ function completeVipShopper(sh) {
 function shopperPool() {
   const pids = [];
   for (const s of W.shelves) {
-    if (!s.active || !s.group || !s.group.visible) continue;
-    if (!s.items || !s.items.length) continue;
-    // 잠긴 층·접근 불가 상품 제외 — 3F~5F는 엘리베이터가 있어야 손님이 접근할 수 있다
-    const code = s.floor === undefined ? 0 : s.floor;
-    if (!floorUnlocked(floorIdOfCode(code))) continue;
-    if ((code === 3 || code === 4 || code === 5) && !(G.transport && G.transport.elevator)) continue;
+    if (!shelfSelectable(s, null)) continue;
     for (const pid of s.items.map((m) => m.userData.pid)) if (!pids.includes(pid)) pids.push(pid);
   }
   return pids;
@@ -7756,10 +8150,12 @@ function stepSim(dt) {
   }
   if (G.lastCall && G.phase === 'play' && !G.customers.length) G.lastCallEmpty = true;
   if (G.closing && G.phase === 'play' && !G.lastCall && (G.customers.length === 0 || G.time > G.closeDeadline || (G.closeWallAt && performance.now() > G.closeWallAt))) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; G.closeWallAt = 0; endDay(); }
-  // 예약 작업 (P0 R3: 예약 시점 epoch 와 현재 recoveryEpoch 가 다르면 롤백 이전 stale 콜백 — 폐기)
+  // 예약 작업 — P0 R3: 예약 시점 epoch 와 현재 recoveryEpoch 가 다르면 롤백 이전 stale 콜백 폐기,
+  //   MGD-009: 취소된 타이머(cancelled)는 실행하지 않는다.
   for (let i = G.timers.length - 1; i >= 0; i--) {
     if (G.time >= G.timers[i].at) {
       const t = G.timers.splice(i, 1)[0];
+      if (t.cancelled) continue;
       if (t.epoch != null && t.epoch !== Econ.currentRecoveryEpoch(G)) { G.staleTimersDropped = (G.staleTimersDropped || 0) + 1; continue; }
       try { t.fn(); } catch (e) { console.warn(e); }
     }
@@ -8542,6 +8938,8 @@ window.__DEPT__ = {
     if (f && f.theme === 'cinema') G.zones.floor5 = true;
     if (id === '2F') G.zones.floor2 = true;
     restState(id);
+    // 2F 해금 시에도 실제 게이트·내비를 동일하게 동기화한다(buyExpansion 과 같은 함수)
+    if (id === '2F') syncFloor2Gate();
     renderFloorRail();
     updateHUD(true);
     return floorUnlocked(id);
@@ -9075,7 +9473,7 @@ window.__DEPT__ = {
   hour() { return +hourNow().toFixed(2); },
   armDrop(v) { setArmDrop(v); return v; },
   boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, floor: b.booth ? (b.booth.floor ?? 0) : (b.floor ?? 0), stand: b.stand })); },
-  stockerInfo() { const s = G.staff.stocker; if (!s) return null; return { state: s.state, layer: s.layer, x: +s.pos.x.toFixed(2), z: +s.pos.z.toFixed(2), moving: !!s.moving, boxPid: s.boxPid || null, units: s.units || 0, targetShelf: s.targetShelf ? s.targetShelf.id : null, boxBoothId: s.boxBoothId || null, path: (s.path || []).length, fatigue: +(s.fatigue || 0).toFixed(2), carry: !!s.carry }; },
+  stockerInfo() { const s = G.staff.stocker; if (!s) return null; return { state: s.state, layer: s.layer, x: +s.pos.x.toFixed(2), z: +s.pos.z.toFixed(2), moving: !!s.moving, boxPid: s.boxPid || null, units: s.units || 0, targetShelf: s.targetShelf ? s.targetShelf.id : null, boxBoothId: s.boxFromBooth || s.boxBoothId || null, boxFromBooth: s.boxFromBooth || null, arriveFailed: !!s._arriveFailed, retryT: +(s.retryT || 0).toFixed(2), path: (s.path || []).length, fatigue: +(s.fatigue || 0).toFixed(2), carry: !!s.carry }; },
   qaFloorBox(pid) { if (!BY_ID[pid]) return false; const s = G.staff.stocker; const x = s ? s.pos.x + 0.5 : -8.5, z = s ? s.pos.z : 8.0, f = s ? (s.layer | 0) : 0; spawnFloorBox(pid, BY_ID[pid].qty, x, z, f); return true; },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },
@@ -9279,6 +9677,33 @@ window.__DEPT__ = {
   toggleWrap() { toggleWrap(); },
   register(id) { return G.registers.find((r) => r.def.id === id); },
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
+  // ── MGD-009 QA 훅: 매대 선택·도착·구매 검증용
+  shelfSelectable(id, fromLayer = null) { const s = W.shelves.find((x) => x.id === id); return shelfSelectable(s, fromLayer); },
+  shelfPool(opts = {}) { return unlockedShelfPool(opts).map((s) => s.id); },
+  qaBrowse(custIndex, shelfId, opts = {}) {
+    const c = G.customers[custIndex]; const s = W.shelves.find((x) => x.id === shelfId);
+    if (!c || !s) return { ok: false, why: !c ? 'no-customer' : 'no-shelf' };
+    window.__QA_BROWSE_CB = window.__QA_BROWSE_CB || {};
+    const tag = opts.tag || ('b' + Math.floor(Math.random() * 1e6));
+    window.__QA_BROWSE_CB[tag] = 0;
+    browse(c, s, () => { window.__QA_BROWSE_CB[tag] = (window.__QA_BROWSE_CB[tag] || 0) + 1; }, opts);
+    return { ok: true, tag, shelf: s.id, state: c.state, hasSnap: !!c._browse };
+  },
+  qaBrowseCb(tag) { return (window.__QA_BROWSE_CB && window.__QA_BROWSE_CB[tag]) || 0; },
+  qaTakeFromShelf(custIndex, shelfId) {
+    const c = G.customers[custIndex]; const s = W.shelves.find((x) => x.id === shelfId);
+    if (!c || !s) return { ok: false };
+    window.__QA_TAKE_CB = window.__QA_TAKE_CB || 0;
+    const before = window.__QA_TAKE_CB;
+    takeFromShelf(c, s, () => { window.__QA_TAKE_CB++; }, null);
+    return { ok: true, cbBefore: before, cbAfter: window.__QA_TAKE_CB };
+  },
+  qaBrowseInfo(custIndex) {
+    const c = G.customers[custIndex]; if (!c) return null;
+    return { state: c.state, shelf: c.shelf ? c.shelf.id : null, moving: !!c.moving, x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), layer: c.layer, basket: c.basket.length,
+      snap: c._browse ? { phase: c._browse.phase, shelfId: c._browse.shelfId, layer: c._browse.layer, sx: +c._browse.sx.toFixed(2), sz: +c._browse.sz.toFixed(2), hasTimer: !!c._browse.timer, failed: !!c._browse.failed } : null,
+      timers: G.timers.length };
+  },
   glbInfo() { return glbStats(); },
   glbPreload(keys) { preloadGLBs(keys); return true; },
   glbFloorInfo() { return { mapSize: GLB_FLOOR_MAP_SIZE, queued: _glbFloorQueued.size, booted: _glbBooted, ...glbFloorMapInfo() }; },
