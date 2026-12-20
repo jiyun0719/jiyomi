@@ -6152,6 +6152,16 @@ G.vipCool = 70;
    같은 손님·같은 해금 키로 다시 불려도 G.rewards 에 기록이 있으면 거절 → 중복 지급 0건. */
 const VIP_COMPLETE_MONEY = 15000;
 const VIP_COMPLETE_PT = 3;
+/* P0-03 VIP 퍼스널 쇼퍼 보상 정책
+   · 상품가 = 요청 확정 시점의 가격 스냅샷(w.price) 합계 — 전달 중 가격 변경과 무관
+   · 서비스 보너스 = 상품가 × VIP_BONUS_RATE(4배, 100원 단위 반올림) → 총 결제 = 상품가 + 보너스(≈5배, 기존 정책 유지)
+   · 서비스 보너스 상한 VIP_BONUS_CAP(250,000원)은 요청 전체 누적 기준의 테스트 후보(사용자 승인 전 확정 아님)
+   · PT·평판·별점 서비스 보상은 요청 전체 완료 시 1회만 지급 — 완료 보상(₩15,000·PT 3·장식 해금)과 분리 기록 */
+const VIP_BONUS_RATE = 4;
+const VIP_BONUS_CAP = 250000;
+const VIP_SERVICE_PT = 8;
+const VIP_SERVICE_REP = 0.35;
+const VIP_SERVICE_RATING = 0.08;
 function rewardOnce(key, fn) {
   if (!G.rewards) G.rewards = {};
   if (Object.prototype.hasOwnProperty.call(G.rewards, key)) return false;
@@ -6169,7 +6179,7 @@ function unlockRewardDecor(kind, name, money = 0, pt = 0) {
   G.unlocked.add(kind);
   G.propStock = G.propStock || {};
   G.propStock[kind] = (propStockOf(kind) || 0) + 1;
-  if (money) G.money += money;
+  if (money) gainCash('reward_vip_unlock', money, `VIP 해금 보상 ${name}`, { other: true });
   if (pt) { G.pt += pt; G.stats.dayPt += pt; G.stats.pt += pt; }
   toast(`🏆 <b>VIP 보상 해금 — ${name}</b> · 태블릿 &gt; 꾸미기에서 배치하세요`, 'ok');
   pushAlert('ok', `VIP 보상 해금 — ${name}`, 12);
@@ -6184,7 +6194,7 @@ function completeVipShopper(sh) {
   const key = 'vip-complete:' + sh.uid;
   const granted = rewardOnce(key, () => {
     G.vipDone = (G.vipDone || 0) + 1;
-    G.money += VIP_COMPLETE_MONEY;
+    gainCash('reward_vip_complete', VIP_COMPLETE_MONEY, 'VIP 완료 보상', { other: true });
     G.pt += VIP_COMPLETE_PT; G.stats.dayPt += VIP_COMPLETE_PT; G.stats.pt += VIP_COMPLETE_PT;
     popupText('VIP 완료 보상 +' + fmt(VIP_COMPLETE_MONEY), 'money');
   });
@@ -6201,9 +6211,29 @@ function shopperPool() {
   const pids = [];
   for (const s of W.shelves) {
     if (!s.active || !s.group || !s.group.visible) continue;
+    if (!s.items || !s.items.length) continue;
+    // 잠긴 층·접근 불가 상품 제외 — 3F~5F는 엘리베이터가 있어야 손님이 접근할 수 있다
+    const code = s.floor === undefined ? 0 : s.floor;
+    if (!floorUnlocked(floorIdOfCode(code))) continue;
+    if ((code === 3 || code === 4 || code === 5) && !(G.transport && G.transport.elevator)) continue;
     for (const pid of s.items.map((m) => m.userData.pid)) if (!pids.includes(pid)) pids.push(pid);
   }
   return pids;
+}
+function buildVipCrown(c) {
+  const crown = new THREE.Group();
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }));
+  crown.add(band);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 4), new THREE.MeshStandardMaterial({ color: 0xf0d488, metalness: 0.95, roughness: 0.2 }));
+    spike.position.set(Math.cos(a) * 0.11, 0.07, Math.sin(a) * 0.11);
+    crown.add(spike);
+  }
+  crown.position.set(0, 2.06, 0);
+  c.group.add(crown);
+  c.crown = crown;
+  return crown;
 }
 function spawnVipShopper() {
   if (G.vipShopper) return null;
@@ -6217,23 +6247,12 @@ function spawnVipShopper() {
   c.layer = 0;
   c.state = 'walk';
   c.personalShopper = true;
+  // 가격 스냅샷 — 요청 확정 시점 단가로 고정(이후 setPrice 변경과 무관)
   c.vipWants = want.map((pid) => ({ pid, price: priceOf(pid), delivered: false }));
   G.customers.push(c);
   enterStore(c);
-  // 머리 위 골드 왕관
-  const crown = new THREE.Group();
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0xd8b464, metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }));
-  crown.add(band);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 4), new THREE.MeshStandardMaterial({ color: 0xf0d488, metalness: 0.95, roughness: 0.2 }));
-    spike.position.set(Math.cos(a) * 0.11, 0.07, Math.sin(a) * 0.11);
-    crown.add(spike);
-  }
-  crown.position.set(0, 2.06, 0);
-  c.group.add(crown);
-  c.crown = crown;
-  G.vipShopper = { c, t: 0, done: false, uid: nextVipUid(), rewarded: false };
+  buildVipCrown(c);
+  G.vipShopper = { c, t: 0, done: false, uid: nextVipUid(), rewarded: false, bonusPaid: 0, serviceRewarded: false };
   c.goTo(1.4, 11.0, 0, () => { if (c.alive && !c.done) c.bubble('퍼스널 쇼퍼 불러 주세요', 3, true); });
   c.bubble('퍼스널 쇼핑 부탁드려요', 4, true);
   pushAlert('ok', 'VIP 퍼스널 쇼퍼 방문 — 요청 상품 2~3종을 준비하세요', 14);
@@ -6241,6 +6260,11 @@ function spawnVipShopper() {
   audio.door && audio.door();
   renderVipCard();
   return G.vipShopper;
+}
+function vipBonusQuote(goods, bonusPaid) {
+  const capLeft = Math.max(0, VIP_BONUS_CAP - (bonusPaid || 0));
+  const raw = Math.round(goods * VIP_BONUS_RATE / 100) * 100;
+  return { raw, bonus: Math.min(raw, capLeft), capLeft, capReached: raw > capLeft };
 }
 function renderVipCard() {
   const card = $('vipCard');
@@ -6253,13 +6277,15 @@ function renderVipCard() {
   $('vipTitle').textContent = `VIP 퍼스널 쇼퍼 · ${doneN}/${all.length}`;
   $('vipList').innerHTML = all.map((w) => {
     const p = BY_ID[w.pid];
-    return `<li class="${w.delivered ? 'done' : ''}"><b>${w.delivered ? '✓' : '○'}</b> ${p.short}<em>${fmt(w.price)}</em></li>`;
+    return `<li class="${w.delivered ? 'done' : ''}"><b>${w.delivered ? '✓' : '○'}</b> ${p ? p.short : w.pid}<em>${fmt(w.price)}</em></li>`;
   }).join('');
   const total = all.reduce((s2, w) => s2 + (w.delivered ? w.price : 0), 0);
+  const bonusPaid = sh.bonusPaid || 0;
   const rewardNote = `완료 보상 ${fmt(VIP_COMPLETE_MONEY)} + PT ${VIP_COMPLETE_PT}`;
-  $('vipNote').innerHTML = doneN === all.length
+  const policy = `서비스 보너스: 상품가의 ${VIP_BONUS_RATE}배(요청 누적 최대 ${fmt(VIP_BONUS_CAP)}) · 누적 ${fmt(bonusPaid)}`;
+  $('vipNote').innerHTML = (doneN === all.length
     ? `모두 준비 완료 — <b>E</b>로 전달하면 결제 · ${rewardNote}`
-    : `전달 완료 <b>${fmt(total)}</b> · 남은 ${all.length - doneN}종 · ${rewardNote}`;
+    : `전달 완료 <b>${fmt(total)}</b> · 남은 ${all.length - doneN}종 · ${rewardNote}`) + `<br><small>${policy}</small>`;
 }
 function deliverToVipShopper() {
   const sh = G.vipShopper;
@@ -6268,40 +6294,79 @@ function deliverToVipShopper() {
   const wants = c.vipWants || [];
   const pending = wants.filter((w) => !w.delivered);
   if (!pending.length) return;
-  // 매장 재고에서 요청 상품을 하나씩 챙긴다
+  // 매장 재고에서 요청 상품을 하나씩 챙긴다 — 재고 차감 성공분만 전달
   const got = [];
   const missing = [];
   for (const w of pending) {
+    if (!BY_ID[w.pid]) { missing.push(w.pid); continue; }
     const shelf = W.shelves.find((s) => s.active && s.items.some((m) => m.userData.pid === w.pid));
-    if (shelf) { shelf.takeItem(w.pid); w.delivered = true; got.push(w); }
-    else missing.push(BY_ID[w.pid].short);
+    if (shelf) {
+      const taken = shelf.takeItem(w.pid);
+      if (taken) { w.delivered = true; got.push({ ...w, shelfId: shelf.id, boothId: shelf.boothId || null }); }
+      else missing.push(BY_ID[w.pid].short);
+    } else missing.push(BY_ID[w.pid].short);
   }
   if (!got.length) {
     toast(`요청 상품 재고가 없습니다 — ${missing.join(', ')} 발주 후 다시 오세요`, 'warn');
     c.bubble('아직 준비가 안 됐네요', 2.4, true);
+    renderVipCard();
     return;
   }
   if (missing.length) toast(`${missing.join(', ')} 재고가 부족합니다 — 나머지는 발주 후 전달하세요`, 'info');
+  const tx = Econ.nextTxId(G, 'vip');
+  if (!Econ.claimTx(G, tx)) { for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); } return; }
+  // 상품가(스냅샷)와 서비스 보너스 분리 + 요청 전체 누적 상한
   const goods = got.reduce((s2, w) => s2 + w.price, 0);
-  // 5배 대박 매출 — 퍼스널 쇼핑 서비스 프리미엄
-  const pay = Math.round(goods * 5 / 100) * 100;
-  G.money += pay;
-  G.stats.daySales += pay;
-  const brand = BY_ID[got[0].pid].brand;
+  const quote = vipBonusQuote(goods, sh.bonusPaid);
+  const bonus = quote.bonus;
+  const pay = goods + bonus;
+  sh.bonusPaid = (sh.bonusPaid || 0) + bonus;
+  gainCash('vip_sale', pay, `VIP 퍼스널 쇼퍼 결제 (상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)})`);
+  statsAdd('daySales', pay);
+  statsAdd('dayVipGoods', goods); statsAdd('vipGoodsSales', goods);
+  statsAdd('dayVipBonus', bonus); statsAdd('vipBonusSales', bonus);
+  statsAdd('dayVipPay', pay);
+  statsAdd('goodsSales', goods);
+  statsAdd('dayItemQty', got.length); statsAdd('itemQty', got.length);
+  let cogsV = 0;
+  for (const w of got) {
+    const bp = BY_ID[w.pid];
+    if (bp) cogsV += bp.cost || 0;
+    Econ.logMove(G, { pid: w.pid, qty: 1, tx, from: 'shelf:' + w.shelfId, to: 'sold_vip' });
+  }
+  statsAdd('dayCogs', cogsV); statsAdd('cogs', cogsV);
+  // 브랜드별 매출 귀속 — 상품가는 상품별 브랜드에, 서비스 보너스는 상품가 비중대로 분배(100원 단위, 나머지는 마지막 브랜드)
   G.stats.brandSales = G.stats.brandSales || {};
-  G.stats.brandSales[brand] = (G.stats.brandSales[brand] || 0) + pay;
-  G.stats.vip = (G.stats.vip || 0) + 1;
-  G.stats.dayVipPay = (G.stats.dayVipPay || 0) + pay;
-  G.pt += 8; G.stats.dayPt += 8;
-  G.rep = Math.min(10, G.rep + 0.35);
-  G.rating = Math.min(5, G.rating + 0.08);
+  const brandGoods = {};
+  for (const w of got) { const b = BY_ID[w.pid].brand; brandGoods[b] = (brandGoods[b] || 0) + w.price; }
+  const brands = Object.keys(brandGoods);
+  let bonusLeft = bonus;
+  brands.forEach((b, i) => {
+    let share = 0;
+    if (i === brands.length - 1) share = bonusLeft;
+    else { share = Math.round((bonus * brandGoods[b] / goods) / 100) * 100; share = Math.max(0, Math.min(share, bonusLeft)); }
+    bonusLeft -= share;
+    G.stats.brandSales[b] = (G.stats.brandSales[b] || 0) + brandGoods[b] + share;
+  });
+  Econ.logTx(G, { id: tx, type: 'vip_sale', items: got.map((w) => ({ pid: w.pid, price: w.price })), goods, bonus, rawBonus: quote.raw, capReached: quote.capReached, pay, bonusPaid: sh.bonusPaid });
   popupText('VIP 결제 +' + fmt(pay), 'money');
   audio.cash && audio.cash();
-  renderVipCard();
   if (wants.every((w) => w.delivered)) {
     sh.done = true;
     c.bubble('완벽해요. 최고의 서비스였습니다!', 3.5, true);
-    toast(`<b>VIP 퍼스널 쇼핑 완료</b> — ${fmt(pay)} 결제 (일반가의 5배) · 평판 상승`, 'ok');
+    // PT·평판·별점 서비스 보상은 요청 전체 완료 시 1회 — 고유 키(vip-service:<uid>)로 중복 방지
+    if (!sh.serviceRewarded) {
+      const svc = rewardOnce('vip-service:' + sh.uid, () => {
+        G.pt += VIP_SERVICE_PT; statsAdd('dayPt', VIP_SERVICE_PT); statsAdd('pt', VIP_SERVICE_PT);
+        G.rep = Math.min(10, G.rep + VIP_SERVICE_REP);
+        G.rating = Math.min(5, G.rating + VIP_SERVICE_RATING);
+        statsAdd('dayVipServiceCount', 1); statsAdd('vipServiceCount', 1);
+      });
+      if (svc) sh.serviceRewarded = true;
+    }
+    statsAdd('vip', 1);
+    const note = bonus > 0 ? `상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)}` : `상품가 ${fmt(goods)} (서비스 보너스 상한 도달)`;
+    toast(`<b>VIP 퍼스널 쇼핑 완료</b> — ${fmt(pay)} 결제 (${note}) · 완료 보상 ${fmt(VIP_COMPLETE_MONEY)} + PT ${VIP_COMPLETE_PT}`, 'ok');
     pushAlert('ok', `VIP 퍼스널 쇼핑 완료 — ${fmt(pay)}`, 10);
     completeVipShopper(sh);   // Phase C — 고유 키 기반 완료 보상 + 특별 장식 해금
     later(2.2, () => { if (G.vipShopper === sh) { G.vipShopper = null; renderVipCard(); } });
@@ -6309,8 +6374,9 @@ function deliverToVipShopper() {
     audio.register && audio.register();
   } else {
     c.bubble('좋아요, 나머지도 부탁해요', 2.6, true);
-    toast(`요청 상품 ${got.length}종 전달 — ${fmt(pay)} 결제`, 'ok');
+    toast(`요청 상품 ${got.length}종 전달 — ${fmt(pay)} 결제 (상품가 ${fmt(goods)}${bonus ? ' + 서비스 보너스 ' + fmt(bonus) : ''})`, 'ok');
   }
+  renderVipCard();
   updateHUD(true);
 }
 function updateVipShopper(dt) {
@@ -8293,7 +8359,20 @@ window.__DEPT__ = {
   lostList() { return G.lostItems.map((r) => ({ kind: r.kind, x: r.x, z: r.z })); },
   pickupLost(i = 0) { const r = G.lostItems[i]; if (!r) return false; pickupLostItem(r); return true; },
   vipSpawn() { const v = spawnVipShopper(); return v ? v.c.vipWants.map((w) => w.pid) : null; },
-  vipInfo() { const v = G.vipShopper; if (!v) return null; return { done: v.done, uid: v.uid || null, rewarded: !!v.rewarded, x: +v.c.pos.x.toFixed(2), z: +v.c.pos.z.toFixed(2), wants: v.c.vipWants.map((w) => ({ pid: w.pid, delivered: w.delivered })) }; },
+  /* P0-03 QA 훅: 지정 상품으로 VIP 퍼스널 쇼퍼 강제 스폰 */
+  vipSpawnFor(pids) {
+    if (G.vipShopper) return null;
+    const list = (pids || []).filter((p) => BY_ID[p]);
+    if (!list.length) return null;
+    const c = new Customer(GAME, { vip: true });
+    c.group.position.set(1.4, 0, 11.0); c.layer = 0; c.state = 'walk'; c.personalShopper = true;
+    c.vipWants = list.map((pid) => ({ pid, price: priceOf(pid), delivered: false }));
+    G.customers.push(c); buildVipCrown(c);
+    G.vipShopper = { c, t: 0, done: false, uid: nextVipUid(), rewarded: false, bonusPaid: 0, serviceRewarded: false };
+    renderVipCard();
+    return G.vipShopper.c.vipWants.map((w) => ({ pid: w.pid, price: w.price }));
+  },
+  vipInfo() { const v = G.vipShopper; if (!v) return null; return { done: v.done, uid: v.uid || null, rewarded: !!v.rewarded, serviceRewarded: !!v.serviceRewarded, bonusPaid: v.bonusPaid || 0, bonusCap: VIP_BONUS_CAP, bonusRate: VIP_BONUS_RATE, x: +v.c.pos.x.toFixed(2), z: +v.c.pos.z.toFixed(2), wants: v.c.vipWants.map((w) => ({ pid: w.pid, price: w.price, delivered: w.delivered })) }; },
   vipDeliver() { deliverToVipShopper(); return this.vipInfo(); },
   /* Phase C — VIP 보상·특별 장식 해금·배치 상태 (중복 지급 방지 검증용) */
   vipRewardInfo() {
