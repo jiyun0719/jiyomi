@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import * as TEX from './textures.js';
 import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
 import { mountGLB } from './glb.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 // 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
 export function rectMinusHole(x1, x2, z1, z2, h) {
@@ -56,6 +57,75 @@ function signPlane(w, h, main, sub, o = {}) {
   const m = plane(w, h, signMat(t, glow), { receive: false, ...mesh });
   m.userData.sign = { main, sub: sub || '', tone: tex.tone || 'light', w, h, aspect: +(w / h).toFixed(3), tex: [t.image.width, t.image.height] };
   return m;
+}
+
+/* ================= P1: B1 정적 메시 병합 =================
+   재질별·공간 구역별로 정적 불투명 메시를 하나의 BufferGeometry 로 합쳐 draw call 을 줄인다.
+   · 분리 유지: 유리/투명, 발광(emissive), 간판(투명 텍스처), GLB 마운트(glbMount:/glb:), 상품 슬롯·하이라이트,
+     상호작용(W.interactables), InstancedMesh, userData.noMerge(코드 폴백 빵·과일) — 손대지 않는다.
+   · castShadow/receiveShadow 플래그가 다르면 다른 버킷으로 합쳐 그림자 캐스터 구성을 보존한다.
+   · opts.zone(x,z) 로 공간 구역을 나눠 구역별로 합친다 → 프러스텀 컬링 유지. */
+export function mergeStaticGroup(root, opts = {}) {
+  const skipSet = opts.skip || null;
+  const zoneOf = opts.zone || (() => 'all');
+  const stats = { before: 0, removed: 0, merged: 0, materials: 0, zones: {} };
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  const wp = new THREE.Vector3();
+  const collect = (o) => {
+    if (o.userData && o.userData.noMerge) return;
+    if (o.name && (o.name.startsWith('glbMount:') || o.name.startsWith('glb:'))) return;
+    if (o.isInstancedMesh) return;
+    if (skipSet && skipSet.has(o)) return;
+    if (o.isMesh) {
+      stats.before++;
+      const m = o.material;
+      let ok = !o.isSkinnedMesh && m && !Array.isArray(m) && o.visible !== false && o.frustumCulled !== false;
+      if (ok && (m.transparent || (m.opacity !== undefined && m.opacity < 0.999) || (m.alphaTest || 0) > 0)) ok = false;
+      if (ok && m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01 && (m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity) > 0.05) ok = false;
+      if (ok && o.userData && (o.userData.sign || o.userData.glb)) ok = false;
+      if (ok && (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position || !o.geometry.attributes.normal)) ok = false;
+      if (ok) {
+        let g = o.geometry.clone();
+        const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+        g.applyMatrix4(rel);
+        if (g.index) { const ng = g.toNonIndexed(); g.dispose(); g = ng; }
+        for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+        if (!g.attributes.uv) {
+          const n = g.attributes.position.count;
+          g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+        }
+        wp.setFromMatrixPosition(o.matrixWorld);
+        const zone = zoneOf(wp.x, wp.z);
+        const key = `${m.uuid}|${zone}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}`;
+        let b = buckets.get(key);
+        if (!b) { b = { material: m, zone, cast: !!o.castShadow, receive: !!o.receiveShadow, geoms: [], meshes: [] }; buckets.set(key, b); }
+        b.geoms.push(g); b.meshes.push(o);
+      }
+    }
+    for (const c of o.children) collect(c);
+  };
+  collect(root);
+  let removed = 0;
+  for (const b of buckets.values()) {
+    let merged = null;
+    try { merged = mergeGeometries(b.geoms, false); } catch (e) { merged = null; }
+    if (!merged) { for (const gg of b.geoms) gg.dispose(); continue; }
+    merged.computeBoundingSphere(); merged.computeBoundingBox();
+    const mesh = new THREE.Mesh(merged, b.material);
+    mesh.name = 'b1-merged';
+    mesh.castShadow = b.cast; mesh.receiveShadow = b.receive;
+    mesh.matrixAutoUpdate = false;
+    mesh.userData.b1Merged = { count: b.geoms.length, zone: b.zone };
+    root.add(mesh);
+    for (const o of b.meshes) { if (o.parent) o.parent.remove(o); removed++; }
+    for (const gg of b.geoms) gg.dispose();
+    stats.merged++; stats.materials++;
+    stats.zones[b.zone] = (stats.zones[b.zone] || 0) + b.geoms.length;
+  }
+  stats.removed = removed;
+  return stats;
 }
 
 /* ================= 재질 ================= */
@@ -630,18 +700,28 @@ function buildElevatorCore(scene, W, def, g, M) {
 }
 
 /* ================= B1 푸드코트 · 식품관 ================= */
+/* P1: 음식 재질 공유 캐시 — 예전에는 디시 메시마다 같은 색 재질을 새로 만들어(341개 재질) 병합이 불가능했다.
+   색·거칠기로 1개씩만 만들어 12세트가 함께 쓰면 재질별 병합으로 draw call 이 대폭 줄어든다. */
+const DISH_MAT_CACHE = new Map();
+function dishMat(c, r = 0.65, side = 0) {
+  const k = c + '|' + r + '|' + side;
+  let m = DISH_MAT_CACHE.get(k);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: r }); if (side) m.side = side; DISH_MAT_CACHE.set(k, m); }
+  return m;
+}
 /* B1 푸드홀 테이블 음식 — 얕은 접시+원판 1개 대신 오목한 볼/돌돌 감긴 면/고기·채소까지 갖춘 3종 디시 */
 function makeDishMesh(kind, parent, x, y, z) {
   const grp = new THREE.Group(); grp.position.set(x, y, z); parent.add(grp);
-  const mat = (c, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const mat = dishMat;   // P1: 색·거칠기 기준 공유 재질(같은 값이면 같은 재질 객체)
   const porcelain = mat(0xf7f3ea, 0.32), porcelainRim = mat(0xe6dcc8, 0.4);
+  const porcelainBack = dishMat(0xe6dcc8, 0.4, THREE.BackSide);   // 안쪽 면 전용 — 공유 재질의 side 를 바꾸지 않는다
   // 공용: 넓은 베이스 접시 + 앞쪽 황동 림
   const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.155, 0.012, 26), porcelain); basePlate.position.y = 0.006; grp.add(basePlate);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.166, 0.006, 6, 28), porcelainRim); rim.rotation.x = Math.PI / 2; rim.position.y = 0.013; grp.add(rim);
   if (kind === 0) {
     // 🍚 리조또 — 오목한 파스타 볼 + 봉긋한 크림 밥알 더미 + 새우·버섯·아스파라거스·허브
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.085, 0.055, 24, 1, true), porcelain); bowl.position.y = 0.04; grp.add(bowl);
-    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.08, 0.05, 24, 1, true), porcelainRim); bowlIn.material.side = THREE.BackSide; bowlIn.position.y = 0.041; grp.add(bowlIn);
+    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.08, 0.05, 24, 1, true), porcelainBack); bowlIn.position.y = 0.041; grp.add(bowlIn);
     const rice = new THREE.Mesh(new THREE.SphereGeometry(0.093, 16, 10), mat(0xf4e7c6, 0.85)); rice.scale.set(1, 0.52, 1); rice.position.y = 0.062; grp.add(rice);
     const rng = (seed) => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
     const R = rng(kind + 11);
@@ -653,7 +733,7 @@ function makeDishMesh(kind, parent, x, y, z) {
   } else if (kind === 1) {
     // 🍝 파스타 — 돌돌 감긴 토러스 면발 클러스터 + 붉은 토마토 소스 + 방울토마토 + 바질 잎
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.10, 0.05, 26, 1, true), porcelain); bowl.position.y = 0.038; grp.add(bowl);
-    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.095, 0.046, 26, 1, true), porcelainRim); bowlIn.material.side = THREE.BackSide; bowlIn.position.y = 0.039; grp.add(bowlIn);
+    const bowlIn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.095, 0.046, 26, 1, true), porcelainBack); bowlIn.position.y = 0.039; grp.add(bowlIn);
     const sauce = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.1, 0.02, 24), mat(0xc8402c, 0.55)); sauce.position.y = 0.052; grp.add(sauce);
     const pasta = mat(0xf2d68a, 0.6), pasta2 = mat(0xf7e2a8, 0.55);
     for (let i = 0; i < 5; i++) {
@@ -687,6 +767,9 @@ function buildFoodHall(scene, W, def, g, M, T) {
   //   world 기준: x -6.6 / 0 / 6.6 · z -11.1 / -5.9 / -0.8 / 4.3 (세트 간 5m 이상). W.tables 에 등록해 손님이 앉아 먹는다.
   const spots = [];
   for (const x of [-4.9, 0, 4.9]) for (const z of [-8.2, -4.4, -0.6, 3.2]) spots.push([x, z]);
+  // P1: 12세트가 함께 쓰는 공유 재질(예전엔 테이블마다 새 재질) — 재질별 병합을 위해
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 });
+  const cupMat = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 });
   for (const [x, z] of spots) {
     // ── 푸드코트 식탁 — 상판 1.1m, 다리 4개 (g9: 흰 스톤 상판 + 차콜 스틸 다리로 식품관 톤 통일)
     addBox(g, 1.1, 0.06, 1.1, M.ivory, x, 0.74, z);
@@ -698,11 +781,11 @@ function buildFoodHall(scene, W, def, g, M, T) {
     // 쟁반 · 접시 · 음료컵 · 냅킨
     const trayX = x - 0.24, trayZ = z + 0.16;
     addBox(g, 0.46, 0.03, 0.34, M.steel, trayX, 0.785, trayZ, { receive: false });
-    addBox(g, 0.34, 0.024, 0.26, new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 }), trayX, 0.805, trayZ, { receive: false });
+    addBox(g, 0.34, 0.024, 0.26, trayMat, trayX, 0.805, trayZ, { receive: false });
     // 🍽️ 접시 위 실제 음식 모델 — 리조또 / 파스타 / 스테이크 샐러드 (테이블마다 번갈아)
     const dish = makeDishMesh((Math.round(x + 10) + Math.round(z + 10)) % 3, g, trayX - 0.06, 0.84, trayZ);
     dish.rotation.y = ((Math.round(x * 3 + z * 7) % 7) - 3) * 0.3;
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.13, 12), new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 }));
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.13, 12), cupMat);
     cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
     addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
     addBox(g, 0.14, 0.06, 0.14, M.ivory, x + 0.06, 0.79, z - 0.28, { receive: false });
@@ -818,6 +901,8 @@ function buildFoodHall(scene, W, def, g, M, T) {
     lbl.position.set(11.76, 0.5, bz); g.add(lbl);
   }
   W.addCollider(11.7, 12.3, -10.5, -9.2, { floor: def.code, tag: 'trash' });
+  /* P1: 식탁 12세트·분리수거함 등 B1 푸드홀 정적 메시를 재질별로 병합(유리·간판·코드 폴백 빵·과일은 분리 유지). */
+  W.b1TableMerge = mergeStaticGroup(g, { skip: new Set(W.interactables || []) });
   void T;
 }
 
@@ -890,32 +975,38 @@ function buildB1Modern(scene, W, def, M, T, H_) {
   /* ============================================================
      1) 천장 — 블랙 노출 트러스 · 환기 덕트 · 배관 · 레일 스포트라이트
      ============================================================ */
+  /* P1 최적화: 천장 트러스·레일·덕트는 InstancedMesh(단위 박스·단위 원통)로,
+     스포트라이트 헤드(바디·링·스텝)는 인스턴스 3개로 모은다 — 한 번에 1 draw call 씩(기존 스포트만 117개 메시). */
+  const ceilBoxM = [], ceilDuctM = [], spotBodyM = [], spotLensM = [], spotStemM = [];
+  const _o = new THREE.Object3D(); const _q = new THREE.Quaternion(); const _e = new THREE.Euler();
+  const instBoxM = (w, h, d, x, y, z) => { _o.position.set(x, y, z); _o.rotation.set(0, 0, 0); _o.scale.set(w, h, d); _o.updateMatrix(); ceilBoxM.push(_o.matrix.clone()); };
   for (const z of [-17.4, -12.4, -7.2, -2.0, 3.2, 8.4, 13.6, 18.8]) {
     for (const [xa, xb] of stripSpans('x', z, X1 + 0.3, X2 - 0.3, 0.1, B1_HOLES)) {
-      addBox(ceilG, xb - xa, 0.18, 0.10, blackMatte, (xa + xb) / 2, 3.40, z, flat);
-      addBox(ceilG, xb - xa, 0.045, 0.24, blackMatte, (xa + xb) / 2, 3.30, z, flat);
+      instBoxM(xb - xa, 0.18, 0.10, (xa + xb) / 2, 3.40, z);
+      instBoxM(xb - xa, 0.045, 0.24, (xa + xb) / 2, 3.30, z);
     }
   }
-  for (const x of [-10.6, -5.3, 0, 5.3, 10.6]) addBox(ceilG, 0.10, 0.16, Z2 - Z1 - 0.7, blackMatte, x, 3.42, (Z1 + Z2) / 2, flat);
+  for (const x of [-10.6, -5.3, 0, 5.3, 10.6]) instBoxM(0.10, 0.16, Z2 - Z1 - 0.7, x, 3.42, (Z1 + Z2) / 2);
   const addDuct = (z, r, xa, xb) => {
     const a = xa === undefined ? X1 + 0.5 : xa, b = xb === undefined ? X2 - 0.5 : xb;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, b - a, 10), blackMatte);
-    m.rotation.z = Math.PI / 2; m.position.set((a + b) / 2, 3.26, z); m.castShadow = false; m.receiveShadow = false; ceilG.add(m);
+    _o.position.set((a + b) / 2, 3.26, z); _o.rotation.set(0, 0, Math.PI / 2); _o.scale.set(r, b - a, r); _o.updateMatrix();
+    ceilDuctM.push(_o.matrix.clone());
   };
   addDuct(-14.7, 0.10); addDuct(15.9, 0.11); addDuct(-9.6, 0.05); addDuct(6.8, 0.05); addDuct(1.1, 0.035);
 
   const spotHead = (x, y, z, rx = 0, rz = 0) => {
-    const h = new THREE.Group(); h.position.set(x, y, z); h.rotation.set(rx, 0, rz); ceilG.add(h);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.15, 10), blackMatte); body.castShadow = false; h.add(body);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.014, 10), ledWarm); lens.position.y = -0.08; h.add(lens);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), blackMatte); stem.position.y = 0.14; h.add(stem);
+    _q.setFromEuler(_e.set(rx, 0, rz));
+    const base = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q, new THREE.Vector3(1, 1, 1));
+    spotBodyM.push(base.clone());
+    spotLensM.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, -0.08, 0)));
+    spotStemM.push(base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.14, 0)));
   };
   const railX = (x1, x2, z, step, y = 3.12) => {
-    addBox(ceilG, x2 - x1, 0.05, 0.05, blackMatte, (x1 + x2) / 2, y, z, flat);
+    instBoxM(x2 - x1, 0.05, 0.05, (x1 + x2) / 2, y, z);
     for (let x = x1 + 0.55; x <= x2 - 0.4; x += step) spotHead(x, y - 0.10, z);
   };
   const railZ = (z1, z2, x, step, y = 3.12) => {
-    addBox(ceilG, 0.05, 0.05, z2 - z1, blackMatte, x, y, (z1 + z2) / 2, flat);
+    instBoxM(0.05, 0.05, z2 - z1, x, y, (z1 + z2) / 2);
     for (let z = z1 + 0.55; z <= z2 - 0.4; z += step) spotHead(x, y - 0.10, z);
   };
   railX(-14.2, 8.0, -16.2, 1.9);            // 북쪽 베이커리·델리·그로서·스시 진열대
@@ -993,7 +1084,9 @@ function buildB1Modern(scene, W, def, M, T, H_) {
         code.scale.setScalar(1.28);
         const bb = new THREE.Box3().setFromObject(code);
         const minY = Number.isFinite(bb.min.y) ? bb.min.y : 0;
-        code.position.set(x, y - minY, z); code.rotation.y = yaw; code.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } }); g.add(code);
+        code.position.set(x, y - minY, z); code.rotation.y = yaw; code.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+        code.userData.noMerge = true;   // P1: GLB 로딩 시 invisible 로 바뀌는 코드 폴백 — 병합 제외
+        g.add(code);
       }
       if (useGlb) {
         const gk = BAKERY_GLB && (BAKERY_GLB[kind] || BAKERY_GLB.bun);
@@ -1060,7 +1153,8 @@ function buildB1Modern(scene, W, def, M, T, H_) {
         const f = makeFruit(kind);
         const bb = new THREE.Box3().setFromObject(f);
         const minY = Number.isFinite(bb.min.y) ? bb.min.y : 0;
-        f.position.set(x, y - minY, z); f.rotation.y = ry || 0; g.add(f);
+        f.position.set(x, y - minY, z); f.rotation.y = ry || 0; f.userData.noMerge = true;   // P1: 코드 메시 — 병합 제외
+        g.add(f);
       };
       drop('orange', 3.0, 0.385, 17.2, 0.4); drop('apple', 3.14, 0.385, 17.08, 1.1); drop('lemon', 2.86, 0.385, 17.1, 0.2);
       drop('lime', 3.72, 0.365, 17.28, 0.5); drop('pear', 3.84, 0.365, 17.2, 1.4); drop('apple', 3.62, 0.365, 17.16, 2.1);
@@ -1314,6 +1408,32 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     addBanner(-3.4, 2.60, 17.1, 0.92, 1.58, 'FRESH MARKET', 'PRODUCE · DAILY', true);
     addBanner(9.0, 2.60, 17.1, 0.92, 1.58, 'BEVERAGE', 'COLD DRINKS · DAILY', true);
   }
+
+  /* ============================================================
+     P1: 천장 인스턴스 생성 + 정적 메시 병합
+     · 천장 디테일(ceilG) 은 따로 병합해 ceilG 안에 둔다 — 탑뷰(setTopView)에서 천장과 함께 숨겨지도록.
+     · 메인 g 는 ceilG 서브트리를 빼고 병합(중복 방지).
+     ============================================================ */
+  const addInstanced = (geo, mat, mats, parent) => {
+    if (!mats.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false; im.receiveShadow = false;
+    im.computeBoundingSphere && im.computeBoundingSphere();
+    parent.add(im);
+    return im;
+  };
+  addInstanced(new THREE.BoxGeometry(1, 1, 1), blackMatte, ceilBoxM, ceilG);                 // 트러스트·레일
+  addInstanced(new THREE.CylinderGeometry(1, 1, 1, 10), blackMatte, ceilDuctM, ceilG);          // 환기 덕트
+  addInstanced(new THREE.CylinderGeometry(0.055, 0.048, 0.15, 10), blackMatte, spotBodyM, ceilG); // 스포트 바디
+  addInstanced(new THREE.CylinderGeometry(0.043, 0.043, 0.014, 10), ledWarm, spotLensM, ceilG);   // 스포트 렌즈(발광 별도 유지)
+  addInstanced(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), blackMatte, spotStemM, ceilG);  // 스포트 스텝
+  const skipMerge = new Set(W.interactables || []);
+  const zoneNMS = (x, z) => (z < 6.0 ? 'north' : 'south');
+  const ceilStats = mergeStaticGroup(ceilG, { skip: skipMerge });
+  const mainStats = mergeStaticGroup(g, { skip: new Set([...skipMerge, ceilG]), zone: zoneNMS });
+  W.b1MergeStats = { ceil: ceilStats, main: mainStats, instances: { trussRail: ceilBoxM.length, ducts: ceilDuctM.length, spots: spotBodyM.length } };
 }
 
 /* ================= 3F 리빙 · 가전관 ================= */

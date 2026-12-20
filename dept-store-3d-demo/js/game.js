@@ -7597,6 +7597,114 @@ window.__DEPT__ = {
       shadow: !!renderer.shadowMap.enabled, pixelRatio: renderer.getPixelRatio(), post: !!usePost,
     };
   },
+  /* P1 최적화 감사 — B1 층 메시를 구역(자식 그룹)·재질·컬링 상태로 집계(메시 병합 전/후 비교용) */
+  b1Merge() { const s = W.b1MergeStats; return s ? { ceil: s.ceil, main: s.main, instances: s.instances, tables: W.b1TableMerge || null, booths: W.boothMerge || null } : null; },
+  /* P1 계측 — 고정 카메라 상태에서 renderer.render 를 n회 동기 실행해 평균 프레임 비용(ms)을 잰다(rAF 스케줄 노이즈 제외) */
+  qaRenderBench(n = 5) {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) { if (usePost) composer.render(); else renderer.render(scene, camera); }
+    const ms = (performance.now() - t0) / n;
+    const r = renderer.info.render;
+    return { n, avgMs: +ms.toFixed(2), calls: r.calls, tris: r.triangles, mem: { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures } };
+  },
+  qaMerged() {
+    const out = []; const root = W.floorGroups['B1']; if (!root) return out;
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh || !o.userData || !o.userData.b1Merged) return;
+      const g = o.geometry; g.computeBoundingBox();
+      const bb = g.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      const m = o.material;
+      out.push({ p: o.parent ? o.parent.name || o.parent.type : null, c: m.color ? m.color.getHexString() : null, map: !!m.map, tp: m.type, n: o.userData.b1Merged.count, zone: o.userData.b1Merged.zone,
+        min: bb.min.toArray().map((v) => +v.toFixed(2)), max: bb.max.toArray().map((v) => +v.toFixed(2)), tris: Math.round((g.index ? g.index.count : g.attributes.position.count) / 3) });
+    });
+    return out;
+  },
+  b1Audit() {
+    const root = W.floorGroups['B1']; if (!root) return null;
+    const triOf = (g) => (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3;
+    const fr = new THREE.Frustum(); fr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const count = (grp) => {
+      let meshes = 0, tris = 0, inView = 0, drawable = 0;
+      const mats = new Set();
+      grp.traverse((o) => {
+        if (!o.isMesh) return;
+        meshes++; tris += triOf(o.geometry);
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => mats.add(m.uuid));
+        if (!o.geometry.boundingSphere) { try { o.geometry.computeBoundingSphere(); } catch (e) {} }
+        const vis = o.visible && o.material && o.material.visible !== false;
+        if (vis) { drawable++; if (o.frustumCulled === false || fr.intersectsObject(o)) inView++; }
+      });
+      return { meshes, drawable, inView, tris: Math.round(tris), materials: mats.size };
+    };
+    const byChild = root.children.map((c, i) => ({ i, name: c.name || c.type, visible: c.visible, pos: c.position.toArray().map((v) => +v.toFixed(2)), kids: c.children.slice(0, 4).map((x) => x.name || x.type), ...count(c) }));
+    const g = root.getObjectByName('b1-modern-foodhall');
+    const ceil = root.getObjectByName('b1-ceiling-detail');
+    const gBreak = { total: g ? count(g) : null, ceil: ceil ? count(ceil) : null };
+    if (g) {
+      const byMat = {}; const byGeo = {};
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) {
+          if (!m) continue;
+          const k = (m.name || m.type) + '|' + m.uuid.slice(0, 6);
+          const flag = (m.transparent ? 'T' : 'o') + (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01 && m.emissiveIntensity > 0.05 ? 'E' : '') + (m.map ? 'M' : '') + (m.side === 2 ? 'D' : '');
+          byMat[flag] = (byMat[flag] || 0) + 1;
+        }
+        const gk = o.geometry.type + (o.geometry.attributes.uv ? '' : ':noUV');
+        byGeo[gk] = (byGeo[gk] || 0) + 1;
+      });
+      gBreak.byMatFlag = byMat; gBreak.byGeo = byGeo;
+    }
+    // 씬 전체 — 층 그룹 밖에서 그대로 그려지는 메시(야외·거리·아바타 등) 집계
+    const floorRoots = new Map();
+    for (const [fid, grp] of Object.entries(W.floorGroups || {})) if (grp) floorRoots.set(grp, fid);
+    const visChain = (o) => { let p = o; while (p && p !== scene) { if (!p.visible) return false; p = p.parent; } return true; };
+    const outside = {}; let outsideInView = 0, outsideTotal = 0;
+    const topIndex = new Map();
+    scene.children.forEach((c, i) => topIndex.set(c, i));
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      let p = o, root = null, fid = null;
+      while (p && p !== scene) { if (floorRoots.has(p)) fid = floorRoots.get(p); root = p; p = p.parent; }
+      if (fid) return;
+      if (!visChain(o)) return;
+      outsideTotal++;
+      if (!o.geometry.boundingSphere) { try { o.geometry.computeBoundingSphere(); } catch (e) {} }
+      const key = (o.material ? (o.material.name || o.material.type) : 'nom') + '@' + (topIndex.has(root) ? topIndex.get(root) + ':' + (root.name || root.type) : '?');
+      outside[key] = outside[key] || { n: 0, inView: 0 };
+      outside[key].n++;
+      if (o.frustumCulled === false || fr.intersectsObject(o)) { outside[key].inView++; outsideInView++; }
+    });
+    // B1 식품 부스 내부 분류 — 상품 아이템(동적)·하이라이트·상호작용·유리·발광·정적 고정물
+    const interactSet = new Set(W.interactables || []);
+    const itemSet = new Set(); for (const sh of W.shelves) for (const it of (sh.items || [])) { it.traverse((x) => itemSet.add(x)); }
+    const hlSet = new Set(); for (const sh of W.shelves) { if (sh.highlight) sh.highlight.traverse((x) => hlSet.add(x)); if (sh.hlMat) hlSet.add(sh.hlMat); }
+    const boothBreak = [];
+    for (const b of (W.booths || [])) {
+      if (b.floorId !== 'B1' || !b.group) continue;
+      const st = { id: b.id, brand: b.brand, total: 0, item: 0, hl: 0, interact: 0, glassT: 0, emissive: 0, glb: 0, other: 0, otherInView: 0 };
+      b.group.traverse((o) => {
+        if (!o.isMesh) return;
+        st.total++;
+        let p = o, glb = false, it = false, hl = false, inter = false;
+        while (p && p !== b.group) { if (p.name && (p.name.startsWith('glbMount:') || p.name.startsWith('glb:'))) glb = true; p = p.parent; }
+        it = itemSet.has(o); hl = hlSet.has(o); inter = interactSet.has(o);
+        const m = o.material;
+        if (glb) st.glb++;
+        else if (it) st.item++;
+        else if (hl) st.hl++;
+        else if (inter) st.interact++;
+        else if (m && m.transparent) st.glassT++;
+        else if (m && m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01 && m.emissiveIntensity > 0.05) st.emissive++;
+        else { st.other++; if (!o.geometry.boundingSphere) { try { o.geometry.computeBoundingSphere(); } catch (e) {} } if (o.visible && (o.frustumCulled === false || fr.intersectsObject(o))) st.otherInView++; }
+      });
+      boothBreak.push(st);
+    }
+    return { byChild, gBreak, sceneOutside: { total: outsideTotal, inView: outsideInView, groups: Object.fromEntries(Object.entries(outside).sort((a, b) => b[1].inView - a[1].inView).slice(0, 18)) }, boothBreak,
+      interactCount: interactSet.size, itemMeshCount: itemSet.size };
+  },
   floors() { return FLOORS.map((f) => ({ ...f, unlocked: floorUnlocked(f.id), restroom: { ...restState(f.id) } })); },
   floorView() {
     return {

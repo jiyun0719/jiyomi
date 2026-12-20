@@ -4,7 +4,7 @@ import * as TEX from './textures.js';
 import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
 import { mountGLB, onGLB, mountEscalatorGLB } from './glb.js';
-import { buildFloors, applyRestroomState, rectMinusHole } from './floors.js';
+import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
 import { buildCarModel } from './carmodel.js';
 
 const geoCache = new Map();
@@ -2136,6 +2136,13 @@ function buildBooths(scene, W, M) {
     const col = W.addCollider(cfg.x - halfW - 0.04, cfg.x + halfW + 0.04, cfg.z - halfD - 0.04, cfg.z + halfD + 0.04, {
       floor: fl, tag: 'booth-' + cfg.id, active: false, kind: 'booth',
     });
+    /* P1: B1 식품 부스의 정적 고정물(하부장·진열 단·프레임·창고 벽)을 재질별로 병합한다.
+       이 시점의 부스 그룹에는 상품 슬롯 아이템·재고 상자(나중에 동적 추가)가 없고, 하이라이트(투명)·상호작용
+       타깃(W.interactables)·유리·발광 LED·메뉴판·간판(투명)·GLB 마운트는 mergeStaticGroup 이 분리 유지한다. */
+    if (fdef.id === 'B1') {
+      W.boothMerge = W.boothMerge || {};
+      W.boothMerge[cfg.id] = mergeStaticGroup(group, { skip: new Set(W.interactables || []) });
+    }
     W.booths.push({
       ...cfg, group, shelves, colliders: [col], mod, rack,
       floorY: y0, floor: fl, floorId: fdef.id,
