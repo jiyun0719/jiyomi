@@ -2525,34 +2525,48 @@ function spawnGiftBox(reg) {
 }
 function resolveTheft(c, reg) {
   if (!c.alive || reg.customer !== c) return;
+  // P0-07: 자유 설치 CCTV(G.cctvUnits, 층·월드 좌표 반경 9.5m) + 기존 레거시 CCTV(G.cctv 존) OR 판정
   const zone = c.zone || 'starter';
-  const covered = cctvZones().has(zone);
-  const value = c.basketValue || 0;
+  const rf = reg.def && reg.def.floor !== undefined ? reg.def.floor : 0;
+  const rx = (reg.def && reg.def.cx != null) ? reg.def.cx : c.pos.x;
+  const rz = (reg.def && reg.def.cz != null) ? reg.def.cz : c.pos.z;
+  const coveredByUnit = cctvCovers(rx, rz, rf);
+  const coveredByZone = cctvZones().has(zone);
+  const covered = coveredByUnit || coveredByZone;
+  const txTheft = Econ.nextTxId(G, 'theft');
+  if (!Econ.claimTx(G, txTheft)) return;
+  const items = reg.items.slice();
+  const value = items.reduce((n, b) => n + (Number(b.price) || 0), 0);   // 판매가 기준 참고 손실액
+  const costSum = items.reduce((n, b) => n + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
+  const qty = items.length;
   if (covered) {
-    G.stats.caught += 1; G.stats.dayCaught += 1;
-    G.pt += 1; G.stats.dayPt += 1;
+    statsAdd('caught', 1); statsAdd('dayCaught', 1);
+    G.pt += 1; statsAdd('dayPt', 1);
     c.bubble('저, 저기요…', 2.4);
     toast('CCTV 적발 — 도난을 막았습니다 (+1 PT)', 'ok');
     audio.error();
-    // 계산 없이 퇴장 — P0 공통: 적발된 벨트 상품은 재고로 반환
-    returnBelt(reg, 'theft_caught');
+    // 계산 없이 퇴장 — 적발된 벨트 상품은 재고로 반환
+    const returned = returnBelt(reg, 'theft_caught');
+    Econ.logTx(G, { id: txTheft, type: 'theft_caught', reg: reg.def ? reg.def.id : null, qty, value, cost: costSum, returned, by: coveredByUnit ? 'cctv_unit' : 'cctv_zone', rx: +rx.toFixed(2), rz: +rz.toFixed(2), floor: rf });
     reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
     reg.items = []; reg.customer = null;
     c.basket = [];
     later(0.7, () => leaveStore(c));
     later(1.1, () => { advanceQueues(); layoutQueue(reg); });
   } else {
-    G.stats.stolen += 1; G.stats.dayStolen += 1;
-    G.stats.stolenLoss = (G.stats.stolenLoss || 0) + value;
-    G.stats.dayStolenLoss = (G.stats.dayStolenLoss || 0) + value;
-    G.money = Math.max(0, G.money - value);
+    statsAdd('stolen', 1); statsAdd('dayStolen', 1);
+    statsAdd('dayStolenItems', qty); statsAdd('stolenItems', qty);
+    statsAdd('stolenLoss', value); statsAdd('dayStolenLoss', value);            // 판매가 기준 참고
+    statsAdd('dayInventoryLoss', costSum); statsAdd('inventoryLoss', costSum);   // 재고 손실(원가 기준)
+    // P0-07: 미적발 상품 도난은 재고 손실만 기록 — 실제 현금 도난이 없으므로 현금 차감 금지(현금 손실 0)
     G.rep = Math.max(0, G.rep - 0.25);
     G.pt = Math.max(0, G.pt - 2);
     c.bubble('…', 1.6);
-    toast('도난 발생 — CCTV 사각지대 (' + fmt(value) + ' 손실)', 'warn');
+    toast('도난 발생 — CCTV 사각지대 (' + qty + '개 · ' + fmt(value) + ' 손실)', 'warn');
     audio.error();
     // 미적발 — 상품은 손실 확정(재고 손실), 다시 재고로 반환되지 않게 표시
-    for (const b of reg.items) { if (b.uid) { Econ.markReturned(G, b.uid); Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'lost' }); } }
+    for (const b of reg.items) { if (b.uid) { Econ.markReturned(G, b.uid); Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'lost', tx: txTheft }); } }
+    Econ.logTx(G, { id: txTheft, type: 'theft_lost', reg: reg.def ? reg.def.id : null, qty, value, cost: costSum, cashLoss: 0, rx: +rx.toFixed(2), rz: +rz.toFixed(2), floor: rf });
     reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
     reg.items = []; reg.customer = null;
     later(0.7, () => leaveStore(c));
@@ -6029,7 +6043,8 @@ function spawnShoplifter() {
   spr.position.set(0, 2.1, 0);
   c.group.add(spr);
   c.warnSprite2 = spr;
-  const covered = cctvCovers(shelf.stand.x, shelf.stand.z, 0) || zoneCctvCovers(shelf.zone);
+  const _sf = shelf.floor !== undefined ? shelf.floor : 0;
+  const covered = cctvCovers(shelf.stand.x, shelf.stand.z, _sf) || zoneCctvCovers(shelf.zone);
   const ev = { c, shelf, covered, state: 'approach', t: 0, done: false, value: 0, taken: [], marker: makeTheftMarker(shelf) };
   G.secEvent = ev;
   c.goTo(shelf.stand.x, shelf.stand.z, 0, () => {
@@ -6052,18 +6067,32 @@ function finishShopliftEvent(msg, kind) {
   later(2.5, () => { if (G.secEvent === ev) G.secEvent = null; });
   if (msg) pushAlert(kind || 'ok', msg, 10);
 }
+function returnShopliftTaken(ev, reason) {
+  if (!ev || !ev.taken || !ev.taken.length) return 0;
+  let n = 0;
+  for (const pid of ev.taken) {
+    if (!BY_ID[pid]) { Econ.overflowAdd(G, pid, 1); n++; continue; }
+    const sh = ev.shelf;
+    if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) { Econ.logMove(G, { pid, qty: 1, from: reason, to: 'shelf:' + sh.id }); n++; }
+    else { const r = returnUnits(pid, 1, reason, sh ? sh.boothId : null); n += r.moved; }
+  }
+  ev.taken = [];
+  return n;
+}
 function catchShoplifter(by) {
   const ev = G.secEvent;
   if (!ev || ev.done) return;
-  const bonus = by === 'cctv' ? 4000 : 2500;
-  G.money += bonus;
+  const bonus = by === 'cctv' ? 4000 : 2500;      // 기존 적발 포상 금액 유지
+  gainCash('reward_caught', bonus, by === 'cctv' ? 'CCTV 적발 포상' : '좀도둑 제지 포상', { other: true });
   G.pt += by === 'cctv' ? 2 : 3;
   G.stats.dayPt += by === 'cctv' ? 2 : 3;
-  G.stats.caught += 1; G.stats.dayCaught += 1;
+  statsAdd('caught', 1); statsAdd('dayCaught', 1);
   G.stats.dayShoplift = (G.stats.dayShoplift || 0) + 1;
   G.rep = Math.min(10, G.rep + (by === 'cctv' ? 0.12 : 0.25));
   G.rating = Math.min(5, G.rating + 0.04);
-  G.secEvent && (G.secEvent.value = 0);
+  // P0-07: 적발된 좀도둑이 실제로 집은 상품(ev.taken)은 재고로 반환한다
+  const returned = returnShopliftTaken(ev, 'shoplift_caught');
+  ev.value = 0;
   const label = by === 'cctv' ? 'CCTV 자동 적발' : by === 'security' ? '보안요원 제지' : '직접 제지';
   popupText('보안 포상 +' + fmt(bonus), 'money');
   if (ev.c && ev.c.alive) ev.c.bubble(by === 'cctv' ? '카메라가…!' : '죄송합니다…', 2.4);
@@ -6074,30 +6103,45 @@ function catchShoplifter(by) {
 function shopliftSucceed() {
   const ev = G.secEvent;
   if (!ev || ev.done) return;
-  const val = ev.value || 0;
-  G.money = Math.max(0, G.money - val);
-  G.stats.stolen += 1; G.stats.dayStolen += 1;
-  G.stats.stolenLoss = (G.stats.stolenLoss || 0) + val;
-  G.stats.dayStolenLoss = (G.stats.dayStolenLoss || 0) + val;
+  // P0-07 / 추가발견 C: 손실 금액은 실제로 사라진 상품(ev.taken) 수량·단가(1배)에서만 산정
+  const taken = ev.taken || [];
+  if (!taken.length) {
+    // 실제로 집어 간 상품이 없으면 손실 0 — 도난 성공 처리하지 않는다
+    finishShopliftEvent('수상한 손님이 아무것도 가져가지 못하고 나갔습니다', 'ok');
+    return;
+  }
+  const val = taken.reduce((n, pid) => n + priceOf(pid), 0);
+  const cost = taken.reduce((n, pid) => n + ((BY_ID[pid] && BY_ID[pid].cost) || 0), 0);
+  ev.value = val;
+  statsAdd('stolen', 1); statsAdd('dayStolen', 1);
+  statsAdd('dayStolenItems', taken.length); statsAdd('stolenItems', taken.length);
+  statsAdd('stolenLoss', val); statsAdd('dayStolenLoss', val);                 // 판매가 기준 참고
+  statsAdd('dayInventoryLoss', cost); statsAdd('inventoryLoss', cost);          // 재고 손실(원가 기준)
+  // 실제 현금 도난이 아니므로 현금 차감 금지 (P0-07) — 현금 손실 통계 0 유지
   G.rep = Math.max(0, G.rep - 0.2);
   G.rating = Math.max(1, G.rating - 0.06);
-  finishShopliftEvent(`사각지대 도난 — ${fmt(val)} 손실 (CCTV를 설치해 막으세요)`, 'bad');
-  toast(`사각지대에서 도난 — <b>${fmt(val)}</b> 손실`, 'warn');
+  Econ.logTx(G, { id: Econ.nextTxId(G, 'shoplift'), type: 'shoplift_lost', qty: taken.length, pids: taken.slice(), value: val, cost, cashLoss: 0 });
+  finishShopliftEvent(`사각지대 도난 — ${taken.length}개 · ${fmt(val)} 재고 손실 (CCTV를 설치해 막으세요)`, 'bad');
+  toast(`사각지대에서 도난 — <b>${taken.length}개 · ${fmt(val)}</b> 재고 손실`, 'warn');
 }
 function updateSecurityEvents(dt) {
   const ev = G.secEvent;
   if (ev && !ev.done) {
     ev.t += dt;
-    if (ev.state === 'approach' && ev.t > 48) shopliftSucceed();   // P1: 1F 부티크 먼 매대(왕복 ~25초)도 도착할 수 있게 22→48초(도착 전 시간초과로 ₩0 도난 처리되던 버그)
-    if (ev.state === 'auto') {
+    if (ev.state === 'approach' && ev.t > 48) {
+      // 매대에 닿지 못하고 시간 초과 — 실제로 집은 상품이 없으므로 손실 없이 종료 (추가발견 C: ₩0 도난 처리 방지)
+      finishShopliftEvent('수상한 손님이 매대에 닿지 못하고 나갔습니다', 'ok');
+    }
+    if (!ev.done && ev.state === 'auto') {
       if (ev.marker) { ev.marker.group.visible = true; }
-      // CCTV 커버리지 — 진열대에 손대는 순간 자동 경보
+      // CCTV 커버리지 — 진열대에 손대는 순간 자동 경보 (아직 상품을 집기 전이라 반환할 재고 없음)
       if (ev.t > 0.9) {
-        ev.value = ev.shelf.items.length ? Math.round(priceOf(ev.shelf.items[0].userData.pid) * 2) : 0;
+        const cand = ev.shelf.items.slice(0, 2).map((m) => m.userData.pid);
+        ev.value = cand.reduce((n, pid) => n + priceOf(pid), 0);
         catchShoplifter('cctv');
       }
-    } else if (ev.state === 'alert') {
-      // 사각지대 — 알림이 뜨고 12초 안에 제지해야 한다
+    } else if (!ev.done && ev.state === 'alert') {
+      // 사각지대 — 알림이 뜨고 13초 안에 제지해야 한다
       const c = ev.c;
       if (ev.marker) {
         const mk = ev.marker; mk.group.visible = true;
@@ -6111,15 +6155,19 @@ function updateSecurityEvents(dt) {
         audio.error && audio.error();
       }
       if (c && c.alive && ev.t > 8 && G.security > 0) catchShoplifter('security');
-      if (ev.t > 9 && !ev.taken.length) {
-        // 실제로 상품이 사라진다
+      if (!ev.done && ev.t > 9 && !ev.taken.length) {
+        // 실제로 상품이 사라진다 — 실제 차감 성공분만 ev.taken 에 기록(손실액 = ev.taken 기준 1배)
         for (let i = 0; i < 2; i++) {
           const pid = ev.shelf.pickPid();
-          if (pid) { ev.shelf.takeItem(pid); ev.taken.push(pid); }
+          if (!pid) break;
+          const taken = ev.shelf.takeItem(pid);
+          if (!taken) break;
+          ev.taken.push(taken);
+          Econ.logMove(G, { pid: taken, qty: 1, from: 'shelf:' + ev.shelf.id, to: 'shoplift_taken' });
         }
-        ev.value = ev.taken.reduce((s2, pid) => s2 + priceOf(pid), 0);
+        ev.value = ev.taken.reduce((n, pid) => n + priceOf(pid), 0);
       }
-      if (ev.t > 13) shopliftSucceed();
+      if (!ev.done && ev.t > 13) shopliftSucceed();
     }
   }
   if (!G.secEvent && G.open && G.phase === 'play') {
