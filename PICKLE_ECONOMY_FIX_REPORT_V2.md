@@ -6,6 +6,53 @@
 > **테스트 브랜치**: `feat/economy-p0` · **워크트리**: `/workspace/work/repo-jiyomi-economy` (원본 리포 `/workspace/repo-jiyomi`는 무변경)
 > **대상 소스**: `dept-store-3d-demo/js/economy.js`(신설), `js/game.js`, `js/products.js`, `dept-store-3d-demo/README.md`
 > **실측 환경**: Linux 컨테이너 4 vCPU · RAM 3.84GB · GPU 없는 Headless Chromium(Playwright, `--use-angle=swiftshader`, `?noglb=1` 상품 GLB 비활성) · 모든 무거운 실행은 `/workspace/work/tmp/heavy_exec.lock`(`flock`) 직렬화 + `MemAvailable ≥ 800MB` 확인 후 실행. **실기기 GPU·모바일 수치가 아니다.**
+> **R2 개정(2026-12-20)**: GPT 1차 검수(`MGD-008-e0bfdc4-GPT-R1`) 지적 전수 수정 — 커밋 `63a40c6` (코드·단위 테스트) + 본 문서 R2 섹션. 상세: `/workspace/work/MGD-008_PICKLE_R2_REPORT_20261220.md`
+
+---
+
+## 0. R2 개정 섹션 — GPT R1 검수 수정·재검증 (2026-12-20, `63a40c6`)
+
+**범위**: `feat/economy-p0` @ `/workspace/work/repo-jiyomi-economy` 만 수정. `origin/main`(`9a21859`) 병합·라이브 배포 없음, MGD-001 미포함.
+
+### 0.1 R1 지적 수정 요약
+| R1 지적 | 수정 | 증빙 |
+|---|---|---|
+| `collectUnpaid` uid/fromShelfId/boothId 미보존, 로드 시 무조건 반환·중복 가능 | `collectUnpaid`에 3필드 보존. `applySave`가 **원장·통계를 먼저 hydrate**한 뒤 uid 기준 `markReturned` 1회 → 원 매대 복원 → 원 부스 → 실패 시 `overflow` 순으로 복원 | 브라우저 T1 같은 uid 2참조 → 1회만 원 매대 복원(shelf 5→6, restored 1/skipped 1), T2 판매된 uid skipped 1, T3 미등록·비활성 부스 overflow 누적(linen 2→4, ghost 1→2), T4 2회 로드 추가 반환 0, T5 1원·1개 보존 |
+| `migrateSave` 불명 창고 cushion N개 → unknownItems 1+N 중복 | `fixBoothPid`는 판별만, 호출부에서 `{from:'booth:'+id, units:N}` 1건만 기록 | 단위 4→units 4·1건 / 브라우저 T11 `bo_unknown` units 4·1건 |
+| 불명 발주 → `makeup_cushion` 단정 | 해석되는 발주만 변환, 불명은 원본 `cushion` 유지 + `legacy.unknownItems[{from:'order',boothId,units:1}]` | 단위·T11 |
+| holding 중복 점검 | 1건만 기록(중복 없음 확인), 원본 보존 | 단위(units 6·1건) |
+| `{v:2}` 불완전 JSON을 정상 main 인정 | `validateSaveData` 신설(필수 필드 + v2 `inv` 하위·`orders` 검사). invalid는 `-corrupt-*` 보관 후 `-prev`→backup 복구 | 단위 / T10 `{"v":2}` 주입 → prev에서 money 123456 복구·main 원문 유지·mainReason `missing_money` |
+| v3 강제 다운그레이드 | `readSaveWithRecovery` v>SAVE_VERSION은 `refused/future`(로드 거부·원본 무수정), `migrateSave` 원본 반환, `writeSaveSafely` `future_version` 거부, `readSave`/`applySave`/`clearSave` 가드 | 단위 3건 / T9 v3 주입 → 이어하기 숨김·`save()` false·`clearSave()` 후 원본 유지 |
+| `backupLegacySave` 실패 무시 | 결과 객체 `{ok, action}` + 쓰기 후 재읽기 검증. `writeSaveSafely(..., {backupKey})`가 v1 main은 백업 `ok:true` 확인 후에만 쓰기(실패 `legacy_backup_failed`, v1 보존) | 단위(QuotaExceeded) / T11 `setItem` 실패 모의 → `G.legacyBackupBlocked`·save false·main v1 유지, 해제 후 save 성공(backup 980=v1 980바이트) |
+| `applyCash` 초과 차감 불변식 위반(잔고 10−20) | `applyCash`: `-min(max(0,money), -amt)`만 기록·차감, 불가 시 기록 없이 0, `G.money = before + applied` | 단위(applied −10·money 0·ledger −10) / T6 동일 |
+| 거래 ID 매 호출 새 생성·현금 원장 ID 불일치 | `claimTx(txId, part)` + `recordCash(..., txId)` 동일 ID. `payRegister`는 고객 `c._payTxId` 1회 생성·보관·재시도 동일 ID, `autoSalesForFloor`·`deliverToVipShopper`(sh.txId)·`orderBox`·endDay 인건비/팝업 수수료도 동일 ID 원장·txLog | 단위 / T7 `order-d1-4`=orderId=cashId, `pos-d1-5`, `auto-d1-7`, `vip-d1-8` 모두 txId==cashId·금액==잔고 증감 |
+| 발주 만료 L7599 `orders` 선삭제 → 입고 실패 시 소실 | `stepSim`: `deliverBox` 성공 시에만 제거, 실패 시 5초 간격 최대 3회 재시도(retry 저장·복원), 최종 실패 시 `overflow`에 `p.qty` 보존 + `logMove{from:'order',to:'overflow',reason:'deliver_failed'}` + `dayReturnsOverflow`. `deliverBox`는 비표시 부스 거부 | T8 부스 비활성 → retry 1→2 유지 → 3차 실패 후 orders 0·overflow.lipstick 6·dayReturnsOverflow +6·move tx=orderId |
+| P1 표준원가/발생·지급 인건비 구분 | `dayProfitSummary`에 `cogsBasis:'standard'`(BY_ID.cost 표준원가 기준, 실제 취득원가는 `daySpend`로 별도), `wages`(발생=dayWagesDue)·`wagesPaid`·`wagesUnpaid`. `endDay`가 `dayWagesDue/dayWagesUnpaid` 기록, 영수증 라벨 `인건비 (발생 기준)`·`판매 상품 원가 (표준원가 기준)`·미지급 행 | 단위 / 회귀 core·save 통과 |
+| P1 txSeen/returned 무제한 | `pruneEconomyMaps`: 30일 보관·상한 5000건, `claimTx`가 `{claimed, day}`·`markReturned`가 day 저장, `nextDay`에서 호출 | 단위(30일 경계·상한·최근 중복 방지 유지) |
+| P1 자동매출 층별 샘플 10개 이상 | `floor_auto_samples.json` **30샘플**(R1/R2 마스터 1일 ×5층 + 1F 봇 10일 ×2). **정책 변경 없음(승인 대기)** | post-R2 마스터 1일 pageerror 0 |
+
+### 0.2 표 11.1 정정(자동 검산) 및 대사
+- `reconcile_day10.py`로 `day10.json` 원본 자동 합산·검산(13/13 true). 정정 3곳: 발주 지출 `1,090,964→930,964`(−160,000), 영업이익 `586,900→586,700`(−200), 현금흐름 `+630,966→+748,736`(+117,770). **시작 50,000 + 748,736 = 종료 798,736.** 나머지 합계(총매출 1,615,700 · 상품가 1,548,600 · 결제 105건 · 수량 229개 · 고객 105명 · 기타보상 230,000 · 원가 860,400 · 인건비 101,000 · 재고손실 67,600)는 원래 값과 일치.
+- **전일 종료 → 당일 시작 대사**: 10일 모두 `전일 종료 잔고 == 당일 시작 잔고(준비 전)` (DAY1 50,000 → DAY10 723,324), `시작 + 준비 단계 순변동(-발주-고용) == 영업 시작 잔고`, `영업 시작 잔고 + 당일 현금흐름 == 종료 잔고`.
+- **거래 사유별 합계**: 유출 = 발주 지출 930,964 + 고용/해금·투자 65,000(부스 캐셔 2명 15,000×2: DAY1·3 + 진열 직원 수습 35,000: DAY4) + 인건비 실지급 101,000(발생=지급, 미지급 0). 유입 = 매출 1,615,700(상품 1,548,600 + 오픈런 보너스 67,100) + 기타 보상 230,000(퀘스트·순위 상승 보상 등, 긴급 지원금 0건). 순현금흐름 +748,736.
+- **R2 재시뮬(`day10_r2.json`)**: 난수로 금액은 다르지만(sales 1,619,200 · pay 94 · qty 193 · spend 978,064 · operatingProfit 579,800 · cashFlow 764,136 · 50,000→814,136) 구조 검산 전부 true·5/5 불변식·pageerror 0.
+
+### 0.3 자동매출 층별 비교 샘플 요약(정책 변경 없음)
+| 층 | 채널 | 확률(직원) | 매대 단가 평균(최소~최대) | R1 1일 자동 건/금액/평단 | R2 1일차 자동 건/금액/평단 | R1 실고객 | R2 실고객 | R2 자동 비중 |
+|---|---|---|---|---|---|---|---|---|
+| B1 | 자동+실고객 | 0.65(8) | 29,090 (3,800~185,000) | 27 / 650,800 / 24,104 | 26 / 763,400 / 29,362 | 0/0/0 | 0/0/0 | 100% |
+| 1F | 실고객만 | (0.6, 7) | 55,454 (1,200~320,000) | 0/0/0 | 0/0/0 | 19/57/3,744,100 | 17/57/2,388,400 | 0% |
+| 2F | 실고객만 | (0.45, 4) | 61,667 (26,000~129,000) | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0% |
+| 3F | 자동+실고객 | 0.55(6) | **579,429 (18,000~2,490,000)** | 22 / 8,256,000 / 375,273 | 21 / **15,389,000** / 732,810 | 1/3/199,300 | 2/5/656,100 | **95.9%** |
+| 4F | 자동+실고객 | 0.45(4) | 27,508 (6,500~58,000) | 18 / 427,100 / 23,728 | 17 / 499,100 / 29,359 | 0/0/0 | 0/0/0 | 100% |
+
+→ 자동 발생 건수는 기대치(40회×확률)와 일치하나 3F는 매대 단가 분포(최대 249만 원·평균 57.9만 원) 때문에 일간 826만~1,539만 원으로 과대. 3F·4F 유지/축소/제외·고가 상품 제한·확률 하향은 사용자 승인 대기(변경 없음).
+
+### 0.4 R2 검증 결과
+- 단위 테스트 `dept-store-3d-demo/tests/economy_r2_unit_test.mjs`: **19/19 통과**.
+- R2 브라우저 QA `qa_economy_r2.py` A1/A2/B/C → `r2.json`: **20/20 통과**(T1~T11, pageerror·console error 0).
+- 회귀: core **48/48** · save **26/26** · save2 **3/3** · leave **4/4** · regress(C·Shift+C·WebGL·B1 calls **2,386**) **7/7** · stocker34 **3/3** · day10_r2 불변식 **5/5**.
+- 변경 파일: `js/economy.js`(292→450줄) · `js/game.js` · 신규 `tests/economy_r2_unit_test.mjs`. 커밋 `63a40c6` + 본 문서 R2 커밋. 상세 증빙·미검증·승인 대기 항목은 `/workspace/work/MGD-008_PICKLE_R2_REPORT_20261220.md`.
 
 ---
 
@@ -219,9 +266,10 @@ QA 스크립트: `/workspace/work/qa_economy/` — `qa_economy_core.py`(48/48), 
 | 8 | 47,500 | 47,500 | 6 | 11 | 6 | 0/0 | 0/0 | 10,000 | 25,600 | 13,000 | 178,640 | 1,200 | 7,700 | −134,140 | 200,524 | 36 |
 | 9 | 564,500 | 527,900 | 19 | 47 | 19 | 0/0 | 0/0 | 135,000 | 294,900 | 13,000 | 163,700 | 23,000 | 233,600 | +522,800 | 723,324 | 15 |
 | 10 | 259,400 | 259,400 | 13 | 24 | 13 | 0/0 | 0/0 | 0 | 146,200 | 13,000 | 170,988 | 6,000 | 94,200 | +75,412 | 798,736 | 29 |
-| 합계 | 1,615,700 | 1,548,600 | 105 | 229 | 105 | 0/0 | 0/0 | 230,000 | 860,400 | 101,000 | 1,090,964 | 67,600 | 586,900 | +630,966 | — | — |
+| 합계 | 1,615,700 | 1,548,600 | 105 | 229 | 105 | 0/0 | 0/0 | 230,000 | 860,400 | 101,000 | **930,964** | 67,600 | **586,700** | **+748,736** | **798,736** | — |
 
 - 검증(10/10): `breakdown.sum == total`, `profit.cashFlow == moneyEnd − dayStartMoney(준비 전)`, `cogs == breakdown.cogs`, pageerror 0.
+- **R2 정정(자동 검산 13/13 true)**: 합계 행의 발주지출 `1,090,964→930,964`(−160,000), 영업이익 `586,900→586,700`(−200), 현금흐름 `+630,966→+748,736`(+117,770), 종료잔고 `798,736`(= 시작 50,000 + 748,736). 일별 값과 총매출·결제건수·수량은 원래 값이 맞음. 전일→당일 잔고 대사·거래 사유별 분리표는 상단 R2 개정 섹션 0.2 및 `/workspace/work/MGD-008_PICKLE_R2_REPORT_20261220.md` §6 참조.
 - 관찰: 1F 실제 고객·부스 캐셔만으로 DAY 6~10 매출 20~56만 원대, 재고손실(도난)은 DAY 7·9에 각 23,000~27,200원(원가) 발생. VIP 퍼스널 쇼퍼·자동매출은 이 1F 봇 경로에서 0건(발생 확률 이벤트 미발생 또는 잠긴 층 없음). DAY 8 현금흐름 −134,140은 발주 선지출(178,640)이 매출(47,500)보다 큰 날로 정상 계산.
 
 ### 11.2 해금 층 자동매출 vs 실제 고객 처리량 (마스터 QA 훅, 1일 480초, `throughput.json`)
