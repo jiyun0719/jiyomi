@@ -13,6 +13,7 @@ import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas 
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
+import * as Econ from './economy.js';
 import { EffectComposer } from '../vendor/EffectComposer.js';
 import { RenderPass } from '../vendor/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
@@ -318,7 +319,16 @@ const G = {
   unlocked: new Set(),              // Phase C: VIP 보상으로 해금된 특별 장식 kind
   holding: null,
   shopOpen: true,
-  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayGoods: 0, dayFloorSales: 0, dayGiftTip: 0, dayPopBonus: 0, dayVipPay: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0 },
+  stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayGoods: 0, dayFloorSales: 0, dayGiftTip: 0, dayPopBonus: 0, dayVipPay: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0,
+    // P0-02 판매 통계 분리 — 누적/일간 (기존 sales 금액·건수 혼용은 legacy.salesMixed 로 보존)
+    payCount: 0, itemQty: 0, servedCustomers: 0, goodsSales: 0, autoSalesCount: 0, autoSalesAmount: 0, vipGoodsSales: 0, vipBonusSales: 0, vipServiceCount: 0, otherIncome: 0, cashExpense: 0, cogs: 0, inventoryLoss: 0, cashLoss: 0, stolenItems: 0, returns: 0,
+    dayPayCount: 0, dayItemQty: 0, dayServedCustomers: 0, dayAutoCount: 0, dayAutoAmount: 0, dayVipGoods: 0, dayVipBonus: 0, dayVipServiceCount: 0, dayOtherIncome: 0, dayCashExpense: 0, dayCogs: 0, dayInventoryLoss: 0, dayCashLoss: 0, dayStolenItems: 0, dayReturns: 0, dayReturnsOverflow: 0, dayWages: 0, dayPopFee: 0 },
+  // P0-05: 마감 완료한 날 — 같은 날 마감(인건비·보상) 중복 처리 금지
+  dayClosed: 0,
+  // P0-02: 구버전 오염 값 보존 (legacy.salesMixed 등) — 근거 없이 복원하지 않음
+  legacy: {},
+  // P0 공통: 거래 ID·현금 원장·재고 이동/반환·임시 보관 상태
+  inv: Econ.createEconomyState(50000),
   nextCarAt: 6,
   hover: null,
   speedScale: 1,
@@ -1813,14 +1823,19 @@ function applyTheme(id) {
 }
 function orderBox(pid, silent) {
   const p = BY_ID[pid];
+  if (!p) { toast('상품을 찾을 수 없습니다', 'warn'); return false; }
   if (!G.brands.has(p.brand)) { toast('아직 입점하지 않은 브랜드입니다', 'warn'); return false; }
   const cost = boxPriceOf(pid);
   if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return false; }
   const booth = boothForProduct(pid);
   if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return false; }
-  G.money -= cost;
-  G.stats.daySpend = (G.stats.daySpend || 0) + cost;
-  G.orders.push({ productId: pid, boothId: booth.id, at: G.time + 12 });
+  // P0 공통: 발주 고유 ID + 중복 처리 방지 + 현금 변동 원장
+  const oid = Econ.nextTxId(G, 'order');
+  if (!Econ.claimTx(G, oid)) return false;
+  Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, null);
+  statsAdd('daySpend', cost); statsAdd('dayCashExpense', cost); statsAdd('cashExpense', cost);
+  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time });
+  Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
   audio.confirm();
   if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
@@ -1874,11 +1889,12 @@ function localToWorldPublic(cfg, lx, lz) {
   const c = Math.cos(yaw), sn = Math.sin(yaw);
   return { x: cfg.x + lx * c + lz * sn, z: cfg.z - lx * sn + lz * c };
 }
-function deliverBox(boothId, pid) {
+function deliverBox(boothId, pid, orderId = null) {
   const p = BY_ID[pid];
   const b = W.booths.find((x) => x.id === boothId) || boothForProduct(pid);
-  if (!b) return null;
+  if (!b) { return null; }
   const box = addBoxToBooth(b, pid);
+  Econ.logMove(G, { pid, qty: box.units, tx: orderId, from: 'order', to: 'booth:' + b.id });
   audio.delivery();
   toast(`<b>${p.short}</b> 입고 — ${brandName(b.brand)} 부스 창고`);
   return box;
@@ -1918,15 +1934,7 @@ function dropHeld() {
     updateCarry();
     return;
   }
-  const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
-  m.position.y = 0.15; m.castShadow = true; g.add(m);
-  g.position.set(player.pos.x, 0, player.pos.z);
-  scene.add(g);
-  const box = { group: g, mesh: m, productId, units, label: BY_ID[productId].name, booth: null, stand: { x: player.pos.x + 0.6, z: player.pos.z } };
-  m.userData = { kind: 'box', box };
-  W.interactables.push(m);
-  G.boxes.push(box);
+  spawnFloorBox(productId, units, player.pos.x, player.pos.z, player.floor);
   updateCarry();
 }
 function removeBoxFromBooth(box) {
@@ -1957,6 +1965,117 @@ function boothAddUnits(boothId, pid, units) {
   const box = b.rack.boxes.find((x) => x.productId === pid);
   if (box) box.units += units;
   else addBoxToBooth(b, pid, units);
+}
+
+/* ================= P0 공통 처리 구조 — 재고 반환 · 임시 보관 · 집계 ================= */
+function statsAdd(k, n) { G.stats[k] = (G.stats[k] || 0) + n; }
+function ensureInv() { if (!G.inv) G.inv = Econ.createEconomyState(G.money); return G.inv; }
+/* 상품 units 를 원 소속 매대 → 부스 창고 → 실패 시 안전한 임시 보관(overflow) 순으로 되돌린다.
+   어떤 경로로도 상품을 삭제하지 않는다 — 반환 실패분은 G.inv.overflow 에 수량이 보존된다. */
+function returnUnits(pid, units, reason = 'return', boothId = null) {
+  ensureInv();
+  if (!pid || units <= 0) return { ok: true, moved: 0 };
+  if (BY_ID[pid]) {
+    let b = boothId ? W.booths.find((x) => x.id === boothId) : null;
+    if (!b || !b.group || !b.group.visible) b = boothForProduct(pid);
+    if (b && b.rack) {
+      try {
+        boothAddUnits(b.id, pid, units);
+        Econ.logMove(G, { pid, qty: units, from: reason, to: 'booth:' + b.id });
+        return { ok: true, moved: units, booth: b.id };
+      } catch (e) { console.warn(e); }
+    }
+  }
+  Econ.overflowAdd(G, pid, units);
+  Econ.logMove(G, { pid, qty: units, from: reason, to: 'overflow' });
+  statsAdd('dayReturnsOverflow', units);
+  return { ok: false, moved: units, overflow: true };
+}
+/* 개별 상품(uid) 1개 반환 — 같은 참조(uid)는 두 번 반환하지 않는다 (장바구니·벨트가 같은 상품을 참조해도 중복 반환 0) */
+function returnItemUnit(it, reason = 'return') {
+  ensureInv();
+  if (!it) return 0;
+  const pid = it.pid || it.productId;
+  if (!pid) return 0;
+  if (!it.uid) it.uid = Econ.nextItemUid(G);
+  if (!Econ.markReturned(G, it.uid)) return 0;   // 이미 판매·반환·손실 처리된 상품 참조
+  statsAdd('dayReturns', 1);
+  statsAdd('returns', 1);
+  const sh = it.fromShelfId ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
+  if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) {
+    Econ.logMove(G, { pid, qty: 1, uid: it.uid, from: reason, to: 'shelf:' + sh.id });
+    return 1;
+  }
+  returnUnits(pid, 1, reason, it.boothId || null);
+  return 1;
+}
+/* 고객 장바구니의 미결제 상품 반환 (이미 벨트·판매로 넘어간 uid 는 건너뛴다) */
+function returnBasket(c, reason = 'basket') {
+  if (!c || !Array.isArray(c.basket) || !c.basket.length) return 0;
+  let n = 0;
+  for (const it of c.basket) n += returnItemUnit(it, reason);
+  c.basket = [];
+  c.basketValue = 0;
+  return n;
+}
+/* 계산대 벨트의 미결제 상품 반환 */
+function returnBelt(reg, reason = 'belt') {
+  if (!reg) return 0;
+  let n = 0;
+  for (const b of reg.items || []) n += returnItemUnit(b, reason);
+  return n;
+}
+/* 바닥에 놓인 박스(booth=null) 생성 — dropHeld·세이브 복원 공용 */
+function spawnFloorBox(pid, units, x, z, floor = 0) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut || W.M.cardboard);
+  m.position.y = 0.15; m.castShadow = true; g.add(m);
+  g.position.set(x, 0, z);
+  scene.add(g);
+  const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid] ? BY_ID[pid].name : pid, booth: null, floor, stand: { x: x + 0.6, z } };
+  m.userData = { kind: 'box', box };
+  W.interactables.push(m);
+  G.boxes.push(box);
+  return box;
+}
+/* 상품별 수량 추적 — 매대·창고·바닥 박스·운반·발주 대기·장바구니·벨트·임시 보관 전부 합산 */
+function inventorySnapshot() {
+  const rows = {};
+  const add = (pid, n, bucket) => {
+    if (!pid || !(n > 0)) return;
+    const r = rows[pid] || (rows[pid] = { total: 0, shelves: 0, booth: 0, floorBoxes: 0, holding: 0, orders: 0, baskets: 0, belts: 0, stocker: 0, overflow: 0 });
+    r.total += n; r[bucket] = (r[bucket] || 0) + n;
+  };
+  for (const s of W.shelves) if (s.active) for (const m of s.items) add(m.userData.pid, 1, 'shelves');
+  for (const b of W.booths) if (b.rack && b.group && b.group.visible) for (const box of b.rack.boxes) add(box.productId, box.units, 'booth');
+  for (const box of G.boxes) if (!box.booth) add(box.productId, box.units, 'floorBoxes');
+  if (G.holding) add(G.holding.productId, G.holding.units, 'holding');
+  for (const o of G.orders) { const p = BY_ID[o.productId]; if (p) add(o.productId, p.qty, 'orders'); }
+  for (const c of G.customers) if (c.basket) for (const it of c.basket) add(it.pid, 1, 'baskets');
+  for (const reg of G.registers) for (const b of reg.items || []) add(b.productId, 1, 'belts');
+  const st = G.staff.stocker; if (st && st.boxPid && st.units > 0) add(st.boxPid, st.units, 'stocker');
+  for (const [pid, n] of Object.entries((G.inv && G.inv.overflow) || {})) add(pid, n, 'overflow');
+  let total = 0; for (const r of Object.values(rows)) total += r.total;
+  return { total, rows };
+}
+/* 상품 ID·참조 무결성 자동 검사 (P0-04) */
+function productDataAudit() {
+  const ids = new Set();
+  const dup = [];
+  for (const p of PRODUCTS) { if (ids.has(p.id)) dup.push(p.id); ids.add(p.id); }
+  const noEn = PRODUCTS.filter((p) => !p.en).map((p) => p.id);
+  const glbKeys = Object.keys(PRODUCT_GLB || {});
+  const badGlb = glbKeys.filter((k) => !ids.has(k));
+  const badBrand = [], badBooth = [];
+  for (const b of BRANDS) for (const pid of b.products || []) { if (!ids.has(pid)) badBrand.push(b.id + ':' + pid); else if (BY_ID[pid].brand !== b.id) badBrand.push(b.id + ':' + pid + '(brand=' + BY_ID[pid].brand + ')'); }
+  for (const bo of BOOTHS) {
+    for (const lv of bo.levels || []) if (!ids.has(lv.pid)) badBooth.push(bo.id + ':' + lv.pid);
+    if (bo.island && !ids.has(bo.island.pid)) badBooth.push(bo.id + ':island:' + bo.island.pid);
+  }
+  const prodIds = PRODUCTS.map((p) => p.id);
+  const known = new Set(prodIds);
+  const missingInBrand = prodIds.filter((id) => !BRANDS.some((b) => (b.products || []).includes(id)));
+  return { ok: dup.length === 0 && noEn.length === 0 && badGlb.length === 0 && badBrand.length === 0 && badBooth.length === 0, count: PRODUCTS.length, dup, noEn, badGlb, badBrand, badBooth, missingInBrand, makeupCushion: !!BY_ID.makeup_cushion, linenCushion: !!BY_ID.linen_cushion, legacyCushion: !!BY_ID.cushion };
 }
 function shelfHasOther(shelf, pid) { return shelf.slotPid.some((p) => p && p !== pid); }
 function emptyShelfToBooth(shelf) {
@@ -2191,7 +2310,9 @@ function addBeltItem(reg, it, slot) {
   hit.position.set(0, 0.13, 0);
   g.add(hit);
   scene.add(g);
-  const item = { group: g, productId: p.id, price: it.price, snapSale: !!it.snapSale, scanned: false, reg };
+  const item = { group: g, productId: p.id, price: it.price, snapSale: !!it.snapSale, scanned: false, reg,
+    uid: it.uid || Econ.nextItemUid(G), fromShelfId: it.fromShelfId || null, boothId: it.boothId || null };
+  Econ.logMove(G, { pid: p.id, qty: 1, uid: item.uid, from: it.uid ? 'basket' : 'direct', to: 'belt:' + (reg.def ? reg.def.id : '') });
   g.traverse((o) => { o.userData.beltRef = item; });
   reg.items.push(item);
   beltMeshes.push(g);
@@ -2267,6 +2388,9 @@ function payRegister(reg, method, byStaff = false) {
     toast(`아직 ${left}개 남았습니다 — 상품을 클릭해 스캔하세요`, 'warn'); audio.error(); return;
   }
   const c = reg.customer;
+  // P0 공통: 결제 1건 = 고유 거래 ID 1개 (중복 처리 방지)
+  const _payTx = Econ.nextTxId(G, 'pos');
+  if (!Econ.claimTx(G, _payTx)) return;
   const total = registerTotal(reg);
   const wantsGift = c.wantsGift;
   const wrapped = reg.wrap;
@@ -2334,8 +2458,9 @@ function payRegister(reg, method, byStaff = false) {
   else c.bubble('감사합니다!', 2.2);
   // 선물 포장 박스
   if (wrapped) spawnGiftBox(reg);
-  // 정리
+  // 정리 — 판매된 상품 unit 은 sold 로 확정하고 다시 반환될 수 없게 표시한다
   for (const b of reg.items) {
+    if (b.uid) { Econ.markReturned(G, b.uid); Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'sold', tx: _payTx }); }
     const g = b.group;
     W.addAnim(0.2, (k) => { g.scale.setScalar(Math.max(0.001, 1 - k)); }, () => scene.remove(g));
     beltMeshes = beltMeshes.filter((x) => x !== g);
@@ -2377,7 +2502,8 @@ function resolveTheft(c, reg) {
     c.bubble('저, 저기요…', 2.4);
     toast('CCTV 적발 — 도난을 막았습니다 (+1 PT)', 'ok');
     audio.error();
-    // 계산 없이 퇴장
+    // 계산 없이 퇴장 — P0 공통: 적발된 벨트 상품은 재고로 반환
+    returnBelt(reg, 'theft_caught');
     reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
     reg.items = []; reg.customer = null;
     c.basket = [];
@@ -2393,6 +2519,8 @@ function resolveTheft(c, reg) {
     c.bubble('…', 1.6);
     toast('도난 발생 — CCTV 사각지대 (' + fmt(value) + ' 손실)', 'warn');
     audio.error();
+    // 미적발 — 상품은 손실 확정(재고 손실), 다시 재고로 반환되지 않게 표시
+    for (const b of reg.items) { if (b.uid) { Econ.markReturned(G, b.uid); Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'lost' }); } }
     reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
     reg.items = []; reg.customer = null;
     later(0.7, () => leaveStore(c));
@@ -2779,7 +2907,10 @@ function takeFromShelf(c, shelf, cb) {
     if (!pid) break;
     got += 1;
     // 단가 스냅샷 — 장바구니에 담는 이 순간의 단가로 고정한다(이후 세일이 끝나도 이 값으로 결제)
-    c.basket.push({ pid, price: saleUnitPrice(pid), snapSale: saleOn });
+    // P0 공통: 상품 참조 uid · 원 매대 추적 — 미결제 반환/중복 반환 방지에 사용
+    const unit = { pid, price: saleUnitPrice(pid), snapSale: saleOn, uid: Econ.nextItemUid(G), fromShelfId: shelf.id, boothId: shelf.boothId || null };
+    c.basket.push(unit);
+    Econ.logMove(G, { pid, qty: 1, uid: unit.uid, from: 'shelf:' + shelf.id, to: 'basket' });
   }
   if (c.openRunner && got) {
     c.openRunQty = (c.openRunQty || 0) + got;
@@ -2828,6 +2959,7 @@ function leaveStore(c) {
   c._leaving = true;
   c.state = 'leave';
   c.done = true;
+  returnBasket(c, 'leave');                  // P0 공통: 미결제 장바구니 상품은 재고로 반환
   c.basket = [];
   c.onArrive = null;
   // 계산대/매대 콜라이더에 몸이 끼어 있으면 먼저 빈 바닥으로
@@ -2893,6 +3025,7 @@ function updateCustomers(dt, t) {
         G.rep = Math.max(0, G.rep - 0.2);
         G.stats.lost += 1; G.stats.dayPt = G.stats.dayPt;
         const reg = c.reg;
+        returnBelt(reg, 'patience');
         reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
         reg.items = []; reg.customer = null; reg.wrap = false;
         refreshPOS(reg);
@@ -5364,7 +5497,7 @@ function endDay() {
   saveGame(false);
 }
 function purgeCustomers() {
-  for (const c of [...G.customers]) { c.alive = false; if (c.group) scene.remove(c.group); }
+  for (const c of [...G.customers]) { returnBasket(c, 'purge'); c.alive = false; if (c.group) scene.remove(c.group); }
   G.customers = [];
   if (G.secEvent) { if (G.secEvent.marker) { try { scene.remove(G.secEvent.marker.group); } catch (e) {} } G.secEvent.done = true; G.secEvent = null; }
 }
@@ -5422,13 +5555,14 @@ function nextDay() {
 
 /* ================= 영업 오픈 / 마감 ================= */
 function clearFloor() {
-  for (const c of [...G.customers]) { c.alive = false; scene.remove(c.group); }
+  for (const c of [...G.customers]) { returnBasket(c, 'clearFloor'); c.alive = false; scene.remove(c.group); }
   G.customers = [];
   if (G.secEvent) { if (G.secEvent.marker) { try { scene.remove(G.secEvent.marker.group); } catch (e) {} } G.secEvent.done = true; G.secEvent = null; }
   if (G.vipShopper) { G.vipShopper.done = true; G.vipShopper = null; renderVipCard(); }
   for (const rec of [...G.lostItems]) { scene.remove(rec.group); scene.remove(rec.target); W.interactables = W.interactables.filter((o) => o !== rec.target); }
   G.lostItems = [];
   for (const reg of G.registers) {
+    returnBelt(reg, 'clearFloor');
     for (const b of reg.items) {
       scene.remove(b.group);
       beltMeshes = beltMeshes.filter((x) => x !== b.group);
@@ -5474,6 +5608,7 @@ function closeStore() {
     // 계산대에 서 있던 손님은 벨트·주문을 정리하고 나간다
     const reg = c.reg;
     if (reg && reg.customer === c) {
+      returnBelt(reg, 'close');
       for (const b of reg.items) { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); }
       reg.items = []; reg.customer = null; reg.wrap = false; reg.autoMode = null;
       refreshPOS(reg);
@@ -5483,7 +5618,7 @@ function closeStore() {
     c.reg = null;
     c.state = 'leave';
     c.path = []; c.moving = false; c.onArrive = null;
-    if (!c.done) { c.done = true; c.basket = []; }
+    if (!c.done) { c.done = true; returnBasket(c, 'close'); c.basket = []; }
     // 마감 후 퇴장은 3.5배속 — 정산 모달이 오래 뜨지 않도록
     c.speed = Math.min(6, Math.max(0.92, c.speed || 1) * 3.5);
     leaveStore(c);
@@ -6337,6 +6472,7 @@ function rankRowsHtml(ranked, rank, bonus) {
 const SAVE_KEY_NORMAL = 'grand-dept-save-v1';
 const SAVE_KEY_MASTER = 'grand-dept-save-master-v1';   // 마스터 확인 모드 전용 — 일반 플레이 세이브와 분리
 const saveKey = () => (MASTER ? SAVE_KEY_MASTER : SAVE_KEY_NORMAL);
+function SAVE_VERSION_NUM() { return Econ.SAVE_VERSION; }
 let saveThrottle = 0;
 function readSave() {
   try {
@@ -6377,6 +6513,8 @@ function saveGame(manual) {
     shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
     booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
     stats: { ...G.stats },
+    legacy: { ...(G.legacy || {}) },
+    inv: JSON.parse(JSON.stringify(G.inv || Econ.createEconomyState(G.money))),
     sale: { ...G.sale },
     quest: G.quest ? {
       day: G.quest.day, setId: G.quest.setId, claimed: !!G.quest.claimed, next: G.quest.next || null,
@@ -6527,6 +6665,9 @@ function applySave(d) {
   }
   syncBoothStaff();
   G.stats = { ...G.stats, ...(d.stats || {}) };
+  G.legacy = { ...(d.legacy || {}) };
+  G.inv = Econ.hydrateInv(d.inv);
+  if (!d.inv) G.inv.dayStartMoney = G.money;
   G.sale = { active: false, until: 0, usedDay: 0, ...(d.sale || {}) };
   G.sale.active = false; G.sale.until = 0;   // 불러온 직후에는 항상 OFF (피크타임에 직접 켠다)
   if (W.setSaleMode) W.setSaleMode(false);
@@ -7055,7 +7196,7 @@ function stepSim(dt) {
   }
   // 발주 → 배송
   for (let i = G.orders.length - 1; i >= 0; i--) {
-    if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; deliverBox(o.boothId, o.productId); }
+    if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; deliverBox(o.boothId, o.productId, o.id || null); }
   }
   processFill();
   if (G.time - (G.questTick || 0) > 0.4) { G.questTick = G.time; checkQuest(); }
@@ -8101,6 +8242,26 @@ window.__DEPT__ = {
   ranking() { return regionRanking(); },
   myRank() { return regionRanking().findIndex((r) => r.me) + 1; },
   dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) } }; },
+  /* P0 공통 구조 검수 훅 — 재고 스냅샷(상품별 수량)·경제 상태·상품 ID 무결성 */
+  inventory() { return inventorySnapshot(); },
+  productAudit() { return productDataAudit(); },
+  economyInfo() {
+    ensureInv();
+    const inv = G.inv;
+    return {
+      v: SAVE_VERSION_NUM(), saveKey: saveKey(), master: MASTER, day: G.day, dayClosed: G.dayClosed || 0,
+      money: G.money, inv: { seq: inv.seq, txSeq: inv.txSeq, itemSeq: inv.itemSeq, txSeen: Object.keys(inv.txSeen).length, returned: Object.keys(inv.returned).length,
+        overflow: { ...inv.overflow }, moves: inv.moves.length, cash: inv.cash.length, txLog: inv.txLog.length, dayCashIn: inv.dayCashIn, dayCashOut: inv.dayCashOut, dayStartMoney: inv.dayStartMoney },
+      legacy: { ...(G.legacy || {}) },
+      stats: { ...G.stats },
+      profit: Econ.dayProfitSummary(G),
+      inventory: (({ total, rows }) => ({ total, pids: Object.keys(rows).length }))(inventorySnapshot()),
+      orders: G.orders.length, holding: G.holding ? { ...G.holding } : null,
+      overflowStored: { ...inv.overflow },
+    };
+  },
+  lastTx(n = 8) { const l = (G.inv && G.inv.txLog) || []; return l.slice(-n); },
+  lastCash(n = 8) { const l = (G.inv && G.inv.cash) || []; return l.slice(-n); },
   endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
   orderNow() { const ok = orderNowFromModal(); return { ok, phase: G.phase, tab: tabletTab, modalHidden: $('dayModal').classList.contains('hidden') }; },
   /* 손맛 패치 검증 — 팝업 풀·콤보·오디오 상태 */
@@ -8437,7 +8598,7 @@ window.__DEPT__ = {
     c.group.rotation.y = Math.PI;
     c.wantsGift = opts.gift !== undefined ? !!opts.gift : c.wantsGift;
     if (opts.openRun) { c.openRunner = true; c.openRunPt = 2; if (opts.gift === undefined) c.wantsGift = false; }
-    c.basket = pids.map((pid) => ({ pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active }));
+    c.basket = pids.map((pid) => ({ pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active, uid: Econ.nextItemUid(G) }));
     c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
     c.state = 'atRegister';
     c.reg = reg;
@@ -8446,7 +8607,9 @@ window.__DEPT__ = {
     reg.wrap = false;
     reg.items = [];
     c.patience = (c.vip ? 200 : 150) * diff().patience;   // 실제 atRegister 와 같은 인내심 공식
-    pids.forEach((pid, i) => addBeltItem(reg, { pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active }, i));
+    // 벨트로 옮긴 상품은 장바구니에서 비운다 — 실제 atRegister 와 동일(같은 상품 참조 중복 반환 방지)
+    pids.forEach((pid, i) => addBeltItem(reg, c.basket[i], i));
+    c.basket = [];
     refreshPOS(reg);
     if (opts.shady) later(0.9, () => resolveTheft(c, reg));
     return true;
