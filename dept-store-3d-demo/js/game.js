@@ -3227,6 +3227,51 @@ function upgradeStaff(role, grade) {
   markSave();
 }
 
+/* P0-06: 진열 직원 — 실제 층 코드(shelf.floor / booth.floor)로 이동한다.
+   · 플레이어 보유 박스(G.holding)와 직원 보유 박스(s.boxPid/s.units) 완전 분리
+   · 진열 실패·취소·가득 참 시 남은 재고는 반환(창고 → 안 되면 임시 보관) — 삭제 금지 */
+function staffFloorOfShelf(sh) { return sh && sh.floor !== undefined && sh.floor !== null ? sh.floor : 0; }
+function staffTeleportFloor(s, layer) {
+  const pad = W.elevatorPad || { x: -16.56, z: -2.5 };
+  s.layer = layer;
+  s.pos.set(pad.x, 0, pad.z);
+  s.path = []; s.moving = false; s.onArrive = null;
+  s.group.position.set(pad.x, surfaceY(pad.x, pad.z, layer), pad.z);
+}
+function staffGoTo(s, x, z, layer) {
+  const target = layer === undefined || layer === null ? s.layer : layer;
+  if (s.layer === target) return s.goTo(x, z, target);
+  const walkPair = (s.layer === 0 && (target === 1 || target === -1)) || (target === 0 && (s.layer === 1 || s.layer === -1));
+  if (walkPair && !(G.transport && G.transport.elevator)) {
+    if (s.goTo(x, z, target)) return true;
+  }
+  if (G.transport && G.transport.elevator) {
+    // 3F~5F(또는 경로 실패) — 엘리베이터로 층을 옮긴 뒤 목적지로
+    staffTeleportFloor(s, target);
+    if (s.goTo(x, z, target)) return true;
+    const nf = nav.nearestFree(target, x, z);
+    if (nf) {
+      s.pos.set(nav.cx(nf.i), 0, nav.cz(nf.j));
+      s.group.position.set(s.pos.x, surfaceY(s.pos.x, s.pos.z, target), s.pos.z);
+      if (s.goTo(x, z, target)) return true;
+    }
+    s.path = [{ x, z, layer: target }]; s.moving = true; s.onArrive = null;
+    return true;
+  }
+  return false;
+}
+function stockerShelfFor(pid, boothId) {
+  const ok = (sh) => sh.active && sh.accepts(pid) && sh.free() > 0 && floorUnlocked(floorIdOfCode(sh.floor ?? 0));
+  return W.shelves.find((sh) => ok(sh) && (!boothId || sh.boothId === boothId)) || W.shelves.find(ok) || null;
+}
+function stockerReturnUnits(s, reason) {
+  if (!s.boxPid || !(s.units > 0)) { s.boxPid = null; s.units = 0; s.boxBoothId = null; s.targetShelf = null; return 0; }
+  const n = s.units;
+  const r = returnUnits(s.boxPid, n, reason, s.boxBoothId || null);
+  Econ.logMove(G, { pid: s.boxPid, qty: n, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow' });
+  s.boxPid = null; s.units = 0; s.boxBoothId = null; s.targetShelf = null;
+  return n;
+}
 function updateStocker(dt) {
   const s = G.staff.stocker;
   if (!s) return;
@@ -3235,44 +3280,56 @@ function updateStocker(dt) {
   s.workTimer += dt;
   s.fatigue = Math.min(1, s.fatigue + dt * 0.005);
   if (s.state === 'rest') {
-    if (s.workTimer > 14) { s.workTimer = 0; s.state = 'idle'; s.fatigue = Math.max(0, s.fatigue - 0.55); if (s.path.length === 0) s.goTo(s.home.x, s.home.z, 0); }
+    if (s.workTimer > 14) { s.workTimer = 0; s.state = 'idle'; s.fatigue = Math.max(0, s.fatigue - 0.55); if (s.path.length === 0) staffGoTo(s, s.home.x, s.home.z, 0); }
     return;
   }
   if (s.state === 'toBox') {
     if (!s.moving) {
       const box = s.targetBox;
-      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; return; }
-      G.holding = null;
+      if (!box || G.boxes.indexOf(box) < 0) { s.state = 'idle'; s.targetBox = null; return; }
+      // 상자 집기 — 플레이어가 든 박스(G.holding)는 절대 건드리지 않는다
       if (box.booth) {
         box.booth.group.remove(box.group);
         box.booth.rack.boxes = box.booth.rack.boxes.filter((x) => x !== box);
       } else scene.remove(box.group);
       W.interactables = W.interactables.filter((o) => o !== box.mesh);
       G.boxes = G.boxes.filter((b) => b !== box);
-      const p = BY_ID[box.productId];
       const carry = new THREE.Group();
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.38, 0.4), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
       carry.add(m);
       s.setCarry(carry);
-      s.boxPid = box.productId; s.units = box.units;
-      const shelf = W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0 && (!box.booth || sh.boothId === box.booth.id))
-        || W.shelves.find((sh) => sh.active && sh.accepts(box.productId) && sh.free() > 0);
-      if (!shelf) { s.setCarry(null); s.state = 'idle'; return; }
+      s.boxPid = box.productId; s.units = box.units || 0;
+      s.boxBoothId = box.booth ? box.booth.id : null;
+      s.targetBox = null;
+      Econ.logMove(G, { pid: s.boxPid, qty: s.units, from: box.booth ? 'booth:' + box.booth.id : 'floorBox', to: 'stocker' });
+      const shelf = stockerShelfFor(s.boxPid, s.boxBoothId);
+      if (!shelf) {
+        // 진열할 매대가 없으면 상품을 삭제하지 않고 창고/임시 보관으로 되돌린다
+        stockerReturnUnits(s, 'stocker_noshelf');
+        s.setCarry(null); s.state = 'idle';
+        return;
+      }
       s.targetShelf = shelf;
       s.state = 'toShelf';
-      const st = shelf.stand;
-      s.goTo(st.x, st.z, shelf.zone === 'floor2' ? 1 : 0);
+      if (!staffGoTo(s, shelf.stand.x, shelf.stand.z, staffFloorOfShelf(shelf))) {
+        stockerReturnUnits(s, 'stocker_unreachable');
+        s.setCarry(null); s.state = 'idle';
+      }
     }
     return;
   }
   if (s.state === 'toShelf') {
+    const sh = s.targetShelf;
+    if (!sh || !sh.active || sh.free() <= 0) {
+      if (!s.moving) { stockerReturnUnits(s, 'stocker_cancel'); s.setCarry(null); s.state = 'idle'; return; }
+    }
     if (!s.moving) {
       s.state = 'filling';
       s.workTimer = 0;
-      s.faceTo(s.targetShelf.booth.x, s.targetShelf.booth.z);
+      s.faceTo(sh.booth.x, sh.booth.z);
     }
     s.turnT = (s.turnT || 0) + dt;
-    if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(s.targetShelf.booth.x, s.targetShelf.booth.z); }
+    if (s.turnT > 0.4) { s.turnT = 0; s.faceTo(sh.booth.x, sh.booth.z); }
     return;
   }
   if (s.state === 'filling') {
@@ -3280,17 +3337,19 @@ function updateStocker(dt) {
     if (s.workTimer >= interval) {
       s.workTimer = 0;
       const sh = s.targetShelf;
-      if (!sh || sh.free() <= 0 || s.units <= 0) {
-        s.setCarry(null);
-        s.state = 'idle';
-        s.targetShelf = null;
+      if (!sh || !sh.active || sh.free() <= 0 || s.units <= 0) {
+        stockerReturnUnits(s, 'stocker_stop');
+        s.setCarry(null); s.state = 'idle'; s.targetShelf = null;
         return;
       }
       if (sh.addItem(true, s.boxPid)) {
         s.units -= 1;
         audio.fill();
-        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; }
-      } else { s.setCarry(null); s.state = 'idle'; }
+        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; s.boxPid = null; s.boxBoothId = null; }
+      } else {
+        stockerReturnUnits(s, 'stocker_full');
+        s.setCarry(null); s.state = 'idle'; s.targetShelf = null;
+      }
     }
     return;
   }
@@ -3298,19 +3357,20 @@ function updateStocker(dt) {
   if (s.fatigue > 0.72) {
     s.state = 'rest';
     s.workTimer = 0;
-    s.goTo(W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
+    staffGoTo(s, W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
     return;
   }
-  const box = G.boxes.find((b) => W.shelves.some((sh) => sh.active && sh.accepts(b.productId) && sh.free() > 0));
+  const box = G.boxes.find((b) => stockerShelfFor(b.productId, b.booth ? b.booth.id : null) !== null);
   if (box) {
     s.targetBox = box;
     s.state = 'toBox';
     const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
-    s.goTo(bp.x, bp.z, box.booth ? box.booth.floorY ? 1 : 0 : 0);
+    const bl = box.booth ? (box.booth.floor !== undefined ? box.booth.floor : 0) : (box.floor !== undefined ? box.floor : 0);
+    if (!staffGoTo(s, bp.x, bp.z, bl)) { s.targetBox = null; s.state = 'idle'; }
     return;
   }
   if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
-    s.goTo(s.home.x, s.home.z, 0);
+    staffGoTo(s, s.home.x, s.home.z, 0);
   }
 }
 /* ================= 팝업 / 세일 / 꾸미기 ================= */
@@ -8623,7 +8683,8 @@ window.__DEPT__ = {
   jumpState() { return { jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(3), grounded: player.grounded }; },
   hour() { return +hourNow().toFixed(2); },
   armDrop(v) { setArmDrop(v); return v; },
-  boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, stand: b.stand })); },
+  boxes() { return G.boxes.map((b) => ({ pid: b.productId, units: b.units, booth: b.booth ? b.booth.id : null, floor: b.booth ? (b.booth.floor ?? 0) : (b.floor ?? 0), stand: b.stand })); },
+  stockerInfo() { const s = G.staff.stocker; if (!s) return null; return { state: s.state, layer: s.layer, x: +s.pos.x.toFixed(2), z: +s.pos.z.toFixed(2), moving: !!s.moving, boxPid: s.boxPid || null, units: s.units || 0, targetShelf: s.targetShelf ? s.targetShelf.id : null, boxBoothId: s.boxBoothId || null, path: (s.path || []).length, fatigue: +(s.fatigue || 0).toFixed(2), carry: !!s.carry }; },
   decor(id) { buyDecor(id); renderTablet(); },
   cctv(id) { buyCCTV(id); renderTablet(); },
   popup(id) { contractPopup(id); renderTablet(); },
