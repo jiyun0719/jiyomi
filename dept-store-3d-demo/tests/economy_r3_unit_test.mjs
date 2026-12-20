@@ -3,6 +3,7 @@
 // TC-R3-01~11 (V3 설계) + TC-R3-12~15 (FB-008-R2-06 GPT 추가 경계 조건)
 // + TC-R3-16~18 (FB-008-R3-01 GPT R3 수정 요청 3건 반례: 워터마크 비후퇴·복구 최신 완료 ID 차단·recoveredSig 동일 길이 비충돌)
 // + TC-R3-19~21 (FB-008-R3-02 반례: 메타 1,000건 절단 폐지 — 1,001/2,001/5,001 영구 보상 키·장기 활성 주문+완료 거래 무손실 복구·용량 초과 시 안전 중단)
+// + TC-R3-22~24 (FB-008-R3-03 반례: 해석 불가 VIP 현금 ID 영구 보존·legacy-item-1 반환 기록 영구 차단·활성 예외 경계)
 // 실행: node --test dept-store-3d-demo/tests/economy_r3_unit_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -914,4 +915,231 @@ test('TC-R3-21 용량 초과/쓰기 실패 시 안전 중단: 메타 절단 없�
   const metaC = Econ.readTxMeta(st, 'k');
   assert.ok(metaC.txGuard['pos-d2-2'] && metaC.txGuard[`pos-d2-${1 + N}`], '재저장 후 txGuard 무손실');
   assert.equal(Object.keys(metaC.rewardKeys).length, N, '재저장 후 rewardKeys 무손실');
+});
+
+/* ---------------- TC-R3-22: 해석 불가 VIP 현금 ID 보존 (FB-008-R3-03 DAY32 반례) ---------------- */
+test('TC-R3-22 해석 불가 VIP 현금 ID 영구 보존: DAY1 vipcomplete/vipunlock + pos-d1-2 → DAY32 prune 후 VIP 2건 보존·txGuard 기록·재호출/현금 0·구백업 복구 후 동일 차단', () => {
+  const VIP_COMPLETE = 'vipcomplete:vip-d1-1:cash';
+  const VIP_UNLOCK = 'vipunlock:vipChandelier:cash';
+  // 실제 game.js 가 생성하는 VIP 현금 ID 전수(unlock 3종 + complete)는 모두 parseTxPos == null (워터마크 비대상)
+  for (const id of [VIP_COMPLETE, VIP_UNLOCK, 'vipunlock:goldPlanter:cash', 'vipunlock:banner:cash']) {
+    assert.equal(Econ.parseTxPos(id), null, id + ' 는 위치 해석 불가');
+  }
+  assert.deepEqual(Econ.parseTxPos('pos-d1-2'), { day: 1, seq: 2, hasSeq: true });
+
+  // GPT 반례 그대로: DAY1 txSeen 3건({claimed:1, cash:1, day:1}) → DAY32 prune
+  const G = makeG(50000);
+  G.day = 1; G.inv.txSeq = 2;
+  G.inv.txSeen[VIP_COMPLETE] = { claimed: 1, cash: 1, day: 1 };
+  G.inv.txSeen[VIP_UNLOCK] = { claimed: 1, cash: 1, day: 1 };
+  G.inv.txSeen['pos-d1-2'] = { claimed: 1, cash: 1, day: 1 };
+  G.day = 32;
+  const pr = Econ.pruneEconomyMaps(G);
+  assert.equal(pr.wmDay, 1, '워터마크는 해석 가능한 최신 완료 pos-d1-2 로 전진');
+  assert.equal(pr.wmSeq, 2);
+  assert.equal(pr.txRemoved, 1, '해석 가능한 pos-d1-2 만 정리');
+  assert.equal(G.inv.txSeen['pos-d1-2'], undefined, 'pos-d1-2 는 워터마크 구간으로 정리');
+  assert.ok(G.inv.txSeen[VIP_COMPLETE], 'vipcomplete:vip-d1-1:cash 보존');
+  assert.ok(G.inv.txSeen[VIP_UNLOCK], 'vipunlock:vipChandelier:cash 보존');
+  assert.equal(pr.txUnparseableKept, 2, '해석 불가 ID 2건 보존 수');
+  // 워터마크는 해석 불가 ID 를 차단하지 못한다 → 보존이 유일한 방어
+  assert.equal(Econ.isTxBelowWatermark(G, VIP_COMPLETE), false);
+  assert.equal(Econ.isTxBelowWatermark(G, VIP_UNLOCK), false);
+  assert.equal(Econ.isTxBelowWatermark(G, 'pos-d1-2'), true);
+  // 보존된 VIP 2건 재호출 차단 + 잔고·원장 변동 0
+  const money0 = G.money, cash0 = G.inv.cash.length;
+  for (const id of [VIP_COMPLETE, VIP_UNLOCK]) {
+    assert.equal(Econ.claimTx(G, id), false, id + ' 전체 재호출 차단');
+    assert.equal(Econ.claimTx(G, id, 'cash'), false, id + ' cash part 재호출 차단');
+    assert.equal(Econ.claimTx(G, id, null, { epoch: 0 }), false);
+    assert.equal(Econ.recordCash(G, 'reward_vip_complete', 15000, '재호출', id), 0, id + ' 원장 재기록 0');
+    assert.equal(Econ.applyCash(G, 'reward_vip_complete', 15000, '재호출', id), 0, id + ' 현금 재적용 0');
+  }
+  assert.equal(G.money, money0, '재호출 잔고 변동 0');
+  assert.equal(G.inv.cash.length, cash0, '재호출 원장 추가 0');
+  assert.equal(Econ.claimTx(G, 'pos-d1-2'), false, 'pos-d1-2 워터마크 차단');
+  assert.equal(Econ.applyCash(G, 'pos_sale', 5000, '재호출', 'pos-d1-2'), 0);
+  assert.equal(Econ.claimTx(G, 'pos-d32-3'), true, '해석 가능한 신규 거래는 정상 통과');
+
+  // buildTxGuard(워터마크 1,2): 메타 txGuard 에 해석 불가 VIP 2건이 기록된다(누락 없음)
+  const st = new MemStorage();
+  const body = saveBody({
+    day: 3, saveRev: 2, money: 50000,
+    inv: { txSeq: 2, txWatermarkDay: 1, txWatermarkSeq: 2, txSeen: {
+      [VIP_COMPLETE]: { claimed: 1, cash: 1, day: 1 },
+      [VIP_UNLOCK]: { claimed: 1, cash: 1, day: 1 },
+      'pos-d1-2': { claimed: 1, cash: 1, day: 1 },
+    } },
+  });
+  const w = Econ.writeSaveSafely(st, 'k', body, { backupKey: 'k-bk' });
+  assert.equal(w.ok, true);
+  const meta = Econ.readTxMeta(st, 'k');
+  assert.ok(meta.txGuard[VIP_COMPLETE], 'txGuard 에 vipcomplete 보존');
+  assert.ok(meta.txGuard[VIP_UNLOCK], 'txGuard 에 vipunlock 보존');
+  assert.equal(meta.txGuard['pos-d1-2'], undefined, '워터마크 이하 해석 가능 ID 만 guard 에서 제외');
+  assert.equal(meta.txGuard[VIP_COMPLETE].claimed, 1, '부품 플래그 claimed 보존');
+  assert.equal(meta.txGuard[VIP_COMPLETE].cash, 1, '부품 플래그 cash 보존');
+
+  // 구백업 복구: VIP 기록이 전혀 없는 옛 본문(-prev) + 손상 main → 복구 후에도 동일 차단
+  const old = saveBody({ day: 1, saveRev: 1, money: 50000, inv: { txSeq: 2, txWatermarkDay: 0, txWatermarkSeq: 0, txSeen: {} }, rewards: {} });
+  assert.equal(old.inv.txSeen[VIP_COMPLETE], undefined);
+  st.setItem('k-prev', JSON.stringify(old));
+  st.setItem('k', '{broken-r3-03-vip');
+  const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r.recovered, true);
+  assert.equal(r.source, 'k-prev');
+  assert.equal(r.recoveryEpoch, 1);
+  assert.deepEqual(r.watermark, { day: 1, seq: 2 }, '워터마크 단조 유지');
+  assert.ok(r.data.inv.txSeen[VIP_COMPLETE], '복구 본문에 vipcomplete 병합');
+  assert.ok(r.data.inv.txSeen[VIP_UNLOCK], '복구 본문에 vipunlock 병합');
+  assert.equal(r.data.inv.txSeen[VIP_COMPLETE].cash, 1);
+  const G2 = GFromSave(r.data);
+  const money1 = G2.money, cash1 = G2.inv.cash.length;
+  for (const id of [VIP_COMPLETE, VIP_UNLOCK]) {
+    assert.equal(Econ.claimTx(G2, id, null, { epoch: 1 }), false, '복구 후 현재 epoch 재호출 차단 ' + id);
+    assert.equal(Econ.claimTx(G2, id, 'cash', { epoch: 1 }), false);
+    assert.equal(Econ.claimTx(G2, id, null, { epoch: 0 }), false, '구 epoch 도 차단');
+    assert.equal(Econ.applyCash(G2, 'reward_vip_complete', 15000, '재호출', id, { epoch: 1 }), 0);
+    assert.equal(Econ.applyCash(G2, 'reward_vip_complete', 15000, '재호출', id, { epoch: 0 }), 0);
+  }
+  assert.equal(G2.money, money1, '복구 후 재호출 잔고 변동 0');
+  assert.equal(G2.inv.cash.length, cash1, '복구 후 재호출 원장 추가 0');
+  // 복구 후 재저장해도 txGuard 에 VIP 2건 유지
+  r.data.saveRev = 3;
+  assert.equal(Econ.writeSaveSafely(st, 'k', r.data, { backupKey: 'k-bk' }).ok, true);
+  const meta2 = Econ.readTxMeta(st, 'k');
+  assert.ok(meta2.txGuard[VIP_COMPLETE], '재저장 후 vipcomplete 가드 유지');
+  assert.ok(meta2.txGuard[VIP_UNLOCK], '재저장 후 vipunlock 가드 유지');
+  // 새 VIP 해금/완료(다른 키)는 정상 통과
+  assert.equal(Econ.recordCash(G2, 'reward_vip_unlock', 30000, 'VIP 해금 보상', 'vipunlock:goldPlanter:cash', { epoch: 1 }), 30000);
+  assert.equal(Econ.recordCash(G2, 'reward_vip_unlock', 30000, '재지급', 'vipunlock:goldPlanter:cash', { epoch: 1 }), 0, '신규 VIP ID 는 1회 기록 후 재기록 차단');
+});
+
+/* ---------------- TC-R3-23: 해석 불가 반환 uid(legacy-item-1) 영구 차단 (FB-008-R3-03) ---------------- */
+test('TC-R3-23 해석 불가 반환 uid 영구 차단: legacy-item-1 은 prune 후 returnedLegacy 로 이동해 재반환 차단(markReturned=false)·재로드 유지·R2 30일 정리 계약 보존', () => {
+  assert.equal(Econ.uidSeqOf('legacy-item-1'), null, 'legacy-item-1 은 uid 시퀀스 해석 불가');
+  const G = makeG(0);
+  G.day = 1;
+  assert.equal(Econ.markReturned(G, 'legacy-item-1'), true, '최초 반환 기록');
+  assert.equal(Econ.markReturned(G, 'legacy-item-1'), false, '중복 반환 차단');
+  assert.equal(Econ.markReturned(G, 'u1'), true);
+  G.customers.push({ basket: [{ pid: 'handcream', uid: 'u3' }] });
+  G.day = 32;
+  const pr = Econ.pruneEconomyMaps(G);
+  assert.equal(pr.retWm, 2, '해석 불가 uid 는 반환 워터마크에 영향을 주지 않는다');
+  assert.equal(G.inv.returned['legacy-item-1'], undefined, '만료 후 returned 맵에서는 정리(R2 계약 유지)');
+  assert.equal(Econ.markReturned(G, 'legacy-item-1'), false, 'prune 후에도 동일 legacy uid 재반환 차단');
+  assert.ok(G.inv.returnedLegacy && G.inv.returnedLegacy['legacy-item-1'], 'returnedLegacy 블랙리스트로 영구 보존');
+  assert.equal(pr.retLegacyKept, 1);
+  assert.equal(pr.retLegacyTotal, 1);
+  assert.equal(G.inv.returned.u1, undefined, '정상 uid u1 은 만료 정리');
+  assert.equal(Econ.markReturned(G, 'u1'), false, '정리된 u1 은 워터마크 차단');
+  assert.equal(Econ.markReturned(G, 'u4'), true, '신규 정상 uid 는 반환 가능');
+  // hydrateInv(재로드)에도 returnedLegacy 보존
+  const h = Econ.hydrateInv(clone(G.inv));
+  assert.ok(h.returnedLegacy['legacy-item-1'], 'hydrateInv 가 returnedLegacy 보존');
+  const G2 = { day: 32, time: 0, money: 0, stats: {}, inv: h };
+  assert.equal(Econ.markReturned(G2, 'legacy-item-1'), false, '재로드 후에도 차단');
+  // 아직 만료 전인 해석 불가 uid 는 returned 에 유지 + 중복 차단 (R2 기존 동작 보존)
+  const G3 = makeG(0); G3.day = 10;
+  assert.equal(Econ.markReturned(G3, 'u20recent'), true);
+  assert.equal(Econ.markReturned(G3, 'u20recent'), false);
+  G3.day = 31;
+  const pr3 = Econ.pruneEconomyMaps(G3);
+  assert.ok(G3.inv.returned.u20recent, '만료 전 해석 불가 uid 는 returned 에 유지');
+  assert.equal(pr3.retLegacyKept, 0);
+  assert.equal(Econ.markReturned(G3, 'u20recent'), false);
+  // 상한 초과 정리에서도 해석 불가 uid 는 삭제·흡수되지 않고 블랙리스트로 보존
+  const G4 = makeG(0); G4.day = 1;
+  G4.inv.returned['legacy-item-1'] = 1;
+  for (let i = 1; i <= 20; i++) G4.inv.returned['u' + i] = 1;
+  G4.day = 32;
+  const pr4 = Econ.pruneEconomyMaps(G4, { maxEntries: 5 });
+  assert.ok(G4.inv.returnedLegacy['legacy-item-1'], '상한 정리에서도 legacy 항목은 블랙리스트로 보존');
+  assert.equal(Econ.markReturned(G4, 'legacy-item-1'), false);
+  assert.ok(Object.keys(G4.inv.returned).length <= 5, '정상 uid 는 상한까지 정리');
+  assert.equal(pr4.retLegacyKept, 1);
+  // GPT 반례 형태 그대로: inv.returned['legacy-item-1'] = 1 직접 주입 → DAY32 prune 뒤에도 markReturned=false
+  const G5 = makeG(0); G5.day = 32;
+  G5.inv.returned['legacy-item-1'] = 1;
+  Econ.pruneEconomyMaps(G5);
+  assert.equal(Econ.markReturned(G5, 'legacy-item-1'), false, '직접 주입 legacy-item-1=1 도 prune 후 재반환 차단');
+  assert.ok(G5.inv.returnedLegacy['legacy-item-1'], 'returnedLegacy 로 이동');
+  assert.equal(G5.inv.returnedLegacy['legacy-item-1'], 1, '원래 기록 값 보존');
+  // 객체형 {day:1} 기록도 동일 + 해석 불가 uid 도 최초 반환은 정상 허용
+  const G6 = makeG(0); G6.day = 32;
+  G6.inv.returned['legacy-item-2'] = { day: 1 };
+  Econ.pruneEconomyMaps(G6);
+  assert.equal(Econ.markReturned(G6, 'legacy-item-2'), false);
+  assert.equal(Econ.markReturned(G6, 'legacy-item-3'), true, '해석 불가 uid 도 최초 반환은 정상 허용');
+});
+
+/* ---------------- TC-R3-24: 워터마크 아래 활성 예외 경계 (FB-008-R3-03) ---------------- */
+test('TC-R3-24 활성 예외 경계: 워터마크 아래 활성 예외는 실제 진행 중 거래만 — 최신 완료 ID·잔존 _payTxId·done VIP·완료 주문 재호출 차단', () => {
+  // ① isActiveTxId / claimTx(수동 워터마크 1,4)
+  const G = makeG(50000);
+  G.day = 1; G.time = 10; G.inv.txSeq = 10;
+  G.inv.txSeen['pos-d1-2'] = { claimed: 1, cash: 1, day: 1 };
+  G.inv.txSeen['order-d1-1'] = { claimed: 1, cash: 1, day: 1 };
+  G.orders.push({ id: 'order-d1-1', productId: 'handcream', boothId: 'bo_lum', remaining: 5 });
+  G.customers.push({ _payTxId: 'pos-d1-2' });   // 결제 완료 후 퇴장 대기 중 잔존 _payTxId
+  G.vipShopper = { uid: 'vip-d1-1', done: true, txId: 'vip-d1-1' };   // 완료 처리된 VIP
+  G.registers.push({ customer: { _payTxId: 'pos-d1-5' } });           // 계산대에서 결제 진행 중
+  G.inv.txWatermarkDay = 1; G.inv.txWatermarkSeq = 4;
+  assert.equal(Econ.isActiveTxId(G, 'order-d1-1'), true, '발주 대기 주문은 활성');
+  assert.equal(Econ.isActiveTxId(G, 'pos-d1-5'), true, '계산대 결제 중 손님은 활성');
+  assert.equal(Econ.isActiveTxId(G, 'pos-d1-2'), false, '퇴장 대기 잔존 _payTxId(완료 결제)는 활성 아님');
+  assert.equal(Econ.isActiveTxId(G, 'vip-d1-1'), false, '완료(done) VIP 쇼퍼는 활성 아님');
+  const money0 = G.money, cash0 = G.inv.cash.length;
+  assert.equal(Econ.claimTx(G, 'pos-d1-2', null), false, '최신 완료 ID 전체 재호출 차단');
+  assert.equal(Econ.claimTx(G, 'pos-d1-2', 'cash'), false, '최신 완료 ID cash part 재호출 차단');
+  assert.equal(Econ.applyCash(G, 'pos_sale', 5000, '재호출', 'pos-d1-2'), 0);
+  assert.equal(Econ.recordCash(G, 'pos_sale', 5000, '재호출', 'pos-d1-2'), 0);
+  assert.equal(Econ.claimTx(G, 'vip-d1-1', null), false, '완료 VIP ID 재호출 차단');
+  assert.equal(Econ.applyCash(G, 'vip_sale', 5000, '재호출', 'vip-d1-1'), 0);
+  assert.equal(G.money, money0, '재호출 잔고 변동 0');
+  assert.equal(G.inv.cash.length, cash0, '재호출 원장 추가 0');
+  // 진행 중 계산대 결제(워터마크 아래)는 최초 1회만 허용
+  assert.equal(Econ.claimTx(G, 'pos-d1-5', null, { epoch: 0 }), true, '진행 중 결제 최초 1회 허용');
+  assert.equal(Econ.claimTx(G, 'pos-d1-5', null, { epoch: 0 }), false, '완료 후 재호출 차단');
+  assert.equal(Econ.recordCash(G, 'pos_sale', 5000, '결제', 'pos-d1-5'), 5000);
+  assert.equal(Econ.recordCash(G, 'pos_sale', 5000, '재결제', 'pos-d1-5'), 0, 'cash part 재기록 차단');
+  G.registers[0].customer = null;   // 결제 완료 시 game.js 가 reg.customer=null 로 끊는다
+  assert.equal(Econ.claimTx(G, 'pos-d1-5', null), false, '완료 후 계산대 연결 해제 시 워터마크로 차단');
+  assert.equal(Econ.applyCash(G, 'pos_sale', 5000, '재호출', 'pos-d1-5'), 0);
+  // 장기 활성 주문: 접수분 전체 재클레임은 항상 차단, 완료 part 만 1회 허용, 주문 제거 후엔 워터마크로 차단
+  assert.equal(Econ.claimTx(G, 'order-d1-1', null), false, '이미 접수된 주문 전체 재클레임 차단');
+  assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 0 }), true, '활성 주문 완료 part 1회 허용');
+  assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 0 }), false, '완료 part 재호출 차단');
+  G.orders.splice(0, 1);
+  assert.equal(Econ.isActiveTxId(G, 'order-d1-1'), false, '주문 제거 후 활성 아님');
+  assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 0 }), false, '완료 후 워터마크로 차단');
+  assert.equal(Econ.claimTx(G, 'order-d1-1', null), false);
+  assert.equal(Econ.applyCash(G, 'order', -100, '재호출', 'order-d1-1'), 0);
+
+  // ② prune 로 최신 완료 ID(pos-d1-2)가 txSeen 에서 빠진 뒤 활성 주문(order-d1-1)만 워터마크 아래에 남은 상태
+  const G2 = makeG(50000);
+  G2.day = 2; G2.time = 10; G2.inv.txSeq = 2;
+  G2.inv.txWatermarkDay = 1; G2.inv.txWatermarkSeq = 2;
+  G2.inv.txSeen = { 'order-d1-1': { claimed: 1, cash: 1, day: 1 } };
+  G2.orders.push({ id: 'order-d1-1', productId: 'handcream', boothId: 'bo_lum', remaining: 5 });
+  G2.customers.push({ _payTxId: 'pos-d1-2' });   // 퇴장 대기 잔존 참조
+  assert.equal(Econ.isTxBelowWatermark(G2, 'order-d1-1'), true);
+  assert.equal(Econ.isTxBelowWatermark(G2, 'pos-d1-2'), true);
+  assert.equal(Econ.isActiveTxId(G2, 'pos-d1-2'), false);
+  const money2 = G2.money, cash2 = G2.inv.cash.length;
+  assert.equal(Econ.claimTx(G2, 'pos-d1-2'), false, '활성 주문이 있어도 최신 완료 ID 재호출 불가');
+  assert.equal(Econ.claimTx(G2, 'pos-d1-2', 'cash'), false);
+  assert.equal(Econ.applyCash(G2, 'pos_sale', 5000, '재호출', 'pos-d1-2'), 0);
+  assert.equal(Econ.claimTx(G2, 'pos-d1-1'), false, '워터마크 이하 비활성 완료 ID 도 차단');
+  assert.equal(G2.money, money2, '잔고 변동 0');
+  assert.equal(G2.inv.cash.length, cash2, '원장 추가 0');
+  assert.equal(Econ.claimTx(G2, 'order-d1-1', 'delivered', { epoch: 0 }), true, '활성 주문 완료 part 최초 1회 허용');
+  assert.equal(Econ.claimTx(G2, 'order-d1-1', 'delivered', { epoch: 0 }), false, '완료 part 재호출 차단');
+  G2.orders.splice(0, 1);
+  assert.equal(Econ.claimTx(G2, 'order-d1-1', 'delivered', { epoch: 0 }), false, '주문 제거 후 완료 part 재호출 차단');
+  assert.equal(Econ.claimTx(G2, 'order-d1-1', null), false);
+  assert.equal(Econ.applyCash(G2, 'order', -100, '재호출', 'order-d1-1'), 0);
+  assert.equal(Econ.nextTxId(G2, 'pos'), 'pos-d2-3');
+  assert.equal(Econ.claimTx(G2, 'pos-d2-3'), true, '워터마크 위 신규 거래는 정상 통과');
 });

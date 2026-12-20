@@ -6,6 +6,10 @@
 // R3-FIX2(FB-008-R3-02): 메타 txGuard/rewardKeys 의 1,000건 임의 절단(slice) 폐지 — 워터마크로 차단할 수 없는
 // 완료 ID·활성 ID·영구 보상 키는 무손실 전량 보존, 용량 초과 시 절단 없이 안전 중단(ok:false·meta_storage),
 // 워터마크 아래로 내려간 장기 활성 주문도 현재 세대에서 정상 완료(활성 거래는 워터마크 차단 예외).
+// R3-FIX3(FB-008-R3-03): parseTxPos(id)==null 인 해석 불가 거래 ID(실제 VIP 현금 ID vipcomplete:*:cash·
+// vipunlock:*:cash)는 isTxBelowWatermark 로 차단할 수 없으므로 txGuard·prune 에서 삭제하지 않고 영구 보존.
+// 해석 불가 반환 uid(uidSeqOf==null)도 삭제(망각) 대신 returnedLegacy 블랙리스트로 영구 보존하며,
+// 워터마크 아래 활성 예외(isActiveTxId)는 실제 진행 중인 거래만 인정해 완료 ID 재호출을 허용하지 않는다.
 // (three.js·DOM 비의존 — 브라우저 없이 단위 검증 가능)
 
 export const SAVE_VERSION = 2;
@@ -46,6 +50,7 @@ export function createEconomyState(money = 0) {
     seq: 0, txSeq: 0, itemSeq: 0,
     txSeen: {},          // txId -> { claimed:1, day, cash?:1 } (중복 처리 방지)
     returned: {},        // item uid -> day (동일 상품 참조 중복 반환 방지, 30일 후 정리)
+    returnedLegacy: {},  // R3-FIX3: uidSeqOf==null 인 해석 불가 uid 영구 블랙리스트 (prune 으로 삭제하지 않는다)
     overflow: {},        // pid -> units (재고 반환 실패 시 안전한 임시 보관)
     moves: [],           // 상품 재고 이동 원장
     cash: [],            // 현금 변동 원장
@@ -71,6 +76,7 @@ export function hydrateInv(raw) {
     itemSeq: Number(raw.itemSeq) || 0,
     txSeen: (raw.txSeen && typeof raw.txSeen === 'object') ? { ...raw.txSeen } : {},
     returned: (raw.returned && typeof raw.returned === 'object') ? { ...raw.returned } : {},
+    returnedLegacy: (raw.returnedLegacy && typeof raw.returnedLegacy === 'object' && !Array.isArray(raw.returnedLegacy)) ? { ...raw.returnedLegacy } : {},
     overflow: (raw.overflow && typeof raw.overflow === 'object') ? { ...raw.overflow } : {},
     moves: Array.isArray(raw.moves) ? raw.moves.slice(-LOG_CAP) : [],
     cash: Array.isArray(raw.cash) ? raw.cash.slice(-LOG_CAP) : [],
@@ -140,14 +146,18 @@ export function isTxBelowWatermark(G, txId) {
 function cmpPos(a, b) { return (a.day !== b.day) ? (a.day - b.day) : (a.seq - b.seq); }
 /* 현재 활성(진행 중) 거래 ID 여부 — 발주 대기 주문·미결제 결제·진행 중 VIP.
    R3-FIX2(FB-008-R3-02): 워터마크 이하로 내려간 장기 활성 주문(예: order-d1-1)도 현재 세대에서는
-   정상 완료되어야 하므로, 활성 집합은 워터마크 차단 예외로 둔다. (pruneEconomyMaps 도 활성 ID 는 삭제하지 않는다.) */
+   정상 완료되어야 하므로, 활성 집합은 워터마크 차단 예외로 둔다. (pruneEconomyMaps 도 활성 ID 는 삭제하지 않는다.)
+   R3-FIX3(FB-008-R3-03): 워터마크 예외는 "지금 실제로 미완료인 거래"에만 적용한다.
+   - 결제는 "계산대에 붙어 있는 손님(reg.customer._payTxId)"만 진행 중이다. game.js 의 payRegister 는 결제 성공 시
+     reg.customer = null 로 연결을 끊고, 손님 객체의 _payTxId 는 퇴장까지 잔존하므로 G.customers 의 _payTxId 를
+     활성으로 보면 이미 완료된 최신 결제 ID(pos-dN-M)가 워터마크를 우회해 재호출될 수 있다.
+   - VIP 는 완료(done)된 쇼퍼의 txId 를 활성으로 보지 않는다. */
 export function isActiveTxId(G, txId) {
   if (!G || !txId) return false;
   const id = String(txId);
   for (const o of (G.orders || [])) if (o && o.id && String(o.id) === id) return true;
   for (const reg of (G.registers || [])) { const c = reg && reg.customer; if (c && c._payTxId && String(c._payTxId) === id) return true; }
-  for (const c of (G.customers || [])) { if (c && c._payTxId && String(c._payTxId) === id) return true; }
-  if (G.vipShopper && G.vipShopper.txId && String(G.vipShopper.txId) === id) return true;
+  if (G.vipShopper && !G.vipShopper.done && G.vipShopper.txId && String(G.vipShopper.txId) === id) return true;
   return false;
 }
 /* 거래 게이트 — 같은 txId 는 1회만 통과.
@@ -235,6 +245,7 @@ export function markReturned(G, uid) {
   if (!uid) return true;
   const inv = G.inv;
   if (inv.returned[uid]) return false;
+  if (inv.returnedLegacy && inv.returnedLegacy[uid]) return false;   // R3-FIX3: 정리 후에도 해석 불가 uid 영구 차단
   const seq = uidSeqOf(uid);
   const rwm = Number(inv.returnedWatermark) || 0;
   if (seq != null && seq < rwm) return false;   // 정리된 uid 구간 — 재반환 차단
@@ -270,12 +281,14 @@ function pruneEntryDay(val, key) {
   if (p && Number.isFinite(p.day)) return p.day;
   return null;
 }
-function pruneTxPos(key, val) {
+/* R3-FIX3(FB-008-R3-03): tx 위치는 txId 자체에서만 해석한다.
+   parseTxPos(id)==null 인 해석 불가 ID(예: vipcomplete:vip-d1-1:cash · vipunlock:vipChandelier:cash)는
+   isTxBelowWatermark 가 차단할 수 없으므로 day=null 로 두어 워터마크 흡수·삭제 대상에서 영구 제외한다.
+   (이전에는 값의 day 필드로 대체해 워터마크 이하로 오인 → prune 이 삭제 → 재호출 허용 취약점) */
+function pruneTxPos(key) {
   const p = parseTxPos(key);
-  let day = (p && Number.isFinite(p.day)) ? p.day : null;
-  const seq = p ? p.seq : 0;
-  if (day == null) day = pruneEntryDay(val, key);
-  return { day, seq };
+  if (!p || !Number.isFinite(p.day)) return { day: null, seq: 0 };
+  return { day: p.day, seq: p.hasSeq ? p.seq : 0 };
 }
 /* 활성(진행 중) 거래 ID — 발주 대기·진행 중 결제·진행 중 VIP 등 장기 미완료 거래를 보호한다. */
 function collectActiveTxIds(G, opts) {
@@ -317,10 +330,13 @@ function activeTxCap(activeSet) {
    ② 워터마크는 현재 활성 거래 최솟값 바로 아래(minActive - 1)를 넘을 수 없다 — 장기 미완료가 있어도 순서 역전 없음.
    ③ 보관 기간(keepDays=30일) 초과 구간과 상한(5000건) 초과분을 워터마크로 흡수하되,
       워터마크를 넘은 완료 거래는 상한을 넘어도 절대 삭제하지 않고 보존한다(예외 보존).
-   ④ 반환 uid(returned)도 같은 원리: uidSeq < returnedWatermark 구간만 삭제·차단, 활성 미결제 uid 보호. */
+   ④ 반환 uid(returned)도 같은 원리: uidSeq < returnedWatermark 구간만 삭제·차단, 활성 미결제 uid 보호.
+   ⑤ R3-FIX3(FB-008-R3-03): 위치/시퀀스를 해석할 수 없는 ID(parseTxPos==null · uidSeqOf==null)는
+      워터마크로 차단할 수 없으므로 txSeen 은 삭제하지 않고 영구 보존, returned 의 만료분은 returnedLegacy 로 이동해
+      영구 보존한다(재호출·재반환 허용 취약점 방지). */
 export function pruneEconomyMaps(G, opts = {}) {
   const inv = G && G.inv;
-  if (!inv) return { txRemoved: 0, retRemoved: 0, keptTx: 0, keptRet: 0 };
+  if (!inv) return { txRemoved: 0, retRemoved: 0, keptTx: 0, keptRet: 0, txUnparseableKept: 0, retLegacyKept: 0, retLegacyTotal: 0 };
   const keepDays = opts.keepDays != null ? Math.max(1, Number(opts.keepDays)) : MAP_KEEP_DAYS;
   const maxEntries = opts.maxEntries != null ? Math.max(0, Number(opts.maxEntries)) : MAP_MAX_ENTRIES;
   const curDay = Number(G.day) || 1;
@@ -331,8 +347,8 @@ export function pruneEconomyMaps(G, opts = {}) {
   /* ── txSeen ── */
   const txEntries = [];
   for (const k of Object.keys(inv.txSeen || {})) {
-    const pos = pruneTxPos(k, inv.txSeen[k]);
-    txEntries.push({ k, day: pos.day, seq: pos.seq, active: activeTx.has(k) });
+    const pos = pruneTxPos(k);
+    txEntries.push({ k, day: pos.day, seq: pos.seq, active: activeTx.has(k), unparseable: pos.day == null });
   }
   txEntries.sort((a, b) => {
     if (a.day == null && b.day == null) return a.k < b.k ? -1 : 1;
@@ -362,19 +378,24 @@ export function pruneEconomyMaps(G, opts = {}) {
   }
   let txRemoved = 0;
   for (const e of txEntries) {
-    if (e.active || e.day == null) continue;
+    if (e.active || e.day == null) continue;   // R3-FIX3: 해석 불가 ID(day==null)는 삭제하지 않는다(영구 보존)
     if (wmDay > 0 && cmpPos(e, wm()) <= 0) { delete inv.txSeen[e.k]; txRemoved++; }
   }
   inv.txWatermarkDay = wmDay;
   inv.txWatermarkSeq = wmSeq;
   const txKept = Object.keys(inv.txSeen).length;
   const txOverCapKept = Math.max(0, txKept - maxEntries);
+  const txUnparseableKept = txEntries.filter((e) => e.unparseable && inv.txSeen[e.k] !== undefined).length;
 
   /* ── returned (uid 반환 기록) ── */
+  if (!inv.returnedLegacy || typeof inv.returnedLegacy !== 'object' || Array.isArray(inv.returnedLegacy)) inv.returnedLegacy = {};
   const retEntries = [];
   for (const k of Object.keys(inv.returned || {})) {
+    const seq = uidSeqOf(k);
+    // R3-FIX3(FB-008-R3-03): uid 시퀀스를 해석할 수 없는 uid 는 워터마크(returnedWatermark)로 차단할 수 없으므로
+    // 만료 시 삭제(망각)하지 않고 returnedLegacy 블랙리스트로 옮겨 영구 보존한다(30일 정리 규칙은 그대로 유지).
     const d = pruneEntryDay(inv.returned[k], k);
-    retEntries.push({ k, day: d, seq: uidSeqOf(k), active: activeUids.has(k) });
+    retEntries.push({ k, day: d, seq, active: activeUids.has(k) });
   }
   retEntries.sort((a, b) => {
     const as = a.seq == null ? Infinity : a.seq;
@@ -392,10 +413,10 @@ export function pruneEconomyMaps(G, opts = {}) {
     for (const u of activeUids) { const s = uidSeqOf(u); if (s == null) { retCap = false; break; } if (s < minSeq) minSeq = s; }
     if (retCap !== false) retCap = minSeq - 1;
   }
-  const retEligible = (e) => !e.active && (retCap === null || (retCap !== false && (e.seq == null || e.seq <= retCap)));
+  const retEligible = (e) => e.seq != null && !e.active && (retCap === null || (retCap !== false && e.seq <= retCap));
   const retBlocked = (e) => e.seq != null && e.seq < retWm;
   const retDayExpired = (e) => e.day != null && e.day <= cutoff;
-  // ① 보관 기간 초과 구간 흡수 (해석 가능한 uid 는 seq 워터마크, 불가능한 레거시 uid 는 일자 기준 삭제)
+  // ① 보관 기간 초과 구간 흡수 (해석 가능한 uid 만 seq 워터마크로 흡수 — 해석 불가 uid 는 워터마크 비대상)
   for (const e of retEntries) {
     if (!retEligible(e) || !retDayExpired(e)) continue;
     if (e.seq != null) retWm = Math.max(retWm, e.seq + 1);
@@ -409,20 +430,30 @@ export function pruneEconomyMaps(G, opts = {}) {
     if (cands.length >= extra) retWm = Math.max(retWm, cands[extra - 1].seq + 1);
   }
   let retRemoved = 0;
+  let retLegacyKept = 0;
   for (const e of retEntries) {
     if (e.active) continue;
-    const del = (e.seq != null) ? (e.seq < retWm) : retDayExpired(e);
-    if (del) { delete inv.returned[e.k]; retRemoved++; }
+    if (e.seq != null) {
+      if (e.seq < retWm) { delete inv.returned[e.k]; retRemoved++; }
+    } else if (retDayExpired(e)) {
+      // 해석 불가 uid — 만료분은 삭제(망각)하지 않고 returnedLegacy 블랙리스트로 옮겨 영구 보존한다.
+      inv.returnedLegacy[e.k] = inv.returned[e.k];
+      delete inv.returned[e.k];
+      retLegacyKept++;
+    }
   }
+  const retLegacyTotal = Object.keys(inv.returnedLegacy).length;
   inv.returnedWatermark = retWm;
   inv.mapPrune = {
     day: curDay, keepDays, maxEntries, txRemoved, retRemoved,
     keptTx: txKept, keptRet: Object.keys(inv.returned).length,
     wmDay, wmSeq, retWm, activeTx: activeTx.size, activeUids: activeUids.size, txOverCapKept,
+    txUnparseableKept, retLegacyKept, retLegacyTotal,
   };
   return {
     txRemoved, retRemoved, day: curDay, keepDays, maxEntries, keptTx: txKept, keptRet: inv.mapPrune.keptRet,
     wmDay, wmSeq, retWm, activeTx: activeTx.size, activeUids: activeUids.size, txOverCapKept,
+    txUnparseableKept, retLegacyKept, retLegacyTotal,
   };
 }
 
@@ -673,8 +704,12 @@ function buildTxGuard(data, prevGuard, wmDay, wmSeq) {
   for (const k of Object.keys(merged)) {
     const e = merged[k];
     const isActive = active.has(k);
-    const pos = txGuardPos(k, e);
-    if (!isActive && wm.day > 0 && (pos.day < wm.day || (pos.day === wm.day && pos.seq <= wm.seq))) continue;
+    const p = parseTxPos(k);
+    const comparable = !!(p && Number.isFinite(p.day));
+    const pos = comparable ? { day: p.day, seq: p.hasSeq ? p.seq : 0 } : txGuardPos(k, e);
+    // R3-FIX3(FB-008-R3-03): parseTxPos(k)==null 인 ID 는 워터마크(isTxBelowWatermark)로 차단할 수 없으므로
+    // 워터마크 이하라 해도 가드에서 제외하지 않는다(영구 보존 — 삭제하면 재호출이 허용된다).
+    if (comparable && !isActive && wm.day > 0 && (pos.day < wm.day || (pos.day === wm.day && pos.seq <= wm.seq))) continue;
     entries.push({ id: k, e, active: isActive, day: pos.day, seq: pos.seq });
   }
   entries.sort((a, b) => {

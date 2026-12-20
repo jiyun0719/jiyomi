@@ -6860,7 +6860,7 @@ function serializeInv() {
   const inv = G.inv;
   return {
     seq: inv.seq, txSeq: inv.txSeq, itemSeq: inv.itemSeq,
-    txSeen: { ...inv.txSeen }, returned: { ...inv.returned }, overflow: { ...inv.overflow },
+    txSeen: { ...inv.txSeen }, returned: { ...inv.returned }, returnedLegacy: { ...(inv.returnedLegacy || {}) }, overflow: { ...inv.overflow },
     moves: inv.moves.slice(-300), cash: inv.cash.slice(-300), txLog: inv.txLog.slice(-300),
     dayCashIn: inv.dayCashIn, dayCashOut: inv.dayCashOut, dayStartMoney: inv.dayStartMoney,
     mapPrune: inv.mapPrune || null,
