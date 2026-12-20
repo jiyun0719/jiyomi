@@ -3580,6 +3580,11 @@ function stockerShelfUsable(sh, layer = null) {
   return true;
 }
 function stockerShelfFor(pid, boothId = null) {
+  if (!BY_ID[pid]) return null;
+  // 브랜드 부스가 비활성(미입점·해금 전)이거나 소속 부스가 없으면 진열할 매대가 없다 —
+  // 엉뚱한 브랜드의 빈 매대로 보내지 않고, 호출자가 원래 자리/overflow 로 반환하게 한다(P0-06)
+  const pb = boothForProduct(pid);
+  if (!(pb && pb.group && pb.group.visible)) return null;
   const ok = (sh) => stockerShelfUsable(sh) && sh.accepts(pid) && !shelfHasOther(sh, pid) && sh.free() > 0;
   return W.shelves.find((sh) => ok(sh) && (!boothId || sh.boothId === boothId))
     || W.shelves.find((sh) => ok(sh)) || null;
