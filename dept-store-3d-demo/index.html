@@ -7,13 +7,21 @@
 <meta name="description" content="작은 뷰티 코너에서 시작해 2층까지 넓혀가는 1인칭 3D 백화점 경영 시뮬레이션. 브랜드 입점, 직원 등급, 팝업, 타임세일까지." />
 <meta name="theme-color" content="#14120e" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23191713'/%3E%3Cpath d='M7 26V12l9-6 9 6v14z' fill='%23c9a45c'/%3E%3Cpath d='M12 26V17h8v9z' fill='%23191713'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="css/style.css?v=20261220" />
+<link rel="stylesheet" href="css/style.css?v=20261220b" />
 </head>
 <body>
 <div id="app">
   <canvas id="scene"></canvas>
   <div id="grade"></div>
   <div id="flash"></div>
+  <!-- P0: WebGL 컨텍스트 로스트 안내(복구 시도 중 / 실패 시 다시 불러오기) -->
+  <div id="ctxLost" class="hidden" role="alertdialog" aria-live="assertive" aria-label="그래픽 연결 복구 안내">
+    <div class="ctx-box">
+      <b id="ctxTitle">그래픽 연결이 끊겼습니다</b>
+      <span id="ctxMsg">복구를 시도하는 중입니다… 잠시만 기다려 주세요.</span>
+      <button id="ctxReload" type="button">다시 불러오기</button>
+    </div>
+  </div>
 
   <!-- ================= HUD ================= -->
   <div id="hud" class="hidden">
@@ -258,7 +266,8 @@
     <div class="help-body">
       <div class="help-row"><kbd>W A S D</kbd><span>매장 안을 걷습니다. <b>Shift</b>로 빠르게.</span></div>
       <div class="help-row"><kbd>마우스</kbd><span>시점 회전. 클릭하면 고정, ESC로 해제.</span></div>
-      <div class="help-row"><kbd>O / C</kbd><span>영업 오픈 / 영업 마감 — 마감하면 하루 정산 후 준비 모드로 돌아갑니다.</span></div>
+      <div class="help-row"><kbd>O / Shift+C</kbd><span>영업 오픈 / 영업 마감 — 영업 마감은 <b>Shift+C를 3초 안에 두 번</b> 누르거나 상단 [■ 영업 마감] 버튼으로 실행합니다. 마감하면 하루 정산 후 준비 모드로 돌아갑니다.</span></div>
+      <div class="help-row"><kbd>C</kbd><span>쪼그려 앉기 — 앉기/일어서기만 바꾸며, 영업 마감·정산과는 무관합니다.</span></div>
       <div class="help-row"><kbd>K</kbd><span>저장 — 브라우저에 자동 저장됩니다. 시작 화면에서 이어하기.</span></div>
       <div class="help-row"><kbd>E / 좌클릭</kbd><span>상자 집기 · 진열 · 계산대 벨트 상품 스캔(바닥 ‘계산 위치’ 마커에 서서 상품 클릭 또는 조준 후 E) · POS · 엘리베이터 층 선택.</span></div>
       <div class="help-row"><kbd>층 레일</kbd><span>오른쪽 B2~5F 버튼 또는 엘리베이터 패널로 층을 이동합니다. 현재 층의 3D만 켜져 렉이 없습니다.</span></div>

@@ -324,6 +324,34 @@ export function loadGLB(key) {
   return p;
 }
 
+/* ================= 층 우선 로딩 (P0: WebGL 컨텍스트 안정성) =================
+   모든 GLB 를 한꺼번에 받지 않고 "지금 서 있는 층"의 키를 먼저, 다른 층 키는 그 층에 들어갈 때
+   이어서 받는다(층별 지연 로딩) → 한 세션에 동시에 올라가는 텍스처 메모리 피크를 낮춘다.
+   registerGLBFloorMap(map) 의 key→floorId[] 에 없는 키(에스컬레이터 등 공용)는 항상 먼저 받는다. */
+let _keyFloors = new Map();     // key -> Set<floorId>
+export function registerGLBFloorMap(map) {
+  _keyFloors = new Map();
+  for (const [k, fs] of Object.entries(map || {})) {
+    const set = new Set((fs || []).filter(Boolean));
+    if (set.size) _keyFloors.set(k, set);
+  }
+  return _keyFloors.size;
+}
+/* 해당 층에서 필요한 키 + 공용 키(진열대 우선 → 상품 순, 레지스트리 순서 유지) */
+export function glbFloorKeys(floorId) {
+  const out = Object.keys(GLB).filter((k) => {
+    const fs = _keyFloors.get(k);
+    return !fs || !floorId || fs.has(floorId);
+  });
+  out.sort((a, b) => (GLB[b].fixture ? 1 : 0) - (GLB[a].fixture ? 1 : 0));
+  return out;
+}
+export function glbFloorMapInfo() {
+  const byKey = {}; const byFloor = {};
+  for (const [k, s] of _keyFloors) { byKey[k] = [...s]; for (const f of s) (byFloor[f] = byFloor[f] || []).push(k); }
+  return { mapped: _keyFloors.size, byFloor: Object.fromEntries(Object.entries(byFloor).map(([f, a]) => [f, a.length])), byKey };
+}
+
 /* 게임 진입 후 백그라운드 순차 로딩 — 진열대(우선) → 상품. 하나씩 받아 준비되는 대로 즉시 교체된다.
    preloadGLBs(keys) 로 원하는 키만 뒤에 덧붙일 수도 있다(예: 특정 층 진입 시). */
 let _queue = [], _running = false, _preload = null;

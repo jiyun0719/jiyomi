@@ -7,8 +7,8 @@ import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewMo
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock } from './layout.js';
-import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, productThumb, buildBeltProduct } from './products.js';
-import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS } from './glb.js';
+import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
+import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
@@ -155,15 +155,50 @@ if (!FONTS_READY && document.fonts && document.fonts.ready) {
 
 preloadPeople();
 const W = buildStore(scene, renderer);
+/* P0: 층별 GLB 사용 키 맵 — 월드 빌드 직후 1회 계산한다.
+   · 진열대·장식: 각 층 그룹 안의 glbMount:KEY / glb:KEY 홀더 이름에서 수집
+   · 상품: PRODUCT_GLB[pid] 키를 그 상품 브랜드 부스의 floorId 로 매핑 */
+function buildGLBFloorMap() {
+  const map = {};
+  const add = (k, f) => { if (!k) return; (map[k] = map[k] || []).push(f); };
+  for (const [fid, g] of Object.entries(W.floorGroups || {})) {
+    if (!g) continue;
+    g.traverse((o) => {
+      const n = o.name || '';
+      if (n.startsWith('glbMount:')) add(n.slice(9), fid);
+      else if (n.startsWith('glb:')) add(n.slice(4), fid);
+    });
+  }
+  const brandFloors = {};
+  for (const b of (W.booths || [])) { if (!b.brand || !b.floorId) continue; (brandFloors[b.brand] = brandFloors[b.brand] || new Set()).add(b.floorId); }
+  for (const p of PRODUCTS) {
+    const m = PRODUCT_GLB[p.id];
+    if (!m) continue;
+    const fs = brandFloors[p.brand];
+    if (fs && fs.size) for (const f of fs) add(m[0], f); else add(m[0], null);
+  }
+  for (const k of Object.keys(map)) map[k] = [...new Set(map[k])];
+  return map;
+}
+const GLB_FLOOR_MAP_SIZE = registerGLBFloorMap(buildGLBFloorMap());
+const _glbFloorQueued = new Set();
+/* 현재 층 키를 큐 뒤에 덧붙인다 — 이미 받은/대기 중인 키는 건너뛴다 */
+function preloadGLBsForFloor(fid) {
+  if (/[?&]noglb=1/.test(location.search)) return 0;
+  const keys = glbFloorKeys(fid).filter((k) => !_glbFloorQueued.has(k));
+  for (const k of keys) _glbFloorQueued.add(k);
+  if (keys.length) preloadGLBs(keys);
+  return keys.length;
+}
 // 실사형 CC0 .glb 1차 교체분 — 진열대(우선) → 핵심 상품 순으로 백그라운드 로딩(준비 전엔 기존 코드 메시가 폴백)
-// 게임이 실제로 시작된 뒤(타이틀 해제) 진열대 → 상품 순서로 백그라운드 로딩한다.
+// 게임이 실제로 시작된 뒤(타이틀 해제) **현재 층 우선**으로 백그라운드 로딩한다(다른 층 키는 그 층에 들어갈 때).
 let _glbBooted = false;
 const _glbBootTimer = setInterval(() => {
   if (_glbBooted) return;
   try {
     if (G && G.phase && G.phase !== 'title' && !/[?&]noglb=1/.test(location.search)) {
       _glbBooted = true; clearInterval(_glbBootTimer);
-      preloadGLBs([...FIXTURE_KEYS, ...PRODUCT_KEYS]);
+      preloadGLBsForFloor(currentFloorId());
     }
   } catch (e) { /* noop */ }
 }, 600);
@@ -698,6 +733,9 @@ function handleTabKey() {
   if (G.phase === 'play' || G.phase === 'paused') { openTablet(tabletTab); return true; }
   return false;
 }
+/* P0: Shift+C 마감 2단계 확인 — 첫 입력 후 3초 안에 한 번 더 눌러야 마감·정산이 실행된다 */
+const CLOSE_CONFIRM_MS = 3000;
+let closeConfirmAt = 0;
 // 캡처 단계에서 Tab 을 먼저 잡는다 — 포커스가 버튼/입력에 있어도 브라우저 탭 이동에 뺏기지 않는다
 window.addEventListener('keydown', (e) => {
   const code = e.code;
@@ -729,10 +767,16 @@ window.addEventListener('keydown', (e) => {
   // 🏃 오픈런 예고 바로 소환 — 준비 시간(영업 전) 테스트·마스터용 단축키
   if (code === 'KeyR') { e.preventDefault(); if (!e.repeat) forceOpenRun(); }
   // C 는 오직 앉기만 — 영업 마감은 Shift+C 로만 (키 조합·반복 입력을 확실히 분리)
+  // P0: Shift+C 오입력 방지 — 3초 안에 두 번 눌러야 마감·정산이 실행된다(상단 [■ 영업 마감] 버튼은 클릭 즉시).
   if (code === 'KeyC') {
     e.preventDefault();
-    if (e.shiftKey) { if (!e.repeat) closeStore(); }
-    else if (!e.repeat) { player.crouch = !player.crouch; }
+    if (e.shiftKey) {
+      if (!e.repeat) {
+        const now = performance.now();
+        if (closeConfirmAt && now - closeConfirmAt < CLOSE_CONFIRM_MS) { closeConfirmAt = 0; closeStore(); }
+        else { closeConfirmAt = now; toast('영업 마감 — 3초 안에 <b>Shift+C</b>를 한 번 더 누르면 정산합니다', 'info'); }
+      }
+    } else if (!e.repeat) { closeConfirmAt = 0; player.crouch = !player.crouch; }
   }
   // d21: 마스터 모드 — 숫자 1·2·3·4 로 봄/여름/가을/겨울 즉시 전환
   if (MASTER && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4')) {
@@ -3643,6 +3687,7 @@ function gotoFloor(id, opts = {}) {
   if (id !== '1F' && !restState(id).open) toast('이 층 화장실은 아직 휴무입니다 — 태블릿 > 화장실에서 유료 개방', 'info');
   updateHUD(true);
   renderFloorRail();
+  if (_glbBooted) preloadGLBsForFloor(id);   // P0: 이 층에서 쓰는 GLB 를 그 층에 들어올 때 로딩
   requestLock();
   return true;
 }
@@ -6414,6 +6459,7 @@ function applySave(d) {
   // 🏃 오픈런은 세이브에 저장하지 않고 날·조건으로 다시 세팅 (불러오기·새로고침 오류 0건)
   resetOpenRun();
   prepareOpenRunForDay();
+  if (_glbBooted) preloadGLBsForFloor(currentFloorId());   // P0: 불러온 세이브의 현재 층 GLB 를 우선 로딩
   return true;
 }
 
@@ -7467,6 +7513,40 @@ $('btnView')?.addEventListener('click', toggleThird);
 buildPlayerAvatar();
 updateHUD(true);
 applySettings();          // 저장된 음소거·볼륨·화질을 시작 화면부터 반영(HUD 소리 라벨 포함)
+
+/* ================= P0: WebGL 컨텍스트 안정성 =================
+   · 컨텍스트 로스트(그래픽 드라이버 리셋·메모리 부족 등)를 감지하면 게임을 멈추지 않고
+     복구를 시도(three.js 가 webglcontextrestored 에서 GL 컨텍스트를 재초기화)하며,
+     화면에 안내 오버레이를 띄운다. 4초 안에 복구되지 않으면 [다시 불러오기] 버튼을 안내한다. */
+const CTX = { lost: 0, restored: 0, timer: 0, wasLost: false };
+function showCtxLost(retryFailed) {
+  const box = $('ctxLost'); if (!box) return;
+  box.classList.remove('hidden');
+  $('ctxTitle').textContent = retryFailed ? '그래픽 연결이 복구되지 않았습니다' : '그래픽 연결이 끊겼습니다';
+  $('ctxMsg').textContent = retryFailed
+    ? '자동 복구에 실패했습니다. [다시 불러오기]를 누르면 저장된 게임으로 이어서 다시 시작합니다.'
+    : '복구를 시도하는 중입니다… 잠시만 기다려 주세요.';
+}
+function hideCtxLost() { const box = $('ctxLost'); if (box) box.classList.add('hidden'); }
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  CTX.lost++; CTX.wasLost = true;
+  showCtxLost(false);
+  try { clearTimeout(CTX.timer); } catch (err) {}
+  CTX.timer = setTimeout(() => { if (renderer.getContext().isContextLost()) showCtxLost(true); }, 4000);
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  CTX.restored++;
+  try { clearTimeout(CTX.timer); } catch (err) {}
+  hideCtxLost();
+  try { renderer.shadowMap.needsUpdate = true; } catch (err) {}
+  if (CTX.wasLost) { CTX.wasLost = false; try { toast('그래픽 연결이 복구되었습니다'); } catch (err) {} }
+}, false);
+$('ctxReload')?.addEventListener('click', () => {
+  try { if (G.phase !== 'title') saveGame(true); } catch (err) {}
+  location.reload();
+});
+
 animate();
 
 /* ================= QA 훅 ================= */
@@ -8199,6 +8279,14 @@ window.__DEPT__ = {
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
   glbInfo() { return glbStats(); },
   glbPreload(keys) { preloadGLBs(keys); return true; },
+  glbFloorInfo() { return { mapSize: GLB_FLOOR_MAP_SIZE, queued: _glbFloorQueued.size, booted: _glbBooted, ...glbFloorMapInfo() }; },
+  glbPreloadFloor(fid) { return preloadGLBsForFloor(fid); },
+  ctxInfo() {
+    const gl = renderer.getContext();
+    return { lost: CTX.lost, restored: CTX.restored, isLost: !!(gl && gl.isContextLost && gl.isContextLost()),
+      overlayHidden: $('ctxLost') ? $('ctxLost').classList.contains('hidden') : null,
+      title: $('ctxTitle') ? $('ctxTitle').textContent : null, msg: $('ctxMsg') ? $('ctxMsg').textContent : null };
+  },
   // g5 검수: 실사형 에스컬레이터 GLB 4대(1F↔2F 2 · 1F↔B1 2) 배치·폴백 상태
   escalatorInfo() {
     const st = W.escalatorGLB || { total: 0, mounted: 0, applied: false, holders: [] };
