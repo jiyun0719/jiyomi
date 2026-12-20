@@ -3823,9 +3823,10 @@ function updateStocker(dt) {
       }
       return;
     }
-  }
-  if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
-    staffGoTo(s, s.home.x, s.home.z, 0);
+    // 재시도 대기(cooldown) 중에는 귀가 이동을 시작하지 않고 idle 로 대기한다 — 쿨다운 뒤 박스가 없을 때만 귀가
+    if (!s.moving && s.home && Math.hypot(s.pos.x - s.home.x, s.pos.z - s.home.z) > 1.0 && !s.resting) {
+      staffGoTo(s, s.home.x, s.home.z, 0);
+    }
   }
 }
 /* ================= 팝업 / 세일 / 꾸미기 ================= */
