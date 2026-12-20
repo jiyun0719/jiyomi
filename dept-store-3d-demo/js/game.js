@@ -2587,7 +2587,7 @@ const BROWSE = ['이거 괜찮네', '선물용으로 좋겠다', '색이 예쁘�
 const PICK = ['이거 주세요', '이걸로 할게요', '하나만 더', '포장해 주세요'];
 const FOOD = ['여기 커피 맛있네', '디저트도 사야지', '잠깐 앉았다 갈까', '냄새 좋다…'];
 function unlockedShelfPool(opts = {}) {
-  return W.shelves.filter((s) => s.active && s.items.length > 0 && (!opts.zone || s.zone === opts.zone) && (!opts.notFood || s.zone !== 'food') && (!opts.food || s.zone === 'food') && (opts.floor === undefined || s.floor === opts.floor) && (opts.maxFloor === undefined || (s.floor ?? 0) <= opts.maxFloor));
+  return W.shelves.filter((s) => s.active && s.items.length > 0 && floorUnlocked(floorIdOfCode(s.floor ?? 0)) && (!opts.zone || s.zone === opts.zone) && (!opts.notFood || s.zone !== 'food') && (!opts.food || s.zone === 'food') && (opts.floor === undefined || s.floor === opts.floor) && (opts.maxFloor === undefined || (s.floor ?? 0) <= opts.maxFloor));
 }
 function pickShelfFor(c, opts = {}) {
   let pool = unlockedShelfPool({ ...opts, maxFloor: opts.maxFloor ?? 1 });
@@ -3849,6 +3849,11 @@ function buyExpansion(id) {
       restState(ex.floor);
       if (ex.floor === '2F') { W.openPartition('stairsL'); W.openPartition('stairsR'); W.setFloor2Lights(true); }
       if (ex.floor === '3F' || ex.floor === '4F' || ex.floor === '5F') { /* 새 층 전용 공간은 이미 지어져 있다 */ }
+      // P0 추가발견 B: B1 계약 완료 → food 구역 활성화 + 이미 입점한 food 브랜드 부스 활성화
+      if (ex.floor === 'B1') {
+        G.zones.food = true;
+        for (const bid of G.brands) { const bb = BRAND_BY_ID[bid]; if (bb && bb.zone === 'food') W.activateBooths(bid); }
+      }
     }
     if (id === 'fashion') { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
     if (id === 'floor2') { W.openPartition('stairsL'); W.openPartition('stairsR'); W.setFloor2Lights(true); }
@@ -3885,6 +3890,8 @@ function admitBrand(bid) {
   const b = BRAND_BY_ID[bid];
   if (!b) return;
   if (G.brands.has(bid)) return;
+  // P0 추가발견 B: B1 잠금 상태와 zones.food 불일치 — food 브랜드는 B1 계약 전 입점 불가
+  if (b.zone === 'food' && !floorUnlocked('B1')) { toast('B1 푸드코트·식품관을 먼저 오픈하세요', 'warn'); return; }
   if (!G.zones[b.zone]) { toast('해당 구역을 먼저 오픈하세요', 'warn'); return; }
   if (G.pt < b.pt) { toast('평판 PT가 부족합니다', 'warn'); return; }
   // 명품 부티크는 매장 별점 조건이 있다
@@ -5258,6 +5265,9 @@ function startGame(resume) {
   audio.init();
   G.phase = 'play';
   player.yaw = 0; player.pitch = -0.02;
+  // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
+  const typedName = $('storeNameInput').value;
+  MASTER = WANT_MASTER || isMasterName(typedName);
   if (resume) {
     const d = readSave();
     if (d && applySave(d)) {
@@ -5266,20 +5276,19 @@ function startGame(resume) {
       requestLock();
       syncFloor2Gate();
       updateHUD(true);
-      toast(`저장된 매장을 불러왔습니다 — DAY ${G.day} · <b>O</b>로 영업 오픈`);
+      toast(`저장된 매장을 불러왔습니다 — DAY ${G.day} · ${G.phase === 'modal' ? '저장된 결산을 확인하세요' : '<b>O</b>로 영업 오픈'}`);
       return;
     }
   }
-  const typedName = $('storeNameInput').value;
-  // ?master=1 로 접속하거나 시작 화면 매장 이름에 master(대소문자 무관)를 넣으면 마스터 확인 모드
-  MASTER = WANT_MASTER || isMasterName(typedName);
   G.saveName = MASTER ? 'master · 확인용' : (typedName || '1호점 플레이').slice(0, 18);
   setStoreName('MAISON LUMIÈRE');
   applyRegion(G.region);
   // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
   if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = 1.63; }
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
+  // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — 새 게임 일반 모드에서는 B1 계약 전 food 구역을 활성화하지 않는다
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
+  if (!MASTER) G.zones.food = false;
   if (MASTER) {
     // 확인 모드에서는 세이브 상태와 무관하게 전 층·전 구역을 열어 둔다
     for (const k of Object.keys(G.floors)) G.floors[k] = true;
@@ -6941,7 +6950,8 @@ function applySave(d) {
   for (const def of FLOORS) { restState(def.id); syncRestroom(def.id); }
   if (G.zones.fashion) { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
   if (G.zones.floor2) { W.openPartition('stairsL'); W.openPartition('stairsR'); W.setFloor2Lights(true); }
-  for (const z of ['starter', 'fashion', 'food', 'floor2']) W.setZoneLights(z, !!G.zones[z]);
+  for (const z of ['starter', 'fashion', 'floor2']) W.setZoneLights(z, !!G.zones[z]);
+  if (W.setZoneLights) W.setZoneLights('food', true);   // 1F 뒤쪽 라운지 조명은 zones.food(식품관)와 무관하게 항상 켜 둔다
   G.parkingCap = d.parkingCap || 4;
   G.transport = { escalator: !!(d.transport && d.transport.escalator), elevator: !!(d.transport && d.transport.elevator) };
   G.loungeLevel = 1;   // 직원휴게실 제거 — 예전 세이브 값은 무시
@@ -8341,7 +8351,7 @@ window.__DEPT__ = {
     G.floors[id] = true;
     syncTower();
     const f = FLOOR_BY_ID[id];
-    if (f && f.theme === 'food') G.zones.b1 = true;
+    if (f && f.theme === 'food') { G.zones.b1 = true; G.zones.food = true; for (const bid of G.brands) { const bb = BRAND_BY_ID[bid]; if (bb && bb.zone === 'food') W.activateBooths(bid); } }
     if (f && f.theme === 'living') G.zones.floor3 = true;
     if (f && f.theme === 'culture') G.zones.floor4 = true;
     if (f && f.theme === 'cinema') G.zones.floor5 = true;
