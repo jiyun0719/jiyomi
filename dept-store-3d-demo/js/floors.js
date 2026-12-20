@@ -399,7 +399,8 @@ function buildFloor(scene, W, def, M) {
   // 시네마(5F)는 검은 천장이 층을 어둡게 보이게 했다 — 밝은 로즈 그레이 천장을 따로 쓴다
   // g9: B1 식품관 — 차콜(#262626) 노출 천장(블랙 트러스·레일 스포트라이트는 buildB1Modern 에서)
   const ceilMat = def.id === 'B1'
-    ? new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.92, metalness: 0.12, side: THREE.DoubleSide })
+    // P1: B1 천장 과도한 어두움 완화 — 차콜 토만 유지하고 알베도를 올려 반사광·트러스가 읽히게(실사 톤 유지)
+    ? new THREE.MeshStandardMaterial({ color: 0x47443f, roughness: 0.9, metalness: 0.1, emissive: 0x14120f, emissiveIntensity: 0.6, side: THREE.DoubleSide })
     : def.theme === 'cinema'
     ? new THREE.MeshStandardMaterial({ color: 0x9a908c, roughness: 0.9, emissive: 0x3a3230, emissiveIntensity: 0.16, side: THREE.DoubleSide })
     : M.ceiling;
@@ -801,6 +802,8 @@ function buildFoodHall(scene, W, def, g, M, T) {
         addBox(ch, 0.04, 0.45, 0.04, M.darkMetal, ox, 0.225, oz, { receive: false });
       }
       seats.push({ x: cx * EXP, z: z * EXP, yaw });
+      // P1: 의자 충돌 추가 — 예전엔 콜라이더가 없어 의자 위로 걸어 올라섰다(좌석 0.44×0.42 · 회전 후 x 0.42 × z 0.44)
+      W.addCollider(cx - 0.24, cx + 0.24, z - 0.26, z + 0.26, { floor: def.code, tag: 'chair' });
     }
     W.addCollider(x - 0.56, x + 0.56, z - 0.56, z + 0.56, { floor: def.code, tag: 'table' });
     // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
@@ -947,8 +950,10 @@ function buildB1Modern(scene, W, def, M, T, H_) {
   /* ---------- 공용 소품 헬퍼 ---------- */
   const flat = { cast: false, receive: false };
   const addSign = (w, h, main, sub, o = {}) => {
-    const { glow = 0.75, backlight = true, ...rest } = o;
-    const m = signPlane(w, h, main, sub, { tone: 'light', plate: true, glow, ...rest });
+    const { glow = 0.85, backlight = true, ...rest } = o;
+    // P1: B1 간판 가독성 — 해상도를 240px/m(최소 768 · 최대 1536)로 올려 원거리 글자 번짐을 줄인다
+    const res = Math.min(1536, Math.max(768, Math.round(w * 240)));
+    const m = signPlane(w, h, main, sub, { tone: 'light', plate: true, glow, px: res, ...rest });
     return m;
   };
   const addBanner = (x, y, z, w, h, main, sub, faceZ = true) => {
@@ -1178,6 +1183,37 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     frameBar(g, 3.5, 0.07, 0.08, 0, 2.10, 8.79);
     frameBar(g, 3.5, 0.07, 0.08, 0, 1.15, 8.79);
     for (const fx of [-1.72, 0, 1.72]) frameBar(g, 0.07, 0.92, 0.08, fx, 1.62, 8.79);
+    /* P1: 빈 패널 콘텐츠 — 오픈키친 창 안쪽(개구부 x ±1.65 · y 1.2~2.05)에 선반·항아리·팬·접시·펜던트 조명을 넣는다.
+       (정적·불투명은 마지막 병합에 함께 들어가고, 발광 펜던트 2개만 별도 메시로 남는다) */
+    {
+      const _bm = new Map();   // 같은 색·거칠기 재질 공유 → 정적 메시 병합에 포함되도록
+      const bm = (hex, r = 0.55, m = 0.05) => { const k = hex + '|' + r + '|' + m; if (!_bm.has(k)) _bm.set(k, new THREE.MeshStandardMaterial({ color: hex, roughness: r, metalness: m })); return _bm.get(k); };
+      const shelfO = bm(0x8a6a44, 0.72, 0.04);
+      for (const sy of [1.50, 1.82]) addBox(g, 3.2, 0.035, 0.07, shelfO, 0, sy, 8.80, flat);
+      // 상단 선반 — 항아리·캔·병
+      const jarCols = [0xd9b26a, 0xa8623c, 0xe8dcc0, 0x7d8a5a, 0xc94f3d, 0xe3c27d, 0x8f6b46, 0xf1e6cf];
+      for (let i = 0; i < 9; i++) {
+        const jx = -1.45 + i * 0.36, jr = 0.055 + (i % 3) * 0.012, jh = 0.13 + (i % 2) * 0.05;
+        const jar = new THREE.Mesh(new THREE.CylinderGeometry(jr * 0.86, jr, jh, 10), bm(jarCols[i % jarCols.length], 0.55));
+        jar.position.set(jx, 1.84 + jh / 2, 8.83); jar.castShadow = false; g.add(jar);
+      }
+      // 중단 선반 — 접시 더미·볼·냄비
+      for (let i = 0; i < 3; i++) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.035, 14), bm(0xf3eee2, 0.35)); pl.position.set(-1.25 + i * 0.02, 1.535 + i * 0.036, 8.84); pl.castShadow = false; g.add(pl); }
+      for (let i = 0; i < 2; i++) { const bw2 = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 6, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), bm(0xe9e2d2, 0.4)); bw2.position.set(-0.85 + i * 0.2, 1.60, 8.85); bw2.castShadow = false; g.add(bw2); }
+      for (const [px2, pr] of [[-0.25, 0.1], [0.2, 0.085], [0.9, 0.12]]) { const pot2 = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr * 0.94, 0.11, 14), steelM); pot2.position.set(px2, 1.575, 8.85); pot2.castShadow = false; g.add(pot2); }
+      for (let i = 0; i < 4; i++) { const bt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.17, 8), bm([0x3a5a2e, 0x6b3a24, 0x2f4a44, 0x8a6a2a][i], 0.3)); bt.position.set(1.18 + i * 0.11, 1.61, 8.85); bt.castShadow = false; g.add(bt); }
+      // 하단 — 밥솥·큰 냄비 개수대 옆 실루엣
+      addBox(g, 0.34, 0.2, 0.16, bm(0xd9d4c8, 0.4, 0.3), -1.15, 1.30, 8.85, flat);
+      addBox(g, 0.5, 0.14, 0.16, blackSteel, 0.75, 1.27, 8.85, flat);
+      // 팬 걸이 레일 + 프라이팬 3개(벽면 판) — 개구부 안쪽 상단
+      addBox(g, 1.5, 0.025, 0.025, blackSteel, 0.6, 2.00, 8.86, flat);
+      for (const [hx, hr] of [[0.05, 0.11], [0.55, 0.125], [1.05, 0.1]]) {
+        const pan = new THREE.Mesh(new THREE.CylinderGeometry(hr, hr, 0.03, 16), blackMatte); pan.rotation.x = Math.PI / 2; pan.position.set(hx, 1.90, 8.87); pan.castShadow = false; g.add(pan);
+        addBox(g, 0.03, 0.11, 0.02, blackSteel, hx, 2.02, 8.87, flat);
+      }
+      // 웜 펜던트 램프 2개(발광)
+      for (const lx of [-0.9, 0.9]) { const pl2 = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), ledWarm); pl2.position.set(lx, 1.99, 8.84); pl2.castShadow = false; g.add(pl2); }
+    }
     // 키친 조리기구 실루엣 (냄비·그릇·스팀)
     for (const [kx, kr, kh] of [[-1.1, 0.15, 0.2], [-0.65, 0.12, 0.16], [0.8, 0.17, 0.24], [1.3, 0.1, 0.14]]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(kr, kr * 0.92, kh, 14), steelM); pot.position.set(kx, 1.14 + kh / 2, 8.95); pot.castShadow = false; g.add(pot);
@@ -1292,8 +1328,8 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     addBox(g, 0.03, 0.04, 3.7, ledWarm, 16.44, 0.10, -17.15, flat);
     col(16.35, 17.15, -19.2, -15.2, 'wine-rack-wall');
 
-    // 프로모션 우드 박스 아일랜드 (앞쪽 · 중앙 12.9, -14.9)
-    const ix = 12.9, iz = -14.9;
+    // 프로모션 우드 박스 아일랜드 (동측 통로 13.4, -11.0 — 기둥 라인 앞)
+    const ix = 13.4, iz = -11.0;   // P1: 적벽돌 기둥(9.8,-12.9) 뒤를 벗어나 홀 중앙에서도 PROMOTION 간판이 가리지 않게 남쪽으로 이동
     // 1단 원목 크레이트 3개 + 2단 2개
     mountGLB(g, 'dovetail-wooden-crate', { position: [ix - 1.15, 0, iz], yaw: Math.PI / 2, size: [0.6, 0.48, 1.12], mode: 'contain', castShadow: false, receiveShadow: false });
     mountGLB(g, 'dovetail-wooden-crate', { position: [ix + 1.15, 0, iz], yaw: Math.PI / 2, size: [0.6, 0.48, 1.12], mode: 'contain', castShadow: false, receiveShadow: false });
@@ -1304,10 +1340,14 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     addBox(g, 0.74, 0.48, 0.9, oakLight, ix + 0.78, 0.72, iz);
     addBox(g, 2.3, 0.04, 0.98, ledWarm, ix, 0.50, iz, flat);
     // 프로모션 헤더 보드
-    const pr = addSign(2.5, 0.52, 'PROMOTION', 'WINE · SPARKLING · GIFT', { glow: 0.9 });
-    pr.position.set(ix, 1.72, iz + 0.02); g.add(pr);
-    for (const sx of [-1.15, 1.15]) addBox(g, 0.04, 0.95, 0.04, blackSteel, ix + sx, 1.26, iz, flat);
-    addBox(g, 2.56, 0.04, 0.05, ledWarm, ix, 1.40, iz + 0.03, flat);
+    const pr = addSign(2.5, 0.52, 'PROMOTION', 'WINE · SPARKLING · GIFT', { glow: 0.95 });
+    pr.position.set(ix, 1.95, iz + 0.02); g.add(pr);   // P1: 히어로 병(상단 1.48m)과 겹치지 않게 상향
+    for (const sx of [-1.15, 1.15]) addBox(g, 0.04, 1.12, 0.04, blackSteel, ix + sx, 1.34, iz, flat);
+    addBox(g, 2.56, 0.04, 0.05, ledWarm, ix, 1.65, iz + 0.03, flat);
+    // P1: 홀 중앙·서쪽(적벽돌 기둥 9.8,-12.9 뒤편)에서도 읽히도록 서향 간판 추가
+    const prW = addSign(1.9, 0.42, 'PROMOTION', 'WINE · GIFT', { glow: 0.95 });
+    prW.position.set(ix - 1.17, 1.78, iz); prW.rotation.y = -Math.PI / 2; g.add(prW);
+    addBox(g, 0.04, 0.04, 1.96, ledWarm, ix - 1.20, 1.54, iz, flat);
     // 히어로 실사 상품 — 샴페인 아이스 버킷 + 골드 선물박스
     mountGLB(g, 'grab3d-champagne-ice-bucket', { position: [ix + 0.55, 0.97, iz + 0.1], size: [0.36, 0.44, 0.38], mode: 'contain', castShadow: false, receiveShadow: false });
     mountGLB(g, 'new-year-champagne-bottle', { position: [ix + 0.55, 1.06, iz + 0.1], yaw: 0.3, size: [0.14, 0.42, 0.14], mode: 'height', maxW: 0.14, maxD: 0.14, castShadow: false, receiveShadow: false });
@@ -1339,7 +1379,7 @@ function buildB1Modern(scene, W, def, M, T, H_) {
       }
     }
     // 프로모션 아일랜드 위 병 진열
-    const ix = 12.9, iz = -14.9;
+    const ix = 13.4, iz = -11.0;   // P1: 적벽돌 기둥(9.8,-12.9) 뒤를 벗어나 홀 중앙에서도 PROMOTION 간판이 가리지 않게 남쪽으로 이동
     for (let k = 0; k < 6; k++) { push(ix - 0.98 + k * 0.17, 0.49, iz + 0.42, k % 2 ? 'red' : 'wine'); push(ix - 0.98 + k * 0.17, 0.49, iz - 0.42, k % 2 ? 'spark' : 'champ'); }
     for (let k = 0; k < 3; k++) { push(ix - 0.84 + k * 0.17, 0.97, iz + 0.36, k % 2 ? 'whis' : 'red'); push(ix - 0.2 + k * 0.17, 0.97, iz + 0.36, k % 2 ? 'champ' : 'wine'); }
     // 동벽 와인 랙 앞쪽 병

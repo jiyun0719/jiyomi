@@ -651,12 +651,37 @@ function renderAlertBar() {
   const dot = $('hudFoldDot');
   if (dot) dot.classList.toggle('hidden', !settings.hudFold || !list.length);
 }
+/* P1: 대상(진상 손님·좀도둑)까지의 거리·방향 안내 — 같은 층이면 m·8방위 화살표, 다른 층이면 층 이름 */
+function guideToTarget(c) {
+  const dx = c.pos.x - player.pos.x, dz = c.pos.z - player.pos.z;
+  const dist = Math.hypot(dx, dz);
+  if ((c.layer === undefined ? 0 : c.layer) !== player.floor) {
+    const f = FLOOR_BY_ID[floorOf(c.layer === undefined ? 0 : c.layer).id] || null;
+    return ` · 다른 층(${f ? f.id + ' ' + f.kr : '이동 필요'}) — 엘리베이터·에스컬레이터로 이동`;
+  }
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);           // 플레이어 전방(yaw=0 → -z)
+  const rx = -fz, rz = fx;                                               // 오른쪽 벡터
+  const fwd = dx * fx + dz * fz, right = dx * rx + dz * rz;
+  const ang = Math.atan2(dx, -dz);                                       // 북(-z)=0, 동(+x)=+90°
+  const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+  const sec = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  let rel;
+  if (Math.abs(fwd) < dist * 0.38) rel = right >= 0 ? '오른쪽' : '왼쪽';
+  else if (fwd >= 0) rel = Math.abs(right) < dist * 0.38 ? '앞' : (right >= 0 ? '앞오른쪽' : '앞왼쪽');
+  else rel = Math.abs(right) < dist * 0.38 ? '뒤' : (right >= 0 ? '뒤오른쪽' : '뒤왼쪽');
+  const z = zoneLabelOf(c.pos.x, c.pos.z);
+  return ` · ${z} · ${Math.round(dist)}m ${arrows[sec]}(${rel})`;
+}
 function liveAlertList() {
   const out = [];
   if (G.trouble && !G.trouble.resolved) {
     const c = G.trouble.customer;
-    const z = c ? zoneLabelOf(c.pos.x, c.pos.z) : '매장';
-    out.push({ kind: 'trouble', icon: '⚠', text: `진상 손님 · ${z}` });
+    out.push({ kind: 'trouble', icon: '⚠', text: '진상 손님' + (c ? guideToTarget(c) : '') });
+  }
+  if (G.secEvent && !G.secEvent.done && (G.secEvent.state === 'alert' || G.secEvent.state === 'approach' || G.secEvent.state === 'auto')) {
+    const c = G.secEvent.c;
+    const tag = G.secEvent.state === 'alert' ? '도난 시도' : G.secEvent.state === 'auto' ? 'CCTV 감지' : '수상한 손님';
+    out.push({ kind: G.secEvent.state === 'alert' ? 'bad' : 'trouble', icon: G.secEvent.state === 'alert' ? '🚨' : '👤', text: tag + (c ? guideToTarget(c) : '') + (G.secEvent.state === 'alert' ? ' · E로 제지' : '') });
   }
   // 품절 = 한 번이라도 진열됐다가 다 팔린 진열대만. 새로 입점해 아직 채우지 않은 빈 진열대는 품절로 세지 않는다
   const soldout = W.shelves.filter((s) => s.active && s.everStocked && s.items.length === 0).length;
@@ -1327,10 +1352,10 @@ function interact() {
     const c = G.vipShopper.c;
     if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 3.2) { deliverToVipShopper(); return; }
   }
-  // 진상 손님 제지
+  // 진상 손님 제지 — P1: 같은 층에서 3.2m 이내(예전 2.6m · 층 구분 없음)
   if (G.trouble && !G.trouble.resolved) {
     const c = G.trouble.customer;
-    if (c && c.alive && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 2.6) { resolveTrouble('player'); return; }
+    if (c && c.alive && c.layer === player.floor && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 3.2) { resolveTrouble('player'); return; }
   }
   const h = G.hover;
   // Phase C — 계산 바가 떠 있는 동안에는 E 도 벨트 스캔을 최우선으로 한다.
@@ -2559,7 +2584,8 @@ function enterStore(c) {
 }
 function planShopping(c) {
   if (!c.alive || c._leaving) return;
-  if (G.phase !== 'play') { leaveStore(c); return; }
+  // P1: 태블릿 열람 중(phase 'tablet')에도 손님이 쇼핑을 계속한다(예전엔 입장/쇼핑이 중단되고 퇴장했다)
+  if (G.phase !== 'play' && G.phase !== 'tablet') { leaveStore(c); return; }
   // 🏃 오픈런 손님은 식음료·구경 없이 인기/한정 매대로 곧장 달려간다
   if (c.openRunner) { planOpenRun(c); return; }
   const foodPool = unlockedShelfPool({ food: true });
@@ -2575,8 +2601,17 @@ function planShopping(c) {
       const table = pool[Math.floor(Math.random() * pool.length)];
       const seat = table.seats[Math.floor(Math.random() * table.seats.length)];
       const tLayer = table.floor ?? 0;
+      // P1: 의자 콜라이더 추가 후 — 의자 중심이 막혀 있으면 테이블 바깥쪽 빈 자리로 걸어가 선다
+      let sx2 = seat.x, sz2 = seat.z;
+      if (!nav.pointFree(tLayer, sx2, sz2, 0.29)) {
+        const dx = seat.x - table.x, dz = seat.z - table.z, dl = Math.hypot(dx, dz) || 1;
+        for (const d of [0.62, 0.78, 0.95]) {
+          const px = seat.x + (dx / dl) * d, pz = seat.z + (dz / dl) * d;
+          if (nav.pointFree(tLayer, px, pz, 0.29)) { sx2 = px; sz2 = pz; break; }
+        }
+      }
       c.state = 'sit';
-      c.goTo(seat.x, seat.z, tLayer, () => {
+      c.goTo(sx2, sz2, tLayer, () => {
         c.group.rotation.y = seat.yaw;
         c.bubble('음~ 맛있다', 2.6);
         audio.pop();
@@ -3662,7 +3697,7 @@ function gotoFloor(id, opts = {}) {
   //   B2: d35 — 램프 입구 정면 진입 차로(z 7.75)는 기둥·주차차량이 없는 빈 통로
   const byFloor = {
     '-2': [[0, 7.75], [-6, 7.75], [6, 7.75], [-11, 7.75], [11, 7.75], [0, -9.5]],
-    '-1': [[0, 1], [0, 5], [-3, 1], [3, 1]],
+    '-1': [[-14, 13.8], [0, 19.0], [-6, 19.0], [12.5, 18.8], [0, 13.0]],   // P1: 식탁 바로 앞(0,1) 대신 에스컬레이터 착지부·남단 통로
     1: [[0, 0.5], [0, -1], [-3, 0.5], [3, 0.5]],
     3: [[0, -3], [0, 1], [-3, -3], [3, -3]],
     4: [[0, 1], [0, -3], [-3, 1], [3, 1]],
@@ -4585,7 +4620,9 @@ function drawPlan(mode) {
   // 도면 경계 — 1F만 주차장·광장까지, 2F는 슬래브 끝(1.5m), 나머지는 건물 평면
   const b = fid === '1F' ? { x1: -20.5, x2: 20.5, z1: -15, z2: 27.6 }
     : fid === '2F' ? { x1: -13, x2: 13, z1: -15, z2: 2.5 }
+    : fid === 'B1' ? { x1: -18.2, x2: 22.2, z1: -20.6, z2: 21.8 }   // P1: B1 실제 월드 경계(매장 -17.15~17.15 · 동쪽 화장실 블록 ~21.95 · z -19.85~21.15)
     : { x1: -13, x2: 13, z1: -15, z2: 15 };
+  const lockedFloor = !unlocked;   // P1: 계약 전 층도 빈 화면 대신 미리보기 도면을 그린다
   const pad = 26;
   const legendH = 40;                       // 범례 띠 — 도면과 겹치지 않게 아래를 비워 둔다
   const planH = Hd - legendH;
@@ -4623,23 +4660,18 @@ function drawPlan(mode) {
   // 건물 외곽
   ctx.strokeStyle = 'rgba(201,164,92,0.75)';
   ctx.lineWidth = 2;
-  const bx1 = fid === '1F' ? b.x1 + 0.4 : -13;
-  const bx2 = fid === '1F' ? b.x2 - 0.4 : 13;
-  ctx.strokeRect(X(bx1), Y(-15), (bx2 - bx1) * sc, (b.z2 - b.z1) * sc);
+  const bx1 = fid === '1F' ? b.x1 + 0.4 : fid === 'B1' ? -17.15 : -13;
+  const bx2 = fid === '1F' ? b.x2 - 0.4 : fid === 'B1' ? 17.15 : 13;
+  ctx.strokeRect(X(bx1), Y(b.z1 + (fid === 'B1' ? 0.75 : 0)), (bx2 - bx1) * sc, (b.z2 - b.z1 - (fid === 'B1' ? 1.2 : 0)) * sc);
   planHits = [];
 
-  if (!unlocked) {
-    rect(-12.6, 12.6, -14, Math.min(b.z2, 14.6), 'rgba(70,70,70,0.18)', 'rgba(200,90,90,0.5)', `${fid} · 계약 전`, '태블릿 > 확장에서 층을 여세요');
-    ctx.fillStyle = 'rgba(247,239,223,0.55)';
-    ctx.font = '500 11px Pretendard, sans-serif';
-    ctx.fillText(`${fid} ${fdef.kr} — 아직 계약하지 않은 층입니다`, 16, planH - 8);
-    planMeta = { b, sc, ox, oy, floor: layer, fid };
-    return;
-  }
+  // P1: 계약 전(!unlocked) 층 — 예전엔 검은 박스 하나만 그려 '빈 화면'처럼 보였다.
+  //   이제 아래 도면 내용(구역·부스·화장실·에스컬레이터)을 잠금 톤으로 그대로 미리 보여주고,
+  //   마지막에 반투명 베일·배지를 올려 계약 전임을 표시한다(클릭 구매는 확장 탭의 계약 버튼에서만).
 
   // ── 구역
   const hallZ2 = fid === '1F' ? 15 : Math.min(b.z2, 15);
-  rect(-12.6, 12.6, -14, hallZ2, 'rgba(201,164,92,0.07)', 'rgba(201,164,92,0.28)', fdef.id === '1F' ? null : `${fdef.id} ${fdef.kr}`, fdef.en);
+  if (fid !== 'B1') rect(-12.6, 12.6, -14, hallZ2, 'rgba(201,164,92,0.07)', 'rgba(201,164,92,0.28)', fdef.id === '1F' ? null : `${fdef.id} ${fdef.kr}`, fdef.en);
   if (fid === '1F') {
     rect(-12.6, -3.4, 1.6, 10, G.zones.starter ? 'rgba(201,164,92,0.22)' : 'rgba(80,80,80,0.2)', 'rgba(201,164,92,0.5)', '뷰티 코너', G.zones.starter ? 'LUMIÈRE · BOTANIC · CHANELLA' : '오픈');
     rect(0.55, 8.3, 1.6, 10, G.zones.fashion ? 'rgba(201,164,92,0.22)' : 'rgba(120,60,60,0.28)', G.zones.fashion ? 'rgba(201,164,92,0.5)' : 'rgba(200,90,90,0.6)', '명품관', G.zones.fashion ? 'OPEN' : '클릭해 확장');
@@ -4657,8 +4689,10 @@ function drawPlan(mode) {
     rect(-12.6, 12.6, -14, 1.4, 'rgba(201,164,92,0.18)', 'rgba(201,164,92,0.45)', '2F 패션관', '오픈');
     rect(3.5, 7.8, -7.0, -3.2, 'rgba(120,150,180,0.25)', 'rgba(150,190,220,0.4)', '라운지', '');
   } else if (fid === 'B1') {
-    rect(-12.6, 12.6, -14, -8.4, 'rgba(201,164,92,0.16)', 'rgba(201,164,92,0.4)', '식품관 카운터', 'BAKERY · DELI · GROCER · SUSHI');
-    rect(-12.6, 12.6, -11.0, -1.6, 'rgba(120,150,180,0.16)', 'rgba(150,190,220,0.32)', '푸드코트', '테이블 · 시장 진열');
+    // P1: B1 실제 월드 좌표 기준 구역(카운터 북쪽 · 푸드코트 중앙 · 아일랜드 남쪽)
+    rect(-16.0, 16.0, -19.4, -13.4, 'rgba(201,164,92,0.16)', 'rgba(201,164,92,0.4)', '식품관 카운터', 'BAKERY · DELI · GROCER · SUSHI · WINE');
+    rect(-16.0, 16.0, -13.0, 8.4, 'rgba(120,150,180,0.16)', 'rgba(150,190,220,0.32)', '푸드코트', 'FOOD COURT · 테이블 12세트');
+    rect(-16.0, 16.0, 8.6, 20.6, 'rgba(140,180,140,0.14)', 'rgba(160,210,160,0.3)', '신선 · 베이커리 · 음료', 'BAKERY · FRESH MARKET · BEVERAGE');
   } else if (fid === 'B2') {
     const B2_BAYS = [];
     for (let i = 0; i < 8; i++) { B2_BAYS.push([-10.4 + i * 2.9, 3.0, 1]); B2_BAYS.push([-10.4 + i * 2.9, 10.4, -1]); }
@@ -4771,11 +4805,42 @@ function drawPlan(mode) {
       ctx.restore();
     }
   }
+  if (G.secEvent && !G.secEvent.done && G.secEvent.c && G.secEvent.state !== 'approach') {
+    const c = G.secEvent.c;
+    if ((c.layer === undefined ? 0 : c.layer) === layer) {
+      const px = X(c.pos.x), py = Y(c.pos.z);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(px, py, 10 + Math.sin(G.time * 6) * 2, 0, 6.2832);
+      ctx.fillStyle = 'rgba(255,70,50,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,230,210,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Pretendard, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', px, py + 4); ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffb4a8'; ctx.font = '600 10px Pretendard, sans-serif'; ctx.fillText('도난 시도', px + 13, py + 4);
+      ctx.restore();
+    }
+  }
   const soldOut = W.shelves.filter((sh) => sh.active && sh.everStocked && ((sh.floor === undefined ? 0 : sh.floor) === layer) && sh.items.length === 0);
   for (const sh of soldOut.slice(0, 14)) {
     const sp = sh.slots[0];
     if (!sp) continue;
     dot(sp.x, sp.z, 4, 'rgba(240,200,120,0.9)');
+  }
+
+  // P1: 계약 전 미리보기 — 내용 위에 옅은 베일 + 상단 배지(계약 전 · 계약 가격)
+  if (lockedFloor) {
+    planHits = [];   // 계약 전 층은 지도 클릭으로 계약하지 않는다(확장 탭의 계약 버튼에서만 결제)
+    const px1 = X(bx1), py1 = Y(b.z1), pw = (bx2 - bx1) * sc, ph = (b.z2 - b.z1) * sc;
+    ctx.fillStyle = 'rgba(10,9,7,0.28)';
+    ctx.fillRect(px1, py1, pw, ph);
+    const exp = Object.values(EXPANSIONS).find((e) => e.floor === fid) || null;
+    const badge = `${fid} · 계약 전 미리보기${exp ? ' · 계약 ' + fmt(exp.price) : ''}`;
+    ctx.font = '700 13px Pretendard, sans-serif';
+    const bw = ctx.measureText(badge).width + 26;
+    ctx.fillStyle = 'rgba(18,16,12,0.9)'; ctx.strokeStyle = 'rgba(201,164,92,0.75)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.roundRect(px1 + 10, py1 + 10, bw, 28, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f0d79f'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(badge, px1 + 23, py1 + 24);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(247,239,223,0.72)'; ctx.font = '500 11px Pretendard, sans-serif';
+    ctx.fillText(`${fid} ${fdef.kr} — 아직 계약하지 않은 층입니다. 태블릿 > 확장의 [${exp ? exp.label : fdef.kr}] 버튼으로 계약하세요`, 16, planH - 8);
   }
 
   // 범례 — 아래 띠에 두 줄로 나눠 그리고 도면 영역을 침범하지 않는다
@@ -5141,6 +5206,7 @@ function questAward(force) {
   G.stats.dayPt = (G.stats.dayPt || 0) + pt;
   G.rating = Math.min(5, +((G.rating || 4) + 0.05).toFixed(2));
   q.claimed = true;
+  try { renderQuestCard(); } catch (e) {}   // P1: 완료 즉시 카드 숨김
   pushAlert('ok', `오늘의 목표 달성! +${fmt(money)} · 명성 ★${G.rating.toFixed(1)}`, 12);
   toast(`<b>오늘의 백화점 목표 달성</b> — 보너스 ${fmt(money)} · 평판 +${pt}PT · 명성도 상승`, 'ok');
   audio.register && audio.register();
@@ -5186,7 +5252,8 @@ function renderQuestCard() {
   const card = $('questCard');
   if (!card) return;
   const q = G.quest;
-  if (!q || G.phase === 'title') { card.classList.add('hidden'); return; }
+  // P1: 완료(claimed)된 퀘스트 안내는 HUD에 남기지 않는다 — 보상 토스트/알림으로만 알리고 카드는 숨긴다
+  if (!q || G.phase === 'title' || q.claimed) { card.classList.add('hidden'); return; }
   card.classList.remove('hidden');
   const set = QUEST_SETS[q.setId] || QUEST_SETS.regular;
   const doneN = q.goals.filter((g) => g.done).length;
@@ -5299,7 +5366,7 @@ function endDay() {
 function purgeCustomers() {
   for (const c of [...G.customers]) { c.alive = false; if (c.group) scene.remove(c.group); }
   G.customers = [];
-  if (G.secEvent) { G.secEvent.done = true; G.secEvent = null; }
+  if (G.secEvent) { if (G.secEvent.marker) { try { scene.remove(G.secEvent.marker.group); } catch (e) {} } G.secEvent.done = true; G.secEvent = null; }
 }
 /** 마감 모달에서 바로 다음 날 준비 — 태블릿 발주 탭까지 한 번에 연다(중복 클릭 잠금) */
 let orderNowBusy = 0;
@@ -5357,7 +5424,7 @@ function nextDay() {
 function clearFloor() {
   for (const c of [...G.customers]) { c.alive = false; scene.remove(c.group); }
   G.customers = [];
-  if (G.secEvent) { G.secEvent.done = true; G.secEvent = null; }
+  if (G.secEvent) { if (G.secEvent.marker) { try { scene.remove(G.secEvent.marker.group); } catch (e) {} } G.secEvent.done = true; G.secEvent = null; }
   if (G.vipShopper) { G.vipShopper.done = true; G.vipShopper = null; renderVipCard(); }
   for (const rec of [...G.lostItems]) { scene.remove(rec.group); scene.remove(rec.target); W.interactables = W.interactables.filter((o) => o !== rec.target); }
   G.lostItems = [];
@@ -5597,7 +5664,7 @@ function pickOpenRunShelf(c, exclude) {
 }
 function planOpenRun(c) {
   if (!c.alive || c._leaving) return;
-  if (G.phase !== 'play') { leaveStore(c); return; }
+  if (G.phase !== 'play' && G.phase !== 'tablet') { leaveStore(c); return; }   // P1: 태블릿 열람 중에도 계속
   const shelf = pickOpenRunShelf(c, null);
   if (!shelf) return goCheckout(c);
   browse(c, shelf, () => {
@@ -5670,6 +5737,22 @@ function zoneCctvCovers(zone) { return !!(zone && cctvZones().has(zone)); }
 function theftShelves() {
   return W.shelves.filter((s) => s.active && s.items.length >= 2 && (s.floor === undefined ? 0 : s.floor) === 0 && s.group && s.group.visible);
 }
+/* P1: 도난 시도 위치 마커 — 대상 진열대 앞 바닥에 붉은 링·빛기둥·! 스프라이트(사각지대 도난 시도가 발생하면 표시) */
+function makeTheftMarker(shelf) {
+  const g = new THREE.Group();
+  const sx = shelf.stand ? shelf.stand.x : (shelf.slots && shelf.slots[0] ? shelf.slots[0].x : 0);
+  const sz = shelf.stand ? shelf.stand.z : (shelf.slots && shelf.slots[0] ? shelf.slots[0].z : 0);
+  g.position.set(sx, 0.02, sz);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 8, 32), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.42, 2.3, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xff5a44, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  beam.position.y = 1.17; g.add(beam);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: warnTex(), color: 0xff6a5a, transparent: true, opacity: 0.95, depthWrite: false }));
+  spr.scale.set(0.62, 0.62, 1); spr.position.y = 2.45; g.add(spr);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, ring, beam, spr, x: sx, z: sz, floor: shelf.floor ?? 0 };
+}
 function spawnShoplifter() {
   if (G.secEvent) return null;
   const pool = theftShelves();
@@ -5689,7 +5772,7 @@ function spawnShoplifter() {
   c.group.add(spr);
   c.warnSprite2 = spr;
   const covered = cctvCovers(shelf.stand.x, shelf.stand.z, 0) || zoneCctvCovers(shelf.zone);
-  const ev = { c, shelf, covered, state: 'approach', t: 0, done: false, value: 0, taken: [] };
+  const ev = { c, shelf, covered, state: 'approach', t: 0, done: false, value: 0, taken: [], marker: makeTheftMarker(shelf) };
   G.secEvent = ev;
   c.goTo(shelf.stand.x, shelf.stand.z, 0, () => {
     if (!ev.done) { ev.state = covered ? 'auto' : 'alert'; ev.t = 0; }
@@ -5701,6 +5784,7 @@ function finishShopliftEvent(msg, kind) {
   const ev = G.secEvent;
   if (!ev) return;
   ev.done = true;
+  if (ev.marker) { try { scene.remove(ev.marker.group); } catch (e) {} ev.marker = null; }
   const c = ev.c;
   if (c && c.alive) {
     if (c.warnSprite2) { c.group.remove(c.warnSprite2); c.warnSprite2 = null; }
@@ -5746,8 +5830,9 @@ function updateSecurityEvents(dt) {
   const ev = G.secEvent;
   if (ev && !ev.done) {
     ev.t += dt;
-    if (ev.state === 'approach' && ev.t > 22) shopliftSucceed();
+    if (ev.state === 'approach' && ev.t > 48) shopliftSucceed();   // P1: 1F 부티크 먼 매대(왕복 ~25초)도 도착할 수 있게 22→48초(도착 전 시간초과로 ₩0 도난 처리되던 버그)
     if (ev.state === 'auto') {
+      if (ev.marker) { ev.marker.group.visible = true; }
       // CCTV 커버리지 — 진열대에 손대는 순간 자동 경보
       if (ev.t > 0.9) {
         ev.value = ev.shelf.items.length ? Math.round(priceOf(ev.shelf.items[0].userData.pid) * 2) : 0;
@@ -5756,6 +5841,12 @@ function updateSecurityEvents(dt) {
     } else if (ev.state === 'alert') {
       // 사각지대 — 알림이 뜨고 12초 안에 제지해야 한다
       const c = ev.c;
+      if (ev.marker) {
+        const mk = ev.marker; mk.group.visible = true;
+        const pulse = 1 + Math.sin(ev.t * 7) * 0.12;
+        mk.ring.scale.setScalar(pulse); mk.spr.scale.set(0.62 * pulse, 0.62 * pulse, 1);
+        mk.beam.material.opacity = 0.14 + Math.sin(ev.t * 7) * 0.06 + 0.06;
+      }
       if (ev.t < 0.2) {
         pushAlert('bad', 'CCTV 사각지대에서 도난 시도 — E로 제지하세요', 12);
         toast('<b>도난 시도</b> — 사각지대! 가까이 가서 <b>E</b>로 제지하세요', 'warn');
@@ -7958,6 +8049,7 @@ window.__DEPT__ = {
   spawnThief() { const ev = spawnShoplifter(); return ev ? { state: ev.state, covered: ev.covered, shelf: ev.shelf.id } : null; },
   thiefInfo() { const e = G.secEvent; return e ? { state: e.state, covered: e.covered, t: +e.t.toFixed(1), done: e.done, x: e.c ? +e.c.pos.x.toFixed(2) : null, z: e.c ? +e.c.pos.z.toFixed(2) : null } : null; },
   catchThief() { catchShoplifter('player'); return true; },
+  theftMarkerInfo() { const e = G.secEvent; return e && e.marker ? { visible: !!(e.marker.group && e.marker.group.visible && e.marker.group.parent), x: +e.marker.x.toFixed(2), z: +e.marker.z.toFixed(2), floor: e.marker.floor, state: e.state } : null; },
   lostItem() { const r = spawnLostItem(); return r ? { kind: r.kind, x: r.x, z: r.z } : null; },
   lostList() { return G.lostItems.map((r) => ({ kind: r.kind, x: r.x, z: r.z })); },
   pickupLost(i = 0) { const r = G.lostItems[i]; if (!r) return false; pickupLostItem(r); return true; },
@@ -8012,6 +8104,7 @@ window.__DEPT__ = {
   endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
   orderNow() { const ok = orderNowFromModal(); return { ok, phase: G.phase, tab: tabletTab, modalHidden: $('dayModal').classList.contains('hidden') }; },
   /* 손맛 패치 검증 — 팝업 풀·콤보·오디오 상태 */
+  fxShow(text, cls = 'money', x = null, y = null, life = 1250) { return popupFX.show(text, cls, x, y, life); },
   fx() {
     const cm = $('comboMeter');
     return {

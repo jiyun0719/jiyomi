@@ -45,12 +45,14 @@ export class FloatingFX {
     const el = slot.el;
     el.className = 'pop hidden';                 // 애니메이션을 처음부터 다시 재생하려고 잠깐 뗀다
     el.textContent = text;
-    const px = x == null ? this.w * 0.5 : Math.max(52, Math.min(this.w - 52, x));
+    el.className = 'pop ' + cls;                 // P1 잘림 방지: 최종 클래스(폰트 크기)를 먼저 적용해 실제 폭을 잰다
+    const halfW = Math.max(40, Math.min(this.w * 0.5 - 4, (el.offsetWidth || 120) * 0.5 + 8));
+    const px = x == null ? this.w * 0.5 : Math.max(halfW, Math.min(this.w - halfW, x));
     const py = y == null ? this.h * 0.42 : Math.max(64, Math.min(this.h - 118, y));
     el.style.left = px + 'px';
     el.style.top = py + 'px';
     void el.offsetWidth;                         // 리플로우 — 같은 슬롯 재사용 시에도 다시 떠오른다
-    el.className = 'pop ' + cls;
+    el.className = 'pop hidden'; el.className = 'pop ' + cls;   // 애니메이션 처음부터 재생
     slot.busyUntil = now + life;
     this.spawned++;
     slot.timer = setTimeout(() => { slot.timer = 0; el.className = 'pop hidden'; }, life);

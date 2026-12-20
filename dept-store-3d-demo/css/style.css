@@ -299,7 +299,12 @@ button { font-family: inherit; cursor: pointer; }
 .help-note b { color: var(--gold-bright); }
 
 /* 시작 화면 */
-#startScreen { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(6,5,4,0.66) 0%, rgba(6,5,4,0.32) 34%, rgba(6,5,4,0) 62%); display: flex; align-items: center; justify-content: flex-start; overflow: hidden; }
+#startScreen { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(6,5,4,0.66) 0%, rgba(6,5,4,0.32) 34%, rgba(6,5,4,0) 62%); display: flex; align-items: flex-start; justify-content: flex-start; overflow-x: hidden; overflow-y: auto; }
+/* P1: 새 게임(지역·난이도) 패널이 800px 높이에서도 하단 [솔로로 시작] 버튼까지 닿게 — .start-inner 를 세로 auto 마진으로 중앙 정렬(넘치면 위에서부터 스크롤) */
+#startScreen .start-inner { margin: auto 0; }
+#startScreen:has(#modePicker:not(.hidden)) .start-inner h1 { font-size: clamp(28px, 4vw, 42px); margin: 6px 0 2px; }
+#startScreen:has(#modePicker:not(.hidden)) .start-kr { margin-bottom: 10px; }
+#startScreen:has(#modePicker:not(.hidden)) .start-inner { padding-top: 18px; padding-bottom: 18px; }
 #startScreen::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 78% 46%, rgba(255,236,200,0.10), transparent 55%); pointer-events: none; }
 .start-bg { position: absolute; inset: 0; opacity: 0.22; background:
   radial-gradient(ellipse at 50% 30%, rgba(201,164,92,0.15), rgba(0,0,0,0) 60%),

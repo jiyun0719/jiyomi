@@ -2355,7 +2355,9 @@ function buildBoutique(scene, W, M, cfg) {
 
   // ── 진열대(벽면 8칸 + 아일랜드 6칸)
   const shelves = [];
-  const wallStand = { x: 0, z: zF + 1.16, yaw: faceYaw + Math.PI };
+  // P1: 월드 좌표로 변환 — 예전엔 부티크만 로컬(0, z) 스탠드라 손님 시선·도난 마커·재고 직원 좌표가 어긋났다
+  const _wsW = localToWorld(cfg, 0, zF + 1.16);
+  const wallStand = { x: _wsW.x, z: _wsW.z, yaw: faceYaw + Math.PI };
   cfg.levels.forEach((lv, li) => {
     const n = lv.slots;
     const locals = [];
@@ -2382,7 +2384,7 @@ function buildBoutique(scene, W, M, cfg) {
   shelves.push(makeShelfObj(W, group, {
     id: cfg.id + '_island', level: 3, brand: cfg.brand, boothId: cfg.id, zone, floor: fl,
     tier: cfg.island.pid, label: BY_ID[cfg.island.pid].short, localSlots: islLocals, cfg, island: true,
-    stand: { x: 0, z: islZ + islD / 2 + 0.62, yaw: faceYaw + Math.PI },
+    stand: (() => { const w = localToWorld(cfg, 0, islZ + islD / 2 + 0.62); return { x: w.x, z: w.z, yaw: faceYaw + Math.PI }; })(),
     hl: { w: islW - 0.2, h: islD - 0.2, x: 0, y: islH + 0.06, z: islZ, flat: true },
     aim: { w: islW + 0.1, h: 0.52, d: islD + 0.1, x: 0, y: islH - 0.04, z: islZ },
     itemScale: 1.7,
