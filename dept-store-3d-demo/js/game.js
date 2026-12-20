@@ -1822,6 +1822,9 @@ function applyTheme(id) {
   }
   if (M.floor) M.floor.needsUpdate = true;
 }
+// P0 R2: 발주 만료 후 입고 실패 시 정책 — 먼저 재시도(5초 간격 3회)하고, 끝내 실패하면 삭제하지 않고 overflow 로 보존
+const ORDER_DELIVER_RETRY_MAX = 3;
+const ORDER_DELIVER_RETRY_GAP = 5;
 function orderBox(pid, silent) {
   const p = BY_ID[pid];
   if (!p) { toast('상품을 찾을 수 없습니다', 'warn'); return false; }
@@ -1830,12 +1833,14 @@ function orderBox(pid, silent) {
   if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return false; }
   const booth = boothForProduct(pid);
   if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return false; }
-  // P0 공통: 발주 고유 ID + 중복 처리 방지 + 현금 변동 원장
+  // P0 공통: 발주 고유 ID + 중복 처리 방지 + 현금 변동 원장 (현금 원장 ID = 발주 ID)
   const oid = Econ.nextTxId(G, 'order');
   if (!Econ.claimTx(G, oid)) return false;
-  Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, null);
+  ensureInv();
+  const paid = Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, oid);
+  if (!paid) return false;
   statsAdd('daySpend', cost); statsAdd('dayCashExpense', cost); statsAdd('cashExpense', cost);
-  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time });
+  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time, retry: 0 });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
   audio.confirm();
   if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
@@ -1892,7 +1897,13 @@ function localToWorldPublic(cfg, lx, lz) {
 }
 function deliverBox(boothId, pid, orderId = null) {
   const p = BY_ID[pid];
-  const b = W.booths.find((x) => x.id === boothId) || boothForProduct(pid);
+  if (!p) return null;
+  // P0 R2: 보이지 않는(비활성) 부스로는 입고하지 않는다 — 실패를 반환해 재시도/overflow 정책이 처리
+  let b = W.booths.find((x) => x.id === boothId);
+  if (!b || !b.group || !b.group.visible) {
+    const alt = boothForProduct(pid);
+    b = (alt && alt.group && alt.group.visible) ? alt : null;
+  }
   if (!b) { return null; }
   const box = addBoxToBooth(b, pid);
   Econ.logMove(G, { pid, qty: box.units, tx: orderId, from: 'order', to: 'booth:' + b.id });
@@ -2410,9 +2421,11 @@ function payRegister(reg, method, byStaff = false) {
     toast(`아직 ${left}개 남았습니다 — 상품을 클릭해 스캔하세요`, 'warn'); audio.error(); return;
   }
   const c = reg.customer;
-  // P0 공통: 결제 1건 = 고유 거래 ID 1개 (중복 처리 방지)
-  const _payTx = Econ.nextTxId(G, 'pos');
-  if (!Econ.claimTx(G, _payTx)) return;
+  // P0 R2: 결제 거래 ID 는 이 고객에게 1회 생성해 보관 — 재시도(중복 호출·예외 후 재호출)해도 같은 ID 를 재사용한다
+  if (!c._payTxId) c._payTxId = Econ.nextTxId(G, 'pos');
+  const _payTx = c._payTxId;
+  if (!Econ.claimTx(G, _payTx)) return;   // 이미 처리된 결제 — 재시도 차단 (중복 결제 방지)
+  ensureInv();
   const total = registerTotal(reg);
   const wantsGift = c.wantsGift;
   const wrapped = reg.wrap;
@@ -2436,8 +2449,13 @@ function payRegister(reg, method, byStaff = false) {
   // P0-02: 판매 통계 분리 — 결제 건수·상품 수량·실제 고객 수·상품가·원가를 각각 기록
   const qty = reg.items.length;
   const cogs = reg.items.reduce((s, b) => s + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
-  Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, null);
-  G.money += paid;
+  // P0 R2: 현금 원장 row.id == 거래 ID (txLog.id 와 동일) — 같은 거래 ID 현금 기록은 1회만
+  let _cashBooked = 0;
+  if (paid > 0) {
+    _cashBooked = Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, _payTx);
+    if (!_cashBooked) return;   // 방어: 원장 중복 기록 차단
+  }
+  G.money += _cashBooked;
   G.stats.daySales += paid;
   // 정산 영수증 항목 분리 — 총매출(daySales) = 상품 판매 + 선물 포장 수익 + 팝업/오픈런/VIP 보너스 로 1원 단위 합계 일치
   G.stats.dayGoods = (G.stats.dayGoods || 0) + total;
@@ -4386,8 +4404,10 @@ function autoSalesForFloor(def, opts = {}) {
   if (!Econ.claimTx(G, tx)) { s.addItem(false, got); return null; }   // 같은 거래 ID 중복 처리 방지
   // ② 정상 판매 단가(또는 실제 적용 할인가)
   const unitPrice = saleUnitPrice(got);
-  Econ.recordCash(G, 'auto_sale', unitPrice, `${def.id} 자동매출 ${BY_ID[got] ? BY_ID[got].short : got}`);
-  G.money += unitPrice;
+  // P0 R2: 현금 원장 ID = 자동매출 거래 ID (txLog.id 와 동일)
+  const _autoCash = Econ.recordCash(G, 'auto_sale', unitPrice, `${def.id} 자동매출 ${BY_ID[got] ? BY_ID[got].short : got}`, tx);
+  if (!_autoCash) { s.addItem(false, got); return null; }
+  G.money += _autoCash;
   G.pt += 0.08;
   statsAdd('daySales', unitPrice);
   statsAdd('dayFloorSales', unitPrice);
@@ -5573,11 +5593,21 @@ function endDay() {
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   const orderSpend = G.stats.daySpend || 0;
-  const actualWages = Math.min(G.money, wages);
-  if (actualWages > 0) { Econ.recordCash(G, 'wages', -actualWages, '인건비'); G.money = Math.max(0, G.money - wages); }
-  else G.money = Math.max(0, G.money - wages);
-  statsAdd('dayWages', actualWages);
-  if (G.popup) { gainCash('popup_fee', popFee, `${G.popup.kor} 일 수수료`); G.pt += 1; }
+  // P0 R2: 발생 인건비(dayWagesDue)와 실지급액(dayWages) 분리 — 잔고 부족 시 차액은 dayWagesUnpaid
+  const actualWages = Math.min(Math.max(0, G.money), wages);
+  let wagesPaid = 0;
+  if (actualWages > 0) {
+    ensureInv();
+    const _wApplied = Econ.applyCash(G, 'wages', -actualWages, '인건비', `wages-d${G.day}`);
+    wagesPaid = _wApplied < 0 ? -_wApplied : 0;
+  }
+  statsAdd('dayWagesDue', wages); statsAdd('wagesDue', wages);
+  statsAdd('dayWages', wagesPaid);
+  statsAdd('dayWagesUnpaid', Math.max(0, wages - wagesPaid));
+  if (G.popup) {
+    gainCash('popup_fee', popFee, `${G.popup.kor} 일 수수료`, { txId: `popup_fee-d${G.day}` });
+    G.pt += 1;
+  }
   statsAdd('dayPopFee', popFee);
   G.stats.dayPt += G.popup ? 1 : 0;
   // 팝업 만료
@@ -5619,9 +5649,10 @@ function endDay() {
   const profit = Econ.dayProfitSummary(G);
   const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain,
     stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime, breakdown, profit,
+    wagesDue: G.stats.dayWagesDue != null ? G.stats.dayWagesDue : wages, wagesPaid: G.stats.dayWages || 0, wagesUnpaid: G.stats.dayWagesUnpaid || 0,
     payCount: G.stats.dayPayCount || 0, itemQty: G.stats.dayItemQty || 0, servedCustomers: G.stats.dayServedCustomers || 0,
     autoCount: G.stats.dayAutoCount || 0, autoAmount: G.stats.dayAutoAmount || 0,
-    cogs: G.stats.dayCogs || 0, inventoryLoss: G.stats.dayInventoryLoss || 0, cashLoss: G.stats.dayCashLoss || 0, otherIncome: G.stats.dayOtherIncome || 0 };
+    cogs: G.stats.dayCogs || 0, cogsBasis: 'standard', inventoryLoss: G.stats.dayInventoryLoss || 0, cashLoss: G.stats.dayCashLoss || 0, otherIncome: G.stats.dayOtherIncome || 0 };
   $('mDay').textContent = G.day;
   const rc = $('mReceipt');
   if (rc) rc.innerHTML = dayReceiptHtml(summary);
@@ -5676,7 +5707,10 @@ function nextDay() {
   // P0-02: 일간 판매 통계 전부 초기화 (신설 분리 집계 포함)
   Econ.resetDailyStats(G.stats);
   G.dayClosed = 0;
-  ensureInv(); G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; G.inv.dayStartMoney = G.money;
+  ensureInv();
+  // P0 R2: txSeen / returned 맵 30일 보관 정리 — 최근 30일 내 중복 방지(재시도·중복 반환)는 유지
+  try { if (typeof Econ.pruneEconomyMaps === 'function') Econ.pruneEconomyMaps(G); } catch (e) {}
+  G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; G.inv.dayStartMoney = G.money;
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
   const beforeSeason = G.season;
@@ -6431,15 +6465,23 @@ function deliverToVipShopper() {
     return;
   }
   if (missing.length) toast(`${missing.join(', ')} 재고가 부족합니다 — 나머지는 발주 후 전달하세요`, 'info');
-  const tx = Econ.nextTxId(G, 'vip');
+  // P0 R2: VIP 결제 거래 ID — 진행 중인 전달 시도에 1회 생성해 보관, 재시도 시 같은 ID 재사용(완료 후 새 거래 ID)
+  if (!sh.txId) sh.txId = Econ.nextTxId(G, 'vip');
+  const tx = sh.txId;
   if (!Econ.claimTx(G, tx)) { for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); } return; }
   // 상품가(스냅샷)와 서비스 보너스 분리 + 요청 전체 누적 상한
   const goods = got.reduce((s2, w) => s2 + w.price, 0);
   const quote = vipBonusQuote(goods, sh.bonusPaid);
   const bonus = quote.bonus;
   const pay = goods + bonus;
+  // P0 R2: 현금 원장 ID == 거래 ID, 중복 기록 방어 — 실패 시 전달 상품을 되돌린다
+  const _vipApplied = gainCash('vip_sale', pay, `VIP 퍼스널 쇼퍼 결제 (상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)})`, { txId: tx });
+  if (!_vipApplied) {
+    for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); }
+    sh.txId = null;
+    return;
+  }
   sh.bonusPaid = (sh.bonusPaid || 0) + bonus;
-  gainCash('vip_sale', pay, `VIP 퍼스널 쇼퍼 결제 (상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)})`);
   statsAdd('daySales', pay);
   statsAdd('dayVipGoods', goods); statsAdd('vipGoodsSales', goods);
   statsAdd('dayVipBonus', bonus); statsAdd('vipBonusSales', bonus);
@@ -6467,6 +6509,7 @@ function deliverToVipShopper() {
     G.stats.brandSales[b] = (G.stats.brandSales[b] || 0) + brandGoods[b] + share;
   });
   Econ.logTx(G, { id: tx, type: 'vip_sale', items: got.map((w) => ({ pid: w.pid, price: w.price })), goods, bonus, rawBonus: quote.raw, capReached: quote.capReached, pay, bonusPaid: sh.bonusPaid });
+  sh.txId = null;   // 이번 전달 거래 확정 — 다음 전달 시도는 새 거래 ID
   popupText('VIP 결제 +' + fmt(pay), 'money');
   audio.cash && audio.cash();
   if (wants.every((w) => w.delivered)) {
@@ -6506,7 +6549,7 @@ function restoreVipShopper(vs) {
   c.vipWants = vs.wants.map((w) => ({ pid: w.pid, price: Number(w.price) || 0, delivered: !!w.delivered }));
   G.customers.push(c);
   buildVipCrown(c);
-  G.vipShopper = { c, t: Number(vs.t) || 0, done: false, uid: vs.uid || nextVipUid(), rewarded: !!vs.rewarded, serviceRewarded: !!vs.serviceRewarded, bonusPaid: Number(vs.bonusPaid) || 0 };
+  G.vipShopper = { c, t: Number(vs.t) || 0, done: false, uid: vs.uid || nextVipUid(), rewarded: !!vs.rewarded, serviceRewarded: !!vs.serviceRewarded, bonusPaid: Number(vs.bonusPaid) || 0, txId: vs.txId || null };
   if (vs.uid) { const m = /^vip-d\d+-(\d+)$/.exec(String(vs.uid)); if (m) G.vipSeq = Math.max(G.vipSeq || 0, Number(m[1]) || 0); }
   renderVipCard();
   return true;
@@ -6680,6 +6723,7 @@ function dayReceiptBreakdown(sales) {
 }
 function dayReceiptHtml(s) {
   const wages = s.wages || 0;
+  const wagesUnpaid = s.wagesUnpaid || 0;
   const popFee = s.popFee || 0;
   const order = s.orderSpend || 0;
   const sales = s.sales || 0;
@@ -6715,15 +6759,16 @@ function dayReceiptHtml(s) {
     ${row('자동판매', (bd.autoCount || 0) + '건 · ' + fmt(bd.floor || 0))}
     ${(G.stats.dayOpenRunServed || 0) > 0 ? row('오픈런 응대', `${G.stats.dayOpenRunServed}명`) : ''}
     <div class="rc-sep"></div>
-    ${row('인건비', '-' + fmt(wages))}
+    ${row('인건비 (발생 기준)', '-' + fmt(wages))}
+    ${wagesUnpaid > 0 ? sub('· 미지급 인건비 (잔고 부족)', fmt(wagesUnpaid), 'bad') : ''}
     ${row('팝업 수수료', (popFee > 0 ? '+' : '') + fmt(popFee), popFee > 0 ? 'good' : '')}
     ${row('상품 발주 (재고 구입)', '-' + fmt(order))}
-    ${row('판매 상품 원가', '-' + fmt(profit.cogs || 0))}
+    ${row('판매 상품 원가 (표준원가 기준)', '-' + fmt(profit.cogs || 0))}
     ${row('재고 손실 (원가)', '-' + fmt(bd.inventoryLoss || 0), (bd.inventoryLoss || 0) > 0 ? 'bad' : '')}
     ${row('현금 손실 (도난)', '-' + fmt(bd.cashLoss || 0), (bd.cashLoss || 0) > 0 ? 'bad' : '')}
     ${row('영업이익', fmt(profit.operatingProfit), profitOk ? 'good' : 'bad')}
     ${row('현금흐름 (실제 잔고 증감)', (profit.cashFlow >= 0 ? '+' : '') + fmt(profit.cashFlow), profit.cashFlow >= 0 ? 'good' : 'bad')}
-    <div class="rc-calc">영업이익 = 총 매출 + 팝업 수수료 − 판매 원가 − 인건비 − 재고 손실(원가)<br>현금흐름 = 실제 현금 유입 − 지출(발주·인건비·투자 등) · 도난 손실(판매가 참고) ${fmt(stolenLossSale)}</div>
+    <div class="rc-calc">영업이익 = 총 매출 + 팝업 수수료 − 판매 원가(표준원가 BY_ID.cost 기준) − 발생 인건비 − 재고 손실(원가)<br>현금흐름 = 실제 현금 유입 − 지출(발주·인건비·투자 등) · 도난 손실(판매가 참고) ${fmt(stolenLossSale)}</div>
     <div class="rc-sep"></div>
     ${row('기타 보상 수입', '+' + fmt(bd.otherIncome || 0), (bd.otherIncome || 0) > 0 ? 'good' : '')}
     ${row('판매 1위 브랜드', top ? brandName(top[0]) + ' · ' + fmt(top[1]) : '—')}
@@ -6752,12 +6797,19 @@ function SAVE_VERSION_NUM() { return Econ.SAVE_VERSION; }
 let saveThrottle = 0;
 let lastSaveRecovery = null;
 function saveBackupKey() { return MASTER ? Econ.SAVE_BACKUP_MASTER : Econ.SAVE_BACKUP_NORMAL; }
-/* P0-05: 손상 세이브는 원본을 따로 보관하고 직전 정상본(-prev) → 구버전 백업 순으로 복구 */
+/* P0-05: 손상 세이브는 원본을 따로 보관하고 직전 정상본(-prev) → 구버전 백업 순으로 복구
+   P0 R2: 스키마 불일치는 복구 대상, 미래 버전(v > SAVE_VERSION)은 로드 거부(원본 무수정) */
 function readSave() {
   try {
     const r = Econ.readSaveWithRecovery(localStorage, saveKey(), { backupKey: saveBackupKey() });
+    if (r.refused || r.future) {
+      G.saveFutureBlocked = true;
+      G.saveRecoveryNote = '더 새로운 버전의 세이브입니다 — 현재 버전에서는 불러오지 않고 원본을 보존합니다';
+      lastSaveRecovery = { source: 'future', version: r.version || null, at: Date.now(), refused: true };
+      return null;
+    }
     if (r.recovered) {
-      lastSaveRecovery = { source: r.source, corruptKey: r.corruptKey || null, at: Date.now() };
+      lastSaveRecovery = { source: r.source, corruptKey: r.corruptKey || null, at: Date.now(), mainReason: r.mainReason || null };
       G.saveRecoveryNote = '손상된 세이브를 백업본에서 복구했습니다';
     }
     return r.data || null;
@@ -6771,12 +6823,18 @@ function serializeInv() {
     txSeen: { ...inv.txSeen }, returned: { ...inv.returned }, overflow: { ...inv.overflow },
     moves: inv.moves.slice(-300), cash: inv.cash.slice(-300), txLog: inv.txLog.slice(-300),
     dayCashIn: inv.dayCashIn, dayCashOut: inv.dayCashOut, dayStartMoney: inv.dayStartMoney,
+    mapPrune: inv.mapPrune || null,
   };
 }
 function collectUnpaid() {
+  // P0 R2: uid · 원 매대(fromShelfId) · 원 부스(boothId) 보존 — 로드 시 uid 기준 1회 복원·원 매대 복원에 사용
   const baskets = [], belts = [];
-  for (const c of G.customers) for (const it of (c.basket || [])) baskets.push({ pid: it.pid, price: it.price, snapSale: !!it.snapSale });
-  for (const reg of G.registers) for (const b of (reg.items || [])) belts.push({ pid: b.productId, price: b.price, snapSale: !!b.snapSale, regId: reg.def ? reg.def.id : null });
+  for (const c of G.customers) for (const it of (c.basket || [])) {
+    baskets.push({ pid: it.pid, price: it.price, snapSale: !!it.snapSale, uid: it.uid || null, fromShelfId: it.fromShelfId || null, boothId: it.boothId || null });
+  }
+  for (const reg of G.registers) for (const b of (reg.items || [])) {
+    belts.push({ pid: b.productId, price: b.price, snapSale: !!b.snapSale, regId: reg.def ? reg.def.id : null, uid: b.uid || null, fromShelfId: b.fromShelfId || null, boothId: b.boothId || null });
+  }
   return { baskets, belts };
 }
 function serializeVipShopper() {
@@ -6784,6 +6842,7 @@ function serializeVipShopper() {
   if (!sh || sh.done) return null;
   return {
     uid: sh.uid, t: +(sh.t || 0).toFixed(1), bonusPaid: sh.bonusPaid || 0, rewarded: !!sh.rewarded, serviceRewarded: !!sh.serviceRewarded,
+    txId: sh.txId || null,
     wants: ((sh.c && sh.c.vipWants) || []).map((w) => ({ pid: w.pid, price: w.price, delivered: !!w.delivered })),
     x: sh.c && sh.c.pos ? +sh.c.pos.x.toFixed(2) : 1.4, z: sh.c && sh.c.pos ? +sh.c.pos.z.toFixed(2) : 11.0, layer: sh.c ? (sh.c.layer | 0) : 0,
   };
@@ -6833,17 +6892,25 @@ function saveGame(manual) {
     } : null,
     character: { ...playerLook },
     // P0-05: 발주 대기 · 운반 중 · 바닥 박스 · 미결제 상품 · 진행 중 VIP 보존
-    orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)) })),
+    orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0 })),
     holding: G.holding ? { productId: G.holding.productId, units: G.holding.units } : null,
     floorBoxes: G.boxes.filter((b) => !b.booth).map((b) => ({ productId: b.productId, units: b.units, x: +b.group.position.x.toFixed(2), z: +b.group.position.z.toFixed(2), floor: b.floor !== undefined ? b.floor : 0 })),
     stockerCarry: (G.staff.stocker && G.staff.stocker.boxPid && G.staff.stocker.units > 0) ? { productId: G.staff.stocker.boxPid, units: G.staff.stocker.units, x: +G.staff.stocker.pos.x.toFixed(2), z: +G.staff.stocker.pos.z.toFixed(2), floor: G.staff.stocker.layer !== undefined ? G.staff.stocker.layer : 0 } : null,
     unpaid: collectUnpaid(),
     vipShopper: serializeVipShopper(),
   };
-  // 안전 저장 — 직전 정상본(-prev)을 남기고, 직렬화·검증·쓰기 실패 시 기존 세이브를 유지한다
-  const res = Econ.writeSaveSafely(localStorage, saveKey(), data);
+  // 안전 저장 — 직전 정상본(-prev)을 남기고, 직렬화·검증·쓰기 실패 시 기존 세이브를 유지한다.
+  // P0 R2: v1 원본 백업 성공을 확인한 뒤에만 v2 로 덮어쓰며, 미래 버전 세이브는 덮어쓰지 않는다.
+  const res = Econ.writeSaveSafely(localStorage, saveKey(), data, { backupKey: saveBackupKey() });
   if (!res.ok) {
-    if (manual) toast('저장할 수 없습니다 (브라우저 저장소 차단·용량 초과)', 'warn');
+    if (manual) {
+      const msg = res.reason === 'legacy_backup_failed' || res.reason === 'legacy_backup_required'
+        ? '저장할 수 없습니다 (구버전 세이브 백업 실패 — 기존 원본 보존)'
+        : res.reason === 'future_version'
+          ? '저장할 수 없습니다 (더 새로운 버전의 세이브는 덮어쓰지 않습니다)'
+          : '저장할 수 없습니다 (브라우저 저장소 차단·용량 초과)';
+      toast(msg, 'warn');
+    }
     return false;
   }
   G.lastSaveAt = Date.now();
@@ -6864,6 +6931,13 @@ function markSaveNow() {
   saveGame(false);
 }
 function clearSave() {
+  // P0 R2: 미래 버전 세이브는 새 게임으로도 덮어쓰지 않는다 (원본 보존)
+  let _future = false;
+  try {
+    const raw = localStorage.getItem(saveKey());
+    if (raw) { const d = JSON.parse(raw); if (d && Number(d.v) > Econ.SAVE_VERSION) _future = true; }
+  } catch (e) {}
+  if (_future) return;
   try { localStorage.removeItem(saveKey()); } catch (e) {}
   refreshStartScreen();
 }
@@ -6925,8 +6999,13 @@ function migrateLegacySave(d) {
   });
 }
 function applySave(d) {
-  // P0-05: 구버전(v1) 원본을 일반/마스터 분리 백업 키에 1회 보존 (덮어쓰기 전)
-  try { Econ.backupLegacySave(localStorage, saveKey(), saveBackupKey()); } catch (e) {}
+  // P0 R2: 미래 버전(v > SAVE_VERSION) 세이브는 강제 다운그레이드하지 않고 로드 거부
+  if (!d || typeof d !== 'object' || Number(d.v) > Econ.SAVE_VERSION) { G.saveFutureBlocked = true; return false; }
+  // P0-05/P0 R2: 구버전(v1) 원본을 일반/마스터 분리 백업 키에 1회 보존 (덮어쓰기 전)
+  // 백업 실패 시에는 저장 시점(writeSaveSafely)에 재시도하고, 실패하면 v1 을 덮어쓰지 않는다.
+  let _legacyBackup = { ok: true, action: 'not-legacy' };
+  try { _legacyBackup = Econ.backupLegacySave(localStorage, saveKey(), saveBackupKey()); } catch (e) { _legacyBackup = { ok: false, action: 'error' }; }
+  G.legacyBackupBlocked = Number(d.v) < Econ.SAVE_VERSION && (!_legacyBackup || _legacyBackup.ok !== true);
   // P0-04/P0-05: 구버전 세이브 마이그레이션 (멱등 — 반복 적용 해도 동일 결과)
   d = migrateLegacySave(d);
   if (d.character) { playerLook = { ...PRESETS.ceo_m, ...d.character, role: 'player' }; buildPlayerAvatar(); }
@@ -6941,6 +7020,14 @@ function applySave(d) {
   G.promo = { active: !!(d.promo && d.promo.active), threshold: (d.promo && d.promo.threshold) || 100000, given: (d.promo && d.promo.given) || 0, spent: (d.promo && d.promo.spent) || 0 };
   G.lastDaySummary = d.lastDaySummary || null;
   G.dayClosed = Number(d.dayClosed) || 0;
+  // P0 R2: 원장·통계를 먼저 hydrate — 이후 미결제 반환·overflow·이동 기록이 저장값 덮어쓰기로 소실되지 않는다
+  G.stats = { ...JSON.parse(JSON.stringify(STATS_TEMPLATE)), ...(d.stats || {}) };
+  G.legacy = { ...(d.legacy || {}) };
+  // 기존 오염 stats.sales 는 근거 없이 복원하지 않고 legacy.salesMixed 로만 보존 (P0-02)
+  if (G.stats.sales && G.legacy.salesMixed == null) G.legacy.salesMixed = G.stats.sales;
+  G.stats.sales = 0;
+  G.inv = Econ.hydrateInv(d.inv);
+  if (!d.inv) { G.inv.dayStartMoney = G.money; G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; }
   // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — B1 계약 전에는 food 구역을 활성화하지 않는다
   const _b1Open = !!(d.floors && d.floors['B1']);
   G.zones = { starter: true, fashion: !!d.zones?.fashion, food: _b1Open, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
@@ -7023,7 +7110,8 @@ function applySave(d) {
     else Econ.overflowAdd(G, d.stockerCarry.productId, d.stockerCarry.units);
   }
   // P0-05: 발주 대기 — 남은 시간 그대로 재예약 (저장/새로고침 시 돈만 나가고 상품 소실 방지)
-  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, orderedAt: G.time, at: G.time + Math.max(0, Number(o.remaining) || 0) }));
+  // P0 R2: 재시도 횟수(retry)도 함께 보존 — 입고 실패 재시도가 저장/로드를 거쳐도 상한 유지
+  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, orderedAt: G.time, retry: Number(o.retry) || 0, at: G.time + Math.max(0, Number(o.remaining) || 0) }));
   // P0-05: 플레이어가 운반 중인 박스
   G.holding = (d.holding && BY_ID[d.holding.productId] && d.holding.units > 0) ? { productId: d.holding.productId, units: d.holding.units } : null;
   if (typeof heldBox !== 'undefined' && heldBox) heldBox.visible = !!G.holding;
@@ -7034,19 +7122,33 @@ function applySave(d) {
     if (BY_ID[fb.productId]) spawnFloorBox(fb.productId, Math.max(1, fb.units | 0), Number(fb.x) || 0, Number(fb.z) || 0, fb.floor || 0);
     else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
   }
-  // P0-05: 미결제 상품(고객 장바구니·계산대 벨트) — 저장 시점에 잃지 않게 재고로 안전 반환
+  // P0 R2: 미결제 상품(고객 장바구니·계산대 벨트) — uid 기준 1회만 반환, 원 매대 → 원 부스 → overflow 순서로 복원
+  //   (이미 hydrate 한 G.inv/G.stats 위에 기록하므로 반환·통계 증가분이 저장값으로 덮이지 않는다)
   const _unpaid = d.unpaid || {};
+  const _unpaidStat = { restored: 0, skipped: 0, overflow: 0, shelf: 0, booth: 0 };
   for (const it of [...(_unpaid.baskets || []), ...(_unpaid.belts || [])]) {
     if (!it || !it.pid) continue;
-    if (BY_ID[it.pid]) { returnUnits(it.pid, 1, 'load_unpaid'); } else Econ.overflowAdd(G, it.pid, 1);
+    let _uid = it.uid || null;
+    if (!_uid) _uid = Econ.nextItemUid(G);          // uid 없는 구세이브 규격 — 새 uid 부여
+    if (!Econ.markReturned(G, _uid)) { _unpaidStat.skipped += 1; continue; }   // 이미 판매·반환·손실된 uid — 중복 반환 금지
+    _unpaidStat.restored += 1;
+    if (!BY_ID[it.pid]) {
+      // 미등록 상품(소속 불명 포함) — 삭제하지 않고 overflow 에 보존
+      returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
+      _unpaidStat.overflow += 1;
+      continue;
+    }
+    statsAdd('dayReturns', 1); statsAdd('returns', 1);
+    const _sh = it.fromShelfId ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
+    if (_sh && _sh.active && _sh.accepts && _sh.accepts(it.pid) && _sh.free() > 0 && _sh.addItem(false, it.pid)) {
+      Econ.logMove(G, { pid: it.pid, qty: 1, uid: _uid, from: 'load_unpaid', to: 'shelf:' + _sh.id });
+      _unpaidStat.shelf += 1;
+      continue;
+    }
+    const _res = returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
+    if (_res && _res.ok) _unpaidStat.booth += 1; else _unpaidStat.overflow += 1;
   }
-  G.stats = { ...JSON.parse(JSON.stringify(STATS_TEMPLATE)), ...(d.stats || {}) };
-  G.legacy = { ...(d.legacy || {}) };
-  // 기존 오염 stats.sales 는 근거 없이 복원하지 않고 legacy.salesMixed 로만 보존 (P0-02)
-  if (G.stats.sales && G.legacy.salesMixed == null) G.legacy.salesMixed = G.stats.sales;
-  G.stats.sales = 0;
-  G.inv = Econ.hydrateInv(d.inv);
-  if (!d.inv) { G.inv.dayStartMoney = G.money; G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; }
+  G.unpaidRestoreStat = _unpaidStat;
   // P0-05: 진행 중 VIP 퍼스널 쇼퍼 복원 (uid·요청·전달 상태·누적 보너스 유지 → 중복 보상 방지)
   G.vipShopper = null;
   if (d.vipShopper) restoreVipShopper(d.vipShopper);
@@ -7594,9 +7696,22 @@ function stepSim(dt) {
   for (let i = G.timers.length - 1; i >= 0; i--) {
     if (G.time >= G.timers[i].at) { const t = G.timers.splice(i, 1)[0]; try { t.fn(); } catch (e) { console.warn(e); } }
   }
-  // 발주 → 배송
+  // 발주 → 배송 (P0 R2: 입고 실패 시 주문을 먼저 삭제하지 않는다 — 재시도 후 overflow 로 상품 보존)
   for (let i = G.orders.length - 1; i >= 0; i--) {
-    if (G.time >= G.orders[i].at) { const o = G.orders.splice(i, 1)[0]; deliverBox(o.boothId, o.productId, o.id || null); }
+    const o = G.orders[i];
+    if (!o || G.time < o.at) continue;
+    if (deliverBox(o.boothId, o.productId, o.id || null)) { G.orders.splice(i, 1); continue; }
+    o.retry = (o.retry || 0) + 1;
+    if (o.retry < ORDER_DELIVER_RETRY_MAX) { o.at = G.time + ORDER_DELIVER_RETRY_GAP; continue; }
+    // 재시도에도 입고 불가 — 결제한 상품을 삭제하지 않고 안전한 임시 보관(overflow)으로 보존
+    G.orders.splice(i, 1);
+    ensureInv();
+    const _op = BY_ID[o.productId];
+    const _oqty = _op ? _op.qty : 1;
+    Econ.overflowAdd(G, o.productId, _oqty);
+    Econ.logMove(G, { pid: o.productId, qty: _oqty, tx: o.id || null, from: 'order', to: 'overflow', reason: 'deliver_failed' });
+    statsAdd('dayReturnsOverflow', _oqty);
+    toast(`<b>${_op ? _op.short : o.productId}</b> 입고 실패 — 임시 보관(overflow)으로 보존했습니다`, 'warn');
   }
   processFill();
   if (G.time - (G.questTick || 0) > 0.4) { G.questTick = G.time; checkQuest(); }
@@ -9208,5 +9323,5 @@ window.__DEPT__ = {
     const p = poses[name] || poses.start;
     this.teleport(p.x, p.z, p.yaw, p.pitch, p.floor || 0);
   },
-  camera, scene, renderer, W, G, player, THREE,
+  camera, scene, renderer, W, G, player, THREE, Econ,
 };
