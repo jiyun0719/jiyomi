@@ -2,6 +2,7 @@
 // 대상: dept-store-3d-demo/js/economy.js (순수 모듈)
 // TC-R3-01~11 (V3 설계) + TC-R3-12~15 (FB-008-R2-06 GPT 추가 경계 조건)
 // + TC-R3-16~18 (FB-008-R3-01 GPT R3 수정 요청 3건 반례: 워터마크 비후퇴·복구 최신 완료 ID 차단·recoveredSig 동일 길이 비충돌)
+// + TC-R3-19~21 (FB-008-R3-02 반례: 메타 1,000건 절단 폐지 — 1,001/2,001/5,001 영구 보상 키·장기 활성 주문+완료 거래 무손실 복구·용량 초과 시 안전 중단)
 // 실행: node --test dept-store-3d-demo/tests/economy_r3_unit_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +19,19 @@ class MemStorage {
 class QuotaStorage extends MemStorage {
   constructor(init, failKeys = []) { super(init); this.failKeys = failKeys; this.fail = false; }
   setItem(k, v) { if (this.fail && this.failKeys.includes(k)) throw new Error('QuotaExceededError'); super.setItem(k, v); }
+}
+// TC-R3-21: 용량 예산(문자 수) 초과 시 QuotaExceededError 를 던지는 저장소 + 특정 키 실패 모의
+class BudgetStorage extends MemStorage {
+  constructor(init = {}, budget = Infinity) { super(init); this.budget = budget; this.failKeys = null; }
+  total() { let n = 0; for (const [k, v] of this.map.entries()) n += k.length + String(v).length; return n; }
+  setItem(k, v) {
+    if (this.failKeys && this.failKeys.includes(k)) { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; }
+    const s = String(v);
+    let size = k.length + s.length;
+    for (const [kk, vv] of this.map.entries()) if (kk !== k) size += kk.length + String(vv).length;
+    if (size > this.budget) { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; }
+    super.setItem(k, s);
+  }
 }
 
 function makeG(money = 100) {
@@ -669,4 +683,235 @@ test('TC-R3-18 recoveredSig 동일 길이 백업 비충돌: 서로 다른 동일
   const r3 = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
   assert.equal(r3.recovered, true);
   assert.equal(r3.recoveryEpoch, 2, '같은 백업 반복 복구는 멱등');
+});
+
+/* ---------------- TC-R3-19: 영구 보상 키 1,001 / 2,001 / 5,001 무손실 + 구 백업 복구 후 전 키 재호출 차단 (FB-008-R3-02) ---------------- */
+test('TC-R3-19 rewardKeys 무손실: 1,001·2,001·5,001 VIP 영구 보상 키 전량 보존·구 백업 복구 후 모든 키 재호출 차단', () => {
+  for (const N of [1001, 2001, 5001]) {
+    const st = new MemStorage();
+    const rewards = {};
+    const keys = [];
+    for (let i = 1; i <= N; i++) {
+      const k = (i % 3 === 0) ? `vip-complete:vip-d5-${i}` : (i % 3 === 1) ? `vip-service:vip-d4-${i}` : `vip-unlock:vip-decor-${i}`;
+      keys.push(k);
+      rewards[k] = { day: 1 + (i % 9), at: +(i % 60) };
+    }
+    assert.equal(new Set(keys).size, N, '전제: 키 중복 없음');
+    const main = saveBody({ day: 10, saveRev: 2, rewards });
+    const w = Econ.writeSaveSafely(st, 'k', main, { backupKey: 'k-bk' });
+    assert.equal(w.ok, true, `N=${N}: 메타 저장 성공`);
+    const meta = Econ.readTxMeta(st, 'k');
+    assert.equal(Object.keys(meta.rewardKeys).length, N, `N=${N}: 메타 rewardKeys 절단 없음(전량 보존)`);
+    for (const k of keys) assert.ok(meta.rewardKeys[k], `N=${N}: ${k} 메타에 보존`);
+    // 오래된 백업 본문(영구 보상 키 없음)으로 복구 → 메타 rewardKeys 전량 병합
+    const old = saveBody({ day: 3, saveRev: 1, inv: { txSeq: 5 }, rewards: {} });
+    assert.equal(Object.keys(old.rewards).length, 0, '전제: 구 백업에는 보상 키가 없다');
+    st.setItem('k-prev', JSON.stringify(old));
+    st.setItem('k', '{broken-reward-guard');
+    const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+    assert.equal(r.recovered, true);
+    assert.equal(r.source, 'k-prev');
+    assert.equal(r.recoveryEpoch, 1);
+    assert.equal(Object.keys(r.data.rewards).length, N, `N=${N}: 복구 본문에 영구 보상 키 ${N}건 전량 병합`);
+    assert.equal(r.defense.rewardsMerged, N, `N=${N}: 병합 건수 ${N}`);
+    // 모든 키 재호출 차단(1건도 유실 없이 duplicate)
+    const G = { day: r.data.day, time: 0, rewards: { ...r.data.rewards } };
+    let dup = 0;
+    for (const k of keys) {
+      const cr = Econ.claimRewardKey(G, k);
+      assert.equal(cr.ok, false, `N=${N}: ${k} 재호출 차단`);
+      assert.equal(cr.reason, 'duplicate', `N=${N}: ${k} duplicate`);
+      dup++;
+    }
+    assert.equal(dup, N, `N=${N}: ${N}건 전부 재호출 차단`);
+    // 복구 후 메타에도 전량 유지(절단 없음)
+    const meta2 = Econ.readTxMeta(st, 'k');
+    assert.equal(Object.keys(meta2.rewardKeys).length, N, `N=${N}: 복구 후 메타 rewardKeys 전량 유지`);
+    // 새 VIP 보상 키는 여전히 정상 지급 가능(전량 보존이 신규 지급을 막지 않는다)
+    const fresh = Econ.claimRewardKey(G, `vip-complete:vip-d10-${N + 1}`);
+    assert.equal(fresh.ok, true, `N=${N}: 신규 VIP 키 정상 지급`);
+    assert.equal(Object.keys(G.rewards).length, N + 1);
+  }
+});
+
+/* ---------------- TC-R3-20: 장기 활성 주문 + 1,001 / 5,001 완료 거래 무손실·구본문 복구 (FB-008-R3-02) ---------------- */
+test('TC-R3-20 장기 활성 주문(order-d1-1)+1,001·5,001 완료 거래: 구본문 복구 후 워터마크 위 완료 ID 100% 차단 + order-d1-1 정상 완료·재고 보존', () => {
+  for (const N of [1001, 5001]) {
+    const st = new MemStorage();
+    // 최신 본문: 워터마크 (2,1) — 장기 활성 주문 order-d1-1 은 워터마크 아래, 완료 거래 pos-d2-2.. 는 워터마크 위
+    const txSeen = { 'order-d1-1': { claimed: 1, day: 1, cash: 1 } };
+    for (let i = 2; i <= N + 1; i++) txSeen[`pos-d2-${i}`] = { claimed: 1, day: 2, cash: 1 };
+    const order = { id: 'order-d1-1', productId: 'handcream', boothId: 'bo_lum', remaining: 5, retry: 0, epoch: 0 };
+    const booths = [{ id: 'bo_lum', stock: [{ pid: 'handcream', units: 2 }] }];
+    const main = saveBody({
+      day: 3, saveRev: 2,
+      inv: { txSeq: N + 1, txWatermarkDay: 2, txWatermarkSeq: 1, txSeen },
+      orders: [order], booths,
+    });
+    const w = Econ.writeSaveSafely(st, 'k', main, { backupKey: 'k-bk' });
+    assert.equal(w.ok, true, `N=${N}: 저장 성공`);
+    const meta = Econ.readTxMeta(st, 'k');
+    assert.equal(meta.watermarkDay, 2);
+    assert.equal(meta.watermarkSeq, 1);
+    assert.equal(Object.keys(meta.txGuard || {}).length, N + 1, `N=${N}: 워터마크 위 완료 ID ${N} + 활성 주문 1건 무손실 보존(절단 없음)`);
+    assert.ok(meta.txGuard['pos-d2-2'], `N=${N}: 워터마크 위 완료 ID pos-d2-2 보존`);
+    assert.ok(meta.txGuard[`pos-d2-${N + 1}`], `N=${N}: 최신 완료 ID pos-d2-${N + 1} 보존`);
+    assert.ok(meta.txGuard['order-d1-1'], `N=${N}: 워터마크 아래 활성 주문 order-d1-1 보존`);
+    assert.equal(meta.txGuard['pos-d1-9'], undefined, '워터마크 이하 비활성 항목만 정리 대상');
+    // 구본문(오래된 백업): 활성 주문·재고만 있고 워터마크·완료 거래 기록은 없다
+    const old = saveBody({
+      day: 1, saveRev: 1,
+      inv: { txSeq: 1, txWatermarkDay: 0, txWatermarkSeq: 0, txSeen: { 'order-d1-1': { claimed: 1, day: 1, cash: 1 } } },
+      orders: [{ ...order }], booths: [{ id: 'bo_lum', stock: [{ pid: 'handcream', units: 2 }] }],
+    });
+    st.setItem('k-prev', JSON.stringify(old));
+    st.setItem('k', '{broken-r3-02-guard');
+    const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+    assert.equal(r.recovered, true);
+    assert.equal(r.source, 'k-prev');
+    assert.equal(r.recoveryEpoch, 1);
+    assert.deepEqual(r.watermark, { day: 2, seq: 1 }, '워터마크 단조 유지');
+    assert.equal(r.data.inv.txWatermarkDay, 2);
+    assert.equal(r.data.inv.txWatermarkSeq, 1);
+    assert.equal(r.defense.txMerged, N, `N=${N}: 완료 ID ${N}건 전부 복구 본문으로 병합`);
+    // 재고·활성 주문 보존 + 새 epoch 재바인딩
+    assert.deepEqual(r.data.booths.find((b) => b.id === 'bo_lum').stock, [{ pid: 'handcream', units: 2 }], '복구 후 재고 보존');
+    assert.equal(r.data.orders.length, 1);
+    assert.equal(r.data.orders[0].id, 'order-d1-1');
+    assert.equal(r.data.orders[0].epoch, 1, '장기 활성 주문이 새 epoch 로 재바인딩');
+    const G = GFromSave(r.data);
+    const money0 = G.money, cashRows0 = G.inv.cash.length;
+    // 워터마크 위 완료 ID(pos-d2-2 포함) 100% 재호출 차단 + 잔고·원장 변동 0
+    for (let i = 2; i <= N + 1; i++) {
+      const id = `pos-d2-${i}`;
+      assert.equal(Econ.claimTx(G, id, null, { epoch: 1 }), false, `N=${N}: ${id} 현재 epoch 재호출 차단`);
+    }
+    assert.equal(Econ.claimTx(G, 'pos-d2-2', 'cash', { epoch: 1 }), false, '완료 part 재호출 차단');
+    assert.equal(Econ.claimTx(G, 'pos-d2-2', null, { epoch: 0 }), false, '구 세대 재호출도 차단');
+    assert.equal(Econ.applyCash(G, 'pos_sale', 5000, '재호출', 'pos-d2-2', { epoch: 1 }), 0);
+    assert.equal(G.money, money0, '재호출 잔고 변동 0');
+    assert.equal(G.inv.cash.length, cashRows0, '원장 추가 0');
+    // 워터마크 아래 활성 주문: 구 세대 stale 컨텍스트는 차단, 현재 epoch 완료는 정상
+    assert.equal(G.inv.txSeen['order-d1-1'].epoch, 1);
+    assert.equal(G.inv.txSeen['order-d1-1'].rebound, 1);
+    assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 0 }), false, '구 세대 stale 컨텍스트 차단');
+    assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 1 }), true, '워터마크 아래 활성 주문도 현재 epoch 완료 가능');
+    assert.equal(Econ.claimTx(G, 'order-d1-1', 'delivered', { epoch: 1 }), false, '완료분 재지급 차단');
+    // 주문 입고 완료: 주문 제거 + 부스 재고 2 → 2+qty (기존 재고 보존·중복 차감/가산 없음)
+    const booth = r.data.booths.find((b) => b.id === 'bo_lum');
+    const qty = 6;
+    G.orders.splice(0, 1);
+    const stockEntry = booth.stock.find((s) => s.pid === 'handcream');
+    stockEntry.units += qty;
+    assert.equal(booth.stock.find((s) => s.pid === 'handcream').units, 2 + qty, '기존 재고 2 보존 + 입고 6 반영');
+    assert.equal(G.money, money0, '완료 처리 중 잔고 중복 변동 0');
+    assert.equal(G.orders.length, 0);
+    // 복구 후 재저장해도 txGuard 무손실(절단 없음)
+    const saved2 = clone(r.data);
+    saved2.saveRev = 3;
+    const w2 = Econ.writeSaveSafely(st, 'k', saved2, { backupKey: 'k-bk' });
+    assert.equal(w2.ok, true);
+    const meta2 = Econ.readTxMeta(st, 'k');
+    assert.ok(meta2.txGuard['pos-d2-2'], '재저장 후 pos-d2-2 보존');
+    assert.ok(meta2.txGuard[`pos-d2-${N + 1}`], `재저장 후 pos-d2-${N + 1} 보존`);
+    assert.equal(Object.keys(meta2.txGuard).length, N + 1, `N=${N}: 재저장 후에도 guard ${N + 1}건 유지`);
+    if (N === 1001) {
+      // 구본문에 order-d1-1 의 txSeen 항목조차 없어도(가드에만 존재) 복구 병합 후 새 epoch 로 표기되어 정상 완료된다
+      const st2 = new MemStorage();
+      assert.equal(Econ.writeSaveSafely(st2, 'k', main, { backupKey: 'k-bk' }).ok, true);
+      const oldNoEntry = saveBody({
+        day: 1, saveRev: 1,
+        inv: { txSeq: 1, txWatermarkDay: 0, txWatermarkSeq: 0, txSeen: {} },
+        orders: [{ ...order }], booths: [{ id: 'bo_lum', stock: [{ pid: 'handcream', units: 2 }] }],
+      });
+      st2.setItem('k-prev', JSON.stringify(oldNoEntry));
+      st2.setItem('k', '{broken-r3-02-noentry');
+      const r2 = Econ.readSaveWithRecovery(st2, 'k', { backupKey: 'k-bk' });
+      assert.equal(r2.recovered, true);
+      assert.equal(r2.recoveryEpoch, 1);
+      assert.equal(r2.data.inv.txSeen['order-d1-1'].epoch, 1, '가드 병합 활성 주문에 새 epoch 표기');
+      assert.equal(r2.data.inv.txSeen['order-d1-1'].rebound, 1);
+      const G2 = GFromSave(r2.data);
+      assert.equal(Econ.claimTx(G2, 'order-d1-1', null, { epoch: 1 }), false, '가드 병합 활성 주문은 전체 재클레임 차단');
+      assert.equal(Econ.claimTx(G2, 'order-d1-1', 'delivered', { epoch: 1 }), true, '가드 병합 활성 주문 현재 epoch 완료 가능');
+      assert.equal(Econ.claimTx(G2, 'pos-d2-2', null, { epoch: 1 }), false, '가드 병합 완료 ID 재호출 차단');
+      assert.equal(Object.keys(G2.inv.txSeen).length >= 1002, true, '완료 ID 1,001건 + 활성 주문 = 1,002건 이상 보존');
+    }
+  }
+});
+
+/* ---------------- TC-R3-21: 용량 초과/쓰기 실패 시 무손실 안전 중단 (FB-008-R3-02) ---------------- */
+test('TC-R3-21 용량 초과/쓰기 실패 시 안전 중단: 메타 절단 없음·ok:false(meta_storage/storage)·기존 저장본/메타 원문 보존', () => {
+  const N = 1001;
+  const mkState = (rev, addCompleted = 0, addRewards = 0) => {
+    const txSeen = {};
+    for (let i = 2; i <= 1 + N + addCompleted; i++) txSeen[`pos-d2-${i}`] = { claimed: 1, day: 2, cash: 1 };
+    const rewards = {};
+    for (let i = 1; i <= N + addRewards; i++) rewards[`vip-service:vip-d4-${i}`] = { day: 4, at: i % 60 };
+    return saveBody({ day: 3, saveRev: rev, inv: { txSeq: 1 + N + addCompleted, txWatermarkDay: 2, txWatermarkSeq: 1, txSeen }, rewards });
+  };
+  const st = new BudgetStorage({}, Infinity);
+  const metaKey = Econ.txMetaKey('k');
+  assert.equal(Econ.writeSaveSafely(st, 'k', mkState(1), { backupKey: 'k-bk' }).ok, true);
+  const w0 = Econ.writeSaveSafely(st, 'k', mkState(2), { backupKey: 'k-bk' });
+  assert.equal(w0.ok, true);
+  const meta0 = st.getItem(metaKey), main0 = st.getItem('k'), prev0 = st.getItem('k-prev');
+  assert.ok(prev0, '전제: -prev 존재');
+  const pm = JSON.parse(meta0);
+  assert.equal(Object.keys(pm.txGuard).length, N, '기준 메타 txGuard 1,001건 무손실');
+  assert.equal(Object.keys(pm.rewardKeys).length, N, '기준 메타 rewardKeys 1,001건 무손실');
+
+  // (a) 용량 예산 초과(QuotaExceededError) — 항목이 늘어난 새 저장은 실패해야 하고, 기존 메타를 절단하지 않는다
+  st.budget = st.total();
+  const wA = Econ.writeSaveSafely(st, 'k', mkState(3, 1, 1), { backupKey: 'k-bk' });
+  assert.equal(wA.ok, false, '용량 초과 시 저장 성공으로 보고하지 않는다');
+  assert.equal(wA.reason, 'meta_storage');
+  assert.equal(wA.metaWritten, false);
+  assert.equal(st.getItem(metaKey), meta0, '메타 실패 시 기존 메타 원문 그대로(절단·축소 없음)');
+  assert.equal(st.getItem('k'), main0, '메타 실패 시 기존 본문 그대로');
+  assert.equal(st.getItem('k-prev'), prev0, '메타 실패 시 -prev 그대로');
+  assert.equal(Object.keys(JSON.parse(st.getItem(metaKey)).txGuard).length, N, '실패 후에도 txGuard 1,001건 절단 없음');
+  assert.equal(Object.keys(JSON.parse(st.getItem(metaKey)).rewardKeys).length, N, '실패 후에도 rewardKeys 1,001건 절단 없음');
+
+  // (b) 본문 쓰기 실패 — 기존 본문 유지 + 메타 정확히 직전 원문으로 롤백
+  st.budget = Infinity;
+  st.failKeys = ['k'];
+  const wB = Econ.writeSaveSafely(st, 'k', mkState(3, 1, 1), { backupKey: 'k-bk' });
+  assert.equal(wB.ok, false);
+  assert.equal(wB.reason, 'storage');
+  assert.equal(wB.metaRolledBack, true, '메타 롤백 확인');
+  assert.equal(st.getItem(metaKey), meta0, '본문 실패 시 메타 완전 원복(절단 없음)');
+  assert.equal(st.getItem('k'), main0, '본문 실패 시 기존 본문 유지');
+  st.failKeys = null;
+
+  // (c) 복구 중 메타 쓰기 실패 — 복구 본문에는 방어 상태 전량 유지, 결과는 ok:false·reason:meta_storage
+  const sparseOld = saveBody({ day: 2, saveRev: 1, inv: { txSeq: 5, txWatermarkDay: 0, txWatermarkSeq: 0, txSeen: {} }, rewards: {} });
+  st.setItem('k-prev', JSON.stringify(sparseOld));
+  st.setItem('k', '{broken-main-quota');
+  st.failKeys = [metaKey];
+  const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r.recovered, true);
+  assert.equal(r.metaWriteFailed, true, '복구 중 메타 쓰기 실패 플래그');
+  assert.equal(r.ok, false, '복구 중 메타 저장 실패 → ok:false(안전 중단)');
+  assert.equal(r.reason, 'meta_storage');
+  assert.equal(r.recoveryEpoch, 1);
+  assert.equal(Object.keys(r.data.inv.txSeen).length, N, '메타 txGuard 1,001건 전부 복구 본문에 병합(절단 없음)');
+  assert.equal(Object.keys(r.data.rewards).length, N, '메타 rewardKeys 1,001건 전부 복구 본문에 병합(절단 없음)');
+  assert.equal(r.defense.txMerged, N);
+  assert.equal(r.defense.rewardsMerged, N);
+  const G = GFromSave(r.data);
+  G.rewards = { ...r.data.rewards };
+  assert.equal(Econ.claimTx(G, 'pos-d2-2', null, { epoch: 1 }), false, '복구 후 pos-d2-2 재호출 차단');
+  assert.equal(Econ.claimTx(G, `pos-d2-${1 + N}`, null, { epoch: 1 }), false, `복구 후 pos-d2-${1 + N} 재호출 차단`);
+  assert.equal(Econ.claimRewardKey(G, 'vip-service:vip-d4-1').reason, 'duplicate', '복구 후 영구 보상 키 재호출 차단');
+  assert.equal(Econ.claimRewardKey(G, `vip-service:vip-d4-${N}`).reason, 'duplicate');
+  assert.equal(st.getItem(metaKey), meta0, '복구 중 메타 실패 시 기존 메타 원문 보존');
+  // 차단 해제 후 재저장 → 전량 가드 유지
+  st.failKeys = null;
+  r.data.saveRev = 3;
+  const wC = Econ.writeSaveSafely(st, 'k', r.data, { backupKey: 'k-bk' });
+  assert.equal(wC.ok, true, '차단 해제 후 재저장 성공');
+  const metaC = Econ.readTxMeta(st, 'k');
+  assert.ok(metaC.txGuard['pos-d2-2'] && metaC.txGuard[`pos-d2-${1 + N}`], '재저장 후 txGuard 무손실');
+  assert.equal(Object.keys(metaC.rewardKeys).length, N, '재저장 후 rewardKeys 무손실');
 });

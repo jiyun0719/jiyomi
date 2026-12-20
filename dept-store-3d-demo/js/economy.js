@@ -3,6 +3,9 @@
 // 미결제 상품 반환·임시 보관(overflow), 세이브 V2 마이그레이션·백업·복구를 담당하는 순수 모듈.
 // R3(FB-008-R2-06): 워터마크 기반 정리(이하만 삭제·초과분 예외 보존), 복구 세대(recoveryEpoch)와
 // 저장 리비전(saveRev) 분리, 개별 영구키 전량 보존 + VIP 2,000건 초과 허용, 메타/본문 쓰기 실패 안전 중단.
+// R3-FIX2(FB-008-R3-02): 메타 txGuard/rewardKeys 의 1,000건 임의 절단(slice) 폐지 — 워터마크로 차단할 수 없는
+// 완료 ID·활성 ID·영구 보상 키는 무손실 전량 보존, 용량 초과 시 절단 없이 안전 중단(ok:false·meta_storage),
+// 워터마크 아래로 내려간 장기 활성 주문도 현재 세대에서 정상 완료(활성 거래는 워터마크 차단 예외).
 // (three.js·DOM 비의존 — 브라우저 없이 단위 검증 가능)
 
 export const SAVE_VERSION = 2;
@@ -28,10 +31,10 @@ export const PERMANENT_MAX_ENTRIES = 2000;
 export const TX_META_SUFFIX = '__mgd_tx_meta';
 export const TX_META_VERSION = 2;
 export function txMetaKey(key) { return String(key) + TX_META_SUFFIX; }
-// R3-FIX: 복구 시 메타가 보유한 완료 거래/영구키 방어 상태를 복구 본문에 병합해 재호출을 차단한다.
-// 메타가 무한히 커지지 않도록 최근 순으로 상한을 두되, 활성(진행 중) 거래 ID 는 항상 보존한다.
-export const META_TX_GUARD_LIMIT = 1000;
-export const META_REWARD_GUARD_LIMIT = 1000;
+// R3-FIX2(FB-008-R3-02): 메타 txGuard/rewardKeys 는 임의 절단(크기 상한 slice)을 폐지하고 무손실 전량 보존한다.
+// txGuard 에서 안전하게 정리할 수 있는 것은 워터마크 이하(워터마크가 차단하는 구간)이면서 활성 거래가 아닌 ID 뿐이며,
+// 그 외(워터마크 초과 완료 ID·활성 거래 ID·영구 보상 키)는 어떤 상한으로도 잘라내지 않는다.
+// 용량이 부족하면 절단하지 않고 저장/복구를 안전 중단(ok:false, reason:'meta_storage')한다.
 // R2: v2 세이브 스키마 필수 필드 (불완전 JSON 을 정상 세이브로 인정하지 않는다)
 export const REQUIRED_V1_FIELDS = ['money', 'day', 'brands', 'shelves', 'booths', 'stats', 'floors'];
 export const REQUIRED_V2_FIELDS = ['inv', 'orders'];
@@ -135,10 +138,23 @@ export function isTxBelowWatermark(G, txId) {
   return (p.day < wmDay) || (p.day === wmDay && p.seq <= wmSeq);
 }
 function cmpPos(a, b) { return (a.day !== b.day) ? (a.day - b.day) : (a.seq - b.seq); }
+/* 현재 활성(진행 중) 거래 ID 여부 — 발주 대기 주문·미결제 결제·진행 중 VIP.
+   R3-FIX2(FB-008-R3-02): 워터마크 이하로 내려간 장기 활성 주문(예: order-d1-1)도 현재 세대에서는
+   정상 완료되어야 하므로, 활성 집합은 워터마크 차단 예외로 둔다. (pruneEconomyMaps 도 활성 ID 는 삭제하지 않는다.) */
+export function isActiveTxId(G, txId) {
+  if (!G || !txId) return false;
+  const id = String(txId);
+  for (const o of (G.orders || [])) if (o && o.id && String(o.id) === id) return true;
+  for (const reg of (G.registers || [])) { const c = reg && reg.customer; if (c && c._payTxId && String(c._payTxId) === id) return true; }
+  for (const c of (G.customers || [])) { if (c && c._payTxId && String(c._payTxId) === id) return true; }
+  if (G.vipShopper && G.vipShopper.txId && String(G.vipShopper.txId) === id) return true;
+  return false;
+}
 /* 거래 게이트 — 같은 txId 는 1회만 통과.
    part 를 주면 같은 거래 ID 의 특정 기록(예: 'cash')이 아직 없을 때만 1회 통과한다.
    R3: ① opts.epoch 가 현재 recoveryEpoch 와 다르면 stale 컨텍스트로 차단,
        ② 워터마크 이하(정리된 구간) ID 는 txSeen 에 없어도 차단.
+   R3-FIX2: ②의 예외 — 현재 활성 거래 ID(장기 활성 주문 등)는 워터마크 아래라도 정상 완료를 허용한다.
    txSeen[txId] 는 { claimed:1, day, ...} 객체(구세이브의 숫자 1 값도 호환). */
 export function claimTx(G, txId, part = null, opts = null) {
   const inv = G.inv;
@@ -150,7 +166,7 @@ export function claimTx(G, txId, part = null, opts = null) {
       return false;   // 롤백 이전 세대(stale epoch)의 재시도·콜백 — 차단
     }
   }
-  if (isTxBelowWatermark(G, txId)) return false;
+  if (isTxBelowWatermark(G, txId) && !isActiveTxId(G, txId)) return false;
   const cur = inv.txSeen[txId];
   if (part) {
     if (cur && typeof cur === 'object' && cur[part]) return false;
@@ -628,9 +644,12 @@ function txGuardPos(id, entry) {
   const d = (entry && Number.isFinite(Number(entry.day))) ? Number(entry.day) : 0;
   return { day: d, seq: 0 };
 }
-/* 메타 txGuard 구성 — 이전 메타 가드 ∪ 현재 본문 txSeen, 워터마크 이하(워터마크가 차단하는 구간)는 제외하되
-   활성 거래 ID 는 항상 보존, 나머지는 최신 위치 순으로 상한까지 유지한다. */
-function buildTxGuard(data, prevGuard, wmDay, wmSeq, limit) {
+/* 메타 txGuard 구성 — 이전 메타 가드 ∪ 현재 본문 txSeen.
+   R3-FIX2(FB-008-R3-02): 크기 상한 절단(slice) 폐지 — 무손실 전량 보존.
+   안전하게 정리할 수 있는 것은 오직 워터마크 이하((day<wmDay)||(day===wmDay&&seq<=wmSeq))이면서
+   활성 거래가 아닌 완료 ID 뿐이다(그 구간은 워터마크가 차단한다).
+   워터마크를 넘은 완료 ID·워터마크 아래 활성 거래 ID 는 절대 잘라내지 않는다. */
+function buildTxGuard(data, prevGuard, wmDay, wmSeq) {
   const merged = {};
   const put = (id, val) => {
     if (!id) return;
@@ -664,9 +683,8 @@ function buildTxGuard(data, prevGuard, wmDay, wmSeq, limit) {
     if (a.seq !== b.seq) return b.seq - a.seq;
     return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
   });
-  const max = Math.max(1, Number(limit) || META_TX_GUARD_LIMIT);
   const out = {};
-  for (const x of entries.slice(0, max)) out[x.id] = x.e;
+  for (const x of entries) out[x.id] = x.e;   // R3-FIX2: 절단 없음 — 필터를 통과한 모든 항목 전량 보존
   return out;
 }
 function guardRewardEntry(v) {
@@ -676,8 +694,10 @@ function guardRewardEntry(v) {
   const d = Number(v);
   return { day: Number.isFinite(d) && d > 0 ? d : 1, at: 0 };
 }
-/* 메타 영구 보상 키 가드 — 이전 메타 ∪ 현재 본문 G.rewards, 최근 순 상한 유지. */
-function buildRewardGuard(data, prevGuard, limit) {
+/* 메타 영구 보상 키 가드 — 이전 메타 ∪ 현재 본문 G.rewards 전량 보존.
+   R3-FIX2(FB-008-R3-02): slice(0, 1000) 절단 폐지 — 영구 보상 키는 워터마크로 차단할 수 없으므로
+   1,001·2,001·5,001건이라도 1건도 유실 없이 그대로 보존한다(적재 실패 시 저장 자체를 안전 중단). */
+function buildRewardGuard(data, prevGuard) {
   const merged = {};
   if (prevGuard && typeof prevGuard === 'object' && !Array.isArray(prevGuard)) {
     for (const k of Object.keys(prevGuard)) merged[k] = guardRewardEntry(prevGuard[k]);
@@ -686,9 +706,8 @@ function buildRewardGuard(data, prevGuard, limit) {
   if (rewards) for (const k of Object.keys(rewards)) merged[k] = guardRewardEntry(rewards[k]);
   const entries = Object.keys(merged).map((k) => ({ k, day: merged[k].day, at: merged[k].at }));
   entries.sort((a, b) => (b.day - a.day) || (b.at - a.at) || (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
-  const max = Math.max(1, Number(limit) || META_REWARD_GUARD_LIMIT);
   const out = {};
-  for (const x of entries.slice(0, max)) out[x.k] = { day: x.day, at: x.at };
+  for (const x of entries) out[x.k] = { day: x.day, at: x.at };   // R3-FIX2: 절단 없음 — 전량 보존
   return out;
 }
 /* R3-FIX #1·#2: 세이브 본문에 메타 방어 상태를 단조 병합한다.
@@ -804,10 +823,34 @@ export function rebindRecoveredActiveTx(data, epoch) {
   }
   return out;
 }
+/* 메타 가드에서 병합된 활성 거래 ID(주문·미결제·VIP)에 현재 epoch·rebound 표기를 보장한다(R3-FIX2).
+   rebindRecoveredActiveTx 가 이미 표기한 항목은 건드리지 않고, 가드 병합으로 새로 들어온 활성 항목만 표기한다. */
+function stampActiveTxEpoch(data, epoch, rebound) {
+  const txSeen = data && data.inv && data.inv.txSeen;
+  if (!txSeen || typeof txSeen !== 'object') return 0;
+  const active = collectActiveTxIds(data, {});
+  let stamped = 0;
+  for (const id of active) {
+    const cur = txSeen[id];
+    if (cur === undefined) continue;
+    const next = (cur && typeof cur === 'object') ? { ...cur } : { claimed: 1 };
+    if (next.epoch === epoch && next.rebound === 1) continue;
+    next.epoch = epoch; next.rebound = 1;
+    txSeen[id] = next;
+    stamped++;
+    if (rebound) {
+      rebound.txEntries = (Number(rebound.txEntries) || 0) + 1;
+      if (Array.isArray(rebound.reboundTxIds) && !rebound.reboundTxIds.includes(id)) rebound.reboundTxIds.push(id);
+    }
+  }
+  return stamped;
+}
 /* 복구본을 새 세대로 격상 — latestEpoch+1(같은 복구 반복은 멱등), txSeq=max(restored, latestSeq) 보정, 활성 재바인딩.
    R3-FIX(FB-008-R3-01): ① 메타 watermark 가 복구 본문보다 높으면 max 로 유지(후퇴 금지),
      ② 메타 txGuard/rewardKeys 를 복구 본문에 병합(최신 완료 ID·영구키 방어 상태 보존),
-     ③ recoveredSig 에 복구 본문 전체의 결정적 내용 해시(FNV-1a 64bit) 포함(동일 길이 백업 충돌 차단). */
+     ③ recoveredSig 에 복구 본문 전체의 결정적 내용 해시(FNV-1a 64bit) 포함(동일 길이 백업 충돌 차단).
+   R3-FIX2(FB-008-R3-02): ④ txGuard/rewardKeys 무손실 전량 보존(절단 없음), 메타 쓰기 실패 시 조용히 넘기지 않고
+     metaWriteFailed 를 반환해 호출부가 ok:false·reason:'meta_storage' 로 안전 중단한다. */
 function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, storage, key) {
   const bodyEpoch = Math.max(Number(restored.recoveryEpoch) || 0, Number(restored.inv && restored.inv.recoveryEpoch) || 0);
   let mainEpoch = 0, mainSeq = 0;
@@ -848,6 +891,8 @@ function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, st
   const rebound = rebindRecoveredActiveTx(restored, newEpoch);
   // R3-FIX #2: 메타 방어 상태(워터마크·최근 완료 ID·영구 보상 키)를 복구 본문에 단조 병합
   const defense = mergeMetaDefense(restored, meta);
+  // R3-FIX2(FB-008-R3-02): 가드에서 병합된 활성 주문·VIP tx 도 현재 epoch 로 표기
+  const guardBound = stampActiveTxEpoch(restored, newEpoch, rebound);
   let metaWriteFailed = false;
   try {
     const finalSaveRev = Math.max(prevSaveRev, Number(restored.saveRev) || 0);
@@ -861,8 +906,8 @@ function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, st
       watermarkDay: wm.day,
       watermarkSeq: wm.seq,
       returnedWatermark: Math.max(Number(meta && meta.returnedWatermark) || 0, Number(restored.inv && restored.inv.returnedWatermark) || 0, 0),
-      txGuard: buildTxGuard(restored, meta && meta.txGuard, wm.day, wm.seq, META_TX_GUARD_LIMIT),
-      rewardKeys: buildRewardGuard(restored, meta && meta.rewardKeys, META_REWARD_GUARD_LIMIT),
+      txGuard: buildTxGuard(restored, meta && meta.txGuard, wm.day, wm.seq),
+      rewardKeys: buildRewardGuard(restored, meta && meta.rewardKeys),
       recoveredSig: sig,
       recoveredFrom: sourceKey,
       at: Number((typeof Date !== 'undefined' && Date.now) ? Date.now() : 0),
@@ -870,7 +915,7 @@ function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, st
     writeTxMeta(storage, key, nextMeta);
   } catch (e) { metaWriteFailed = true; }
   return {
-    data: restored, recoveryEpoch: newEpoch, saveRev: restored.saveRev, rebound,
+    data: restored, recoveryEpoch: newEpoch, saveRev: restored.saveRev, rebound, guardBound,
     txSeqBumped: { before: beforeSeq, after: afterSeq }, metaWriteFailed,
     watermark: { day: wm.day, seq: wm.seq }, defense,
   };
@@ -906,7 +951,7 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
     const defense = mergeMetaDefense(d, meta);
     const bodyEpoch = Math.max(Number(d && d.recoveryEpoch) || 0, Number(d && d.inv && d.inv.recoveryEpoch) || 0);
     return {
-      data: d, source: 'main', recovered: false, version: main.version,
+      data: d, source: 'main', recovered: false, ok: true, reason: null, version: main.version,
       saveRev: Math.max(Number(d && d.saveRev) || 0, Number(meta && meta.saveRev) || 0, Number(meta && meta.saveGen) || 0, 0),
       recoveryEpoch: Math.max(bodyEpoch, Number(meta && meta.recoveryEpoch) || 0),
       watermark: { day: defense.watermarkDay, seq: defense.watermarkSeq }, defense,
@@ -933,6 +978,8 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
       const out = recoverRestoredBody(r.data, r.raw, k, meta, mainRaw, storage, key);
       return {
         data: out.data, source: k, recovered: true, corruptKey, version: r.version, mainReason: main.reason || main.state,
+        // R3-FIX2(FB-008-R3-02): 복구 중 메타 쓰기 실패는 조용히 넘기지 않고 ok:false·reason:'meta_storage' 로 알린다
+        ok: !out.metaWriteFailed, reason: out.metaWriteFailed ? 'meta_storage' : null,
         recoveryEpoch: out.recoveryEpoch, saveRev: out.saveRev, rebound: out.rebound,
         txSeqBumped: out.txSeqBumped, metaWriteFailed: out.metaWriteFailed,
         watermark: out.watermark, defense: out.defense,
@@ -993,10 +1040,11 @@ export function writeSaveSafely(storage, key, data, opts = {}) {
     watermarkDay: wmNow.day,
     watermarkSeq: wmNow.seq,
     returnedWatermark: Math.max(prevRetWm, Number(inv && inv.returnedWatermark) || 0),
-    txGuard: buildTxGuard(data, prevMeta && prevMeta.txGuard, wmNow.day, wmNow.seq, META_TX_GUARD_LIMIT),
-    rewardKeys: buildRewardGuard(data, prevMeta && prevMeta.rewardKeys, META_REWARD_GUARD_LIMIT),
+    txGuard: buildTxGuard(data, prevMeta && prevMeta.txGuard, wmNow.day, wmNow.seq),
+    rewardKeys: buildRewardGuard(data, prevMeta && prevMeta.rewardKeys),
     at: Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now(),
   };
+  // R3-FIX2(FB-008-R3-02): 메타 쓰기 실패(QuotaExceededError 포함) 시 절단·누락 없이 안전 중단
   try { writeTxMeta(storage, key, nextMeta); }
   catch (e) { return { ok: false, reason: 'meta_storage', error: String(e), metaWritten: false }; }
   try {
@@ -1006,12 +1054,19 @@ export function writeSaveSafely(storage, key, data, opts = {}) {
     storage.setItem(key, raw);
     return { ok: true, rawLen: raw.length, saveRev, recoveryEpoch, metaWritten: true };
   } catch (e) {
-    // 본문 쓰기 실패 — 메타를 직전 상태로 되돌려 무결성 유지(예외는 삼키고 오류 플래그 반환)
+    // 본문 쓰기 실패(용량 초과 포함) — 메타를 직전 원문 그대로 되돌려 무결성 유지(예외는 삼키고 오류 플래그 반환)
+    let metaRolledBack = false;
     try {
-      if (prevMeta) storage.setItem(txMetaKey(key), JSON.stringify(prevMeta));
-      else storage.removeItem(txMetaKey(key));
-    } catch (e2) {}
-    return { ok: false, reason: 'storage', error: String(e), metaRolledBack: true };
+      if (prevMeta) {
+        const prevMetaRaw = JSON.stringify(prevMeta);
+        storage.setItem(txMetaKey(key), prevMetaRaw);
+        metaRolledBack = storage.getItem(txMetaKey(key)) === prevMetaRaw;
+      } else {
+        storage.removeItem(txMetaKey(key));
+        metaRolledBack = storage.getItem(txMetaKey(key)) == null;
+      }
+    } catch (e2) { metaRolledBack = false; }
+    return { ok: false, reason: 'storage', error: String(e), metaRolledBack };
   }
 }
 
