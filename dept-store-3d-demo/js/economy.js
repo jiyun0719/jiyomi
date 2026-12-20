@@ -234,9 +234,13 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
   const main = parse(storage.getItem(key));
   if (main.state === 'ok') return { data: main.data, source: 'main', recovered: false };
   if (main.state === 'missing') return { data: null, source: 'none', recovered: false };
-  // 손상·무효 원본은 삭제하지 않고 별도 키로 보관
+  // 손상·무효 원본은 삭제하지 않고 별도 키로 보관 (같은 원본은 한 번만)
   let corruptKey = null;
-  try { corruptKey = key + SAVE_CORRUPT_SUFFIX + Date.now(); storage.setItem(corruptKey, main.raw); } catch (e) {}
+  try {
+    let dup = false;
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(key + SAVE_CORRUPT_SUFFIX) && storage.getItem(k) === main.raw) { dup = true; break; } }
+    if (!dup) { corruptKey = key + SAVE_CORRUPT_SUFFIX + Date.now(); storage.setItem(corruptKey, main.raw); }
+  } catch (e) {}
   const chain = [key + SAVE_PREV_SUFFIX, opts.backupKey, opts.backupKey ? key + SAVE_PREV_SUFFIX : null].filter(Boolean);
   for (const k of chain) {
     const r = parse(storage.getItem(k));
