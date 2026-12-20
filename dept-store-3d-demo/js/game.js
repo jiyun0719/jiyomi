@@ -3798,7 +3798,14 @@ function updateStocker(dt) {
     return;
   }
   if (!(s.retryT > 0)) {
-    const box = G.boxes.find((b) => W.shelves.some((sh) => stockerShelfUsable(sh) && !shelfHasOther(sh, b.productId) && sh.free() > 0 && sh.accepts(b.productId)));
+    const box = G.boxes.find((b) => {
+      // 정상 진열 가능 — 상품과 같은(또는 빈) 유효 매대에 빈 칸이 있다 (MGD-009)
+      if (W.shelves.some((sh) => stockerShelfUsable(sh) && !shelfHasOther(sh, b.productId) && sh.free() > 0 && sh.accepts(b.productId))) return true;
+      // 매대·부스가 없는 상품(비활성 브랜드·미등록)은 돌려놓기 위해 집는다 — P0-06 반환(overflow) 경로
+      if (!BY_ID[b.productId]) return true;
+      const pb = boothForProduct(b.productId);
+      return !(pb && pb.group && pb.group.visible);
+    });
     if (box) {
       const bp = box.stand || { x: box.group.position.x, z: box.group.position.z };
       s.targetBox = box;
