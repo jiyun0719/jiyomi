@@ -128,7 +128,7 @@ export const DAILY_STAT_KEYS = [
   // P0-02: 분리 집계
   'dayPayCount', 'dayItemQty', 'dayServedCustomers', 'dayAutoCount', 'dayAutoAmount',
   'dayVipGoods', 'dayVipBonus', 'dayVipServiceCount', 'dayOtherIncome', 'dayCashExpense',
-  'dayCogs', 'dayInventoryLoss', 'dayCashLoss', 'dayStolenItems', 'dayReturns', 'dayReturnsOverflow',
+  'dayCogs', 'dayInventoryLoss', 'dayCashLoss', 'dayStolenItems', 'dayReturns', 'dayReturnsOverflow', 'dayWages', 'dayPopFee',
 ];
 export function resetDailyStats(st) {
   for (const k of DAILY_STAT_KEYS) st[k] = 0;

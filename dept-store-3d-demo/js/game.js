@@ -618,7 +618,7 @@ function updateTrouble(dt) {
 /* ================= 프로모션 ================= */
 function buyPromo(threshold) {
   if (G.money < 30000) { toast('행사 운영비 30,000원이 필요합니다', 'warn'); return; }
-  G.money -= 30000;
+  spendCash('promo', 30000, '프로모션 운영비');
   G.promo.active = true;
   G.promo.threshold = threshold;
   G.promo.given = 0;
@@ -636,7 +636,7 @@ function applyPromoOnSale(c, total) {
   const gift = 5000;
   G.promo.given += 1;
   G.promo.spent += gift;
-  G.money = Math.max(0, G.money - gift);
+  spendCash('promo_gift', gift, '프로모션 상품권 사은품');
   c.gotGift = true;
   G.rep = Math.min(10, G.rep + 0.05);
   pushAlert('ok', `사은품 증정 — ${fmt(total)} 구매 · 상품권 ${fmt(gift)}`, 6);
@@ -1794,7 +1794,7 @@ function reliefEligible() {
 }
 function grantRelief(silent) {
   if ((G.reliefDay || 0) === G.day) return false;
-  G.money += RELIEF_AMOUNT;
+  gainCash('relief', RELIEF_AMOUNT, '긴급 운영 지원금', { other: true });
   G.reliefDay = G.day;
   G.stats.relief = (G.stats.relief || 0) + RELIEF_AMOUNT;
   if (!silent) toast(`🆘 긴급 운영 지원금 <b>${fmt(RELIEF_AMOUNT)}</b> 지급 — 잔고 ${fmt(G.money)}`, 'ok');
@@ -1969,6 +1969,27 @@ function boothAddUnits(boothId, pid, units) {
 
 /* ================= P0 공통 처리 구조 — 재고 반환 · 임시 보관 · 집계 ================= */
 function statsAdd(k, n) { G.stats[k] = (G.stats[k] || 0) + n; }
+/* 현금 지출 — 실제 잔고 변동을 원장에 기록하고 dayCashExpense(실제 현금 지출)로 집계 */
+function spendCash(kind, amount, note = '') {
+  const amt = Math.max(0, Math.round(Number(amount) || 0));
+  if (!amt) return 0;
+  const actual = Math.min(G.money, amt);
+  if (!actual) return 0;
+  Econ.recordCash(G, kind, -actual, note || kind);
+  G.money -= actual;
+  statsAdd('dayCashExpense', actual); statsAdd('cashExpense', actual);
+  return actual;
+}
+/* 현금 유입(매출 외 보상·지원금 등) — opts.other 면 기타 보상(dayOtherIncome)으로 분리 집계 */
+function gainCash(kind, amount, note = '', opts = {}) {
+  const amt = Math.round(Number(amount) || 0);
+  if (!amt) return 0;
+  const applied = Econ.recordCash(G, kind, amt, note || kind, opts.txId || null);
+  if (!applied) return 0;
+  G.money += applied;
+  if (opts.other) { statsAdd('dayOtherIncome', applied); statsAdd('otherIncome', applied); }
+  return applied;
+}
 function ensureInv() { if (!G.inv) G.inv = Econ.createEconomyState(G.money); return G.inv; }
 /* 상품 units 를 원 소속 매대 → 부스 창고 → 실패 시 안전한 임시 보관(overflow) 순으로 되돌린다.
    어떤 경로로도 상품을 삭제하지 않는다 — 반환 실패분은 G.inv.overflow 에 수량이 보존된다. */
@@ -2411,16 +2432,26 @@ function payRegister(reg, method, byStaff = false) {
     if (c.openRunSprite) { c.group.remove(c.openRunSprite); if (c.openRunSprite.material) c.openRunSprite.material.dispose(); c.openRunSprite = null; }
   }
   const paid = total + tip + popBonus + openRunBonus;
+  // P0-02: 판매 통계 분리 — 결제 건수·상품 수량·실제 고객 수·상품가·원가를 각각 기록
+  const qty = reg.items.length;
+  const cogs = reg.items.reduce((s, b) => s + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
+  Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, null);
   G.money += paid;
   G.stats.daySales += paid;
   // 정산 영수증 항목 분리 — 총매출(daySales) = 상품 판매 + 선물 포장 수익 + 팝업/오픈런/VIP 보너스 로 1원 단위 합계 일치
   G.stats.dayGoods = (G.stats.dayGoods || 0) + total;
+  statsAdd('goodsSales', total);
+  statsAdd('dayPayCount', 1); statsAdd('payCount', 1);
+  statsAdd('dayItemQty', qty); statsAdd('itemQty', qty);
+  statsAdd('dayServedCustomers', 1); statsAdd('servedCustomers', 1);
+  statsAdd('dayCogs', cogs); statsAdd('cogs', cogs);
   if (tip) G.stats.dayGiftTip = (G.stats.dayGiftTip || 0) + tip;
   if (popBonus) G.stats.dayPopBonus = (G.stats.dayPopBonus || 0) + popBonus;
   G.stats.brandSales = G.stats.brandSales || {};
   const _bd = (reg.def && reg.def.brand) || 'lumiere';
   G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + paid;
-  G.stats.sales += 1;
+  Econ.logTx(G, { id: _payTx, type: 'pos_sale', reg: reg.def ? reg.def.id : null, qty, goods: total, tip, popBonus, openRunBonus, paid, cogs,
+    items: reg.items.map((b) => ({ pid: b.productId, price: b.price, uid: b.uid })) });
   try { if (c && c.total) applyPromoOnSale(c, c.total); } catch (e) {}
   G.stats.served += 1; G.stats.dayServed += 1;
   if (wantsGift && wrapped) { G.stats.gift += 1; G.stats.dayGift += 1; G.stats.tips += tip; }
@@ -3094,7 +3125,7 @@ function hireBoothStaff(boothId, grade = 1, silent = false) {
   const spec = BOOTH_STAFF[grade - 1];
   const price = boothStaffCost(boothId, grade);
   if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return false; }
-  G.money -= price;
+  spendCash('hire_booth_staff', price, `${boothId} 부스 캐셔`);
   if (!cur) {
     const st = new Staff(GAME, 'cashier', grade);
     st.boothId = boothId;
@@ -3167,7 +3198,7 @@ function hireStaff(role, grade) {
   const cur = G.staff[role];
   if (cur) return upgradeStaff(role, grade);
   if (G.money < spec.cost) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= spec.cost;
+  spendCash('hire_staff', spec.cost, `${role} ${grade}차 직원 고용`);
   const s = new Staff(GAME, role, grade);
   s.hiredAt = G.day;
   G.staff[role] = s;
@@ -3184,7 +3215,7 @@ function upgradeStaff(role, grade) {
   if (grade <= cur.grade) return;
   const diff = STAFF_SPEC[role][grade - 1].cost - STAFF_SPEC[role][cur.grade - 1].cost;
   if (G.money < diff) { toast('승급 비용이 부족합니다', 'warn'); return; }
-  G.money -= diff;
+  spendCash('upgrade_staff', diff, `${role} 직원 승급`);
   cur.grade = grade;
   cur.group.userData.grade = grade;
   cur.group.traverse((o) => {
@@ -3288,7 +3319,7 @@ function contractPopup(id) {
   if (!p) return;
   if (G.popup) { toast('이미 팝업이 운영 중입니다', 'warn'); return; }
   if (G.money < p.deposit) { toast('계약금이 부족합니다', 'warn'); return; }
-  G.money -= p.deposit;
+  spendCash('popup_deposit', p.deposit, `${p.kor} 계약금`);
   G.popup = { ...p, untilDay: G.day + p.days, startedDay: G.day };
   W.setPopupBrand(p.name, p.kor, p.color);
   W.setPopupOpen(true);
@@ -3370,7 +3401,7 @@ function buyDecor(id) {
   if (G.decor.has(id)) return;
   if (d.requires && !G.zones[d.requires]) { toast('해당 구역을 먼저 오픈하세요', 'warn'); return; }
   if (G.money < d.price) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= d.price;
+  spendCash('decor', d.price, `장식 ${d.name}`);
   G.decor.add(id);
   W.installDecor(id);
   rebuildNav();
@@ -3381,7 +3412,7 @@ function buyDecor(id) {
 function buyCCTV(id) {
   // CCTV — 원하는 위치에 직접 다는 방식으로 바뀌었다(재고 구매 → 설치)
   if (G.money < CCTV_PRICE) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= CCTV_PRICE;
+  spendCash('cctv', CCTV_PRICE, 'CCTV 구매');
   G.cctvStock = (G.cctvStock || 0) + 1;
   audio.beep();
   toast(`CCTV 구매 — 보유 ${G.cctvStock}대 · 태블릿에서 <b>설치</b>를 눌러 원하는 곳에 다세요`);
@@ -3620,7 +3651,7 @@ function commitFreePlace() {
       else G.propStock[kind] = Math.max(0, propStockOf(kind) - 1);
     } else {
       if (G.money < it.price) { toast('잔고가 부족합니다', 'warn'); return; }
-      G.money -= it.price;
+      spendCash('free_place', it.price, `자유 배치 ${BY_ID[it.id] ? BY_ID[it.id].short : it.id}`);
     }
   }
   PF.moving = null;                            // 확정 — cancelFreePlace가 원래 자리로 되돌리지 않게 먼저 비운다
@@ -3702,7 +3733,7 @@ function upgradeLounge(level) {
   const ex = EXPANSIONS[key];
   if (ex.requires && !hasExpansion(ex.requires[0])) { toast('이전 업그레이드가 필요합니다', 'warn'); return; }
   if (G.money < ex.price) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= ex.price;
+  spendCash('upgrade_lounge', ex.price, '직원휴게실 업그레이드');
   G.loungeLevel = level;
   W.setLoungeLevel(level);
   audio.pop();
@@ -3735,7 +3766,7 @@ function buyExpansion(id) {
     if (reg.active) return;
   }
   if (ex.type === 'transport' && G.transport[ex.id]) return;
-  G.money -= ex.price;
+  spendCash('expansion', ex.price, ex.label);
   if (ex.type === 'zone') {
     G.zones[ex.zone] = true;
     if (ex.floor) {
@@ -3919,7 +3950,7 @@ function buyRestroomOpen(fid) {
   const st = restState(fid);
   if (st.open) return;
   if (G.money < REST_PRICE.open) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= REST_PRICE.open;
+  spendCash('restroom_open', REST_PRICE.open, `${fid} 화장실 개방`);
   st.open = true;
   if (st.men < 1) st.men = 1;
   if (st.women < 1) st.women = 1;
@@ -4183,7 +4214,7 @@ function commitPlacement() {
   const st = restState(fid);
   const price = placePriceFor(id, ev);
   if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return; }
-  G.money -= price;
+  spendCash('restroom_place', price, `화장실 설치 ${id}`);
   if (id === 'stallMen' || id === 'stallWomen') {
     if (id === 'stallMen') st.men = Math.min(3, st.men + 1); else st.women = Math.min(3, st.women + 1);
     syncRestroom(fid);
@@ -5040,7 +5071,7 @@ function bindTabBody() {
     const lv = Number(b.dataset.sechire);
     const price = lv === 1 ? 45000 : 80000;
     if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return; }
-    G.money -= price; G.security = lv;
+    spendCash('security_hire', price, `보안요원 Lv.${lv}`); G.security = lv;
     toast('보안요원을 고용했습니다 — 진상 손님 발생 시 자동 출동');
     updateHUD(true); renderTablet();
   }));
@@ -5355,7 +5386,7 @@ function questAward(force) {
   let money = 0, pt = 0;
   for (const g of q.goals) if (g.done) { money += g.money || 0; pt += g.pt || 0; }
   if (force) for (const g of q.goals) if (!g.done) { g.done = true; money += g.money || 0; pt += g.pt || 0; }
-  G.money += money;
+  if (money) gainCash('reward_quest', money, '오늘의 목표 달성 보너스', { other: true });
   G.pt += pt;
   G.stats.dayPt = (G.stats.dayPt || 0) + pt;
   G.rating = Math.min(5, +((G.rating || 4) + 0.05).toFixed(2));
@@ -5447,6 +5478,9 @@ function renderQuestPick() {
 }
 
 function endDay() {
+  // P0-05: 같은 날 마감 반복 실행 금지 — 인건비·팝업·순위 보너스 중복 처리 방지
+  if (G.dayClosed === G.day) { return; }
+  G.dayClosed = G.day;
   if (G._closeTimer) { clearTimeout(G._closeTimer); G._closeTimer = 0; }
   G.closing = false; G.closeWallAt = 0;
   G.lastCall = false; G.lastCallEmpty = false;
@@ -5455,8 +5489,12 @@ function endDay() {
   const wages = Math.round((boothWages() + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0)) * diff().wage);
   const popFee = G.popup ? Math.round(G.popup.daily) : 0;
   const orderSpend = G.stats.daySpend || 0;
-  G.money = Math.max(0, G.money - wages);
-  if (G.popup) { G.money += popFee; G.pt += 1; }
+  const actualWages = Math.min(G.money, wages);
+  if (actualWages > 0) { Econ.recordCash(G, 'wages', -actualWages, '인건비'); G.money = Math.max(0, G.money - wages); }
+  else G.money = Math.max(0, G.money - wages);
+  statsAdd('dayWages', actualWages);
+  if (G.popup) { gainCash('popup_fee', popFee, `${G.popup.kor} 일 수수료`); G.pt += 1; }
+  statsAdd('dayPopFee', popFee);
   G.stats.dayPt += G.popup ? 1 : 0;
   // 팝업 만료
   if (G.popup && G.day >= G.popup.untilDay) {
@@ -5476,7 +5514,7 @@ function endDay() {
   if (myRank < prevRank) {
     const ups = prevRank - myRank;
     const money = ups * 15000;
-    G.money += money;
+    gainCash('reward_rank', money, `순위 상승 보너스 ${ups}위`, { other: true });
     G.pt += ups * 2;
     G.stats.dayPt += ups * 2;
     bonus = { ups, money };
@@ -5494,8 +5532,12 @@ function endDay() {
   // 실제 영업 시간 — 조기 마감이면 그 시각을 그대로 표시 (예: 10:00–13:45)
   const closeTime = clockHHMM(hourNow());
   const breakdown = dayReceiptBreakdown(G.stats.daySales);
+  const profit = Econ.dayProfitSummary(G);
   const summary = { sales: G.stats.daySales, served: G.stats.dayServed, pt: G.stats.dayPt, wages, popFee, orderSpend, praise, complain,
-    stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime, breakdown };
+    stolen: stolenCount, stolenLoss, openTime: '10:00', closeTime, breakdown, profit,
+    payCount: G.stats.dayPayCount || 0, itemQty: G.stats.dayItemQty || 0, servedCustomers: G.stats.dayServedCustomers || 0,
+    autoCount: G.stats.dayAutoCount || 0, autoAmount: G.stats.dayAutoAmount || 0,
+    cogs: G.stats.dayCogs || 0, inventoryLoss: G.stats.dayInventoryLoss || 0, cashLoss: G.stats.dayCashLoss || 0, otherIncome: G.stats.dayOtherIncome || 0 };
   $('mDay').textContent = G.day;
   const rc = $('mReceipt');
   if (rc) rc.innerHTML = dayReceiptHtml(summary);
@@ -5547,11 +5589,10 @@ function nextDay() {
   G.sale.until = 0;
   G.sale.usedDay = 0;
   if (W.setSaleMode) W.setSaleMode(false);
-  G.stats.daySales = 0; G.stats.dayServed = 0; G.stats.dayGift = 0; G.stats.dayPt = 0; G.stats.dayCaught = 0; G.stats.dayStolen = 0;
-  G.stats.dayVipPay = 0; G.stats.daySpend = 0; G.stats.dayShoplift = 0; G.stats.brandSales = {};
-  G.stats.dayStolenLoss = 0;
-  G.stats.dayGoods = 0; G.stats.dayFloorSales = 0; G.stats.dayGiftTip = 0; G.stats.dayPopBonus = 0;
-  G.stats.dayOpenRunServed = 0; G.stats.dayOpenRunBonus = 0; G.stats.dayOpenRunQty = 0;
+  // P0-02: 일간 판매 통계 전부 초기화 (신설 분리 집계 포함)
+  Econ.resetDailyStats(G.stats);
+  G.dayClosed = 0;
+  ensureInv(); G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; G.inv.dayStartMoney = G.money;
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
   const beforeSeason = G.season;
@@ -6421,59 +6462,75 @@ function dayReceiptBreakdown(sales) {
   const st = G.stats || {};
   const total = Math.round(Number(sales) || 0);
   const goods = Math.round(st.dayGoods || 0);
-  const floor = Math.round(st.dayFloorSales || 0);
+  const floor = Math.round(st.dayAutoAmount != null ? (st.dayAutoAmount || 0) : (st.dayFloorSales || 0));
   const giftTip = Math.round(st.dayGiftTip || 0);
   const popBonus = Math.round(st.dayPopBonus || 0);
   const openRunBonus = Math.round(st.dayOpenRunBonus || 0);
-  const vip = Math.round(st.dayVipPay || 0);
+  const vipGoods = Math.round(st.dayVipGoods || 0);
+  const vipBonus = Math.round(st.dayVipBonus || 0);
+  const vipLegacy = Math.max(0, Math.round(st.dayVipPay || 0) - vipGoods - vipBonus);   // 구세이브 호환
+  const vip = vipGoods + vipBonus + vipLegacy;
   let other = total - (goods + floor + giftTip + popBonus + openRunBonus + vip);
   let goodsShown = goods;
   if (other < 0) { goodsShown = Math.max(0, goods + other); other = 0; }
   const sum = goodsShown + floor + giftTip + popBonus + openRunBonus + vip + other;
-  return { goods: goodsShown, floor, giftTip, popBonus, openRunBonus, vip, other, sum, total };
+  return { goods: goodsShown, floor, autoCount: st.dayAutoCount || 0, giftTip, popBonus, openRunBonus,
+    vip, vipGoods, vipBonus, vipLegacy, other, sum, total,
+    payCount: st.dayPayCount || 0, itemQty: st.dayItemQty || 0, servedCustomers: st.dayServedCustomers || 0,
+    cogs: Math.round(st.dayCogs || 0), inventoryLoss: Math.round(st.dayInventoryLoss || 0), cashLoss: Math.round(st.dayCashLoss || 0),
+    otherIncome: Math.round(st.dayOtherIncome || 0), cashExpense: Math.round(st.dayCashExpense || 0) };
 }
 function dayReceiptHtml(s) {
   const wages = s.wages || 0;
   const popFee = s.popFee || 0;
   const order = s.orderSpend || 0;
-  const stolenLoss = s.stolenLoss || 0;
   const sales = s.sales || 0;
   const bd = s.breakdown || dayReceiptBreakdown(sales);
-  // 팝업 수수료는 백화점이 받는 수익(+), 도난 손실은 영업 중 잔고에서 이미 빠진 손실(-)
-  const net = sales + popFee - wages - order - stolenLoss;
+  const profit = (s.profit && s.profit.sales != null) ? s.profit : Econ.dayProfitSummary(G);
+  const stolenLossSale = s.stolenLoss || 0;       // 판매가 기준 참고값
   const top = G.stats.brandSales ? Object.entries(G.stats.brandSales).sort((a, b) => b[1] - a[1])[0] : null;
   const row = (k, v, cls = '') => `<div class="rc-row ${cls}"><span>${k}</span><b>${v}</b></div>`;
   const sub = (k, v, cls = '') => `<div class="rc-row rc-sub ${cls}"><span>${k}</span><b>${v}</b></div>`;
   const subZ = (k, v) => sub(k, v, 'rc-zero');
   const goods = Object.entries(G.stats.brandSales || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  const stolenN = Math.max(s.stolen || 0, (G.stats.dayStolen || 0) + (G.stats.dayShoplift || 0));
+  const caughtN = G.stats.dayCaught || 0;
+  const vipLegacy = bd.vipLegacy || 0;
   const bdOk = bd.sum === sales;
+  const profitOk = profit.operatingProfit >= 0;
   return `<div class="receipt">
     <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || clockHHMM(hourNow())}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
     <div class="rc-sep"></div>
     ${row('총 매출', fmt(sales), 'big')}
-    ${sub('· 상품 판매', fmt(bd.goods))}
+    ${sub('· 상품 판매 (POS 결제 ' + (bd.payCount || 0) + '건 · ' + (bd.itemQty || 0) + '개)', fmt(bd.goods))}
     ${bd.giftTip > 0 ? sub('· 선물 포장 수익', '+' + fmt(bd.giftTip), 'good') : subZ('· 선물 포장 수익', fmt(0))}
     ${bd.popBonus > 0 ? sub('· 팝업 보너스', '+' + fmt(bd.popBonus), 'good') : subZ('· 팝업 보너스', fmt(0))}
     ${bd.openRunBonus > 0 ? sub('· 오픈런 보너스', '+' + fmt(bd.openRunBonus), 'good') : subZ('· 오픈런 보너스', fmt(0))}
-    ${bd.vip > 0 ? sub('· VIP 퍼스널 쇼핑 보너스', '+' + fmt(bd.vip), 'good') : subZ('· VIP 퍼스널 쇼핑 보너스', fmt(0))}
-    ${bd.floor > 0 ? sub('· 층별 자동 매출', '+' + fmt(bd.floor)) : ''}
+    ${bd.vipGoods > 0 ? sub('· VIP 상품 판매', '+' + fmt(bd.vipGoods), 'good') : ''}
+    ${bd.vipBonus > 0 ? sub('· VIP 서비스 보너스', '+' + fmt(bd.vipBonus), 'good') : ''}
+    ${vipLegacy > 0 ? sub('· VIP 퍼스널 쇼핑 보너스(구세이브)', '+' + fmt(vipLegacy), 'good') : (bd.vip <= 0 ? subZ('· VIP 서비스 보너스', fmt(0)) : '')}
+    ${bd.floor > 0 ? sub('· 층별 자동 매출 (' + (bd.autoCount || 0) + '건)', '+' + fmt(bd.floor)) : subZ('· 층별 자동 매출', fmt(0))}
     ${bd.other > 0 ? sub('· 기타 매출', '+' + fmt(bd.other)) : ''}
     ${sub('내역 합계', fmt(bd.sum), bdOk ? 'rc-sum' : 'bad')}
     <div class="rc-sep"></div>
-    ${row('응대 손님', (s.served || 0) + '명')}
+    ${row('응대 손님', (bd.servedCustomers || s.served || 0) + '명')}
+    ${row('결제 · 판매 수량', (bd.payCount || 0) + '건 · ' + (bd.itemQty || 0) + '개')}
+    ${row('자동판매', (bd.autoCount || 0) + '건 · ' + fmt(bd.floor || 0))}
     ${(G.stats.dayOpenRunServed || 0) > 0 ? row('오픈런 응대', `${G.stats.dayOpenRunServed}명`) : ''}
     <div class="rc-sep"></div>
     ${row('인건비', '-' + fmt(wages))}
     ${row('팝업 수수료', (popFee > 0 ? '+' : '') + fmt(popFee), popFee > 0 ? 'good' : '')}
-    ${row('상품 발주', '-' + fmt(order))}
-    ${row('도난 손실', (stolenN > 0 ? `${stolenN}건 · ` : '0건') + (stolenLoss > 0 ? '-' + fmt(stolenLoss) : ''), stolenLoss > 0 ? 'bad' : '')}
-    ${row('순이익', fmt(net), net >= 0 ? 'good' : 'bad')}
-    <div class="rc-calc">순이익 = 총 매출 + 팝업 수수료 − 인건비 − 상품 발주 − 도난 손실</div>
+    ${row('상품 발주 (재고 구입)', '-' + fmt(order))}
+    ${row('판매 상품 원가', '-' + fmt(profit.cogs || 0))}
+    ${row('재고 손실 (원가)', '-' + fmt(bd.inventoryLoss || 0), (bd.inventoryLoss || 0) > 0 ? 'bad' : '')}
+    ${row('현금 손실 (도난)', '-' + fmt(bd.cashLoss || 0), (bd.cashLoss || 0) > 0 ? 'bad' : '')}
+    ${row('영업이익', fmt(profit.operatingProfit), profitOk ? 'good' : 'bad')}
+    ${row('현금흐름 (실제 잔고 증감)', (profit.cashFlow >= 0 ? '+' : '') + fmt(profit.cashFlow), profit.cashFlow >= 0 ? 'good' : 'bad')}
+    <div class="rc-calc">영업이익 = 총 매출 + 팝업 수수료 − 판매 원가 − 인건비 − 재고 손실(원가)<br>현금흐름 = 실제 현금 유입 − 지출(발주·인건비·투자 등) · 도난 손실(판매가 참고) ${fmt(stolenLossSale)}</div>
     <div class="rc-sep"></div>
+    ${row('기타 보상 수입', '+' + fmt(bd.otherIncome || 0), (bd.otherIncome || 0) > 0 ? 'good' : '')}
     ${row('판매 1위 브랜드', top ? brandName(top[0]) + ' · ' + fmt(top[1]) : '—')}
     ${goods.length > 1 ? `<div class="rc-mini">${goods.slice(1).map(([b, v]) => `${brandName(b)} ${fmt(v)}`).join(' · ')}</div>` : ''}
-    ${row('도난 적발', `${G.stats.dayCaught || 0}건`)}
+    ${row('도난 적발', `${caughtN}건`)}
     ${row('평판 PT', '+' + (G.stats.dayPt || 0))}
     <div class="rc-sep"></div>
     <div class="rc-review"><b>오늘의 리뷰</b><br>👍 ${s.praise || '특이사항 없음'}<br>👎 ${s.complain || '특이사항 없음'}</div>
@@ -8194,7 +8251,7 @@ window.__DEPT__ = {
   setPt(n) { G.pt = n; updateHUD(true); },
   setPrice(pid, v) { return setPrice(pid, v); },
   prices() { return PRODUCTS.map((p) => ({ id: p.id, base: p.price, now: priceOf(p.id), ratio: +(priceOf(p.id) / p.price).toFixed(2) })); },
-  priceReport() { return { rejects: G.priceRejects, sales: G.stats.sales }; },
+  priceReport() { return { rejects: G.priceRejects, sales: (G.legacy && G.legacy.salesMixed) || 0, salesMixedLegacy: (G.legacy && G.legacy.salesMixed) || 0 }; },
   setStoreName, setDayRaw(n) { G.day = n; updateHUD(true); },
   order(id) { orderBox(id); renderTablet(); },
   fastDelivery() { for (const o of G.orders) o.at = G.time; },
@@ -8282,7 +8339,12 @@ window.__DEPT__ = {
   openPopup(id) { contractPopup(id || 'dessert'); return { popup: G.popup ? G.popup.id : null, photo: !!(W.photoZone && W.photoZone.visible) }; },
   ranking() { return regionRanking(); },
   myRank() { return regionRanking().findIndex((r) => r.me) + 1; },
-  dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) } }; },
+  dayReport(n) { if (n) G.stats.daySales = n; return { sales: G.stats.daySales, spend: G.stats.daySpend || 0, brands: { ...(G.stats.brandSales || {}) },
+    payCount: G.stats.dayPayCount || 0, itemQty: G.stats.dayItemQty || 0, servedCustomers: G.stats.dayServedCustomers || 0,
+    autoCount: G.stats.dayAutoCount || 0, autoAmount: G.stats.dayAutoAmount || 0, vipGoods: G.stats.dayVipGoods || 0, vipBonus: G.stats.dayVipBonus || 0,
+    otherIncome: G.stats.dayOtherIncome || 0, cashExpense: G.stats.dayCashExpense || 0, cogs: G.stats.dayCogs || 0,
+    inventoryLoss: G.stats.dayInventoryLoss || 0, cashLoss: G.stats.dayCashLoss || 0, goods: G.stats.dayGoods || 0,
+    profit: Econ.dayProfitSummary(G), breakdown: dayReceiptBreakdown(G.stats.daySales) }; },
   /* P0 공통 구조 검수 훅 — 재고 스냅샷(상품별 수량)·경제 상태·상품 ID 무결성 */
   inventory() { return inventorySnapshot(); },
   productAudit() { return productDataAudit(); },
