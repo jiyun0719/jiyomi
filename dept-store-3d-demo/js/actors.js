@@ -665,7 +665,12 @@ function npcRecoverStuck(self, game, radius) {
       const p2 = nav.findPath(self.pos.x, self.pos.z, self.layer, dest.x, dest.z, dest.layer ?? self.layer);
       if (p2 && p2.length) { npcApplyPath(self, p2, origCb, dest.layer ?? self.layer); self.dest = dest; return; }
     }
-    if (origCb) origCb(self);
+    // 재경로 실패 — 경유지(통로 한복판)에서 도착 콜백을 부르지 않는다(MGD-009: 가짜 도착 금지).
+    // 호출자(updateCustomers 의 browse watchdog 등)가 이 상태를 보고 안전하게 복귀한다.
+    self._arriveFailed = true;
+    self.onArrive = null;
+    self.moving = false;
+    self.path = [];
   }, self.layer);
   if (dest) self.dest = dest;
   return true;
@@ -858,7 +863,8 @@ export class Customer {
 
   goTo(x, z, layer, cb) {
     const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
-    if (!path || !path.length) { this.moving = false; if (cb) cb(this); return false; }
+    // 경로 실패 시 도착 콜백(cb)을 절대 부르지 않는다(MGD-009) — 호출자는 반환값 false 로 실패를 처리한다
+    if (!path || !path.length) { this.moving = false; this.path = []; this.onArrive = null; return false; }
     this.setPath(path, cb, layer ?? this.layer);
     return true;
   }
@@ -917,7 +923,11 @@ export class Customer {
                   const p3 = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, dest0.x, dest0.z, dest0.layer ?? this.layer);
                   if (p3 && p3.length) { this.setPath(p3, origCb, dest0.layer ?? this.layer); this.dest = dest0; return; }
                 }
-                if (origCb) origCb(this);
+                // 램프에서 재경로 실패 — 도착 콜백을 부르지 않는다(MGD-009: 가짜 도착 금지)
+                this._arriveFailed = true;
+                this.onArrive = null;
+                this.moving = false;
+                this.path = [];
               }, ly0);
               this.dest = dest0;
             } else if (this.dest) this.repath();
@@ -1125,7 +1135,8 @@ export class Staff {
 
   goTo(x, z, layer, cb) {
     const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
-    if (!path || !path.length) { this.moving = false; if (cb) cb(this); return false; }
+    // 경로 실패 시 도착 콜백(cb)을 부르지 않는다(MGD-009)
+    if (!path || !path.length) { this.moving = false; this.path = []; this.onArrive = null; return false; }
     this.path = path.map((p) => ({ ...p }));
     this.onArrive = cb || null;
     this.moving = true;
