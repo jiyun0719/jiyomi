@@ -1,6 +1,8 @@
-// 경제 시스템 공통 처리 구조 — P0 V1.1 (+ R2 검수 수정)
+// 경제 시스템 공통 처리 구조 — P0 V1.1 (+ R2 검수 수정 + R3 거래 재실행 방지 V3)
 // 거래 고유 ID·중복 처리 방지, 현금 변동 원장, 상품 재고 이동/반환 원장,
 // 미결제 상품 반환·임시 보관(overflow), 세이브 V2 마이그레이션·백업·복구를 담당하는 순수 모듈.
+// R3(FB-008-R2-06): 워터마크 기반 정리(이하만 삭제·초과분 예외 보존), 복구 세대(recoveryEpoch)와
+// 저장 리비전(saveRev) 분리, 개별 영구키 전량 보존 + VIP 2,000건 초과 허용, 메타/본문 쓰기 실패 안전 중단.
 // (three.js·DOM 비의존 — 브라우저 없이 단위 검증 가능)
 
 export const SAVE_VERSION = 2;
@@ -15,8 +17,16 @@ export const SAVE_CORRUPT_SUFFIX = '-corrupt-';
 
 const LOG_CAP = 800;
 // R2: txSeen / returned 맵 장기 용량 정책 — 최근 30일 보관 후 정리, 안전 상한 5000건
+// R3: 정리는 워터마크 이하 구간만 수행하며, 워터마크를 넘은(> wm) 완료 거래는 상한을 넘어도 삭제하지 않는다(예외 보존).
 export const MAP_KEEP_DAYS = 30;
 export const MAP_MAX_ENTRIES = 5000;
+// R3 (FB-008-R2-06): 개별 영구 보상 키(G.rewards) 상한 — 개별 키는 전량 보존(압축 폐기).
+// 상한 도달 시 비VIP 신규 키만 fail-closed 로 막고, 정상 VIP 보상 키(vip-*)는 상한을 넘어도 정상 지급한다.
+export const PERMANENT_MAX_ENTRIES = 2000;
+// R3: 저장 리비전·복구 세대(epoch)·워터마크를 본문과 별도로 보관하는 경량 메타 키 접미사
+export const TX_META_SUFFIX = '__mgd_tx_meta';
+export const TX_META_VERSION = 1;
+export function txMetaKey(key) { return String(key) + TX_META_SUFFIX; }
 // R2: v2 세이브 스키마 필수 필드 (불완전 JSON 을 정상 세이브로 인정하지 않는다)
 export const REQUIRED_V1_FIELDS = ['money', 'day', 'brands', 'shelves', 'booths', 'stats', 'floors'];
 export const REQUIRED_V2_FIELDS = ['inv', 'orders'];
@@ -35,6 +45,12 @@ export function createEconomyState(money = 0) {
     dayCashIn: 0, dayCashOut: 0,
     dayStartMoney: money,
     mapPrune: null,      // 마지막 맵 정리 기록
+    // R3 (V3): 워터마크·복구 세대 — 구 V2 세이브에 없으면 hydrateInv 가 0/0 으로 안전 초기화한다
+    txWatermarkDay: 0,   // 이하 (day < wmDay || day === wmDay && seq <= wmSeq) 거래는 정리·차단된 구간
+    txWatermarkSeq: 0,
+    returnedWatermark: 0, // uidSeq < returnedWatermark 구간은 정리·차단된 반환 uid (독점 상한, 0=없음)
+    recoveryEpoch: 0,    // -prev/백업 롤백 시에만 +1 격상(일반 저장은 올리지 않는다)
+    staleTxBlocked: 0,   // 구 세대(stale epoch) 컨텍스트로 차단된 거래 시도 횟수(진단용)
   };
 }
 
@@ -55,6 +71,12 @@ export function hydrateInv(raw) {
     dayCashOut: Number(raw.dayCashOut) || 0,
     dayStartMoney: Number(raw.dayStartMoney) || 0,
     mapPrune: (raw.mapPrune && typeof raw.mapPrune === 'object') ? { ...raw.mapPrune } : null,
+    // R3: 구 V2 세이브(txWatermarkDay 미보유)는 0/0 으로 초기화 — 기존 txSeen(숫자 1 혼재 포함)은 그대로 보존
+    txWatermarkDay: Number(raw.txWatermarkDay) || 0,
+    txWatermarkSeq: Number(raw.txWatermarkSeq) || 0,
+    returnedWatermark: Number(raw.returnedWatermark) || 0,
+    recoveryEpoch: Number(raw.recoveryEpoch) || 0,
+    staleTxBlocked: Number(raw.staleTxBlocked) || 0,
   };
 }
 
@@ -64,12 +86,58 @@ export function nextTxId(G, kind = 'tx') {
   inv.txSeq = (inv.txSeq || 0) + 1;
   return `${kind}-d${G.day}-${inv.txSeq}`;
 }
+/* ================= R3: 워터마크 비교 · 복구 세대(epoch) ================= */
+const TX_ID_SEQ_RE = /-d(\d+)-(\d+)$/;      // pos-d1-5 · order-d35-5006 …
+const TX_ID_DAY_ONLY_RE = /-d(\d+)$/;      // wages-d3 · popup_fee-d3 (일자만 있는 ID)
+const UID_SEQ_RE = /^u(\d+)$/;
+/* txId 위치(day, seq) — 정렬·워터마크 비교용. 일자형 ID 는 seq=0, 해석 불가면 null.
+   주의: ':cash' 처럼 -dN-M 으로 끝나지 않는 보상 원장 ID 는 워터마크 대상이 아니다. */
+export function parseTxPos(txId) {
+  const s = String(txId == null ? '' : txId);
+  const m = TX_ID_SEQ_RE.exec(s);
+  if (m) return { day: Number(m[1]), seq: Number(m[2]), hasSeq: true };
+  const m2 = TX_ID_DAY_ONLY_RE.exec(s);
+  if (m2) return { day: Number(m2[1]), seq: 0, hasSeq: false };
+  return null;
+}
+export function uidSeqOf(uid) {
+  const m = UID_SEQ_RE.exec(String(uid == null ? '' : uid));
+  return m ? Number(m[1]) : null;
+}
+/* 현재 복구 세대 — 일반 저장으로는 절대 오르지 않고, -prev/백업 롤백 시에만 +1 격상된다. */
+export function currentRecoveryEpoch(G) {
+  const a = (G && G.recoveryEpoch != null) ? Number(G.recoveryEpoch) || 0 : 0;
+  const b = (G && G.inv && G.inv.recoveryEpoch != null) ? Number(G.inv.recoveryEpoch) || 0 : 0;
+  return Math.max(a, b);
+}
+/* 엄격한 사전식 워터마크 비교 — (day < wmDay) || (day === wmDay && seq <= wmSeq) 인 경우에만 차단.
+   같은 날이라도 seq > wmSeq 인 신규 거래는 100% 통과한다(동일일 신규 거래 오차단 제거). */
+export function isTxBelowWatermark(G, txId) {
+  const inv = (G && G.inv) || {};
+  const wmDay = Number(inv.txWatermarkDay) || 0;
+  const wmSeq = Number(inv.txWatermarkSeq) || 0;
+  if (!(wmDay > 0)) return false;
+  const p = parseTxPos(txId);
+  if (!p || !Number.isFinite(p.day)) return false;
+  return (p.day < wmDay) || (p.day === wmDay && p.seq <= wmSeq);
+}
+function cmpPos(a, b) { return (a.day !== b.day) ? (a.day - b.day) : (a.seq - b.seq); }
 /* 거래 게이트 — 같은 txId 는 1회만 통과.
    part 를 주면 같은 거래 ID 의 특정 기록(예: 'cash')이 아직 없을 때만 1회 통과한다.
+   R3: ① opts.epoch 가 현재 recoveryEpoch 와 다르면 stale 컨텍스트로 차단,
+       ② 워터마크 이하(정리된 구간) ID 는 txSeen 에 없어도 차단.
    txSeen[txId] 는 { claimed:1, day, ...} 객체(구세이브의 숫자 1 값도 호환). */
-export function claimTx(G, txId, part = null) {
+export function claimTx(G, txId, part = null, opts = null) {
   const inv = G.inv;
   if (!txId) return false;
+  if (opts && opts.epoch != null) {
+    const curEpoch = currentRecoveryEpoch(G);
+    if (Number(opts.epoch) !== curEpoch) {
+      inv.staleTxBlocked = (Number(inv.staleTxBlocked) || 0) + 1;
+      return false;   // 롤백 이전 세대(stale epoch)의 재시도·콜백 — 차단
+    }
+  }
+  if (isTxBelowWatermark(G, txId)) return false;
   const cur = inv.txSeen[txId];
   if (part) {
     if (cur && typeof cur === 'object' && cur[part]) return false;
@@ -94,13 +162,13 @@ export function logTx(G, rec) {
 /* ================= 현금 변동 원장 ================= */
 /* 실제로 G.money 를 바꾸는 곳에서 호출한다.
    txId 를 주면 같은 거래 ID 의 현금 기록은 1회만 남긴다(현금 원장 row.id == 거래 ID). */
-export function recordCash(G, kind, delta, note = '', txId = null) {
+export function recordCash(G, kind, delta, note = '', txId = null, opts = null) {
   const inv = G.inv;
   const amt = Math.round(Number(delta) || 0);
   if (!amt) return 0;
   let id = txId;
   if (txId) {
-    if (!claimTx(G, txId, 'cash')) return 0;
+    if (!claimTx(G, txId, 'cash', opts || null)) return 0;
   } else {
     id = nextTxId(G, 'cash');
   }
@@ -112,7 +180,7 @@ export function recordCash(G, kind, delta, note = '', txId = null) {
 /* 현금 반영 + 기록을 함께 수행.
    R2: 잔고보다 큰 차감은 실제 차감 가능액까지만 반영한다(예: 잔고 10, 차감 20 → 10 만 차감·기록).
    따라서 "원장 합계 == 실제 잔고 증감" 불변식이 항상 성립한다. 중복 txId 면 아무것도 하지 않고 0 반환. */
-export function applyCash(G, kind, delta, note = '', txId = null) {
+export function applyCash(G, kind, delta, note = '', txId = null, opts = null) {
   let amt = Math.round(Number(delta) || 0);
   if (!amt) return 0;
   const before = Number(G.money) || 0;
@@ -121,7 +189,7 @@ export function applyCash(G, kind, delta, note = '', txId = null) {
     amt = -Math.min(avail, -amt);
     if (!amt) return 0;                      // 차감 불가 — 기록 없이 거절
   }
-  const applied = recordCash(G, kind, amt, note, txId);
+  const applied = recordCash(G, kind, amt, note, txId, opts || null);
   if (!applied) return 0;
   G.money = before + applied;                // applied 로만 증감 → 원장 == 실제 잔고 증감
   return applied;
@@ -138,6 +206,9 @@ export function markReturned(G, uid) {
   if (!uid) return true;
   const inv = G.inv;
   if (inv.returned[uid]) return false;
+  const seq = uidSeqOf(uid);
+  const rwm = Number(inv.returnedWatermark) || 0;
+  if (seq != null && seq < rwm) return false;   // 정리된 uid 구간 — 재반환 차단
   inv.returned[uid] = (Number(G.day) || 1);
   return true;
 }
@@ -159,39 +230,192 @@ export function overflowTake(G, pid, units) {
   return t;
 }
 
-/* R2: txSeen / returned 장기 용량 정책 — 최근 keepDays(기본 30일) 초과 항목을 정리하고,
-   안전 상한(MAP_MAX_ENTRIES)을 넘으면 오래된 순으로 제거한다.
-   최근 30일 내 중복 방지(tx 1회 처리·uid 1회 반환)는 그대로 유지된다. */
+/* ================= R3: 워터마크 기반 정리 (pruneEconomyMaps) ================= */
+function pruneEntryDay(val, key) {
+  if (val && typeof val === 'object') {
+    if (Number.isFinite(Number(val.day))) return Number(val.day);
+    if (Number.isFinite(Number(val.d))) return Number(val.d);
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const p = parseTxPos(key);
+  if (p && Number.isFinite(p.day)) return p.day;
+  return null;
+}
+function pruneTxPos(key, val) {
+  const p = parseTxPos(key);
+  let day = (p && Number.isFinite(p.day)) ? p.day : null;
+  const seq = p ? p.seq : 0;
+  if (day == null) day = pruneEntryDay(val, key);
+  return { day, seq };
+}
+/* 활성(진행 중) 거래 ID — 발주 대기·진행 중 결제·진행 중 VIP 등 장기 미완료 거래를 보호한다. */
+function collectActiveTxIds(G, opts) {
+  const set = new Set();
+  const add = (id) => { if (id) set.add(String(id)); };
+  for (const o of (G.orders || [])) add(o && o.id);
+  for (const reg of (G.registers || [])) { const c = reg && reg.customer; if (c && c._payTxId) add(c._payTxId); }
+  for (const c of (G.customers || [])) { if (c && c._payTxId) add(c._payTxId); }
+  if (G.vipShopper && G.vipShopper.txId) add(G.vipShopper.txId);
+  for (const id of (opts.activeTxIds || [])) add(id);
+  return set;
+}
+/* 활성(미결제) 상품 uid — 현재 장바구니·계산대 벨트에 있는 uid 는 정리·워터마크 전진에서 보호한다. */
+function collectActiveUids(G, opts) {
+  const set = new Set();
+  const add = (u) => { if (u) set.add(String(u)); };
+  for (const c of (G.customers || [])) for (const it of ((c && c.basket) || [])) add(it && it.uid);
+  for (const reg of (G.registers || [])) for (const b of ((reg && reg.items) || [])) add(b && b.uid);
+  for (const u of (opts.activeUids || [])) add(u);
+  return set;
+}
+/* 활성 집합의 최솟값 바로 아래(minActive - 1) — 워터마크 전진 상한(순서 역전 방지).
+   반환: null=무제한 · false=해석 불가 활성 ID 가 있어 전진 금지 · {day, seq}=상한. */
+function activeTxCap(activeSet) {
+  if (!activeSet || !activeSet.size) return null;
+  let min = null;
+  for (const id of activeSet) {
+    const p = parseTxPos(id);
+    if (!p || !Number.isFinite(p.day)) return false;
+    const pos = { day: p.day, seq: p.hasSeq ? p.seq : 0 };
+    if (!min || cmpPos(pos, min) < 0) min = pos;
+  }
+  if (min.seq > 0) return { day: min.day, seq: min.seq - 1 };
+  if (min.day - 1 < 1) return false;
+  return { day: min.day - 1, seq: Number.MAX_SAFE_INTEGER };
+}
+/* R3 (V3) 정리 정책:
+   ① 삭제 대상은 워터마크 이하((day < wmDay) || (day === wmDay && seq <= wmSeq))이면서 activeTxIds 가 아닌 항목만.
+   ② 워터마크는 현재 활성 거래 최솟값 바로 아래(minActive - 1)를 넘을 수 없다 — 장기 미완료가 있어도 순서 역전 없음.
+   ③ 보관 기간(keepDays=30일) 초과 구간과 상한(5000건) 초과분을 워터마크로 흡수하되,
+      워터마크를 넘은 완료 거래는 상한을 넘어도 절대 삭제하지 않고 보존한다(예외 보존).
+   ④ 반환 uid(returned)도 같은 원리: uidSeq < returnedWatermark 구간만 삭제·차단, 활성 미결제 uid 보호. */
 export function pruneEconomyMaps(G, opts = {}) {
-  const inv = G.inv;
+  const inv = G && G.inv;
   if (!inv) return { txRemoved: 0, retRemoved: 0, keptTx: 0, keptRet: 0 };
   const keepDays = opts.keepDays != null ? Math.max(1, Number(opts.keepDays)) : MAP_KEEP_DAYS;
+  const maxEntries = opts.maxEntries != null ? Math.max(0, Number(opts.maxEntries)) : MAP_MAX_ENTRIES;
   const curDay = Number(G.day) || 1;
   const cutoff = curDay - keepDays;            // day <= cutoff → 보관 기간 초과
-  const entryDay = (val, key) => {
-    if (val && typeof val === 'object') {
-      if (Number.isFinite(Number(val.day))) return Number(val.day);
-      if (Number.isFinite(Number(val.d))) return Number(val.d);
-    }
-    if (typeof val === 'number' && Number.isFinite(val)) return val;
-    const m = /-d(\d+)-/.exec(String(key || ''));
-    return m ? Number(m[1]) : null;
+  const activeTx = collectActiveTxIds(G, opts);
+  const activeUids = collectActiveUids(G, opts);
+
+  /* ── txSeen ── */
+  const txEntries = [];
+  for (const k of Object.keys(inv.txSeen || {})) {
+    const pos = pruneTxPos(k, inv.txSeen[k]);
+    txEntries.push({ k, day: pos.day, seq: pos.seq, active: activeTx.has(k) });
+  }
+  txEntries.sort((a, b) => {
+    if (a.day == null && b.day == null) return a.k < b.k ? -1 : 1;
+    if (a.day == null) return 1;
+    if (b.day == null) return -1;
+    return (a.day - b.day) || (a.seq - b.seq) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+  });
+  let wmDay = Number(inv.txWatermarkDay) || 0;
+  let wmSeq = Number(inv.txWatermarkSeq) || 0;
+  const wm = () => ({ day: wmDay, seq: wmSeq });
+  const txCap = activeTxCap(activeTx);
+  const eligibleTx = (txCap === false) ? [] : txEntries.filter((e) => {
+    if (e.active || e.day == null) return false;
+    if (txCap && cmpPos(e, txCap) > 0) return false;
+    return true;
+  });
+  // ① 보관 기간 초과 구간을 워터마크로 흡수
+  for (const e of eligibleTx) {
+    if (e.day <= cutoff && cmpPos(e, wm()) > 0) { wmDay = e.day; wmSeq = e.seq; }
+  }
+  // ② 상한 초과분 — 전진 가능한 구간에서만 오래된 순으로 흡수(전진 불가분은 예외 보존)
+  const txRemaining = txEntries.filter((e) => !e.active && !(e.day != null && wmDay > 0 && cmpPos(e, wm()) <= 0)).length;
+  if (txRemaining > maxEntries) {
+    const extra = txRemaining - maxEntries;
+    const older = eligibleTx.filter((e) => cmpPos(e, wm()) > 0);
+    if (older.length >= extra) { const cut = older[extra - 1]; wmDay = cut.day; wmSeq = cut.seq; }
+  }
+  let txRemoved = 0;
+  for (const e of txEntries) {
+    if (e.active || e.day == null) continue;
+    if (wmDay > 0 && cmpPos(e, wm()) <= 0) { delete inv.txSeen[e.k]; txRemoved++; }
+  }
+  inv.txWatermarkDay = wmDay;
+  inv.txWatermarkSeq = wmSeq;
+  const txKept = Object.keys(inv.txSeen).length;
+  const txOverCapKept = Math.max(0, txKept - maxEntries);
+
+  /* ── returned (uid 반환 기록) ── */
+  const retEntries = [];
+  for (const k of Object.keys(inv.returned || {})) {
+    const d = pruneEntryDay(inv.returned[k], k);
+    retEntries.push({ k, day: d, seq: uidSeqOf(k), active: activeUids.has(k) });
+  }
+  retEntries.sort((a, b) => {
+    const as = a.seq == null ? Infinity : a.seq;
+    const bs = b.seq == null ? Infinity : b.seq;
+    if (as !== bs) return as - bs;
+    const ad = a.day == null ? Infinity : a.day;
+    const bd = b.day == null ? Infinity : b.day;
+    if (ad !== bd) return ad - bd;
+    return a.k < b.k ? -1 : a.k > b.k ? 1 : 0;
+  });
+  let retWm = Number(inv.returnedWatermark) || 0;   // uidSeq < retWm → 정리·차단된 구간
+  let retCap = null;                                 // max blockable seq = min(activeUidSeq) - 1
+  if (activeUids.size) {
+    let minSeq = Infinity;
+    for (const u of activeUids) { const s = uidSeqOf(u); if (s == null) { retCap = false; break; } if (s < minSeq) minSeq = s; }
+    if (retCap !== false) retCap = minSeq - 1;
+  }
+  const retEligible = (e) => !e.active && (retCap === null || (retCap !== false && (e.seq == null || e.seq <= retCap)));
+  const retBlocked = (e) => e.seq != null && e.seq < retWm;
+  const retDayExpired = (e) => e.day != null && e.day <= cutoff;
+  // ① 보관 기간 초과 구간 흡수 (해석 가능한 uid 는 seq 워터마크, 불가능한 레거시 uid 는 일자 기준 삭제)
+  for (const e of retEntries) {
+    if (!retEligible(e) || !retDayExpired(e)) continue;
+    if (e.seq != null) retWm = Math.max(retWm, e.seq + 1);
+  }
+  // ② 상한 초과분 — 오래된 uid 순으로 흡수
+  const retSurvive = (e) => e.active || (!retBlocked(e) && !(e.seq == null && retDayExpired(e)));
+  const retRemaining = retEntries.filter(retSurvive).length;
+  if (retRemaining > maxEntries) {
+    const extra = retRemaining - maxEntries;
+    const cands = retEntries.filter((e) => retEligible(e) && e.seq != null && e.seq >= retWm);
+    if (cands.length >= extra) retWm = Math.max(retWm, cands[extra - 1].seq + 1);
+  }
+  let retRemoved = 0;
+  for (const e of retEntries) {
+    if (e.active) continue;
+    const del = (e.seq != null) ? (e.seq < retWm) : retDayExpired(e);
+    if (del) { delete inv.returned[e.k]; retRemoved++; }
+  }
+  inv.returnedWatermark = retWm;
+  inv.mapPrune = {
+    day: curDay, keepDays, maxEntries, txRemoved, retRemoved,
+    keptTx: txKept, keptRet: Object.keys(inv.returned).length,
+    wmDay, wmSeq, retWm, activeTx: activeTx.size, activeUids: activeUids.size, txOverCapKept,
   };
-  let txRemoved = 0, retRemoved = 0;
-  const prune = (map, kind) => {
-    for (const k of Object.keys(map)) {
-      const d = entryDay(map[k], k);
-      if (d != null && d <= cutoff) { delete map[k]; if (kind === 'tx') txRemoved++; else retRemoved++; }
-    }
-    const rest = Object.keys(map);
-    if (rest.length > MAP_MAX_ENTRIES) {
-      for (let i = 0; i < rest.length - MAP_MAX_ENTRIES; i++) { delete map[rest[i]]; if (kind === 'tx') txRemoved++; else retRemoved++; }
-    }
+  return {
+    txRemoved, retRemoved, day: curDay, keepDays, maxEntries, keptTx: txKept, keptRet: inv.mapPrune.keptRet,
+    wmDay, wmSeq, retWm, activeTx: activeTx.size, activeUids: activeUids.size, txOverCapKept,
   };
-  prune(inv.txSeen, 'tx');
-  prune(inv.returned, 'ret');
-  inv.mapPrune = { day: curDay, keepDays, txRemoved, retRemoved, keptTx: Object.keys(inv.txSeen).length, keptRet: Object.keys(inv.returned).length };
-  return { txRemoved, retRemoved, day: curDay, keepDays, keptTx: inv.mapPrune.keptTx, keptRet: inv.mapPrune.keptRet };
+}
+
+/* ================= R3: 영구 보상 키 (G.rewards) — 개별 키 전량 보존 ================= */
+/* archivedCount 압축을 폐기하고 모든 일회성 영구 키(vip-complete:*, vip-unlock:*, vip-service:*, quest:*, rank:*)
+   를 개별 보존한다. 동일 키는 언제나 false(영구 차단).
+   PERMANENT_MAX_ENTRIES(2000) 도달 시: 비정상 비VIP 신규 키만 fail-closed 로 차단하고,
+   정상 VIP 보상 키(vip-*)는 상한을 넘어도 정상 신규 지급을 허용한다(FB-008-R2-06). */
+export function isVipRewardKey(key) { return /^vip-/.test(String(key || '')); }
+export function claimRewardKey(G, key, opts = {}) {
+  if (!G.rewards || typeof G.rewards !== 'object' || Array.isArray(G.rewards)) G.rewards = {};
+  if (!key) return { ok: false, reason: 'bad_key' };
+  const k = String(key);
+  if (Object.prototype.hasOwnProperty.call(G.rewards, k)) return { ok: false, reason: 'duplicate' };
+  const count = Object.keys(G.rewards).length;
+  if (count >= PERMANENT_MAX_ENTRIES && !isVipRewardKey(k)) {
+    G.rewardCapBlocked = (Number(G.rewardCapBlocked) || 0) + 1;
+    try { if (typeof opts.onBlocked === 'function') opts.onBlocked(k, count); } catch (e) {}
+    return { ok: false, reason: 'permanent_cap', count };
+  }
+  G.rewards[k] = { day: Number(G.day) || 1, at: +((Number(G.time) || 0).toFixed(1)) };
+  return { ok: true, count: count + 1 };
 }
 
 /* ================= 일간 경제 집계 초기 정의 ================= */
@@ -340,8 +564,114 @@ export function migrateSave(d, opts = {}) {
   return out;
 }
 
+/* ================= R3: 거래 메타(__mgd_tx_meta) · 복구 세대 격상 · 활성 거래 재바인딩 ================= */
+/* 본문과 별도인 경량 메타 키: { saveRev, recoveryEpoch, latestDay, latestSeq, watermarkDay, watermarkSeq, recoveredSig? }
+   - saveRev(일반 저장 리비전)는 모든 정상 저장에서만 증가한다.
+   - recoveryEpoch(복구 세대)는 -prev/백업 롤백 시에만 +1 격상한다. */
+export function readTxMeta(storage, key) {
+  try {
+    const raw = storage.getItem(txMetaKey(key));
+    if (!raw) return null;
+    const m = JSON.parse(raw);
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    return m;
+  } catch (e) { return null; }
+}
+function writeTxMeta(storage, key, meta) {
+  const raw = JSON.stringify(meta);
+  storage.setItem(txMetaKey(key), raw);
+  if (storage.getItem(txMetaKey(key)) !== raw) throw new Error('meta_verify');
+  return raw;
+}
+/* 백업 세이브 본문에 합법적으로 존재하는 활성 거래(발주 대기·진행 중 VIP·미완료 part 거래)를
+   새 recoveryEpoch 로 재바인딩한다. 완료된 part 는 그대로 남아 재지급을 차단하고,
+   롤백 이전 메모리의 stale 컨텍스트(opts.epoch 불일치)만 claimTx/게임 타이머에서 차단된다. */
+export function rebindRecoveredActiveTx(data, epoch) {
+  const out = { epoch, orders: 0, vipTx: 0, txEntries: 0, reboundTxIds: [] };
+  if (!data || typeof data !== 'object') return out;
+  const activeIds = [];
+  const addActive = (id) => { if (id && !activeIds.includes(String(id))) activeIds.push(String(id)); };
+  if (Array.isArray(data.orders)) {
+    for (const o of data.orders) { if (o && o.id) { addActive(o.id); o.epoch = epoch; out.orders++; } }
+  }
+  if (data.vipShopper && data.vipShopper.txId) { addActive(data.vipShopper.txId); data.vipShopper.txEpoch = epoch; out.vipTx++; }
+  const txSeen = data.inv && data.inv.txSeen;
+  if (txSeen && typeof txSeen === 'object') {
+    const stamped = new Set();
+    const stamp = (id) => {
+      if (stamped.has(id)) return;
+      const cur = txSeen[id];
+      if (cur === undefined) return;
+      const next = (cur && typeof cur === 'object') ? { ...cur, epoch, rebound: 1 } : { claimed: 1, epoch, rebound: 1 };
+      txSeen[id] = next; stamped.add(id);
+      out.txEntries++; out.reboundTxIds.push(id);
+    };
+    for (const id of activeIds) stamp(id);
+    // 미완료 part 거래(claimed 외 부품 플래그가 붙은 항목)도 새 epoch 로 재바인딩
+    for (const id of Object.keys(txSeen)) {
+      if (stamped.has(id)) continue;
+      const cur = txSeen[id];
+      if (!cur || typeof cur !== 'object') continue;
+      const hasPart = Object.keys(cur).some((k) => !['claimed', 'day', 'seq', 'epoch', 'rebound'].includes(k));
+      if (hasPart) stamp(id);
+    }
+  }
+  return out;
+}
+/* 복구본을 새 세대로 격상 — latestEpoch+1(같은 복구 반복은 멱등), txSeq=max(restored, latestSeq) 보정, 활성 재바인딩. */
+function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, storage, key) {
+  const bodyEpoch = Math.max(Number(restored.recoveryEpoch) || 0, Number(restored.inv && restored.inv.recoveryEpoch) || 0);
+  let mainEpoch = 0, mainSeq = 0;
+  try {
+    const md = JSON.parse(mainRaw);
+    if (md && typeof md === 'object') {
+      mainEpoch = Math.max(Number(md.recoveryEpoch) || 0, Number(md.inv && md.inv.recoveryEpoch) || 0);
+      mainSeq = Number(md.inv && md.inv.txSeq) || 0;
+    }
+  } catch (e) {}
+  const metaEpoch = Number(meta && meta.recoveryEpoch) || 0;
+  const latestEpoch = Math.max(metaEpoch, bodyEpoch, mainEpoch);
+  const sig = `${sourceKey}:${String(restoredRaw || '').length}:${Number(restored.saveRev) || 0}:${bodyEpoch}`;
+  let newEpoch;
+  if (meta && meta.recoveredSig === sig && metaEpoch > bodyEpoch) newEpoch = metaEpoch;   // 같은 복구 반복 — 재격상 금지(멱등)
+  else newEpoch = latestEpoch + 1;
+  const beforeSeq = Number(restored.inv && restored.inv.txSeq) || 0;
+  const latestSeq = Math.max(Number(meta && meta.latestSeq) || 0, beforeSeq, mainSeq);
+  let afterSeq = beforeSeq;
+  if (restored.inv && typeof restored.inv === 'object') {
+    restored.inv.txSeq = Math.max(beforeSeq, latestSeq);
+    restored.inv.recoveryEpoch = newEpoch;
+    afterSeq = restored.inv.txSeq;
+  }
+  restored.recoveryEpoch = newEpoch;
+  restored.saveRev = Math.max(Number(restored.saveRev) || 0, Number(meta && meta.saveRev) || 0);
+  const rebound = rebindRecoveredActiveTx(restored, newEpoch);
+  let metaWriteFailed = false;
+  try {
+    const nextMeta = {
+      v: TX_META_VERSION,
+      saveRev: Math.max(Number(meta && meta.saveRev) || 0, Number(restored.saveRev) || 0),
+      recoveryEpoch: newEpoch,
+      latestDay: Math.max(Number(meta && meta.latestDay) || 0, Number(restored.day) || 0),
+      latestSeq: Math.max(Number(meta && meta.latestSeq) || 0, latestSeq),
+      watermarkDay: Number(restored.inv && restored.inv.txWatermarkDay) || 0,
+      watermarkSeq: Number(restored.inv && restored.inv.txWatermarkSeq) || 0,
+      recoveredSig: sig,
+      recoveredFrom: sourceKey,
+      at: Number((typeof Date !== 'undefined' && Date.now) ? Date.now() : 0),
+    };
+    writeTxMeta(storage, key, nextMeta);
+  } catch (e) { metaWriteFailed = true; }
+  return {
+    data: restored, recoveryEpoch: newEpoch, saveRev: restored.saveRev, rebound,
+    txSeqBumped: { before: beforeSeq, after: afterSeq }, metaWriteFailed,
+  };
+}
+
 /* localStorage 에서 읽기 — 손상 세이브는 원본을 따로 보관하고 직전본·백업본 순으로 복구.
-   R2: 스키마 필수 필드 검사, 미래 버전(v > SAVE_VERSION)은 로드 거부(원본 무수정·덮어쓰기 금지). */
+   R2: 스키마 필수 필드 검사, 미래 버전(v > SAVE_VERSION)은 로드 거부(원본 무수정·덮어쓰기 금지).
+   R3: main 정상 로드는 recoveryEpoch 를 올리지 않는다(활성 거래 유지).
+       -prev/백업 롤백일 때만 recoveryEpoch=latestEpoch+1 격상 + txSeq 보정 + 활성 거래 재바인딩. */
 export function readSaveWithRecovery(storage, key, opts = {}) {
   const inspect = (raw) => {
     if (!raw) return { state: 'missing' };
@@ -354,8 +684,23 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
     if (!sv.ok) return { state: 'invalid', raw, reason: sv.reason };
     return { state: 'ok', data: d, raw, version: v };
   };
-  const main = inspect(storage.getItem(key));
-  if (main.state === 'ok') return { data: main.data, source: 'main', recovered: false, version: main.version };
+  const meta = readTxMeta(storage, key);
+  let mainRaw = null;
+  try { mainRaw = storage.getItem(key); } catch (e) { mainRaw = null; }
+  const main = inspect(mainRaw);
+  if (main.state === 'ok') {
+    const d = main.data;
+    // main 이 정상이어도 메타의 latestSeq 가 더 크면 txSeq 만 보정(충돌 방지). recoveryEpoch 는 절대 올리지 않는다.
+    if (meta && d && d.inv && Number.isFinite(Number(meta.latestSeq)) && Number(meta.latestSeq) > (Number(d.inv.txSeq) || 0)) {
+      d.inv.txSeq = Number(meta.latestSeq);
+    }
+    const bodyEpoch = Math.max(Number(d && d.recoveryEpoch) || 0, Number(d && d.inv && d.inv.recoveryEpoch) || 0);
+    return {
+      data: d, source: 'main', recovered: false, version: main.version,
+      saveRev: Math.max(Number(d && d.saveRev) || 0, Number(meta && meta.saveRev) || 0),
+      recoveryEpoch: Math.max(bodyEpoch, Number(meta && meta.recoveryEpoch) || 0),
+    };
+  }
   if (main.state === 'missing') return { data: null, source: 'none', recovered: false };
   if (main.state === 'future') {
     // 미래 버전 — 다운그레이드·손상 격리 복사·자동 덮어쓰기 모두 하지 않고 원본을 그대로 둔 채 거부
@@ -370,14 +715,25 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
   } catch (e) {}
   const chain = [key + SAVE_PREV_SUFFIX, opts.backupKey].filter(Boolean);
   for (const k of chain) {
-    const r = inspect(storage.getItem(k));
-    if (r.state === 'ok') return { data: r.data, source: k, recovered: true, corruptKey, version: r.version, mainReason: main.reason || main.state };
+    let raw = null;
+    try { raw = storage.getItem(k); } catch (e) { raw = null; }
+    const r = inspect(raw);
+    if (r.state === 'ok') {
+      const out = recoverRestoredBody(r.data, r.raw, k, meta, mainRaw, storage, key);
+      return {
+        data: out.data, source: k, recovered: true, corruptKey, version: r.version, mainReason: main.reason || main.state,
+        recoveryEpoch: out.recoveryEpoch, saveRev: out.saveRev, rebound: out.rebound,
+        txSeqBumped: out.txSeqBumped, metaWriteFailed: out.metaWriteFailed,
+      };
+    }
   }
   return { data: null, source: 'none', recovered: false, corruptKey, corrupt: true, mainReason: main.reason || main.state };
 }
 
 /* 안전 저장 — 직전 정상본을 남기고, 실패 시 기존 세이브를 건드리지 않는다.
-   R2: ① 미래 버전 세이브는 덮어쓰지 않는다. ② 기존 세이브가 v1 이면 backupKey 로 원본 백업 성공을 확인한 뒤에만 v2 로 쓴다. */
+   R2: ① 미래 버전 세이브는 덮어쓰지 않는다. ② 기존 세이브가 v1 이면 backupKey 로 원본 백업 성공을 확인한 뒤에만 v2 로 쓴다.
+   R3: ③ 거래 메타(__mgd_tx_meta)를 본문보다 먼저 기록 — 메타/본문 쓰기 실패 시 예외를 삼키고
+          상태 플래그(reason:'meta_storage'|'storage')와 함께 안전 중단(기존 저장본 유지). */
 export function writeSaveSafely(storage, key, data, opts = {}) {
   let raw;
   try { raw = JSON.stringify(data); } catch (e) { return { ok: false, reason: 'stringify', error: String(e) }; }
@@ -399,13 +755,38 @@ export function writeSaveSafely(storage, key, data, opts = {}) {
     const bk = backupLegacySave(storage, key, opts.backupKey);
     if (!bk || bk.ok !== true) return { ok: false, reason: 'legacy_backup_failed', detail: bk || null };
   }
+  // ── R3: 거래 메타를 본문보다 먼저 기록 — 실패 시 본문을 건드리지 않고 안전 중단
+  const prevMeta = readTxMeta(storage, key);
+  const inv = (data && data.inv && typeof data.inv === 'object') ? data.inv : null;
+  const baseRev = Math.max(Number(prevMeta && prevMeta.saveRev) || 0, 0);
+  const bodyRev = Number(data && data.saveRev);
+  const saveRev = Math.max(baseRev, (Number.isFinite(bodyRev) && bodyRev > 0) ? Math.floor(bodyRev) : baseRev + 1);
+  const bodyEpoch = Math.max(Number(data && data.recoveryEpoch) || 0, Number(inv && inv.recoveryEpoch) || 0);
+  const recoveryEpoch = Math.max(Number(prevMeta && prevMeta.recoveryEpoch) || 0, bodyEpoch);   // 일반 저장은 올리지 않는다
+  const nextMeta = {
+    v: TX_META_VERSION, saveRev, recoveryEpoch,
+    latestDay: Math.max(Number(prevMeta && prevMeta.latestDay) || 0, Number(data && data.day) || 0),
+    latestSeq: Math.max(Number(prevMeta && prevMeta.latestSeq) || 0, Number(inv && inv.txSeq) || 0),
+    watermarkDay: Number(inv && inv.txWatermarkDay) || 0,
+    watermarkSeq: Number(inv && inv.txWatermarkSeq) || 0,
+    at: Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now(),
+  };
+  try { writeTxMeta(storage, key, nextMeta); }
+  catch (e) { return { ok: false, reason: 'meta_storage', error: String(e), metaWritten: false }; }
   try {
     if (prevRaw && !prevCorrupt && prevParsed && Number(prevParsed.v) === SAVE_VERSION) {
       try { storage.setItem(key + SAVE_PREV_SUFFIX, prevRaw); } catch (e) {}
     }
     storage.setItem(key, raw);
-    return { ok: true, rawLen: raw.length };
-  } catch (e) { return { ok: false, reason: 'storage', error: String(e) }; }
+    return { ok: true, rawLen: raw.length, saveRev, recoveryEpoch, metaWritten: true };
+  } catch (e) {
+    // 본문 쓰기 실패 — 메타를 직전 상태로 되돌려 무결성 유지(예외는 삼키고 오류 플래그 반환)
+    try {
+      if (prevMeta) storage.setItem(txMetaKey(key), JSON.stringify(prevMeta));
+      else storage.removeItem(txMetaKey(key));
+    } catch (e2) {}
+    return { ok: false, reason: 'storage', error: String(e), metaRolledBack: true };
+  }
 }
 
 /* v1 원본이 아직 남아 있으면 백업 키에 1회만 보존 (일반/마스터 키 분리).

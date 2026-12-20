@@ -327,6 +327,15 @@ const G = {
   dayClosed: 0,
   // P0-02: 구버전 오염 값 보존 (legacy.salesMixed 등) — 근거 없이 복원하지 않음
   legacy: {},
+  // P0 R3: 저장 리비전(saveRev: 일반 저장마다 +1) · 복구 세대(recoveryEpoch: -prev/백업 롤백에만 +1)
+  saveRev: 0,
+  recoveryEpoch: 0,
+  saveMetaBlocked: false,
+  saveBlocked: false,
+  lastSaveResult: null,
+  staleTimersDropped: 0,
+  staleOrdersBlocked: 0,
+  lastMapPrune: null,
   // P0 공통: 거래 ID·현금 원장·재고 이동/반환·임시 보관 상태
   inv: Econ.createEconomyState(50000),
   nextCarAt: 6,
@@ -1436,7 +1445,9 @@ function setPrice(pid, v) {
   return n;
 }
 const sleepers = [];
-function later(sec, fn) { G.timers.push({ at: G.time + sec, fn }); }
+/* P0 R3: 예약 작업은 예약 시점의 recoveryEpoch 를 함께 보관한다.
+   -prev/백업 롤백으로 세대가 격상되면 롤백 이전에 예약된 stale 콜백은 실행하지 않는다(epoch 불일치). */
+function later(sec, fn) { G.timers.push({ at: G.time + sec, fn, epoch: Econ.currentRecoveryEpoch(G) }); }
 
 let lastToastHtml = '', lastToastAt = -9999;
 function toast(html, cls = '') {
@@ -1834,13 +1845,15 @@ function orderBox(pid, silent) {
   const booth = boothForProduct(pid);
   if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return false; }
   // P0 공통: 발주 고유 ID + 중복 처리 방지 + 현금 변동 원장 (현금 원장 ID = 발주 ID)
+  // P0 R3: 발주 시점의 recoveryEpoch 를 주문에 바인딩 — 롤백 이전 stale 주문·콜백은 차단된다
   const oid = Econ.nextTxId(G, 'order');
-  if (!Econ.claimTx(G, oid)) return false;
+  const oEpoch = Econ.currentRecoveryEpoch(G);
+  if (!Econ.claimTx(G, oid, null, { epoch: oEpoch })) return false;
   ensureInv();
-  const paid = Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, oid);
+  const paid = Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, oid, { epoch: oEpoch });
   if (!paid) return false;
   statsAdd('daySpend', cost); statsAdd('dayCashExpense', cost); statsAdd('cashExpense', cost);
-  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time, retry: 0 });
+  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
   audio.confirm();
   if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
@@ -1996,7 +2009,7 @@ function spendCash(kind, amount, note = '') {
 function gainCash(kind, amount, note = '', opts = {}) {
   const amt = Math.round(Number(amount) || 0);
   if (!amt) return 0;
-  const applied = Econ.recordCash(G, kind, amt, note || kind, opts.txId || null);
+  const applied = Econ.recordCash(G, kind, amt, note || kind, opts.txId || null, opts.epoch != null ? { epoch: opts.epoch } : null);
   if (!applied) return 0;
   G.money += applied;
   if (opts.other) { statsAdd('dayOtherIncome', applied); statsAdd('otherIncome', applied); }
@@ -2422,9 +2435,11 @@ function payRegister(reg, method, byStaff = false) {
   }
   const c = reg.customer;
   // P0 R2: 결제 거래 ID 는 이 고객에게 1회 생성해 보관 — 재시도(중복 호출·예외 후 재호출)해도 같은 ID 를 재사용한다
-  if (!c._payTxId) c._payTxId = Econ.nextTxId(G, 'pos');
+  // P0 R3: 발급 시점의 recoveryEpoch 도 함께 바인딩 — 롤백 이전 stale 재시도는 epoch 불일치로 차단
+  if (!c._payTxId) { c._payTxId = Econ.nextTxId(G, 'pos'); c._payTxEpoch = Econ.currentRecoveryEpoch(G); }
   const _payTx = c._payTxId;
-  if (!Econ.claimTx(G, _payTx)) return;   // 이미 처리된 결제 — 재시도 차단 (중복 결제 방지)
+  const _payEpoch = c._payTxEpoch != null ? c._payTxEpoch : Econ.currentRecoveryEpoch(G);
+  if (!Econ.claimTx(G, _payTx, null, { epoch: _payEpoch })) return;   // 이미 처리된 결제·구 세대 재시도 차단 (중복 결제 방지)
   ensureInv();
   const total = registerTotal(reg);
   const wantsGift = c.wantsGift;
@@ -2452,7 +2467,7 @@ function payRegister(reg, method, byStaff = false) {
   // P0 R2: 현금 원장 row.id == 거래 ID (txLog.id 와 동일) — 같은 거래 ID 현금 기록은 1회만
   let _cashBooked = 0;
   if (paid > 0) {
-    _cashBooked = Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, _payTx);
+    _cashBooked = Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, _payTx, { epoch: _payEpoch });
     if (!_cashBooked) return;   // 방어: 원장 중복 기록 차단
   }
   G.money += _cashBooked;
@@ -2552,7 +2567,7 @@ function resolveTheft(c, reg) {
   const coveredByZone = cctvZones().has(zone);
   const covered = coveredByUnit || coveredByZone;
   const txTheft = Econ.nextTxId(G, 'theft');
-  if (!Econ.claimTx(G, txTheft)) return;
+  if (!Econ.claimTx(G, txTheft, null, { epoch: Econ.currentRecoveryEpoch(G) })) return;
   const items = reg.items.slice();
   const value = items.reduce((n, b) => n + (Number(b.price) || 0), 0);   // 판매가 기준 참고 손실액
   const costSum = items.reduce((n, b) => n + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
@@ -4401,11 +4416,12 @@ function autoSalesForFloor(def, opts = {}) {
   const got = s.takeItem(pid);
   if (!got) return null;
   const tx = Econ.nextTxId(G, 'auto');
-  if (!Econ.claimTx(G, tx)) { s.addItem(false, got); return null; }   // 같은 거래 ID 중복 처리 방지
+  const autoEpoch = Econ.currentRecoveryEpoch(G);
+  if (!Econ.claimTx(G, tx, null, { epoch: autoEpoch })) { s.addItem(false, got); return null; }   // 같은 거래 ID 중복 처리 방지
   // ② 정상 판매 단가(또는 실제 적용 할인가)
   const unitPrice = saleUnitPrice(got);
   // P0 R2: 현금 원장 ID = 자동매출 거래 ID (txLog.id 와 동일)
-  const _autoCash = Econ.recordCash(G, 'auto_sale', unitPrice, `${def.id} 자동매출 ${BY_ID[got] ? BY_ID[got].short : got}`, tx);
+  const _autoCash = Econ.recordCash(G, 'auto_sale', unitPrice, `${def.id} 자동매출 ${BY_ID[got] ? BY_ID[got].short : got}`, tx, { epoch: autoEpoch });
   if (!_autoCash) { s.addItem(false, got); return null; }
   G.money += _autoCash;
   G.pt += 0.08;
@@ -5708,8 +5724,8 @@ function nextDay() {
   Econ.resetDailyStats(G.stats);
   G.dayClosed = 0;
   ensureInv();
-  // P0 R2: txSeen / returned 맵 30일 보관 정리 — 최근 30일 내 중복 방지(재시도·중복 반환)는 유지
-  try { if (typeof Econ.pruneEconomyMaps === 'function') Econ.pruneEconomyMaps(G); } catch (e) {}
+  // P0 R2/R3: txSeen / returned 정리 — 워터마크 이하 구간만 삭제, 활성 거래·미결제 uid 보호, 초과분은 예외 보존
+  try { if (typeof Econ.pruneEconomyMaps === 'function') G.lastMapPrune = Econ.pruneEconomyMaps(G); } catch (e) { console.warn(e); }
   G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; G.inv.dayStartMoney = G.money;
   G.secCool = 45; G.lostCool = 60; G.vipCool = 80; G.photoCool = 26;
   rollWholesale(G.day);
@@ -6314,10 +6330,15 @@ const VIP_BONUS_CAP = 250000;
 const VIP_SERVICE_PT = 8;
 const VIP_SERVICE_REP = 0.35;
 const VIP_SERVICE_RATING = 0.08;
+/* P0 R3 (FB-008-R2-06): 영구 보상 키는 economy.js claimRewardKey 로 위임.
+   개별 키 전량 보존(압축 폐기) · 동일 키 영구 차단 · 상한 도달 시 비VIP 신규만 fail-closed,
+   정상 VIP 보상(vip-*)은 2,000건을 넘어도 정상 지급한다. */
 function rewardOnce(key, fn) {
-  if (!G.rewards) G.rewards = {};
-  if (Object.prototype.hasOwnProperty.call(G.rewards, key)) return false;
-  G.rewards[key] = { day: G.day, at: +(G.time || 0).toFixed(1) };
+  const res = Econ.claimRewardKey(G, key);
+  if (!res || !res.ok) {
+    if (res && res.reason === 'permanent_cap') { G.rewardCapBlocked = (G.rewardCapBlocked || 0) + 1; console.warn('[reward] permanent cap reached — blocked new non-VIP key', key); }
+    return false;
+  }
   try { fn && fn(); } catch (e) { console.warn(e); }
   return true;
 }
@@ -6331,7 +6352,12 @@ function unlockRewardDecor(kind, name, money = 0, pt = 0) {
   G.unlocked.add(kind);
   G.propStock = G.propStock || {};
   G.propStock[kind] = (propStockOf(kind) || 0) + 1;
-  if (money) gainCash('reward_vip_unlock', money, `VIP 해금 보상 ${name}`, { other: true });
+  if (money) {
+    // P0 R3: 35,000원 차이의 별도 원장 행 — 해금 보상도 결정적 거래 ID 로 현금 원장·txLog 에 따로 기록
+    const unlockTx = 'vipunlock:' + kind + ':cash';
+    const applied = gainCash('reward_vip_unlock', money, `VIP 해금 보상 ${name}`, { other: true, txId: unlockTx });
+    if (applied) Econ.logTx(G, { id: unlockTx, type: 'vip_reward_unlock', decor: kind, amount: applied, note: `VIP 해금 보상 ${name}` });
+  }
   if (pt) { G.pt += pt; G.stats.dayPt += pt; G.stats.pt += pt; }
   toast(`🏆 <b>VIP 보상 해금 — ${name}</b> · 태블릿 &gt; 꾸미기에서 배치하세요`, 'ok');
   pushAlert('ok', `VIP 보상 해금 — ${name}`, 12);
@@ -6346,7 +6372,11 @@ function completeVipShopper(sh) {
   const key = 'vip-complete:' + sh.uid;
   const granted = rewardOnce(key, () => {
     G.vipDone = (G.vipDone || 0) + 1;
-    gainCash('reward_vip_complete', VIP_COMPLETE_MONEY, 'VIP 완료 보상', { other: true });
+    // P0 R3: 완료 보상 15,000원을 결정적 거래 ID 로 현금 원장·txLog 에 별도 행으로 기록
+    //   (첫 완료 시 해금 보상 20,000원과 합쳐 35,000원 — vip_sale 119,000원과 분리된 별도 행)
+    const completeTx = 'vipcomplete:' + sh.uid + ':cash';
+    const applied = gainCash('reward_vip_complete', VIP_COMPLETE_MONEY, 'VIP 완료 보상', { other: true, txId: completeTx });
+    if (applied) Econ.logTx(G, { id: completeTx, type: 'vip_reward_complete', vipUid: sh.uid, amount: applied, note: 'VIP 완료 보상' });
     G.pt += VIP_COMPLETE_PT; G.stats.dayPt += VIP_COMPLETE_PT; G.stats.pt += VIP_COMPLETE_PT;
     popupText('VIP 완료 보상 +' + fmt(VIP_COMPLETE_MONEY), 'money');
   });
@@ -6466,16 +6496,18 @@ function deliverToVipShopper() {
   }
   if (missing.length) toast(`${missing.join(', ')} 재고가 부족합니다 — 나머지는 발주 후 전달하세요`, 'info');
   // P0 R2: VIP 결제 거래 ID — 진행 중인 전달 시도에 1회 생성해 보관, 재시도 시 같은 ID 재사용(완료 후 새 거래 ID)
-  if (!sh.txId) sh.txId = Econ.nextTxId(G, 'vip');
+  // P0 R3: 발급 시점의 recoveryEpoch 를 함께 바인딩(복구 시 readSaveWithRecovery 가 새 epoch 로 재바인딩)
+  if (!sh.txId) { sh.txId = Econ.nextTxId(G, 'vip'); sh.txEpoch = Econ.currentRecoveryEpoch(G); }
   const tx = sh.txId;
-  if (!Econ.claimTx(G, tx)) { for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); } return; }
+  const txEpoch = sh.txEpoch != null ? sh.txEpoch : Econ.currentRecoveryEpoch(G);
+  if (!Econ.claimTx(G, tx, null, { epoch: txEpoch })) { for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); } return; }
   // 상품가(스냅샷)와 서비스 보너스 분리 + 요청 전체 누적 상한
   const goods = got.reduce((s2, w) => s2 + w.price, 0);
   const quote = vipBonusQuote(goods, sh.bonusPaid);
   const bonus = quote.bonus;
   const pay = goods + bonus;
   // P0 R2: 현금 원장 ID == 거래 ID, 중복 기록 방어 — 실패 시 전달 상품을 되돌린다
-  const _vipApplied = gainCash('vip_sale', pay, `VIP 퍼스널 쇼퍼 결제 (상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)})`, { txId: tx });
+  const _vipApplied = gainCash('vip_sale', pay, `VIP 퍼스널 쇼퍼 결제 (상품가 ${fmt(goods)} + 서비스 보너스 ${fmt(bonus)})`, { txId: tx, epoch: txEpoch });
   if (!_vipApplied) {
     for (const w of got) { w.delivered = false; returnUnits(w.pid, 1, 'vip_dup', w.boothId); }
     sh.txId = null;
@@ -6549,7 +6581,7 @@ function restoreVipShopper(vs) {
   c.vipWants = vs.wants.map((w) => ({ pid: w.pid, price: Number(w.price) || 0, delivered: !!w.delivered }));
   G.customers.push(c);
   buildVipCrown(c);
-  G.vipShopper = { c, t: Number(vs.t) || 0, done: false, uid: vs.uid || nextVipUid(), rewarded: !!vs.rewarded, serviceRewarded: !!vs.serviceRewarded, bonusPaid: Number(vs.bonusPaid) || 0, txId: vs.txId || null };
+  G.vipShopper = { c, t: Number(vs.t) || 0, done: false, uid: vs.uid || nextVipUid(), rewarded: !!vs.rewarded, serviceRewarded: !!vs.serviceRewarded, bonusPaid: Number(vs.bonusPaid) || 0, txId: vs.txId || null, txEpoch: vs.txEpoch != null ? Number(vs.txEpoch) : null };
   if (vs.uid) { const m = /^vip-d\d+-(\d+)$/.exec(String(vs.uid)); if (m) G.vipSeq = Math.max(G.vipSeq || 0, Number(m[1]) || 0); }
   renderVipCard();
   return true;
@@ -6809,8 +6841,16 @@ function readSave() {
       return null;
     }
     if (r.recovered) {
-      lastSaveRecovery = { source: r.source, corruptKey: r.corruptKey || null, at: Date.now(), mainReason: r.mainReason || null };
-      G.saveRecoveryNote = '손상된 세이브를 백업본에서 복구했습니다';
+      // P0 R3: 복구 세대(epoch)·재바인딩·txSeq 보정·메타 실패 여부를 검수 기록에 남긴다
+      lastSaveRecovery = {
+        source: r.source, corruptKey: r.corruptKey || null, at: Date.now(), mainReason: r.mainReason || null,
+        recoveryEpoch: r.recoveryEpoch != null ? r.recoveryEpoch : null, saveRev: r.saveRev != null ? r.saveRev : null,
+        rebound: r.rebound || null, txSeqBumped: r.txSeqBumped || null, metaWriteFailed: !!r.metaWriteFailed,
+      };
+      G.saveMetaBlocked = !!r.metaWriteFailed;
+      G.saveRecoveryNote = r.metaWriteFailed
+        ? '손상된 세이브를 백업본에서 복구했지만 거래 메타 저장소에 기록하지 못했습니다'
+        : '손상된 세이브를 백업본에서 복구했습니다';
     }
     return r.data || null;
   } catch (e) { return null; }
@@ -6824,6 +6864,10 @@ function serializeInv() {
     moves: inv.moves.slice(-300), cash: inv.cash.slice(-300), txLog: inv.txLog.slice(-300),
     dayCashIn: inv.dayCashIn, dayCashOut: inv.dayCashOut, dayStartMoney: inv.dayStartMoney,
     mapPrune: inv.mapPrune || null,
+    // P0 R3: 워터마크·복구 세대 — 세이브 본문에 포함해야 구 V2 세이브와 구분되어 안전 마이그레이션(0/0)된다
+    txWatermarkDay: Number(inv.txWatermarkDay) || 0, txWatermarkSeq: Number(inv.txWatermarkSeq) || 0,
+    returnedWatermark: Number(inv.returnedWatermark) || 0, recoveryEpoch: Econ.currentRecoveryEpoch(G),
+    staleTxBlocked: Number(inv.staleTxBlocked) || 0,
   };
 }
 function collectUnpaid() {
@@ -6842,7 +6886,7 @@ function serializeVipShopper() {
   if (!sh || sh.done) return null;
   return {
     uid: sh.uid, t: +(sh.t || 0).toFixed(1), bonusPaid: sh.bonusPaid || 0, rewarded: !!sh.rewarded, serviceRewarded: !!sh.serviceRewarded,
-    txId: sh.txId || null,
+    txId: sh.txId || null, txEpoch: sh.txEpoch != null ? sh.txEpoch : null,
     wants: ((sh.c && sh.c.vipWants) || []).map((w) => ({ pid: w.pid, price: w.price, delivered: !!w.delivered })),
     x: sh.c && sh.c.pos ? +sh.c.pos.x.toFixed(2) : 1.4, z: sh.c && sh.c.pos ? +sh.c.pos.z.toFixed(2) : 11.0, layer: sh.c ? (sh.c.layer | 0) : 0,
   };
@@ -6851,8 +6895,9 @@ function saveGame(manual) {
   if (G.phase === 'title') return false;
   if (MASTER && !manual) return false;   // 마스터 모드는 자동 저장하지 않는다(일반 세이브 보호)
   ensureInv();
+  const nextSaveRev = (Number(G.saveRev) || 0) + 1;   // P0 R3: 일반 저장은 saveRev 만 올린다(recoveryEpoch 는 그대로)
   const data = {
-    v: Econ.SAVE_VERSION, at: Date.now(),
+    v: Econ.SAVE_VERSION, at: Date.now(), saveRev: nextSaveRev, recoveryEpoch: Econ.currentRecoveryEpoch(G),
     saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
     // P0-05: 평판·별점·리뷰·순위·보안요원·프로모션·마감 상태 복원
     rep: +(G.rep || 0), rating: +(G.rating || 0), reviews: (G.reviews || []).slice(-60).map((r) => ({ ...r })),
@@ -6892,7 +6937,7 @@ function saveGame(manual) {
     } : null,
     character: { ...playerLook },
     // P0-05: 발주 대기 · 운반 중 · 바닥 박스 · 미결제 상품 · 진행 중 VIP 보존
-    orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0 })),
+    orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0, epoch: o.epoch != null ? o.epoch : null })),
     holding: G.holding ? { productId: G.holding.productId, units: G.holding.units } : null,
     floorBoxes: G.boxes.filter((b) => !b.booth).map((b) => ({ productId: b.productId, units: b.units, x: +b.group.position.x.toFixed(2), z: +b.group.position.z.toFixed(2), floor: b.floor !== undefined ? b.floor : 0 })),
     stockerCarry: (G.staff.stocker && G.staff.stocker.boxPid && G.staff.stocker.units > 0) ? { productId: G.staff.stocker.boxPid, units: G.staff.stocker.units, x: +G.staff.stocker.pos.x.toFixed(2), z: +G.staff.stocker.pos.z.toFixed(2), floor: G.staff.stocker.layer !== undefined ? G.staff.stocker.layer : 0 } : null,
@@ -6901,18 +6946,26 @@ function saveGame(manual) {
   };
   // 안전 저장 — 직전 정상본(-prev)을 남기고, 직렬화·검증·쓰기 실패 시 기존 세이브를 유지한다.
   // P0 R2: v1 원본 백업 성공을 확인한 뒤에만 v2 로 덮어쓰며, 미래 버전 세이브는 덮어쓰지 않는다.
-  const res = Econ.writeSaveSafely(localStorage, saveKey(), data, { backupKey: saveBackupKey() });
+  // P0 R3: 메타(__mgd_tx_meta) 또는 본문 쓰기 실패 시 상태 플래그를 남기고 안전 중단(기존 저장본 유지).
+  const res = Econ.writeSaveSafely(localStorage, saveKey(), data, { backupKey: saveBackupKey(), now: Date.now() });
+  G.lastSaveResult = { ok: !!res.ok, reason: res.reason || null, at: Date.now(), attemptedSaveRev: nextSaveRev, saveRev: res.saveRev != null ? res.saveRev : null };
   if (!res.ok) {
+    G.saveBlocked = (res.reason === 'storage' || res.reason === 'meta_storage' || res.reason === 'stringify' || res.reason === 'verify');
+    G.saveMetaBlocked = res.reason === 'meta_storage';
     if (manual) {
       const msg = res.reason === 'legacy_backup_failed' || res.reason === 'legacy_backup_required'
         ? '저장할 수 없습니다 (구버전 세이브 백업 실패 — 기존 원본 보존)'
         : res.reason === 'future_version'
           ? '저장할 수 없습니다 (더 새로운 버전의 세이브는 덮어쓰지 않습니다)'
-          : '저장할 수 없습니다 (브라우저 저장소 차단·용량 초과)';
+          : res.reason === 'meta_storage'
+            ? '저장할 수 없습니다 (거래 메타 저장 실패 — 기존 저장본 유지)'
+            : '저장할 수 없습니다 (브라우저 저장소 차단·용량 초과)';
       toast(msg, 'warn');
     }
     return false;
   }
+  G.saveBlocked = false; G.saveMetaBlocked = false;
+  G.saveRev = res.saveRev != null ? res.saveRev : nextSaveRev;   // 성공 시에만 리비전 확정
   G.lastSaveAt = Date.now();
   G.saveNote = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
   updateSaveLabel();
@@ -7008,6 +7061,9 @@ function applySave(d) {
   G.legacyBackupBlocked = Number(d.v) < Econ.SAVE_VERSION && (!_legacyBackup || _legacyBackup.ok !== true);
   // P0-04/P0-05: 구버전 세이브 마이그레이션 (멱등 — 반복 적용 해도 동일 결과)
   d = migrateLegacySave(d);
+  // P0 R3: 저장 리비전·복구 세대 복원 (없는 구세이브는 0) — 일반 로드는 epoch 를 올리지 않는다
+  G.saveRev = Number(d.saveRev) || 0;
+  G.recoveryEpoch = Number(d.recoveryEpoch) || 0;
   if (d.character) { playerLook = { ...PRESETS.ceo_m, ...d.character, role: 'player' }; buildPlayerAvatar(); }
   G.saveName = d.saveName || '1호점 플레이';
   G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
@@ -7028,6 +7084,14 @@ function applySave(d) {
   G.stats.sales = 0;
   G.inv = Econ.hydrateInv(d.inv);
   if (!d.inv) { G.inv.dayStartMoney = G.money; G.inv.dayCashIn = 0; G.inv.dayCashOut = 0; }
+  G.inv.recoveryEpoch = G.recoveryEpoch;
+  // P0 R3: 롤백 이전에 메모리에 남아 있던 stale 예약 작업(다른 recoveryEpoch)은 세션에서 폐기한다
+  {
+    const _curEp = Econ.currentRecoveryEpoch(G);
+    const _tBefore = (G.timers || []).length;
+    G.timers = (G.timers || []).filter((t) => t && (t.epoch == null || t.epoch === _curEp));
+    G.staleTimersDropped = (G.staleTimersDropped || 0) + (_tBefore - G.timers.length);
+  }
   // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — B1 계약 전에는 food 구역을 활성화하지 않는다
   const _b1Open = !!(d.floors && d.floors['B1']);
   G.zones = { starter: true, fashion: !!d.zones?.fashion, food: _b1Open, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
@@ -7111,7 +7175,7 @@ function applySave(d) {
   }
   // P0-05: 발주 대기 — 남은 시간 그대로 재예약 (저장/새로고침 시 돈만 나가고 상품 소실 방지)
   // P0 R2: 재시도 횟수(retry)도 함께 보존 — 입고 실패 재시도가 저장/로드를 거쳐도 상한 유지
-  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, orderedAt: G.time, retry: Number(o.retry) || 0, at: G.time + Math.max(0, Number(o.remaining) || 0) }));
+  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, orderedAt: G.time, retry: Number(o.retry) || 0, epoch: o.epoch != null ? Number(o.epoch) : Econ.currentRecoveryEpoch(G), at: G.time + Math.max(0, Number(o.remaining) || 0) }));
   // P0-05: 플레이어가 운반 중인 박스
   G.holding = (d.holding && BY_ID[d.holding.productId] && d.holding.units > 0) ? { productId: d.holding.productId, units: d.holding.units } : null;
   if (typeof heldBox !== 'undefined' && heldBox) heldBox.visible = !!G.holding;
@@ -7692,14 +7756,20 @@ function stepSim(dt) {
   }
   if (G.lastCall && G.phase === 'play' && !G.customers.length) G.lastCallEmpty = true;
   if (G.closing && G.phase === 'play' && !G.lastCall && (G.customers.length === 0 || G.time > G.closeDeadline || (G.closeWallAt && performance.now() > G.closeWallAt))) { G.closing = false; G.lastCall = false; G.lastCallEmpty = false; G.closeWallAt = 0; endDay(); }
-  // 예약 작업
+  // 예약 작업 (P0 R3: 예약 시점 epoch 와 현재 recoveryEpoch 가 다르면 롤백 이전 stale 콜백 — 폐기)
   for (let i = G.timers.length - 1; i >= 0; i--) {
-    if (G.time >= G.timers[i].at) { const t = G.timers.splice(i, 1)[0]; try { t.fn(); } catch (e) { console.warn(e); } }
+    if (G.time >= G.timers[i].at) {
+      const t = G.timers.splice(i, 1)[0];
+      if (t.epoch != null && t.epoch !== Econ.currentRecoveryEpoch(G)) { G.staleTimersDropped = (G.staleTimersDropped || 0) + 1; continue; }
+      try { t.fn(); } catch (e) { console.warn(e); }
+    }
   }
   // 발주 → 배송 (P0 R2: 입고 실패 시 주문을 먼저 삭제하지 않는다 — 재시도 후 overflow 로 상품 보존)
+  // P0 R3: 활성 주문은 복구 시 새 recoveryEpoch 로 재바인딩된다 — 구 세대 stale 주문은 차단
   for (let i = G.orders.length - 1; i >= 0; i--) {
     const o = G.orders[i];
     if (!o || G.time < o.at) continue;
+    if (o.epoch != null && o.epoch !== Econ.currentRecoveryEpoch(G)) { G.staleOrdersBlocked = (G.staleOrdersBlocked || 0) + 1; continue; }
     if (deliverBox(o.boothId, o.productId, o.id || null)) { G.orders.splice(i, 1); continue; }
     o.retry = (o.retry || 0) + 1;
     if (o.retry < ORDER_DELIVER_RETRY_MAX) { o.at = G.time + ORDER_DELIVER_RETRY_GAP; continue; }
@@ -8693,8 +8763,26 @@ window.__DEPT__ = {
     try { const raw = localStorage.getItem(key); if (raw) { const d = JSON.parse(raw); v = d.v; dayClosed = d.dayClosed || 0; orders = (d.orders || []).length; holding = d.holding || null; floorBoxes = (d.floorBoxes || []).length; unpaid = d.unpaid ? ((d.unpaid.baskets || []).length + (d.unpaid.belts || []).length) : 0; vip = d.vipShopper || null; hasInv = !!d.inv; stats = d.stats ? { payCount: d.stats.dayPayCount || 0, itemQty: d.stats.dayItemQty || 0, autoCount: d.stats.dayAutoCount || 0 } : null; } } catch (e) {}
     return { key, backupKey: saveBackupKey(), v, hasInv, dayClosed, orders, holding, floorBoxes, unpaid, vip: vip ? { uid: vip.uid, wants: (vip.wants || []).length, bonusPaid: vip.bonusPaid } : null, stats,
       hasBackup: !!localStorage.getItem(saveBackupKey()), hasPrev: !!localStorage.getItem(key + Econ.SAVE_PREV_SUFFIX),
-      keys: Object.keys(localStorage).filter((k) => k.startsWith('grand-dept-save')), recovery: lastSaveRecovery };
+      keys: Object.keys(localStorage).filter((k) => k.startsWith('grand-dept-save') || k.includes('__mgd_tx_meta')), recovery: lastSaveRecovery };
   },
+  /* P0 R3 검수 훅 — 저장 리비전·복구 세대·메타 키 원문 */
+  saveMeta() {
+    const key = saveKey();
+    let meta = null, body = null, rawMeta = null;
+    try { rawMeta = localStorage.getItem(Econ.txMetaKey(key)); if (rawMeta) meta = JSON.parse(rawMeta); } catch (e) {}
+    try { const raw = localStorage.getItem(key); if (raw) { body = JSON.parse(raw); } } catch (e) {}
+    return {
+      key, metaKey: Econ.txMetaKey(key), meta, rawMetaLen: rawMeta ? rawMeta.length : 0,
+      bodySaveRev: body ? (body.saveRev != null ? body.saveRev : null) : null, bodyRecoveryEpoch: body ? (body.recoveryEpoch != null ? body.recoveryEpoch : null) : null,
+      G: { saveRev: G.saveRev || 0, recoveryEpoch: Econ.currentRecoveryEpoch(G), invEpoch: G.inv ? (G.inv.recoveryEpoch || 0) : 0, staleTxBlocked: G.inv ? (G.inv.staleTxBlocked || 0) : 0,
+        staleTimersDropped: G.staleTimersDropped || 0, staleOrdersBlocked: G.staleOrdersBlocked || 0, lastSaveResult: G.lastSaveResult || null, saveBlocked: !!G.saveBlocked, saveMetaBlocked: !!G.saveMetaBlocked },
+      watermark: G.inv ? { day: G.inv.txWatermarkDay || 0, seq: G.inv.txWatermarkSeq || 0, ret: G.inv.returnedWatermark || 0 } : null,
+      lastMapPrune: G.lastMapPrune || null,
+    };
+  },
+  /* P0 R3 검수 훅 — 예약 작업(later) 직접 투입·목록 */
+  pushTimer(sec, tag) { later(sec, () => { G.__timerTags = G.__timerTags || []; G.__timerTags.push(tag || 't'); }); return G.timers[G.timers.length - 1]; },
+  timerTags() { return (G.__timerTags || []).slice(); },
   /* P0-05: 세이브 마이그레이션 멱등성 검증 훅 — 원본 또는 현재 문서를 두 번 변환해 동일한지 비교 */
   migrateSaveRaw(raw) { const d = typeof raw === 'string' ? JSON.parse(raw) : raw; const a = migrateLegacySave(d); const b = migrateLegacySave(a); return { a, idempotent: JSON.stringify(a) === JSON.stringify(b) }; },
   clearSave() { clearSave(); },
