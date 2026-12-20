@@ -3657,6 +3657,10 @@ function stockerAbortTask(s, returnBox, reason = 'stocker_return') {
   s.targetShelf = null;
   s.state = 'idle';
   s.retryT = STOCKER_RETRY_CD;
+  // 경로·도착·매대 무효 실패는 재시도 쿨다운으로 다음 박스 탐색을 막지만,
+  // 정상 종료(매대 가득 참 → 잔량 반환, FB-009-FIX-01) 직후에는 다음 박스를 즉시 이어서 처리한다
+  // (쿨다운 값 retryT 자체는 유지 — 통합 회귀 P0-06 인벤토리 스냅샷 정합용).
+  s.retrySoft = (reason === 'stocker_full');
   s.path = []; s.onArrive = null; s.moving = false;
 }
 function updateStocker(dt) {
@@ -3666,7 +3670,7 @@ function updateStocker(dt) {
   s.update(dt, G.time);
   s.workTimer += dt;
   s.fatigue = Math.min(1, s.fatigue + dt * 0.005);
-  if (s.retryT > 0) s.retryT = Math.max(0, s.retryT - dt);
+  if (s.retryT > 0) { s.retryT = Math.max(0, s.retryT - dt); if (s.retryT <= 0) s.retrySoft = false; }
   if (s.state === 'rest') {
     if (s.workTimer > 14) { s.workTimer = 0; s.state = 'idle'; s.fatigue = Math.max(0, s.fatigue - 0.55); if (s.path.length === 0) staffGoTo(s, s.home.x, s.home.z, 0); }
     return;
@@ -3802,7 +3806,8 @@ function updateStocker(dt) {
     staffGoTo(s, W.staffRoom.seat.x, W.staffRoom.seat.z, 0);
     return;
   }
-  if (!(s.retryT > 0)) {
+  const retryBlocked = s.retryT > 0 && !s.retrySoft;
+  if (!retryBlocked) {
     const box = G.boxes.find((b) => {
       // 정상 진열 가능 — 상품과 같은(또는 빈) 유효 매대에 빈 칸이 있다 (MGD-009)
       if (W.shelves.some((sh) => stockerShelfUsable(sh) && !shelfHasOther(sh, b.productId) && sh.free() > 0 && sh.accepts(b.productId))) return true;
@@ -3816,6 +3821,7 @@ function updateStocker(dt) {
       s.targetBox = box;
       s.state = 'toBox';
       s._arriveFailed = false;
+      s.retrySoft = false;
       const ok = staffGoTo(s, bp.x, bp.z, stockerBoxLayer(box));
       if (!ok) {
         // 박스 스탠드 경로 없음 — toBox 에 머무르지 않고 즉시 작업 취소(상자 보존) 후 재시도 대기
