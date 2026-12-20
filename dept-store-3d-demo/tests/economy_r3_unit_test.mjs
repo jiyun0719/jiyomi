@@ -1,6 +1,7 @@
 // MGD-008 경제 시스템 V3 — 거래 재실행 방지(워터마크·복구 epoch·영구키·쓰기 실패) 단위 테스트
 // 대상: dept-store-3d-demo/js/economy.js (순수 모듈)
 // TC-R3-01~11 (V3 설계) + TC-R3-12~15 (FB-008-R2-06 GPT 추가 경계 조건)
+// + TC-R3-16~18 (FB-008-R3-01 GPT R3 수정 요청 3건 반례: 워터마크 비후퇴·복구 최신 완료 ID 차단·recoveredSig 동일 길이 비충돌)
 // 실행: node --test dept-store-3d-demo/tests/economy_r3_unit_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -494,4 +495,178 @@ test('TC-R3-15 메타/본문 쓰기 실패 시 안전 중단: 예외 삼킴·상
   assert.equal(rMeta.metaWriteFailed, true, '메타 실패 플래그 반환');
   assert.equal(rMeta.recoveryEpoch, 1);
   assert.equal(rMeta.data.inv.txSeq, 6);
+});
+
+/* ---------------- TC-R3-16: 복구 시 메타 워터마크 비후퇴 (FB-008-R3-01 #1) ---------------- */
+test('TC-R3-16 워터마크 비후퇴: 높은 메타 watermark + 낮은 본문 복구 시 max 유지, 워터마크 이하 재호출 차단', () => {
+  const st = new MemStorage();
+  // 최신 저장본 본문의 워터마크는 (10,20) — 메타에 (10,20) 이 기록된다
+  const high = saveBody({ day: 12, saveRev: 2, inv: { txSeq: 100, txWatermarkDay: 10, txWatermarkSeq: 20 } });
+  const w = Econ.writeSaveSafely(st, 'k', high, { backupKey: 'k-bk' });
+  assert.equal(w.ok, true);
+  const m0 = Econ.readTxMeta(st, 'k');
+  assert.equal(m0.watermarkDay, 10);
+  assert.equal(m0.watermarkSeq, 20);
+  // -prev 복구 본문은 워터마크가 더 낮다 (3,4) — 일자는 메타 워터마크(10)보다 과거인 11일
+  const low = saveBody({ day: 11, saveRev: 1, inv: { txSeq: 50, txWatermarkDay: 3, txWatermarkSeq: 4 } });
+  st.setItem('k-prev', JSON.stringify(low));
+  st.setItem('k', '{broken-main-wm');
+  const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r.recovered, true);
+  assert.equal(r.source, 'k-prev');
+  // 본문·메타 모두 메타 최신 워터마크(10,20)로 단조 유지 — 후퇴 금지
+  assert.equal(r.data.day, 11);
+  assert.equal(r.data.inv.txWatermarkDay, 10, '복구 본문 watermarkDay 후퇴 금지');
+  assert.equal(r.data.inv.txWatermarkSeq, 20, '복구 본문 watermarkSeq 후퇴 금지');
+  assert.deepEqual(r.watermark, { day: 10, seq: 20 });
+  const m1 = Econ.readTxMeta(st, 'k');
+  assert.equal(m1.watermarkDay, 10, '메타 watermarkDay 후퇴 금지');
+  assert.equal(m1.watermarkSeq, 20, '메타 watermarkSeq 후퇴 금지');
+  // 워터마크 이하 ID 는 복구 본문 txSeen 에 없어도 차단되고, 초과 ID 는 정상 통과
+  const G = GFromSave(r.data);
+  assert.equal(Econ.claimTx(G, 'pos-d9-10', null, { epoch: r.recoveryEpoch }), false, '복구 후 워터마크 이하 차단');
+  assert.equal(Econ.claimTx(G, 'pos-d10-20', null, { epoch: r.recoveryEpoch }), false, '워터마크 경계(10,20) 이하 차단');
+  assert.equal(Econ.applyCash(G, 'pos_sale', 5000, '재호출', 'pos-d10-20', { epoch: r.recoveryEpoch }), 0);
+  assert.equal(G.money, 50000);
+  assert.equal(Econ.claimTx(G, 'pos-d10-21', null, { epoch: r.recoveryEpoch }), true, '같은 날 seq 21 은 워터마크 초과 — 정상 통과');
+  assert.equal(Econ.claimTx(G, 'pos-d11-1', null, { epoch: r.recoveryEpoch }), true, '다음 날 신규 거래 정상 통과');
+  // 복구 본문 day 가 워터마크 day 보다 과거인 극단에도 nextTxId 새 ID 는 워터마크를 넘어 정상 통과
+  const Gpast = makeG(0); Gpast.day = 9; Gpast.inv.txSeq = 100; Gpast.inv.txWatermarkDay = 10; Gpast.inv.txWatermarkSeq = 20;
+  const freshPast = Econ.nextTxId(Gpast, 'pos');
+  assert.equal(freshPast, 'pos-d10-101', '과거 day 복구 시 새 ID 일자 성분은 wmDay 이상');
+  assert.equal(Econ.claimTx(Gpast, freshPast, null, { epoch: 0 }), true, '워터마크 이하로 오차단되지 않는다');
+  // 복구 후 낮은 워터마크 본문을 저장하려 해도 writeSaveSafely 가 max 로 끌어올려 후퇴시키지 않는다
+  const low2 = saveBody({ day: 13, saveRev: 3, inv: { txSeq: 120, txWatermarkDay: 4, txWatermarkSeq: 5 } });
+  assert.equal(Econ.writeSaveSafely(st, 'k', low2, { backupKey: 'k-bk' }).ok, true);
+  const saved = JSON.parse(st.getItem('k'));
+  assert.equal(saved.inv.txWatermarkDay, 10, '저장 본문도 max(메타, 본문) 로 클램프');
+  assert.equal(saved.inv.txWatermarkSeq, 20);
+  const m2 = Econ.readTxMeta(st, 'k');
+  assert.equal(m2.watermarkDay, 10);
+  assert.equal(m2.watermarkSeq, 20);
+});
+
+/* ---------------- TC-R3-17: 복구 본문에 없는 최신 완료 ID 현재 epoch 재호출 차단 + 활성 주문 복구 (FB-008-R3-01 #2) ---------------- */
+test('TC-R3-17 복구 최신 완료 ID 차단: 메타 txGuard·rewardKeys 병합으로 현재 epoch 재호출 차단 + 정상 활성 주문 복구 동시 검증', () => {
+  const st = new MemStorage();
+  // 최신 저장본(main) — prev 에는 없는 완료 ID(pos-d5-45·46)와 영구 보상 키를 보유, 활성 주문(order-d4-41)은 진행 중
+  const mainBody = saveBody({
+    day: 5, saveRev: 2,
+    inv: {
+      txSeq: 50, txWatermarkDay: 0, txWatermarkSeq: 0,
+      txSeen: {
+        'order-d4-41': { claimed: 1, day: 4 },
+        'pos-d5-45': { claimed: 1, day: 5, cash: 1 },
+        'pos-d5-46': { claimed: 1, day: 5, cash: 1 },
+      },
+    },
+    rewards: { 'vip-complete:vip-d5-1': { day: 5, at: 1 }, 'vip-unlock:vipChandelier': { day: 5, at: 2 } },
+    orders: [{ id: 'order-d4-41', productId: 'handcream', boothId: 'bo_lum', remaining: 8, retry: 0, epoch: 0 }],
+  });
+  assert.equal(Econ.writeSaveSafely(st, 'k', mainBody, { backupKey: 'k-bk' }).ok, true);
+  const m0 = Econ.readTxMeta(st, 'k');
+  assert.ok(m0.txGuard && m0.txGuard['pos-d5-45'], '메타가 최신 완료 ID 를 보관');
+  assert.ok(m0.txGuard && m0.txGuard['pos-d5-46']);
+  assert.ok(m0.rewardKeys && m0.rewardKeys['vip-complete:vip-d5-1'], '메타가 영구 보상 키를 보관');
+  assert.equal(m0.saveGen, m0.saveRev, 'saveGen 이 saveRev 와 함께 단조 보존');
+  // -prev 복구 본문 — 최신 완료 ID(pos-d5-45·46)와 보상 키가 아예 없다. 활성 주문(order-d4-41)만 존재
+  const prevBody = saveBody({
+    day: 4, saveRev: 1,
+    inv: { txSeq: 40, txWatermarkDay: 0, txWatermarkSeq: 0, txSeen: { 'order-d4-41': { claimed: 1, day: 4 } } },
+    orders: [{ id: 'order-d4-41', productId: 'handcream', boothId: 'bo_lum', remaining: 8, retry: 0, epoch: 0 }],
+  });
+  st.setItem('k-prev', JSON.stringify(prevBody));
+  st.setItem('k', '{broken-main-latest-id');
+  const r = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r.recovered, true);
+  assert.equal(r.source, 'k-prev');
+  assert.equal(r.recoveryEpoch, 1);
+  // 메타 가드가 복구 본문으로 병합됨
+  assert.ok(r.data.inv.txSeen['pos-d5-45'], '복구 본문에 없던 최신 완료 ID 가 메타 txGuard 로 병합');
+  assert.ok(r.data.inv.txSeen['pos-d5-46']);
+  assert.ok(r.defense && r.defense.txMerged >= 2, '병합 건수 기록');
+  assert.ok(r.data.rewards && r.data.rewards['vip-complete:vip-d5-1'], '영구 보상 키도 메타 가드로 병합');
+  const G = GFromSave(r.data);
+  G.rewards = { ...(r.data.rewards || {}) };
+  // 현재 epoch(1) 에서 최신 완료 ID 재호출 100% 차단 + 잔고·원장 변동 0
+  assert.equal(Econ.claimTx(G, 'pos-d5-45', null, { epoch: 1 }), false, '현재 epoch 재호출 차단');
+  assert.equal(Econ.claimTx(G, 'pos-d5-45', 'cash', { epoch: 1 }), false, '완료 part 재호출 차단');
+  assert.equal(Econ.recordCash(G, 'pos_sale', 1000, '재호출', 'pos-d5-45', { epoch: 1 }), 0);
+  assert.equal(Econ.applyCash(G, 'pos_sale', 1000, '재호출', 'pos-d5-45', { epoch: 1 }), 0);
+  assert.equal(G.money, 50000);
+  assert.equal(Econ.claimTx(G, 'pos-d5-46', null, { epoch: 1 }), false);
+  // 영구 보상 키 재지급도 차단
+  assert.equal(Econ.claimRewardKey(G, 'vip-complete:vip-d5-1').reason, 'duplicate');
+  assert.equal(Econ.claimRewardKey(G, 'vip-unlock:vipChandelier').reason, 'duplicate');
+  // 정상 활성 주문은 새 epoch 로 재바인딩되어 계속 동작
+  assert.equal(G.orders.length, 1);
+  assert.equal(G.orders[0].id, 'order-d4-41');
+  assert.equal(G.orders[0].epoch, 1, '활성 주문 새 epoch 재바인딩');
+  assert.equal(G.inv.txSeen['order-d4-41'].epoch, 1);
+  assert.equal(G.inv.txSeen['order-d4-41'].rebound, 1);
+  assert.equal(Econ.claimTx(G, 'order-d4-41', 'delivered', { epoch: 0 }), false, '구 세대 stale 컨텍스트 차단');
+  assert.equal(Econ.claimTx(G, 'order-d4-41', 'delivered', { epoch: 1 }), true, '재바인딩 활성 주문 정상 완료');
+  assert.equal(Econ.claimTx(G, 'order-d4-41', 'delivered', { epoch: 1 }), false, '완료분 재지급 차단');
+  // 새 거래는 latestSeq(50) 이후에서 발급되어 충돌 없다
+  const nid = Econ.nextTxId(G, 'pos');
+  assert.equal(nid, 'pos-d4-51');
+  assert.equal(Econ.claimTx(G, nid, null, { epoch: 1 }), true);
+  // 복구 후 메타에도 가드·saveGen·워터마크가 유지/단조
+  const m1 = Econ.readTxMeta(st, 'k');
+  assert.equal(m1.recoveryEpoch, 1);
+  assert.equal(m1.watermarkDay, 0);
+  assert.ok(m1.txGuard['pos-d5-45']);
+  assert.ok(m1.rewardKeys['vip-complete:vip-d5-1']);
+  assert.equal(m1.saveGen, Math.max(m0.saveRev, 1));
+  assert.ok(m1.saveGen >= m0.saveGen);
+  // v1 백업처럼 inv 자체가 없는 이전 본문을 복구해도 메타 txGuard·rewardKeys 가 보존된다
+  const stV1 = new MemStorage();
+  assert.equal(Econ.writeSaveSafely(stV1, 'k', mainBody, { backupKey: 'k-bk' }).ok, true);
+  const v1raw = JSON.stringify({ v: 1, at: 1, saveName: 'old', name: 'OLD', money: 1000, pt: 0, day: 2, dayElapsed: 0, brands: ['lumiere'], floors: { '1F': true }, shelves: [], booths: [], stats: { daySales: 0 } });
+  stV1.setItem('k-prev', v1raw);
+  stV1.setItem('k', '{broken-v1');
+  const rv1 = Econ.readSaveWithRecovery(stV1, 'k', { backupKey: 'k-bk' });
+  assert.equal(rv1.recovered, true);
+  assert.equal(rv1.version, 1);
+  assert.ok(rv1.data.inv && rv1.data.inv.txSeen['pos-d5-45'], 'v1 백업 복구에도 메타 txGuard 보존');
+  assert.ok(rv1.data.rewards && rv1.data.rewards['vip-complete:vip-d5-1'], 'v1 백업 복구에도 rewardKeys 보존');
+  const Gv1 = GFromSave(rv1.data);
+  assert.equal(Econ.claimTx(Gv1, 'pos-d5-45', null, { epoch: rv1.recoveryEpoch }), false, 'v1 백업 복구 후 현재 epoch 재호출 차단');
+});
+
+/* ---------------- TC-R3-18: recoveredSig 동일 길이 백업 비충돌 (FB-008-R3-01 #3) ---------------- */
+test('TC-R3-18 recoveredSig 동일 길이 백업 비충돌: 서로 다른 동일 길이 백업 순차 복구 시 내용 해시로 구분·세대 격상', () => {
+  const st = new MemStorage();
+  assert.equal(Econ.writeSaveSafely(st, 'k', saveBody({ day: 5, saveRev: 2, inv: { txSeq: 40 } }), { backupKey: 'k-bk' }).ok, true);
+  // 길이·saveRev·epoch 가 모두 같고 내용만 다른 두 백업
+  const a = saveBody({ day: 4, saveRev: 1, money: 11111, inv: { txSeq: 30 } });
+  const b = saveBody({ day: 4, saveRev: 1, money: 22222, inv: { txSeq: 30 } });
+  const rawA = JSON.stringify(a), rawB = JSON.stringify(b);
+  assert.equal(rawA.length, rawB.length, '전제: 두 백업의 길이가 같다');
+  assert.notEqual(rawA, rawB);
+  // 1차 복구: -prev = A
+  st.setItem('k-prev', rawA);
+  st.setItem('k', '{broken-sig-1');
+  const r1 = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r1.recovered, true);
+  assert.equal(r1.recoveryEpoch, 1);
+  const sigA = Econ.readTxMeta(st, 'k').recoveredSig;
+  assert.ok(sigA, '1차 복구 recoveredSig 기록');
+  // 2차 복구: 동일 길이·동일 saveRev·동일 epoch 지만 내용이 다른 -prev = B
+  st.setItem('k-prev', rawB);
+  st.setItem('k', '{broken-sig-2');
+  const r2 = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r2.recovered, true);
+  assert.equal(r2.source, 'k-prev');
+  const sigB = Econ.readTxMeta(st, 'k').recoveredSig;
+  assert.notEqual(sigB, sigA, '동일 길이 백업이 다른 recoveredSig 로 구분된다(충돌 없음)');
+  assert.equal(r2.recoveryEpoch, 2, '다른 백업 복구는 새 세대로 격상(충돌로 멱등 처리되지 않음)');
+  // 내용 해시가 서명에 결정적으로 반영됐는지 확인
+  assert.notEqual(Econ.fnv1a64(rawA), Econ.fnv1a64(rawB), '내용 해시가 서로 다르다');
+  assert.ok(sigA.includes(Econ.fnv1a64(rawA)), 'recoveredSig A 에 내용 해시 포함');
+  assert.ok(sigB.includes(Econ.fnv1a64(rawB)), 'recoveredSig B 에 내용 해시 포함');
+  // 같은 B 를 다시 복구하면 멱등(세대 재격상 없음)
+  const r3 = Econ.readSaveWithRecovery(st, 'k', { backupKey: 'k-bk' });
+  assert.equal(r3.recovered, true);
+  assert.equal(r3.recoveryEpoch, 2, '같은 백업 반복 복구는 멱등');
 });

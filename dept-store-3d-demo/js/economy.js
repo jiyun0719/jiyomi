@@ -24,9 +24,14 @@ export const MAP_MAX_ENTRIES = 5000;
 // 상한 도달 시 비VIP 신규 키만 fail-closed 로 막고, 정상 VIP 보상 키(vip-*)는 상한을 넘어도 정상 지급한다.
 export const PERMANENT_MAX_ENTRIES = 2000;
 // R3: 저장 리비전·복구 세대(epoch)·워터마크를 본문과 별도로 보관하는 경량 메타 키 접미사
+// R3-FIX(FB-008-R3-01): 메타에 단조 watermark·최근 완료 거래 가드(txGuard)·영구 보상 키 가드(rewardKeys)·saveGen 을 보존한다.
 export const TX_META_SUFFIX = '__mgd_tx_meta';
-export const TX_META_VERSION = 1;
+export const TX_META_VERSION = 2;
 export function txMetaKey(key) { return String(key) + TX_META_SUFFIX; }
+// R3-FIX: 복구 시 메타가 보유한 완료 거래/영구키 방어 상태를 복구 본문에 병합해 재호출을 차단한다.
+// 메타가 무한히 커지지 않도록 최근 순으로 상한을 두되, 활성(진행 중) 거래 ID 는 항상 보존한다.
+export const META_TX_GUARD_LIMIT = 1000;
+export const META_REWARD_GUARD_LIMIT = 1000;
 // R2: v2 세이브 스키마 필수 필드 (불완전 JSON 을 정상 세이브로 인정하지 않는다)
 export const REQUIRED_V1_FIELDS = ['money', 'day', 'brands', 'shelves', 'booths', 'stats', 'floors'];
 export const REQUIRED_V2_FIELDS = ['inv', 'orders'];
@@ -83,8 +88,16 @@ export function hydrateInv(raw) {
 /* ================= 거래 고유 ID · 중복 방지 ================= */
 export function nextTxId(G, kind = 'tx') {
   const inv = G.inv;
-  inv.txSeq = (inv.txSeq || 0) + 1;
-  return `${kind}-d${G.day}-${inv.txSeq}`;
+  let seq = (inv.txSeq || 0) + 1;
+  // R3-FIX: 복구 본문의 day 가 메타 워터마크 day 보다 과거여도 새 거래 ID 가 워터마크 이하로 오차단되지 않도록
+  // ID 일자 성분은 max(현재 day, watermarkDay), seq 는 watermarkSeq 초과를 보장한다(정상 플레이에선 영향 없음).
+  const wmDay = Number(inv.txWatermarkDay) || 0;
+  const wmSeq = Number(inv.txWatermarkSeq) || 0;
+  const curDay = Number(G.day) || 0;
+  const idDay = (wmDay > curDay) ? wmDay : curDay;
+  if (wmDay > 0 && idDay === wmDay && seq <= wmSeq) seq = wmSeq + 1;
+  inv.txSeq = seq;
+  return `${kind}-d${idDay}-${seq}`;
 }
 /* ================= R3: 워터마크 비교 · 복구 세대(epoch) ================= */
 const TX_ID_SEQ_RE = /-d(\d+)-(\d+)$/;      // pos-d1-5 · order-d35-5006 …
@@ -564,10 +577,183 @@ export function migrateSave(d, opts = {}) {
   return out;
 }
 
+/* ================= R3-FIX(FB-008-R3-01): 워터마크 단조성 · 메타 거래/영구키 가드 · 내용 해시 ================= */
+function normWm(day, seq) {
+  const d = Math.max(0, Math.floor(Number(day) || 0));
+  if (!(d > 0)) return { day: 0, seq: 0 };
+  return { day: d, seq: Math.max(0, Math.floor(Number(seq) || 0)) };
+}
+/* 두 워터마크의 사전식 최댓값 — 복구/저장 어느 쪽에도 더 낮은 값으로 후퇴하지 않는다(단조 증가). */
+export function maxWatermark(aDay, aSeq, bDay, bSeq) {
+  const a = normWm(aDay, aSeq), b = normWm(bDay, bSeq);
+  if (b.day > a.day || (b.day === a.day && b.seq > a.seq)) return b;
+  return a;
+}
+/* R3-FIX #3: 복구 서명용 결정적 내용 해시 — FNV-1a 64bit.
+   UTF-16 문자열을 코드 단위의 하위·상위 바이트 순으로 처리해 모든 문자(한글 포함)를 결정적으로 반영한다. */
+export function fnv1a64(str) {
+  const s = String(str == null ? '' : str);
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x00000100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    h = ((h ^ BigInt(code & 0xff)) * prime) & mask;
+    h = ((h ^ BigInt((code >> 8) & 0xff)) * prime) & mask;
+  }
+  return h.toString(16).padStart(16, '0');
+}
+/* txSeen 항목을 메타 보존용 평탄 항목으로 정규화 — day(위치 정보) 외 부품 플래그(claimed/cash 등)를 간결하게 남긴다.
+   epoch/rebound 는 세대 한정 진단 필드라 메타 가드에는 저장하지 않는다. */
+function guardTxEntry(id, val) {
+  const p = parseTxPos(id);
+  let day = p ? p.day : null;
+  const entry = {};
+  if (val && typeof val === 'object') {
+    if (day == null && Number.isFinite(Number(val.day))) day = Number(val.day);
+    for (const k of Object.keys(val)) {
+      if (k === 'day' || k === 'd' || k === 'epoch' || k === 'rebound') continue;
+      entry[k] = val[k];
+    }
+  } else if (day == null && Number.isFinite(Number(val)) && Number(val) > 0) {
+    day = Number(val);
+  }
+  if (!entry.claimed) entry.claimed = 1;
+  entry.day = Number.isFinite(Number(day)) ? Number(day) : 0;
+  return entry;
+}
+function txGuardPos(id, entry) {
+  const p = parseTxPos(id);
+  if (p && Number.isFinite(p.day)) return { day: p.day, seq: p.hasSeq ? p.seq : 0 };
+  const d = (entry && Number.isFinite(Number(entry.day))) ? Number(entry.day) : 0;
+  return { day: d, seq: 0 };
+}
+/* 메타 txGuard 구성 — 이전 메타 가드 ∪ 현재 본문 txSeen, 워터마크 이하(워터마크가 차단하는 구간)는 제외하되
+   활성 거래 ID 는 항상 보존, 나머지는 최신 위치 순으로 상한까지 유지한다. */
+function buildTxGuard(data, prevGuard, wmDay, wmSeq, limit) {
+  const merged = {};
+  const put = (id, val) => {
+    if (!id) return;
+    const k = String(id);
+    const e = guardTxEntry(k, val);
+    const cur = merged[k];
+    if (!cur) { merged[k] = e; return; }
+    for (const p of Object.keys(e)) {
+      if (p === 'day') { if (!(Number(cur.day) > 0) && e.day > 0) cur.day = e.day; continue; }
+      if (e[p]) cur[p] = e[p];
+    }
+  };
+  if (prevGuard && typeof prevGuard === 'object' && !Array.isArray(prevGuard)) {
+    for (const k of Object.keys(prevGuard)) put(k, prevGuard[k]);
+  }
+  const txSeen = (data && data.inv && data.inv.txSeen && typeof data.inv.txSeen === 'object' && !Array.isArray(data.inv.txSeen)) ? data.inv.txSeen : null;
+  if (txSeen) for (const k of Object.keys(txSeen)) put(k, txSeen[k]);
+  const active = collectActiveTxIds(data || {}, {});
+  const wm = normWm(wmDay, wmSeq);
+  const entries = [];
+  for (const k of Object.keys(merged)) {
+    const e = merged[k];
+    const isActive = active.has(k);
+    const pos = txGuardPos(k, e);
+    if (!isActive && wm.day > 0 && (pos.day < wm.day || (pos.day === wm.day && pos.seq <= wm.seq))) continue;
+    entries.push({ id: k, e, active: isActive, day: pos.day, seq: pos.seq });
+  }
+  entries.sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.day !== b.day) return b.day - a.day;
+    if (a.seq !== b.seq) return b.seq - a.seq;
+    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+  });
+  const max = Math.max(1, Number(limit) || META_TX_GUARD_LIMIT);
+  const out = {};
+  for (const x of entries.slice(0, max)) out[x.id] = x.e;
+  return out;
+}
+function guardRewardEntry(v) {
+  if (v && typeof v === 'object') {
+    return { day: Number.isFinite(Number(v.day)) ? Number(v.day) : 1, at: Number.isFinite(Number(v.at)) ? Number(v.at) : 0 };
+  }
+  const d = Number(v);
+  return { day: Number.isFinite(d) && d > 0 ? d : 1, at: 0 };
+}
+/* 메타 영구 보상 키 가드 — 이전 메타 ∪ 현재 본문 G.rewards, 최근 순 상한 유지. */
+function buildRewardGuard(data, prevGuard, limit) {
+  const merged = {};
+  if (prevGuard && typeof prevGuard === 'object' && !Array.isArray(prevGuard)) {
+    for (const k of Object.keys(prevGuard)) merged[k] = guardRewardEntry(prevGuard[k]);
+  }
+  const rewards = (data && data.rewards && typeof data.rewards === 'object' && !Array.isArray(data.rewards)) ? data.rewards : null;
+  if (rewards) for (const k of Object.keys(rewards)) merged[k] = guardRewardEntry(rewards[k]);
+  const entries = Object.keys(merged).map((k) => ({ k, day: merged[k].day, at: merged[k].at }));
+  entries.sort((a, b) => (b.day - a.day) || (b.at - a.at) || (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
+  const max = Math.max(1, Number(limit) || META_REWARD_GUARD_LIMIT);
+  const out = {};
+  for (const x of entries.slice(0, max)) out[x.k] = { day: x.day, at: x.at };
+  return out;
+}
+/* R3-FIX #1·#2: 세이브 본문에 메타 방어 상태를 단조 병합한다.
+   ① txWatermark/returnedWatermark 는 메타 값과의 max 로 절대 후퇴하지 않는다.
+   ② 메타 txGuard(최근 완료/부품 거래 ID)를 txSeen 에 병합 — 복구 본문에 없던 최신 완료 ID 도 claimed 로 차단.
+   ③ 메타 rewardKeys(영구 보상 키)를 G.rewards 에 병합 — 복구 후 재지급 차단.
+   기존 항목의 값·진행 상태는 덮어쓰지 않고 없는 부품 플래그만 더한다. */
+export function mergeMetaDefense(data, meta) {
+  const out = { watermarkDay: 0, watermarkSeq: 0, returnedWatermark: 0, txMerged: 0, rewardsMerged: 0 };
+  if (!data || typeof data !== 'object' || !meta || typeof meta !== 'object') return out;
+  let inv = (data.inv && typeof data.inv === 'object' && !Array.isArray(data.inv)) ? data.inv : null;
+  // 구 v1 백업처럼 inv 가 없는 이전 본문도 메타 방어 상태가 있으면 기본 inv 를 만들어 방어 상태를 보존한다.
+  if (!inv && (meta.txGuard || (Number(meta.watermarkDay) || 0) > 0 || (Number(meta.returnedWatermark) || 0) > 0)) {
+    inv = hydrateInv({});
+    data.inv = inv;
+  }
+  if (inv) {
+    const wm = maxWatermark(inv.txWatermarkDay, inv.txWatermarkSeq, meta.watermarkDay, meta.watermarkSeq);
+    inv.txWatermarkDay = wm.day; inv.txWatermarkSeq = wm.seq;
+    out.watermarkDay = wm.day; out.watermarkSeq = wm.seq;
+    const retWm = Math.max(Number(inv.returnedWatermark) || 0, Number(meta.returnedWatermark) || 0, 0);
+    inv.returnedWatermark = retWm; out.returnedWatermark = retWm;
+    const guard = (meta.txGuard && typeof meta.txGuard === 'object' && !Array.isArray(meta.txGuard)) ? meta.txGuard : null;
+    if (guard) {
+      if (!inv.txSeen || typeof inv.txSeen !== 'object' || Array.isArray(inv.txSeen)) inv.txSeen = {};
+      for (const id of Object.keys(guard)) {
+        const g = guard[id];
+        if (!g || typeof g !== 'object') continue;
+        const cur = inv.txSeen[id];
+        if (cur === undefined) {
+          inv.txSeen[id] = { ...g }; out.txMerged++;
+        } else if (cur && typeof cur === 'object') {
+          let changed = false;
+          for (const k of Object.keys(g)) {
+            if (k === 'day' || k === 'd') continue;
+            if (!cur[k] && g[k]) { cur[k] = g[k]; changed = true; }
+          }
+          if (cur.day == null && g.day != null) { cur.day = g.day; changed = true; }
+          if (changed) out.txMerged++;
+        } else {
+          const next = { claimed: 1, day: (Number.isFinite(Number(cur)) && Number(cur) > 0) ? Number(cur) : (Number(g.day) || 0) };
+          for (const k of Object.keys(g)) { if (k === 'day' || k === 'd') continue; next[k] = g[k]; }
+          inv.txSeen[id] = next; out.txMerged++;
+        }
+      }
+    }
+  }
+  const rg = (meta.rewardKeys && typeof meta.rewardKeys === 'object' && !Array.isArray(meta.rewardKeys)) ? meta.rewardKeys : null;
+  if (rg) {
+    if (!data.rewards || typeof data.rewards !== 'object' || Array.isArray(data.rewards)) data.rewards = {};
+    for (const k of Object.keys(rg)) {
+      if (Object.prototype.hasOwnProperty.call(data.rewards, k)) continue;
+      data.rewards[k] = guardRewardEntry(rg[k]); out.rewardsMerged++;
+    }
+  }
+  return out;
+}
+
 /* ================= R3: 거래 메타(__mgd_tx_meta) · 복구 세대 격상 · 활성 거래 재바인딩 ================= */
-/* 본문과 별도인 경량 메타 키: { saveRev, recoveryEpoch, latestDay, latestSeq, watermarkDay, watermarkSeq, recoveredSig? }
-   - saveRev(일반 저장 리비전)는 모든 정상 저장에서만 증가한다.
-   - recoveryEpoch(복구 세대)는 -prev/백업 롤백 시에만 +1 격상한다. */
+/* 본문과 별도인 경량 메타 키:
+   { v, saveRev, saveGen, recoveryEpoch, latestDay, latestSeq, watermarkDay, watermarkSeq, returnedWatermark,
+     txGuard, rewardKeys, recoveredSig?, recoveredFrom?, at }
+   - saveRev/saveGen(일반 저장 리비전)은 모든 정상 저장에서만 증가하며 복구 시에도 최신값 아래로 후퇴하지 않는다.
+   - recoveryEpoch(복구 세대)는 -prev/백업 롤백 시에만 +1 격상한다.
+   - watermarkDay/Seq·returnedWatermark 는 단조(max) 유지, txGuard/rewardKeys 는 복구 시 소실되지 않도록 병합한다. */
 export function readTxMeta(storage, key) {
   try {
     const raw = storage.getItem(txMetaKey(key));
@@ -618,7 +804,10 @@ export function rebindRecoveredActiveTx(data, epoch) {
   }
   return out;
 }
-/* 복구본을 새 세대로 격상 — latestEpoch+1(같은 복구 반복은 멱등), txSeq=max(restored, latestSeq) 보정, 활성 재바인딩. */
+/* 복구본을 새 세대로 격상 — latestEpoch+1(같은 복구 반복은 멱등), txSeq=max(restored, latestSeq) 보정, 활성 재바인딩.
+   R3-FIX(FB-008-R3-01): ① 메타 watermark 가 복구 본문보다 높으면 max 로 유지(후퇴 금지),
+     ② 메타 txGuard/rewardKeys 를 복구 본문에 병합(최신 완료 ID·영구키 방어 상태 보존),
+     ③ recoveredSig 에 복구 본문 전체의 결정적 내용 해시(FNV-1a 64bit) 포함(동일 길이 백업 충돌 차단). */
 function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, storage, key) {
   const bodyEpoch = Math.max(Number(restored.recoveryEpoch) || 0, Number(restored.inv && restored.inv.recoveryEpoch) || 0);
   let mainEpoch = 0, mainSeq = 0;
@@ -631,31 +820,49 @@ function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, st
   } catch (e) {}
   const metaEpoch = Number(meta && meta.recoveryEpoch) || 0;
   const latestEpoch = Math.max(metaEpoch, bodyEpoch, mainEpoch);
-  const sig = `${sourceKey}:${String(restoredRaw || '').length}:${Number(restored.saveRev) || 0}:${bodyEpoch}`;
+  // 구 v1 백업 등 inv 가 없는 복구 본문도 기본 inv 로 정규화해 txSeq·워터마크·가드 병합을 동일하게 적용한다.
+  if (!restored.inv || typeof restored.inv !== 'object' || Array.isArray(restored.inv)) restored.inv = hydrateInv({});
+  const rawStr = String(restoredRaw || '');
+  const sig = `${sourceKey}:${rawStr.length}:${Number(restored.saveRev) || 0}:${bodyEpoch}:${fnv1a64(rawStr)}`;
   let newEpoch;
   if (meta && meta.recoveredSig === sig && metaEpoch > bodyEpoch) newEpoch = metaEpoch;   // 같은 복구 반복 — 재격상 금지(멱등)
   else newEpoch = latestEpoch + 1;
   const beforeSeq = Number(restored.inv && restored.inv.txSeq) || 0;
-  const latestSeq = Math.max(Number(meta && meta.latestSeq) || 0, beforeSeq, mainSeq);
+  const metaLatestSeq = Number(meta && meta.latestSeq) || 0;
+  const latestSeq = Math.max(metaLatestSeq, beforeSeq, mainSeq);
+  // R3-FIX #1: 복구 본문 워터마크는 메타와의 사전식 최댓값으로만 유지한다(절대 후퇴 금지)
+  const wm = maxWatermark(meta && meta.watermarkDay, meta && meta.watermarkSeq,
+    restored.inv && restored.inv.txWatermarkDay, restored.inv && restored.inv.txWatermarkSeq);
   let afterSeq = beforeSeq;
   if (restored.inv && typeof restored.inv === 'object') {
     restored.inv.txSeq = Math.max(beforeSeq, latestSeq);
     restored.inv.recoveryEpoch = newEpoch;
+    restored.inv.txWatermarkDay = wm.day;
+    restored.inv.txWatermarkSeq = wm.seq;
+    restored.inv.returnedWatermark = Math.max(Number(restored.inv.returnedWatermark) || 0, Number(meta && meta.returnedWatermark) || 0, 0);
     afterSeq = restored.inv.txSeq;
   }
   restored.recoveryEpoch = newEpoch;
-  restored.saveRev = Math.max(Number(restored.saveRev) || 0, Number(meta && meta.saveRev) || 0);
+  const prevSaveRev = Math.max(Number(meta && meta.saveRev) || 0, Number(meta && meta.saveGen) || 0, 0);
+  restored.saveRev = Math.max(Number(restored.saveRev) || 0, prevSaveRev);
   const rebound = rebindRecoveredActiveTx(restored, newEpoch);
+  // R3-FIX #2: 메타 방어 상태(워터마크·최근 완료 ID·영구 보상 키)를 복구 본문에 단조 병합
+  const defense = mergeMetaDefense(restored, meta);
   let metaWriteFailed = false;
   try {
+    const finalSaveRev = Math.max(prevSaveRev, Number(restored.saveRev) || 0);
     const nextMeta = {
       v: TX_META_VERSION,
-      saveRev: Math.max(Number(meta && meta.saveRev) || 0, Number(restored.saveRev) || 0),
+      saveRev: finalSaveRev,
+      saveGen: finalSaveRev,
       recoveryEpoch: newEpoch,
       latestDay: Math.max(Number(meta && meta.latestDay) || 0, Number(restored.day) || 0),
-      latestSeq: Math.max(Number(meta && meta.latestSeq) || 0, latestSeq),
-      watermarkDay: Number(restored.inv && restored.inv.txWatermarkDay) || 0,
-      watermarkSeq: Number(restored.inv && restored.inv.txWatermarkSeq) || 0,
+      latestSeq: Math.max(metaLatestSeq, latestSeq),
+      watermarkDay: wm.day,
+      watermarkSeq: wm.seq,
+      returnedWatermark: Math.max(Number(meta && meta.returnedWatermark) || 0, Number(restored.inv && restored.inv.returnedWatermark) || 0, 0),
+      txGuard: buildTxGuard(restored, meta && meta.txGuard, wm.day, wm.seq, META_TX_GUARD_LIMIT),
+      rewardKeys: buildRewardGuard(restored, meta && meta.rewardKeys, META_REWARD_GUARD_LIMIT),
       recoveredSig: sig,
       recoveredFrom: sourceKey,
       at: Number((typeof Date !== 'undefined' && Date.now) ? Date.now() : 0),
@@ -665,6 +872,7 @@ function recoverRestoredBody(restored, restoredRaw, sourceKey, meta, mainRaw, st
   return {
     data: restored, recoveryEpoch: newEpoch, saveRev: restored.saveRev, rebound,
     txSeqBumped: { before: beforeSeq, after: afterSeq }, metaWriteFailed,
+    watermark: { day: wm.day, seq: wm.seq }, defense,
   };
 }
 
@@ -694,11 +902,14 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
     if (meta && d && d.inv && Number.isFinite(Number(meta.latestSeq)) && Number(meta.latestSeq) > (Number(d.inv.txSeq) || 0)) {
       d.inv.txSeq = Number(meta.latestSeq);
     }
+    // R3-FIX: 메타 watermark·txGuard·rewardKeys 도 단조 병합(메타가 앞선 경우에도 본문 방어 상태를 후퇴·소실시키지 않는다)
+    const defense = mergeMetaDefense(d, meta);
     const bodyEpoch = Math.max(Number(d && d.recoveryEpoch) || 0, Number(d && d.inv && d.inv.recoveryEpoch) || 0);
     return {
       data: d, source: 'main', recovered: false, version: main.version,
-      saveRev: Math.max(Number(d && d.saveRev) || 0, Number(meta && meta.saveRev) || 0),
+      saveRev: Math.max(Number(d && d.saveRev) || 0, Number(meta && meta.saveRev) || 0, Number(meta && meta.saveGen) || 0, 0),
       recoveryEpoch: Math.max(bodyEpoch, Number(meta && meta.recoveryEpoch) || 0),
+      watermark: { day: defense.watermarkDay, seq: defense.watermarkSeq }, defense,
     };
   }
   if (main.state === 'missing') return { data: null, source: 'none', recovered: false };
@@ -724,6 +935,7 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
         data: out.data, source: k, recovered: true, corruptKey, version: r.version, mainReason: main.reason || main.state,
         recoveryEpoch: out.recoveryEpoch, saveRev: out.saveRev, rebound: out.rebound,
         txSeqBumped: out.txSeqBumped, metaWriteFailed: out.metaWriteFailed,
+        watermark: out.watermark, defense: out.defense,
       };
     }
   }
@@ -735,6 +947,18 @@ export function readSaveWithRecovery(storage, key, opts = {}) {
    R3: ③ 거래 메타(__mgd_tx_meta)를 본문보다 먼저 기록 — 메타/본문 쓰기 실패 시 예외를 삼키고
           상태 플래그(reason:'meta_storage'|'storage')와 함께 안전 중단(기존 저장본 유지). */
 export function writeSaveSafely(storage, key, data, opts = {}) {
+  // R3-FIX: 이전 메타를 먼저 읽어 watermark·saveGen·완료 거래/영구키 가드를 단조(max·∪)로 유지한다.
+  const prevMeta = readTxMeta(storage, key);
+  const prevWm = maxWatermark(prevMeta && prevMeta.watermarkDay, prevMeta && prevMeta.watermarkSeq, 0, 0);
+  const prevRetWm = Math.max(Number(prevMeta && prevMeta.returnedWatermark) || 0, 0);
+  const inv = (data && data.inv && typeof data.inv === 'object' && !Array.isArray(data.inv)) ? data.inv : null;
+  // 본문 inv 워터마크가 메타보다 낮으면 max 로 끌어올린다(복구 본문·구본으로 인한 후퇴 방지)
+  if (inv) {
+    const bodyWm = maxWatermark(inv.txWatermarkDay, inv.txWatermarkSeq, 0, 0);
+    const wm = maxWatermark(bodyWm.day, bodyWm.seq, prevWm.day, prevWm.seq);
+    inv.txWatermarkDay = wm.day; inv.txWatermarkSeq = wm.seq;
+    if (prevRetWm > (Number(inv.returnedWatermark) || 0)) inv.returnedWatermark = prevRetWm;
+  }
   let raw;
   try { raw = JSON.stringify(data); } catch (e) { return { ok: false, reason: 'stringify', error: String(e) }; }
   try { const back = JSON.parse(raw); if (!back || back.v !== SAVE_VERSION) return { ok: false, reason: 'verify' }; }
@@ -756,19 +980,21 @@ export function writeSaveSafely(storage, key, data, opts = {}) {
     if (!bk || bk.ok !== true) return { ok: false, reason: 'legacy_backup_failed', detail: bk || null };
   }
   // ── R3: 거래 메타를 본문보다 먼저 기록 — 실패 시 본문을 건드리지 않고 안전 중단
-  const prevMeta = readTxMeta(storage, key);
-  const inv = (data && data.inv && typeof data.inv === 'object') ? data.inv : null;
-  const baseRev = Math.max(Number(prevMeta && prevMeta.saveRev) || 0, 0);
+  const baseRev = Math.max(Number(prevMeta && prevMeta.saveRev) || 0, Number(prevMeta && prevMeta.saveGen) || 0, 0);
   const bodyRev = Number(data && data.saveRev);
   const saveRev = Math.max(baseRev, (Number.isFinite(bodyRev) && bodyRev > 0) ? Math.floor(bodyRev) : baseRev + 1);
   const bodyEpoch = Math.max(Number(data && data.recoveryEpoch) || 0, Number(inv && inv.recoveryEpoch) || 0);
   const recoveryEpoch = Math.max(Number(prevMeta && prevMeta.recoveryEpoch) || 0, bodyEpoch);   // 일반 저장은 올리지 않는다
+  const wmNow = maxWatermark(inv && inv.txWatermarkDay, inv && inv.txWatermarkSeq, prevWm.day, prevWm.seq);
   const nextMeta = {
-    v: TX_META_VERSION, saveRev, recoveryEpoch,
+    v: TX_META_VERSION, saveRev, saveGen: saveRev, recoveryEpoch,
     latestDay: Math.max(Number(prevMeta && prevMeta.latestDay) || 0, Number(data && data.day) || 0),
     latestSeq: Math.max(Number(prevMeta && prevMeta.latestSeq) || 0, Number(inv && inv.txSeq) || 0),
-    watermarkDay: Number(inv && inv.txWatermarkDay) || 0,
-    watermarkSeq: Number(inv && inv.txWatermarkSeq) || 0,
+    watermarkDay: wmNow.day,
+    watermarkSeq: wmNow.seq,
+    returnedWatermark: Math.max(prevRetWm, Number(inv && inv.returnedWatermark) || 0),
+    txGuard: buildTxGuard(data, prevMeta && prevMeta.txGuard, wmNow.day, wmNow.seq, META_TX_GUARD_LIMIT),
+    rewardKeys: buildRewardGuard(data, prevMeta && prevMeta.rewardKeys, META_REWARD_GUARD_LIMIT),
     at: Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now(),
   };
   try { writeTxMeta(storage, key, nextMeta); }
