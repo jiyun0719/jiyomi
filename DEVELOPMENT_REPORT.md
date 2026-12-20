@@ -10,11 +10,111 @@
 - **이번 작업 코드·에셋·스크린샷 커밋**: `42cb2a5` (`main`, B1 식품관(g9) 개편)
 - **직전 라이브 커밋**: `296ff89` (게임 코드 기준 `7d9a889`, `296ff89`·`b6e43f3`은 문서 커밋)
 - **라이브 URL**: `https://jiyun0719.github.io/jiyomi/dept-store-3d-demo/?master=1`
+- **2026-12-20 P0+P1 단계별 수정·최적화 라운드 (이 문서 하단 `1-B` 절에 상세)**:
+  - 기준 커밋 `83e2481` → 백업 브랜치 `backup/pre-p0-p1-20261220` (푸시 완료)
+  - 1단계 P0 `43ee7be` · 2단계 P1 최적화 `fea225f` · 3단계 P1 뮤즈 제보 버그 `e3f52b7` · 4단계 검증(코드 변경 없음) · 5단계 본 문서 업데이트(별도 커밋)
+  - 라이브 반영 확인: 이 문서 커밋을 `main`에 푸시한 직후 GitHub Pages 라이브에서 실측(결과는 최종 보고 및 커밋 후 검증 로그 참조)
 - **라이브 반영 확인(푸시 후 실측)**:
   - `js/floors.js` 200 · 192,598 bytes · `buildB1Modern` 4회 매치
   - `js/store.js` 200 · `buildFoodBooth` 2회 매치
   - `assets/glb/bar-back-spirit.glb` HTTP 200 (`content-type: model/gltf-binary`)
   - Playwright 라이브 진입(`?master=1&noglb=1`, 900×560): `floorView()` = B1 only, `b1-modern-foodhall` 존재, GLB 등록 91키, 콜라이더 638개, **pageerror 0 · console error 0 · requestfailed 0** → `docs/screenshots/b1_foodhall_live.png`
+
+## 1-B. 2026-12-20 P0+P1 단계별 수정·최적화 결과 (이번 라운드)
+
+> 브리프: `handoffs/🔧-백화점-3d-p0-p1-단계별-수정-최적화/plan.md` · GPT 검토 #002 지적 반영 · **실측하지 않은 항목은 `미검증`으로 표기**.
+> 측정 환경: GPU 없는 Headless 컨테이너(4 vCPU · RAM 3.84GB · SwiftShader CPU 렌더러 · 공유 부하 평균 3 내외), 브라우저 Playwright Chromium(`--use-angle=swiftshader`). **실기기 GPU 수치가 아님.**
+
+### 1-B.1 단계별 커밋 해시와 변경 요약
+| 단계 | 커밋 | 변경 요약 |
+|---|---|---|
+| 0. 백업·Baseline | 브랜치 `backup/pre-p0-p1-20261220` @ `83e2481` | 최신 `main` pull 후 백업 생성·푸시. 최적화 전 B1 Baseline 실측(아래 1-B.2) |
+| 1. P0 | `43ee7be` | ① `C` 단독=앉기 토글, `Shift+C`=2단계 확인 마감(첫 입력 토스트 + 3초 내 재입력 시 `closeStore()`, 만료 시 재입력) · 하단 HUD/Help 안내 문구 일치(`O / Shift+C`, `C`) · HUD [영업 마감] 버튼은 기존 1클릭 유지 ② `webglcontextlost` 감지 → `#ctxLost` 오버레이·자동 복구(three.js restored 이벤트) → 4초 내 미복구 시 안내 + [다시 불러오기](저장 후 reload) ③ GLB `현재 층 우선` 등록(`glbFloorKeys`·`preloadGLBsForFloor`) — 1F 부팅 시 25키만 큐잉, `gotoFloor`/`applySave` 시 해당 층 키 추가 로딩(91키 전량 부팅 로드 → 층별 지연) |
+| 2. P1 최적화 | `fea225f` | B1 정적 메시 재질별·구역별 병합(`mergeStaticGroup`, `BufferGeometryUtils.mergeGeometries`): 식품관 본체(325→53 버킷, 240/35 남·북 구역), 천장 디테일(18→2 버킷, `b1-ceiling-detail` 그룹 안 유지), 식탁 12세트+식기 cg(675→38 버킷), B1 식품 부스 8곳 고정물(각 53~59개 제거→11~13 버킷). 천장 트러스·레일 38 + 덕트 5 + 스포트라이트 39(몸통·렌즈(발광 별도)·스템) → `InstancedMesh` 14개. 분리 유지: 유리·발광·간판·상품 슬롯·상호작용 타깃(`W.interactables`)·GLB 마운트(`glbMount:`/`glb:`), 등록대 8개(동적 POS) |
+| 3. P1 버그 | `e3f52b7` | 1-B.4 표의 뮤즈 제보 14개 항목 조치 + 부수 발견 수정(부티크 `shelf.stand` 월드 좌표, 좀도둑 접근 제한 22→48초) |
+| 4. 세이브·루프 | (코드 변경 없음) | 저장 포맷 호환(현행 왕복·필드 누락 구세이브·최소 구세이브) 및 판매 루프 E2E 전부 통과(1-B.5) — 수정 필요 없었음 |
+| 5. 문서 | 본 문서 커밋 | `DEVELOPMENT_REPORT.md` 갱신(이 절) · `gltfpack -cc` = Meshopt 정정 |
+
+### 1-B.2 B1 최적화 전후 동일 조건 비교 (master · 1280×800 · QA_CAM `(0,-2.20,13.6 → 0,-2.65,-12.0)` · noglb · 6초 rAF 샘플)
+| 지표 | 최적화 전 (Baseline, `83e2481`) | 최적화 후 (`fea225f` 시점) | 비고 |
+|---|---|---|---|
+| **Draw Call** | **3513** (샘플 3513·3513·3512) | **2375** (2차 측정 샘플 2378·2378·2378 / 회귀 세션 2372~2395) | **−1138회 · −32.4%** (결정적 지표) |
+| 삼각형 | 327,828 | 331,993 | 거의 동일(손님 수 변동) |
+| 전체 메시 | 17,434 | 16,061 | −1,373 |
+| B1 층 메시 | 3,370 (그림자 캐스터 503) | 1,997 (캐스터 265) | −40.7% (3단계 후 2,018) |
+| InstancedMesh | 9 | 14 | + 트러스·레일·덕트·스포트 3계열 |
+| geometries | 5,213 | 4,750 | |
+| FPS (rAF 6초, 1회차) | 1.21 | 1.34 | **공유 CPU 부하로 노이즈 큼** |
+| avgFrameMs (1회차) | 827.75 | 747.59 | 동일 |
+| JS 힙 (MB) | 202.18 | 214.58 | |
+| **3회 반복 rAF (같은 세션) FPS** | [1.12 · 0.17 · 2.57] 중앙 1.12 | [1.73 · 0.23 · 0.95] 중앙 0.95 | **결론 불가** — 같은 세션에서도 0.17~2.57fps로 요동(부하 평균 3.0) |
+| **`renderer.render` 4회 동기 평균 ms** (10회 샘플 중앙/최소) | 중앙 453.9 / 최소 142.7 (값 [453.9, 286, 2039.3, 142.7, 1973.4]) | 중앙 401.8 / 최소 33.9 (값 [33.9, 271.8, 401.8, 2065.6, 3004.8]) | 노이즈 큼(최소값은 4.2배 개선, 중앙값은 11% 개선) — **참고 수치** |
+| GLB 전량(91키) 로드 상태 | calls 3073 · tris 1,947,384 · rAF 0프레임 · ctxLost 2(백화) | **미측정** | 이번 작업에서 glb 상태 최적화 후 perf 재측정은 하지 않음(`미검증`). P0층별 로딩 검증은 1-B.3 |
+- 화면 회귀(실사 품질): 최적화 전/후 같은 시점 4컷(booths_north · wine · hall_south · foodcourt, 1024×640 noglb) 픽셀 평균 절대차 **0.06~0.44/255** (wine 0.101 · hall_south 0.176 · foodcourt 0.062 · booths_north 0.441 — HUD 숫자·손님 위치 변동분). 스크린샷 `docs/screenshots/p1_b1_merge_before_wine.png` / `p1_b1_merge_after_wine.png` 등.
+- **목표(1차 1,500 이하 · 도전 800 이하) 미달(2375)**. 남은 호출: B1 등록대 8개(동적 POS·상품, 각 26메시·inView 163), 부스 상품 진열 메시(~916, 상품 슬롯 유지 원칙), 유리·발광(~215), B1 밖 야외·차량·행인(약 832 inView), 나머지 B1 정적 소품. 브리프의 "상품 슬롯·상호작용·유리·발광·GLB 분리 유지, 실사 품질 희생 금지" 원칙을 지키느라 추가 병합을 중단. 브리프의 "목표 수치보다 실제 FPS·프레임타임 개선 우선"에 따라 GPU 실측은 `미검증`.
+
+### 1-B.3 P0 검증 결과 (`qa_p0_keys_ctx.py`, `qa_p0_glb_floor.py` → `/workspace/work/qa_p0p1/p0_result.json`, `p0_glb_floor.json`)
+- 키: Help·힌트·마감 버튼 문구 확인, `C` = 앉기 토글(켜짐/꺼짐) & 마감 미실행 ✓, 실제 `Shift+C` 1차 = 확인 토스트·마감 안내만 ✓, 합성 `KeyboardEvent` 2차(3초 내) = 마감 실행(`#dayModal` 표시·phase modal) ✓, 만료 후 1차 = 마감 안됨 ✓ — 모두 통과.
+- WebGL 컨텍스트: `WEBGL_lose_context`로 강제 소실 → 오버레이(`#ctxLost`) 표시 · `ctxInfo().lost=true` ✓ → restore → 오버레이 숨김·프레임 재개(42→131) ✓ — 통과. 스크린샷 `docs/screenshots/p0_ctx_lost_overlay.png`, `p0_ctx_restored.png`.
+- GLB 층별 로딩: 1F 부팅 시 큐 25(1F 16 + 공통 9), 로드 16/25 후 1F·공통 키만 존재 ✓ → `gotoFloor('B1')` → 큐 66·로드 66/66(B1 41키)·다른 층 0 ✓. 도중 SwiftShader 자발적 컨텍스트 로스트 1회 → 자동 복구 1회 ✓(P0 오버레이 경유). 콘솔에는 SwiftShader 고유 `THREE.WebGLProgram: Shader Error 0/1282 VALIDATE_STATUS false`가 남음(환경 한계, 기존 문서 8항과 동일).
+- **동작 변경 기록**: 이전에는 부팅 시 GLB 91키 전량을 로드했으나 P0부터 **현재 층 우선 로드**로 바뀜(부팅 큐 25 → B1 이동 시 66). 구 QA 기대값 "loaded 91"은 폐기.
+
+### 1-B.4 P1 뮤즈 제보 버그 수정 및 검증 (`qa_p1_muse_fixes.py` → `p1_muse_fixes.json`, 17개 체크 전부 true)
+| 제보 항목 | 조치 | 검증 결과 |
+|---|---|---|
+| B1 계약 전 평면도 빈 화면 | `drawPlan`: 계약 전 층도 구역·부스·화장실·에스컬레이터를 잠금 톤으로 미리보기 + "계약 전 미리보기 · 계약 ₩140,000" 배지·하단 안내. B1 도면 경계를 실제 월드 경계(-18.2~22.2 · -20.6~21.8)로 수정, B1 3구역(식품관 카운터·푸드코트·신선/베이커리/음료) | 일반 모드 B1 잠금 상태 미리보기 표시 확인(`p1_plan_b1_locked_preview.png`), 잠금 층 클릭 구매 차단(hits 0). B1 계약 ₩140,000·엘리베이터 ₩90,000 가격·경제 로직 무변경 확인(확장 탭 버튼 텍스트) — `p1_plan_b1_unlocked.png` |
+| B1 천장 과도하게 어두움 | B1 천장 재질 `0x262626` → `0x47443f`(rough 0.9·metal 0.1·약한 emissive 0x14120f×0.6). 트러스·덕트(검정) 대비 유지 | 육안 확인 — 최적화 전/후 픽셀 비교(`p1_promo_from_hall.png`·`p1_ceiling.png`). GLB 상태 시인성 `미검증` |
+| 중앙 흰 키오스크 빈 패널 | 푸드코트 오픈키친 창 안쪽에 선반 2단·항아리 9·접시·볼·냄비 3·병 4·밥솥·팬 걸이·프라이팬 3·발광 펜던트 2 추가(공유 재질 → 병합 포함) | 스크린샷 `p1_kitchen_window.png` 확인 |
+| 간판 가독성 | B1 `addSign` 헬퍼 해상도 240px/m(최소 768·최대 1536)로 상향, glow 0.75→0.85 | 해상도 상향만 적용 — 실기기·GLB 상태 가독성 `미검증` |
+| `PROMOTION` 기둥 가림 | 프로모션 아일랜드를 (12.9,−14.9) → (13.4,−11.0)으로 이동(기둥 9.8,−12.9 라인 앞, 충돌체 영역·상품 2블록 좌표 동시 변경), 간판 상향(1.72→1.95m, 히어로 병과 분리), 서향 보조 간판 추가 | 홀 중앙(0,0.5)에서 간판 2개 모두 시야 확인(`p1_promo_from_hall.png`), 이동 후 사방 통로 `navFree` true |
+| B1 도착 위치가 테이블 바로 앞 | `gotoFloor` B1 도착 좌표 `[0,1]…` → `[-14,13.8]`(에스컬레이터 착지부) 우선, 이어 `[0,19.0]·[-6,19.0]·[12.5,18.8]·[0,13.0]`. 5개 지점 모두 `navFree` true | `gotoFloor('B1')` → playerPos(-14, 13.8, floor -1) 확인 |
+| 의자 충돌 부재(올라섬) | `buildFoodHall` 의자마다 콜라이더(설계 좌표 ±0.24×±0.26, B1 24개 `tag:'chair'`). 손님 착석은 의자 중심이 막히면 테이블 바깥쪽 빈 자리로 접근하도록 보정 | 의자 중심 `navFree=false`·바깥 자리 true·chair 콜라이더 24개 확인. 손님 착석 실제 애니메이션은 `미검증` |
+| POS 합계 vs 정산 상품판매 ₩600 차이 | 기본 결제(`stageCheckout`→`scanAll`→`pay`), 선물 포장 팁(₩4,000→₩500), 자동 결제·오픈런·층별 자동매출이 섞인 **하루 시뮬레이션**(`sales 1,618,380`, dayGoods·dayFloorSales·dayGiftTip·dayOpenRunBonus 합계 일치, `other 0`)에서 **차액 0원** 확인. 코드 검토: POS 합계=`registerScannedTotal`(스캔 상품 스냅샷 합), 결제 total=`registerTotal`, 정산 '상품 판매'=`dayGoods`(+결제 total) — 단일 소스 | **원인 미규명·뮤즈 사례 재현 실패(`미검증`)**. ₩600은 판매 ₩10,000의 선물 포장 팁 6%(`Math.max(500, round(total*0.06/100)*100)`)와 같은 금액 — 정산에서 '상품 판매'와 별도 행 '선물 포장 수익 +₩600'으로 표시됨(설계상 합계=총매출). 뮤즈의 실제 입력 순서를 알 수 없어 확정 못 함 |
+| 진상 손님 거리/방향 안내·E 제지 | 알림 바 문구에 `· 구역 · Nm ↖(방향)` 추가(1초 주기 갱신, 다른 층이면 층 안내). E 제지는 **같은 층 3.2m 이내**(기존 2.6m·층 무관 — 다른 층에서도 눌리던 버그) | 알림 "진상 손님 · 매장 · 4m ←(왼쪽)" 확인 ✓, 가까이서 `e` → 제지 완료(`troubleHandled 1`) ✓ |
+| 도난 위치 마커 | 좀도둑이 진열대에 도달해 도난 시도(`alert`/`auto`) 상태일 때 해당 진열대 앞 바닥 붉은 링·빛기둥·`!` 스프라이트 표시(`makeTheftMarker`), 알림 바에 `도난 시도 · 구역 · Nm 방향 · E로 제지`, 평면도에도 빨간 `!` 마커 | 마커 표시·문구 확인(`p1_theft_marker.png`), 제지 후 마커 제거 확인 ✓ |
+| 카메라 관통(벽/천장) | **추가 코드 변경 없음** — 기존 1·3인칭 카메라 충돌(d18·d19: `applyFirstPersonCamera` 콜라이더 밀어내기 + `camCeilY` 천장 클램프, `applyThirdPersonCamera` 레이·천장)이 그대로 동작. 플레이어 충돌 반경 0.29m > 카메라 반경 0.14m, 점프 최고 시선 < 천장 3.55m−0.15m | 코드 경로 검토만 — 헤드리스 실화면 재현 테스트는 시간 내 미실시(**`미검증`**) |
+| UI 잘림(새 게임) | `#startScreen` `overflow-y:auto` + `.start-inner{margin:auto 0}`(세로 중앙 유지·넘치면 스크롤), 새 게임 패널 열림 시 제목 크기·여백 축소 | 1280×800에서 [솔로로 시작] 버튼이 뷰포트 밖(y 849~886)이던 것이 스크롤로 도달 가능(inView true) 확인 |
+| UI 잘림(정산 하단) | (기존 sticky `#nextDayBtn` + `.modal-card` max-height 92vh) | 1280×800 정산 모달: 카드 32~768, [다음 날] 버튼 711~748로 뷰포트 안 확인(`p1_day_modal.png`) — 추가 수정 불필요 |
+| UI 잘림(보너스 토스트) | `FloatingFX.show`(fx.js): 최종 클래스 적용 후 실제 폭 측정 → 좌우 `halfWidth+8` 마진으로 클램프(기존 `w−52` 고정 → 긴 문구가 화면 밖으로 잘림) | "🔥 오픈런 보너스 +₩1,000 · +2 PT"를 `x=vw−4`에 띄워 rect left 956·right 1272 ≤ 1280 확인 ✓ |
+| 완료된 퀘스트 안내 잔존 | `renderQuestCard`: `claimed`면 카드 `hidden`. `questAward`에서 즉시 카드 숨김 갱신 | `questComplete()` 후 `#questCard` hidden·display none 확인 ✓ |
+| 태블릿 열람 중 중단 | `planShopping`·`planOpenRun`의 `phase !== 'play'` 조기 퇴장 → `play`·`tablet` 모두 진행 | 태블릿 열람 중 `tick` 30초: 손님 수 감소 없음·유지 확인 ✓ |
+| 부수 발견: 1F 부티크 `shelf.stand` 로컬 좌표 | `buildBoutique`의 벽면·아일랜드 스탠드를 `localToWorld`로 월드 변환(예: `bo_lum_0` (−8.6, 6.18), `bo_botan_0` (−15.67, −9.6)) — 손님 구경 위치·도난 마커·재고 직원 좌표 정합 | 5개 부티크 스탠드 월드 좌표·`navFree` true 확인 ✓ |
+| 부수 발견: 좀도둑이 먼 매대에 도착 못 하고 ₩0 도난 처리 | 접근 제한 22초 → 48초 | 1F 먼 매대(왕복 ~25초)에서 `alert`/`auto` 도달 확인 ✓ |
+
+### 1-B.5 저장 데이터 호환성 · 전체 판매 루프 E2E (`qa_p1_save.py` → `p1_save.json`, 6/6 통과 · `qa_p1_loop.py` → `p1_loop.json`, 10/10 통과)
+- **저장 호환성**
+  - 현행 포맷 왕복: 저장 → 새로고침 → [이어하기] → money 70,456 · day 1 · 진열 아이템 수 · zones.fashion 동일 ✓
+  - **구버전(필드 누락) 세이브**: `quest·brandStyle·staff·unlocked·rewards·cctvUnits·props·stats·floors·restrooms·prices·wholesale·decor·cctv·popup·transport·difficulty·region·theme·character·booths`를 제거하고 shelves 8개만 남긴 JSON → 이어하기 카드 "옛 세이브 / DAY 4 / ₩98,765 / 1F (1/7)" 표시 → 로드 후 money 98,765 · day 4 · phase play · 진열 복원 · 기본 퀘스트 생성 ✓ (pageerror 0, 실제 console error 0)
+  - **최소 구세이브**: `{v:1, money:77777, day:3, zones, brands:['lumiere'], shelves:[], booths:[]}` → 로드 성공 · 상호 "OLD DEPT" · money 77,777 ✓
+- **판매 루프 E2E (일반 모드, quickStart 새 게임 → 900×560 noglb)**: 개점 ✓ → 발주(`order('handcream')`)+빠른 배달+틱 → 부스 창고 상자 증가 ✓ → 진열(`unify`+`restockAll`) 슬롯 채움 ✓ → `stageCheckout(['handcream','lipbalm'], gift)` 포장 ON·전량 스캔·결제(`regTotal 4000 = posTotal 4000 = lastPay.total 4000`, tip 500, paid 4500 = moneyDelta, `dayGoods 4000`) ✓ → 진상 손님 안내·E 제지 ✓ → 좀도둑 마커·제지(포상 +2500·dayCaught 1·마커 제거) ✓ → 마감 정산 모달(`breakdown.sum 4000 = total 4000`, goods 4000, other 0) ✓ → [다음 날] 클릭 → DAY 2 · 저장 → 새로고침·[이어하기] → DAY 2 · money 489,000 · 진열 22개 복원 ✓ · pageerror 0 · (SwiftShader 셰이더 검증 에러 제외) console error 0.
+- 미검증: 실제 마우스 포인터락·클릭 스캔·포인터 드래그 조작, 모바일 390×844 레이아웃 재검증.
+
+### 1-B.6 이번 라운드 스크린샷 (`docs/screenshots/`)
+| 파일 | 내용 |
+|---|---|
+| `p0_ctx_lost_overlay.png` · `p0_ctx_restored.png` | P0 WebGL 컨텍스트 소실 오버레이와 자동 복구 |
+| `p0_glb_floor_B1.png` | B1 이동 후 층별 GLB 로딩 중 컨텍스트 로스트 오버레이(복구 전) |
+| `p1_b1_merge_before_wine.png` / `p1_b1_merge_after_wine.png` | 최적화 전/후 같은 시점 WINE & LIQUOR (픽셀 차 0.101/255) |
+| `p1_b1_merge_after_hall_south.png` · `p1_b1_merge_after_booths_north.png` · `p1_b1_merge_after_foodcourt.png` · `p1_b1_merge_after_bakery.png` | 최적화 후 B1 각 구역(1024×640, noglb) |
+| `p1_plan_b1_locked_preview.png` | 일반 모드 B1 계약 전 평면도 미리보기(+₩140,000 배지) |
+| `p1_plan_b1_unlocked.png` | 마스터 모드 B1 평면도(월드 경계 수정 후) |
+| `p1_kitchen_window.png` | 오픈키친 창 콘텐츠(선반·항아리·팬·펜던트) |
+| `p1_ceiling.png` | B1 천장 밝기 완화 |
+| `p1_promo_from_hall.png` | 홀 중앙에서 보이는 프로모션 아일랜드·PROMOTION 간판(정면+서향) |
+| `p1_theft_marker.png` | 도난 시도 위치 마커(붉은 링·빛기둥·`!`)와 알림 문구 |
+| `p1_day_modal.png` | 1280×800 정산 모달 — [다음 날] 버튼 뷰포트 안 |
+- 로컬 QA 산출물(저장소 밖): `/workspace/work/qa_p0p1/` — `perf_after_noglb.json`, `perf_before_noglb_rep.json`, `bench_before.json`, `bench_after.json`, `p0_result.json`, `p0_glb_floor.json`, `p1_b1_regression.json`, `p1_muse_fixes.json`, `p1_save.json`, `p1_loop.json`, `p1_visual2.json`, `baseline_noglb.png`, `baseline_glb.png`.
+
+### 1-B.7 미검증 · 한계 항목 (명시)
+1. **실기기 GPU FPS·프레임타임**: 헤드리스 SwiftShader(공유 CPU 부하 평균 ~3)에서 측정 — 3회 반복 rAF FPS는 최적화 전후 결론 불가, `renderer.render` 동기 벤치는 노이즈 큼(중앙 453.9→401.8ms, 최소 142.7→33.9ms). **최적화 후 실기기 FPS 개선폭은 미검증**.
+2. **GLB 전량(91키) 로드 상태의 최적화 후 perf 수치**: 미측정.
+3. **Draw call 목표(1,500/800)**: 미달(2375). 사유 1-B.2.
+4. **카메라 관통(벽/천장)**: 기존 d18·d19 충돌 구현 코드 경로 확인만, 실화면 재현 검증 미실시.
+5. **POS ₩600 차이**: 기본·포장·자동·오픈런·층별 자동매출·하루 시뮬레이션 어디서도 차액 0원 — 뮤즈 사례 재현 실패, 원인 미규명.
+6. **B1 간판 가독성**: 해상도 상향만, GLB 전량 상태·실기기 시인성 미검증.
+7. **손님 착석(의자 콜라이더 보정 후)**: 접근 좌표 계산만 검증, 실제 착석 애니메이션 미검증.
+8. **모바일 390×844 레이아웃**: 이번 라운드 미검증(데스크톱 1280×800만).
+9. **P2(냉장고 표준 모델)·3F 실사화**: 브리프대로 미착수(승인 대기). `asset_factory/` 파일 무수정.
 
 ## 2. 완료한 작업 (B1 식품관 g9)
 - **표기 원칙**: 간판·UI·코드 어디에도 실존 브랜드 명칭을 쓰지 않고 **"식품관"**(영문 `FOOD HALL` / `WINE & LIQUOR` / `BAKERY` / `FRESH MARKET` / `FOOD COURT` / `BEVERAGE`)만 사용. 기존 시집 상품 설명 "현대 시선" → "모던 시선"으로 정리.
@@ -111,7 +211,7 @@
 - **미해결 3**: 와인 코너 스크린샷은 백바 3베이만 GLB가 올라간 상태(나머지 3베이·`bar-wine-rack`·히어로 상품 GLB 6종의 동시 렌더 미확인). 단일 `bar-back-spirit` 렌더에서 선반 높이와 인스턴싱 병(1.02/1.42/1.80m) 정렬은 확인.
 - **미해결 4**: 서벽 BAKERY GLB 쇼케이스 5종(`bread-shelf-bakery`, `pastry-case`, `cake-showcase`, `bread-display-bay`, `wicker-basket-display`)의 인게임 스크린샷 미촬영(코드 작성·로드 91/91 확인만).
 - **미해결 5**: 배치모드 탑뷰는 카메라가 지면 위 3.15m·fov96 고정이라 B1 중심부(푸드코트)만 촬영됨 — 층 전체 탑뷰는 미제공.
-- **기존 대기 제보(이번 작업 범위 밖, 유지)**: 뮤즈 비서실 제보 7건(`C` 단독 입력 마감 실행, 진상 손님 안내·제지 미동작, 도난 마커 부재, 카메라 관통, 패널 잘림, 퀘스트 안내 잔존, 태블릿 열람 중 입고 정지).
+- **기존 대기 제보**: 뮤즈 비서실 제보 7건은 2026-12-20 P0+P1 라운드에서 처리(위 1-B.4: `C` 키 분리 · 진상 손님 안내·E 제지 · 도난 위치 마커 · UI 잘림 · 퀘스트 카드 · 태블릿 중 이탈) — 단 **카메라 관통은 추가 변경 없이 기존 구현 검토만(실화면 미검증)**.
 
 ## 9. 다음 작업 계획
 1. 실기기(또는 GPU 있는 환경)에서 B1 91키 전량 로드 상태 스크린샷·fps 재측정, 미촬영 화면(서벽 BAKERY GLB 행, WINE & LIQUOR 전체 베이) 보완
@@ -159,7 +259,7 @@
 | **@gltf-transform/cli** (`gltf-transform`) | 4.5.1 | `/workspace/work/tools/node/lib/node_modules/@gltf-transform/cli` (bin: `tools/bin/gltf-transform`) | `gltf-transform inspect fridge_B_silver.glb` 성공: 2.65s / 최대 RSS 115.8MB. Scene 0, renderVertexCount 9,294 / uploadVertexCount 4,641, 텍스처 3장(Nrm_B·Rgh_B 1024×1024 gpuSize 5.59MB씩, UI_B 256×128), 확장 `KHR_materials_emissive_strength`. `gltf-transform validate` ERROR 0 / WARNING 4(`MESH_PRIMITIVE_GENERATED_TANGENT_SPACE`) | glTF/GLB 검사·최적화·텍스처/메시 가공 | MIT · **가능** |
 | **Vitest** | 5.1.2 | `/workspace/work/tools/node/lib/node_modules/vitest` (bin: `tools/bin/vitest`) | `vitest --version` → `vitest/5.1.2 linux-x64 node-v26.15.1` (45MB) | JS/TS 단위 테스트 | MIT · **가능** |
 | **ESLint** | 10.17.0 | `/workspace/work/tools/node/lib/node_modules/eslint` (bin: `tools/bin/eslint`) | `eslint --version` → `v10.17.0` (16MB) | JS 코드 정적 검사 | MIT · **가능** |
-| **gltfpack** (meshoptimizer) | 1.3 | `/workspace/work/tools/gltfpack/gltfpack` | `gltfpack -i fridge_B_silver.glb -o fridge_B_silver_packed.glb` rc=0, 0.10s / 최대 RSS 10.9MB, **1,625,580 → 1,467,004 bytes (-9.8%)**. `-cc` 옵션 1,452,540 bytes (-10.6%). 결과물 `gltf_validator` 재검증 0 errors / 2 warnings | 메시 양자화·인덱스 최적화, Meshopt/Draco 압축(`-cc`), 텍스처 리사이즈 등 GLB 경량화 | MIT · **가능** |
+| **gltfpack** (meshoptimizer) | 1.3 | `/workspace/work/tools/gltfpack/gltfpack` | `gltfpack -i fridge_B_silver.glb -o fridge_B_silver_packed.glb` rc=0, 0.10s / 최대 RSS 10.9MB, **1,625,580 → 1,467,004 bytes (-9.8%)**. `-cc` 옵션 1,452,540 bytes (-10.6%). 결과물 `gltf_validator` 재검증 0 errors / 2 warnings | 메시 양자화·인덱스 최적화, **Meshopt 압축(`-cc` · `EXT_meshopt_compression` — Draco 아님)**, 텍스처 리사이즈 등 GLB 경량화 | MIT · **가능** |
 | **gltf_validator** (Khronos glTF-Validator) | 2.0.0-dev.3.10 (최신 릴리스가 dev/pre-release 태그) | `/workspace/work/tools/gltf-validator/gltf_validator` | `gltf_validator fridge_B_silver.glb` rc=0, 검증 20ms(측정 0.50s / 최대 RSS 17.7MB): **Errors 0, Warnings 4**(`MESH_PRIMITIVE_GENERATED_TANGENT_SPACE` 4건), **Infos 44**(`UNUSED_OBJECT` TEXCOORD_0 44건), Hints 0. `.report.json` 생성 | glTF 2.0 규격 검증·리포트 JSON 생성 | Apache-2.0 · **가능** |
 | **KTX-Software** (`ktx`, `toktx`, `ktx2check`, `ktxinfo`, `ktxsc`, `ktx2ktx2`) | 4.4.2 | `/workspace/work/tools/ktx/KTX-Software-4.4.2-Linux-x86_64/bin` (전체 19MB) | 1024×1024 PNG → `toktx --t2 --encode etc1s --genmipmap` rc=0, 1.00s / 최대 RSS 63.8MB, **53,870 bytes** KTX2, `ktx2check` 통과, `ktxinfo`에서 `supercompressionScheme: KTX_SS_BASIS_LZ`, `levelCount: 11` 확인. `--encode uastc --uastc_quality 2 --zcmp 15` rc=0, 0.79s, 491,284 bytes | PNG → KTX2 GPU 텍스처 압축(ETC1S/UASTC)·검증 | Apache-2.0 · **가능** |
 | **ImageMagick** | 7.1.2-38 Q16-HDRI | `/workspace/work/tools/imagemagick/squashfs-root` (105MB), 래퍼 `/workspace/work/tools/bin/magick` | 공식 `ImageMagick-7.1.2-38-x86_64.AppImage`를 `--appimage-extract`로 배치. 초기 `AppRun` 실행 시 `libharfbuzz.so.0`, `libfribidi.so.0` 누락 오류 → 기존 workspace의 browserlibs에 있던 두 라이브러리를 `squashfs-root/usr/lib/`에 복사해 번들 자립 실행 성공. `magick -version` 정상(Delegates: png jpeg webp tiff heic openexr freetype raqm zlib 등). 1024×1024 PNG → 512×512 WebP 1,046 bytes(0.43s / 최대 RSS 40.1MB), JPG 7,052 bytes, `magick identify` 정상 | 이미지 변환·리사이즈·포맷 압축·배치 편집 | ImageMagick License (Apache-2.0 계열) · **가능** |
