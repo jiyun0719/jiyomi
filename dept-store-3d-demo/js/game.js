@@ -3482,17 +3482,33 @@ function updateStocker(dt) {
         stockerAbortTask(s, true);
         return;
       }
-      if (sh.free() <= 0 || s.units <= 0) {
+      if (s.units <= 0) {
+        // 상자를 완전히 비움 — 잔여 단위 0일 때만 상자 소모 완료
         s.setCarry(null);
         s.state = 'idle';
         s.targetShelf = null;
         s.boxFromBooth = null;
         return;
       }
+      if (sh.free() <= 0) {
+        // FB-009-FIX-01: 매대가 가득 차 더 진열할 칸이 없어도 상자에 남은 단위(units > 0)는 폐기하지 않는다.
+        // 원래 부스 랙(또는 바닥 상자)으로 남은 units 그대로 안전 복귀·보존 후 idle + 재시도 대기.
+        stockerAbortTask(s, true);
+        return;
+      }
       if (sh.addItem(true, s.boxPid)) {
         s.units -= 1;
         audio.fill();
-        if (s.units <= 0) { s.setCarry(null); s.state = 'idle'; s.targetShelf = null; s.boxFromBooth = null; }
+        if (s.units <= 0) {
+          // 마지막 단위까지 진열 완료 — 이제 상자 소모 완료
+          s.setCarry(null);
+          s.state = 'idle';
+          s.targetShelf = null;
+          s.boxFromBooth = null;
+        } else if (sh.free() <= 0) {
+          // 이번 진열로 매대가 가득 참 — 남은 단위는 폐기하지 않고 안전 복귀·보존(FB-009-FIX-01)
+          stockerAbortTask(s, true);
+        }
       } else {
         // 매대가 진열을 거부 — 상자 소멸 대신 안전하게 되돌린다
         stockerAbortTask(s, true);
