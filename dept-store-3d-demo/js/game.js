@@ -4245,33 +4245,54 @@ function buildExtraRestroom(cx, cz) {
   return unit;
 }
 
-/* ================= 층별 백그라운드 영업 ================= */
+/* ================= 층별 자동매출 (P0-01) =================
+   · 재고 차감이 성공한 뒤에만 매출을 반영
+   · 단가는 정상 판매가 또는 지금 실제 적용 중인 타임세일가(saleUnitPrice) 그대로 — 직원 수를 가격에 곱하지 않는다
+   · 직원 수는 발생 빈도(확률) 보정에만 사용 — 아래 수치는 테스트 후보(사용자 승인 전 임의 확정 금지)
+   · 자동매출은 실고객 판매와 별도 거래(auto_sale)·별도 통계(dayAutoCount/dayAutoAmount)로 기록한다 */
+const AUTO_SALE = { interval: 12, baseChance: 0.25, staffChance: 0.05 };
+function autoSaleChanceFor(def) {
+  const staffed = W.booths.filter((b) => b.floor === def.code && G.boothStaff[b.id]).length;
+  return { staffed, chance: Math.min(1, AUTO_SALE.baseChance + staffed * AUTO_SALE.staffChance) };
+}
+/* 한 층에 대한 자동매출 1회 시도 — 성공 시 거래 기록 반환, 실패(확률·재고 없음) 시 null */
+function autoSalesForFloor(def, opts = {}) {
+  if (def.code === 0 || def.code === 1) return null; // 1F·2F는 실제 손님 AI가 계산·결제까지 처리
+  if (!floorUnlocked(def.id)) return null;
+  const { chance } = autoSaleChanceFor(def);
+  if (!opts.force && Math.random() > chance) return null;
+  const shelves = W.shelves.filter((s) => s.active && s.floor === def.code && s.items.length > 0 && s.group && s.group.visible);
+  if (!shelves.length) return null;
+  const s = shelves[Math.floor(Math.random() * shelves.length)];
+  const pid = s.pickPid();
+  if (!pid) return null;
+  // ① 재고 차감 성공 후에만 매출 반영 — 실패하면 아무것도 기록하지 않는다
+  const got = s.takeItem(pid);
+  if (!got) return null;
+  const tx = Econ.nextTxId(G, 'auto');
+  if (!Econ.claimTx(G, tx)) { s.addItem(false, got); return null; }   // 같은 거래 ID 중복 처리 방지
+  // ② 정상 판매 단가(또는 실제 적용 할인가)
+  const unitPrice = saleUnitPrice(got);
+  Econ.recordCash(G, 'auto_sale', unitPrice, `${def.id} 자동매출 ${BY_ID[got] ? BY_ID[got].short : got}`);
+  G.money += unitPrice;
+  G.pt += 0.08;
+  statsAdd('daySales', unitPrice);
+  statsAdd('dayFloorSales', unitPrice);
+  statsAdd('dayAutoAmount', unitPrice); statsAdd('dayAutoCount', 1);
+  statsAdd('autoSalesAmount', unitPrice); statsAdd('autoSalesCount', 1);
+  const _p = BY_ID[got]; if (_p) { statsAdd('dayCogs', _p.cost || 0); statsAdd('cogs', _p.cost || 0); }
+  // 자동매출과 실고객 판매를 별도 거래로 기록 (동시 발생을 중복으로 단정하지 않는다)
+  const rec = { id: tx, type: 'auto_sale', floor: def.id, shelf: s.id, pid: got, qty: 1, unitPrice, amount: unitPrice };
+  Econ.logTx(G, rec);
+  Econ.logMove(G, { pid: got, qty: 1, tx, from: 'shelf:' + s.id, to: 'sold_auto' });
+  if (player.floor === def.code) popupText('+' + unitPrice.toLocaleString(), 'beep');
+  return rec;
+}
 function updateFloorSales() {
   if (!G.open || G.closing) return;
   if (G.time < (G.floorSaleAt || 0)) return;
-  G.floorSaleAt = G.time + 12;
-  for (const def of FLOORS) {
-    if (def.code === 0 || def.code === 1) continue; // 1F·2F는 실제 손님 AI가 계산·결제까지 처리
-    if (!floorUnlocked(def.id)) continue;
-    if (Math.random() > 0.25 + (G.boothStaff ? 0 : 0)) continue;
-    const shelves = W.shelves.filter((s) => s.active && s.floor === def.code && s.items.length > 0);
-    if (!shelves.length) continue;
-    const staffed = W.booths.filter((b) => b.floor === def.code && G.boothStaff[b.id]).length;
-    const s = shelves[Math.floor(Math.random() * shelves.length)];
-    const pid = s.pickPid();
-    if (!pid) continue;
-    // 객단가가 높은 층은 하루 몇 건만 — 매출 기여는 "층 유입 몫"으로 작게 잡는다
-    const price = Math.max(600, Math.round(saleUnitPrice(pid) * 0.15 * (1 + staffed * 0.25)));
-    G.money += price;
-    G.pt += 0.08;
-    G.stats.sales += price;
-    G.stats.daySales += price;
-    G.stats.dayFloorSales = (G.stats.dayFloorSales || 0) + price;
-    G.stats.served += 1;
-    G.stats.dayServed += 1;
-    s.takeItem(pid);
-    if (player.floor === def.code) popupText('+' + price.toLocaleString(), 'beep');
-  }
+  G.floorSaleAt = G.time + AUTO_SALE.interval;
+  for (const def of FLOORS) autoSalesForFloor(def);
 }
 
 /* ================= 사계절 ================= */
@@ -8282,6 +8303,9 @@ window.__DEPT__ = {
   },
   lastTx(n = 8) { const l = (G.inv && G.inv.txLog) || []; return l.slice(-n); },
   lastCash(n = 8) { const l = (G.inv && G.inv.cash) || []; return l.slice(-n); },
+  /* P0-01 QA 훅(강제 테스트): 지정한 층의 자동매출 1회를 확률 무시하고 실행 */
+  autoSaleForce(floorId = '3F') { const def = FLOORS.find((f) => f.id === floorId || f.code === floorId); if (!def) return null; return autoSalesForFloor(def, { force: true }); },
+  autoSaleChance(floorId = '3F') { const def = FLOORS.find((f) => f.id === floorId || f.code === floorId); if (!def) return null; return autoSaleChanceFor(def); },
   endDayNow() { endDay(); return { phase: G.phase, rank: G.lastRank }; },
   orderNow() { const ok = orderNowFromModal(); return { ok, phase: G.phase, tab: tabletTab, modalHidden: $('dayModal').classList.contains('hidden') }; },
   /* 손맛 패치 검증 — 팝업 풀·콤보·오디오 상태 */
