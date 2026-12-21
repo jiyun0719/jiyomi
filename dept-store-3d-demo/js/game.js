@@ -291,6 +291,7 @@ const G = {
   placing: null,
   brands: new Set(['lumiere']),
   staff: { stocker: null },
+  lastStaffFire: null,   // FB-012-FIX-01: 마지막 직원 해고 결과(성공/중단 사유) — 오류 메시지 표시·QA 확인용
   boothStaff: {},
   open: false,
   closing: false,
@@ -2323,10 +2324,16 @@ function queueSlot(reg, i) {
   if (i < q.length) { const s = q[i]; return { x: s.x, z: s.z }; }
   // P1-2: 기본 3칸을 넘는 대기 손님 — 예전에는 마지막 칸에 clamp 되어 앞사람이 비우지 않으면
   //   joinQueue 자리(매대 앞·홀·복도)에 state:'queue'·정지로 남았다. 줄 연장선(막히면 옆줄)의 빈 바닥을 찾아 배치한다.
+  // FB-012-FIX-01: 추가 슬롯이 부족해도 마지막 슬롯으로 clamp(중복 배정)하지 않고 null 을 반환한다.
+  //   호출부(joinQueue/queueHasSpace)가 대기 불가(다른 계산대/이탈)로 처리하고, layoutQueue/queueWatchdog 는 건너뛴다.
   const ex = queueExtraSlots(reg);
-  if (ex.length) { const s = ex[Math.min(i - q.length, ex.length - 1)]; return { x: s.x, z: s.z }; }
-  const s = q[q.length - 1];
-  return { x: s.x, z: s.z };
+  const k = i - q.length;
+  if (k >= 0 && k < ex.length) { const s = ex[k]; return { x: s.x, z: s.z }; }
+  return null;
+}
+/* 이 계산대에 다음 대기 손님이 설 자리(기본 칸 + 추가 슬롯)가 있는지 — 없으면 joinQueue 가 중복 배정 대신 다른 계산대/이탈로 보낸다 */
+function queueHasSpace(reg) {
+  return !!(reg && reg.active && reg.world && reg.world.queueSlots && queueSlot(reg, reg.q ? reg.q.length : 0));
 }
 /* 대기열 추가 슬롯(4번째 이후) — 줄 방향 연장선을 먼저, 막히면 좌우 옆줄로 펼쳐 복도·홀에 서지 않게 한다.
    nav.version(층·콜라이더 변경)마다 다시 계산해 캐시한다. */
@@ -2358,6 +2365,8 @@ function queueExtraSlots(reg) {
       if (okPoint(x, z)) { slots.push({ x, z }); break; }
     }
   }
+  // QA 전용 — 추가 슬롯이 0/1칸처럼 부족한 상황을 모의하기 위한 상한(기본 null 이면 무제한)
+  if (G.__qaQueueExtraCap != null && slots.length > G.__qaQueueExtraCap) slots.length = G.__qaQueueExtraCap;
   reg.world._queueExtra = { gen, rf, slots };
   return slots;
 }
@@ -2366,6 +2375,7 @@ function layoutQueue(reg) {
   reg.q.forEach((c, i) => {
     if (!c.alive || c.moving || c.state !== 'queue') return;
     const s = queueSlot(reg, i);
+    if (!s) return;   // 슬롯 없음(공간 부족) — 기존 슬롯에 겹쳐 배정하지 않는다. 앞 손님이 빠지면 다음 틱에 배치된다.
     if (Math.hypot(c.pos.x - s.x, c.pos.z - s.z) <= 0.5) return;
     // 앞 순번이 아직 그 자리를 비우지 않았으면 기다린다 (줄 뚫고 겹치지 않게)
     const taken = reg.q.some((o, j) => o !== c && j < i && o.alive && Math.hypot(o.pos.x - s.x, o.pos.z - s.z) < 0.6);
@@ -2377,6 +2387,22 @@ function layoutQueue(reg) {
 }
 function joinQueue(c, reg) {
   if (!c.alive || c._leaving) return;
+  if (reg && !queueHasSpace(reg)) {
+    // FB-012-FIX-01: 이 계산대 대기 공간(기본 3칸 + 추가 슬롯)이 꽉 찼으면 기존 슬롯에 겹쳐 배정하지 않는다 —
+    //   같은 층의 다른 활성 계산대 중 빈 슬롯이 있는 곳으로 보내고, 없으면 대기 불가로 정상 퇴장한다.
+    const rf = reg.def.floor || 0;
+    const cands = G.registers.filter((r) => r !== reg && r.active && (r.def.floor || 0) === rf && queueHasSpace(r));
+    let alt = null, bs = 1e9;
+    for (const r of cands) {
+      const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.staff ? 0 : 0.8);
+      if (score < bs) { bs = score; alt = r; }
+    }
+    if (!alt) {
+      c.bubble('줄이 너무 길어요… 다음에 올게요', 2.2);
+      return leaveStore(c);
+    }
+    reg = alt;
+  }
   c.reg = reg;
   c.state = 'queue';
   reg.q.push(c);
@@ -3459,6 +3485,7 @@ function queueWatchdog(dt) {
     for (const c of reg.q) {
       if (!c.alive || c.state !== 'queue' || c.moving) { c.stuckT = 0; continue; }
       const s = queueSlot(reg, reg.q.indexOf(c));
+      if (!s) { c.stuckT = 0; continue; }
       if (Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 1.2) { c.stuckT = 0; continue; }
       c.stuckT = (c.stuckT || 0) + dt;
       if (c.stuckT > 2.5) {
@@ -3592,16 +3619,31 @@ function upgradeStaff(role, grade) {
   updateHUD(true);
   markSave();
 }
-/* P2: 직원 해고 — 고용비 환불은 없고, 다음 마감 정산부터 인건비가 나가지 않는다.
-   진열 직원이 상자를 들고 있었으면 재고를 잃지 않게 창고(또는 바닥/overflow)로 안전 반환한다. */
+/* P2: 직원 해고 — 고용비 환불은 없고, 해고한 날 마감 정산(endDay)부터 그 직원의 인건비가 나가지 않는다
+   (endDay 는 마감 시점의 재직 직원만으로 인건비를 계산한다 → 안내 문구도 '오늘 마감 정산부터'로 일치시킨다).
+   진열 직원이 상자를 들고 있었으면 재고를 잃지 않게 창고(또는 바닥/overflow)로 안전 반환한다.
+   FB-012-FIX-01: 재고 반환이 실패하거나 예외가 나면 해고를 중단하고 직원·소지 상자를 그대로 보존하며 오류를 알린다. */
 function fireStaff(role) {
   const s = G.staff[role];
-  if (!s) return false;
-  if (s.boxPid && s.units > 0) { try { stockerReturnCarried(s, 'stocker_fire'); } catch (e) { console.warn(e); } }
+  if (!s) { G.lastStaffFire = { role, ok: false, error: '해고할 직원이 없습니다', detail: 'no_staff', at: G.time }; return false; }
+  if (s.boxPid && s.units > 0) {
+    try {
+      const returned = stockerReturnCarried(s, 'stocker_fire');
+      if (!returned) throw new Error('return_failed');
+    } catch (e) {
+      const label = role === 'stocker' ? '진열 직원' : '직원';
+      const error = `${label} 해고를 중단했습니다 — 상자 반환에 실패해 직원과 재고를 그대로 보존합니다`;
+      G.lastStaffFire = { role, ok: false, error, detail: String((e && e.message) || e), at: G.time };
+      console.warn('[fireStaff] 상자 반환 실패 — 해고 중단', e);
+      toast(error, 'warn');
+      return false;
+    }
+  }
   try { s.setCarry(null); } catch (e) {}
   scene.remove(s.group);
   G.staff[role] = null;
-  toast((role === 'stocker' ? '진열 직원' : '직원') + '을 해고했습니다 — 내일부터 인건비가 나가지 않습니다');
+  G.lastStaffFire = { role, ok: true, error: null, detail: null, at: G.time };
+  toast((role === 'stocker' ? '진열 직원' : '직원') + '을 해고했습니다 — 오늘 마감 정산부터 인건비가 나가지 않습니다');
   updateHUD(true); markSave();
   return true;
 }
@@ -3613,7 +3655,7 @@ function fireBoothStaff(boothId) {
   delete G.boothStaff[boothId];
   syncBoothStaff();
   if (reg) { reg.autoMode = reg.customer ? 'player' : null; reg.autoT = 0; }
-  toast(`<b>${brandName(reg && reg.def ? reg.def.brand : boothId)}</b> 전용 캐셔를 해고했습니다 — 내일부터 인건비가 나가지 않습니다`);
+  toast(`<b>${brandName(reg && reg.def ? reg.def.brand : boothId)}</b> 전용 캐셔를 해고했습니다 — 오늘 마감 정산부터 인건비가 나가지 않습니다`);
   updateHUD(true); markSave();
   return true;
 }
@@ -3707,67 +3749,102 @@ function stockerShelfFor(pid, boothId = null) {
 }
 /* 직원이 들고 있는 상자를 세상에 안전하게 되돌린다 — 소멸 금지(부스 창고 복귀 또는 바닥 내려놓기).
    MGD-008 경제 P0 원장(Econ.logMove·overflow)과 호환: 반환 이동도 원장에 남기고, 귀속 부스·매대가
-   없는 상품은 returnUnits 규약(부스 → overflow)으로 보존한다. */
+   없는 상품은 returnUnits 규약(부스 → overflow)으로 보존한다.
+   FB-012-FIX-01: 반환이 성공한 뒤에만 소지 상태(boxPid/units/carry)를 비운다. 도중에 예외가 나면
+   방금 만든 상자/임시 보관분을 롤백하고 예외를 그대로 던져 호출자가 해고 중단·재고 보존을 할 수 있게 한다. */
 function stockerReturnCarried(s, reason = 'stocker_return') {
   if (!s) return false;
   const pid = s.boxPid;
   const units = s.units | 0;
   const fromBoothId = s.boxFromBooth || null;
-  s.setCarry(null);   // 잔량 필드 정리 전에 해제 — setCarry 기록에서 남은 units 를 확인할 수 있게
   if (!pid || units <= 0) {
+    s.setCarry(null);   // 빈 상자 정리
     s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
     return false;
   }
-  if (!BY_ID[pid]) {
-    // 미등록 상품 — 삭제하지 않고 임시 보관(overflow)으로 보존
-    ensureInv();
-    Econ.overflowAdd(G, pid, units);
-    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'overflow', reason });
-    s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
-    return true;
-  }
-  const booth = fromBoothId ? W.booths.find((b) => b.id === fromBoothId && b.group && b.group.visible && b.rack && b.rack.slots) : null;
-  if (booth) {
-    addBoxToBooth(booth, pid, units);   // 원래 부스 창고 랙으로 복귀
-    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'booth:' + booth.id, reason });
-  } else if (!fromBoothId) {
-    // 플레이어가 내려놓은 바닥 상자 — 상품의 부스·매대가 살아 있으면 직원 발밑에 같은 규격의 바닥 상자로 복귀
-    const pb = boothForProduct(pid);
-    const liveBooth = !!(pb && pb.group && pb.group.visible && pb.shelves && pb.shelves.some((sh) => stockerShelfUsable(sh) && (sh.tier === pid || sh.productId === pid || sh.accepts(pid))));
-    if (liveBooth) {
-      const g = new THREE.Group();
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
-      m.position.y = 0.15; m.castShadow = true; g.add(m);
-      const bx = s.pos.x, bz = s.pos.z, ly = s.layer ?? 0;
-      g.position.set(bx, surfaceY(bx, bz, ly), bz);
-      scene.add(g);
-      let stx = bx, stz = bz;   // 스탠드 = 상자 자리(직원이 서 있는 칸) — 막혀 있으면 가까운 빈 칸
-      if (nav && nav.pointFree && !nav.pointFree(ly, stx, stz, 0.28)) {
-        for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.6, 0.6], [-0.6, -0.6]]) {
-          if (nav.pointFree(ly, bx + ox, bz + oz, 0.28)) { stx = bx + ox; stz = bz + oz; break; }
+  let addedBox = null, addedOverflow = false, retInfo = null;
+  try {
+    if (!BY_ID[pid]) {
+      // 미등록 상품 — 삭제하지 않고 임시 보관(overflow)으로 보존
+      ensureInv();
+      Econ.overflowAdd(G, pid, units);
+      addedOverflow = true;
+      Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'overflow', reason });
+    } else {
+      const booth = fromBoothId ? W.booths.find((b) => b.id === fromBoothId && b.group && b.group.visible && b.rack && b.rack.slots) : null;
+      if (booth) {
+        addedBox = addBoxToBooth(booth, pid, units);   // 원래 부스 창고 랙으로 복귀
+        Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'booth:' + booth.id, reason });
+      } else if (!fromBoothId) {
+        // 플레이어가 내려놓은 바닥 상자 — 상품의 부스·매대가 살아 있으면 직원 발밑에 같은 규격의 바닥 상자로 복귀
+        const pb = boothForProduct(pid);
+        const liveBooth = !!(pb && pb.group && pb.group.visible && pb.shelves && pb.shelves.some((sh) => stockerShelfUsable(sh) && (sh.tier === pid || sh.productId === pid || sh.accepts(pid))));
+        if (liveBooth) {
+          const g = new THREE.Group();
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut);
+          m.position.y = 0.15; m.castShadow = true; g.add(m);
+          const bx = s.pos.x, bz = s.pos.z, ly = s.layer ?? 0;
+          g.position.set(bx, surfaceY(bx, bz, ly), bz);
+          scene.add(g);
+          let stx = bx, stz = bz;   // 스탠드 = 상자 자리(직원이 서 있는 칸) — 막혀 있으면 가까운 빈 칸
+          if (nav && nav.pointFree && !nav.pointFree(ly, stx, stz, 0.28)) {
+            for (const [ox, oz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.6, 0.6], [-0.6, -0.6]]) {
+              if (nav.pointFree(ly, bx + ox, bz + oz, 0.28)) { stx = bx + ox; stz = bz + oz; break; }
+            }
+          }
+          const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid].name, booth: null, floor: ly, layer: ly, stand: { x: stx, z: stz } };
+          m.userData = { kind: 'box', box };
+          W.interactables.push(m);
+          G.boxes.push(box);
+          addedBox = box;
+          Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'floorBox', reason });
+        } else {
+          // 매대도 부스도 없는 상품 — returnUnits 규약(부스 → overflow)으로 보존
+          const r = returnUnits(pid, units, reason, null);
+          retInfo = r;
+          Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+        }
+      } else {
+        // 원래 부스가 비활성·소실 — returnUnits 규약(다른 활성 부스 → overflow)으로 보존
+        const r = returnUnits(pid, units, reason, fromBoothId);
+        retInfo = r;
+        Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+      }
+    }
+  } catch (e) {
+    // 부분 반영 롤백 — 직원 소지 상태(boxPid/units/carry)는 건드리지 않아 재고 유실이 없다.
+    try {
+      if (addedBox) {
+        if (addedBox.booth) { addedBox.booth.group.remove(addedBox.group); addedBox.booth.rack.boxes = addedBox.booth.rack.boxes.filter((x) => x !== addedBox); }
+        else scene.remove(addedBox.group);
+        W.interactables = W.interactables.filter((o) => o !== addedBox.mesh);
+        G.boxes = G.boxes.filter((b) => b !== addedBox);
+      }
+      if (addedOverflow && G.inv && G.inv.overflow) {
+        const cur = G.inv.overflow[pid] || 0;
+        if (cur > units) G.inv.overflow[pid] = cur - units; else delete G.inv.overflow[pid];
+      }
+      if (retInfo) {
+        if (retInfo.ok) { try { boothTakeUnits(retInfo.booth, pid, units); } catch (e3) {} }
+        else if (retInfo.overflow && G.inv && G.inv.overflow) {
+          const cur = G.inv.overflow[pid] || 0;
+          if (cur > units) G.inv.overflow[pid] = cur - units; else delete G.inv.overflow[pid];
         }
       }
-      const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid].name, booth: null, floor: ly, layer: ly, stand: { x: stx, z: stz } };
-      m.userData = { kind: 'box', box };
-      W.interactables.push(m);
-      G.boxes.push(box);
-      Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'floorBox', reason });
-    } else {
-      // 매대도 부스도 없는 상품 — returnUnits 규약(부스 → overflow)으로 보존
-      const r = returnUnits(pid, units, reason, null);
-      Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
-    }
-  } else {
-    // 원래 부스가 비활성·소실 — returnUnits 규약(다른 활성 부스 → overflow)으로 보존
-    const r = returnUnits(pid, units, reason, fromBoothId);
-    Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+    } catch (e2) { console.warn(e2); }
+    throw e;
   }
+  s.setCarry(null);   // 반환 성공 후에만 소지 상태·시각 모델 해제
   s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
   return true;
 }
 /* 경로 실패(또는 매대 무효) — 상자를 안전하게 되돌리고 작업 취소 후 idle 복귀 */
 function stockerAbortTask(s, returnBox, reason = 'stocker_return') {
-  if (returnBox) stockerReturnCarried(s, reason);
+  let carryLeft = false;
+  if (returnBox) {
+    try { stockerReturnCarried(s, reason); }
+    catch (e) { console.warn('[stocker] 상자 반환 실패 — 상자 보존 후 재시도 대기', e); carryLeft = !!(s.boxPid && s.units > 0); }
+  }
   s._arriveFailed = false;
   s.targetBox = null;
   s.targetShelf = null;
@@ -3776,7 +3853,7 @@ function stockerAbortTask(s, returnBox, reason = 'stocker_return') {
   // 경로·도착·매대 무효 실패는 재시도 쿨다운으로 다음 박스 탐색을 막지만,
   // 정상 종료(매대 가득 참 → 잔량 반환, FB-009-FIX-01) 직후에는 다음 박스를 즉시 이어서 처리한다
   // (쿨다운 값 retryT 자체는 유지 — 통합 회귀 P0-06 인벤토리 스냅샷 정합용).
-  s.retrySoft = (reason === 'stocker_full');
+  s.retrySoft = (reason === 'stocker_full') && !carryLeft;
   s.path = []; s.onArrive = null; s.moving = false;
 }
 function updateStocker(dt) {
@@ -3917,6 +3994,14 @@ function updateStocker(dt) {
     return;
   }
   // idle
+  // FB-012-FIX-01: 반환 실패로 아직 상자를 들고 있으면 다른 상자를 집지 않고 잠시 뒤 반환을 재시도한다(재고 보존)
+  if (s.boxPid && s.units > 0) {
+    if (s.retryT <= 0) {
+      try { stockerReturnCarried(s, 'stocker_retry_return'); }
+      catch (e) { console.warn('[stocker] 상자 반환 재시도 실패 — 상자 보존', e); s.retryT = STOCKER_RETRY_CD; s.retrySoft = false; }
+    }
+    return;
+  }
   if (s.fatigue > 0.72) {
     s.state = 'rest';
     s.workTimer = 0;
@@ -9181,10 +9266,39 @@ window.__DEPT__ = {
   queueInfo(regId) {
     const reg = regId ? G.registers.find((r) => r.def && (r.def.id === regId || r.def.boothId === regId)) : G.registers.find((r) => r.active);
     if (!reg) return null;
-    const q = reg.q.map((c, i) => { const s = queueSlot(reg, i); return { i, state: c.state, alive: c.alive, moving: !!c.moving, x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), slot: [+s.x.toFixed(2), +s.z.toFixed(2)], dist: +Math.hypot(c.pos.x - s.x, c.pos.z - s.z).toFixed(2) }; });
+    const q = reg.q.map((c, i) => { const s = queueSlot(reg, i); return { i, state: c.state, alive: c.alive, moving: !!c.moving, x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2), slot: s ? [+s.x.toFixed(2), +s.z.toFixed(2)] : null, dist: s ? +Math.hypot(c.pos.x - s.x, c.pos.z - s.z).toFixed(2) : null }; });
     const extra = queueExtraSlots(reg).map((s) => [+s.x.toFixed(2), +s.z.toFixed(2)]);
     const visible = reg.q.filter((c) => c.alive && (c.state === 'queue' || c.state === 'toRegister')).length + (reg.customer ? 1 : 0);
-    return { reg: reg.def.id, active: reg.active, q: q.length, states: reg.q.map((c) => c.state), customer: !!reg.customer, visible, baseSlots: reg.world.queueSlots.length, extra, qSlots: q };
+    return { reg: reg.def.id, active: reg.active, q: q.length, states: reg.q.map((c) => c.state), customer: !!reg.customer, visible, baseSlots: reg.world.queueSlots.length, capacity: reg.world.queueSlots.length + extra.length, extra, qSlots: q, allRegs: G.registers.filter((r) => r.active).map((r) => ({ id: r.def.id, floor: r.def.floor || 0, q: r.q.length, customer: !!r.customer })) };
+  },
+  /* FB-012-FIX-01 QA 훅: 계산대별 슬롯 배정표(공간 부족 구간은 null) + 추가 슬롯 상한 모의 */
+  queueSlotInfo(regId, n = 16) {
+    const reg = regId ? G.registers.find((r) => r.def && (r.def.id === regId || r.def.boothId === regId)) : G.registers.find((r) => r.active);
+    if (!reg) return null;
+    const ex = queueExtraSlots(reg);
+    const base = reg.world.queueSlots.length;
+    const slots = [];
+    for (let i = 0; i < n; i++) { const s = queueSlot(reg, i); slots.push(s ? [+s.x.toFixed(2), +s.z.toFixed(2)] : null); }
+    return { reg: reg.def.id, base, extra: ex.map((s) => [+s.x.toFixed(2), +s.z.toFixed(2)]), capacity: base + ex.length, slots };
+  },
+  queueExtraCap(n) {
+    G.__qaQueueExtraCap = (n == null ? null : Math.max(0, n | 0));
+    for (const r of G.registers) if (r.world) r.world._queueExtra = null;
+    return G.__qaQueueExtraCap == null ? null : G.__qaQueueExtraCap;
+  },
+  /* FB-012-FIX-01 QA 훅: 가짜 손님을 만들어 지정 계산대의 줄 서기(joinQueue)를 결정적으로 실행 — 공간 부족 시 다른 계산대/퇴장 검증 */
+  qaQueueJoin(regId, n = 1) {
+    const reg = G.registers.find((r) => r.def && (r.def.id === regId || r.def.boothId === regId)) || G.registers.find((r) => r.active);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const c = new Customer(GAME, {});
+      c.group.position.set(-8.5, 0, 9.0); c.layer = 0; c.state = 'browse';
+      G.customers.push(c);
+      const q0 = reg ? reg.q.length : null;
+      joinQueue(c, reg);
+      out.push({ state: c.state, leaving: !!c._leaving, reg: c.reg && c.reg.def ? c.reg.def.id : null, qBefore: q0, qAfter: reg ? reg.q.length : null });
+    }
+    return out;
   },
   simTimeExtra(rawDt, dt) { return simTimeExtra(rawDt, dt); },
   promo(v) { buyPromo(v || 100000); return { ...G.promo }; },
@@ -9336,6 +9450,7 @@ window.__DEPT__ = {
       booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, { grade: v.grade, inScene: !!(v.actor && v.actor.group && v.actor.group.parent) }])),
       security: G.security, securityPct: securityPct(),
       wages: (typeof boothWages === 'function' ? boothWages() : 0) + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0),
+      lastFire: G.lastStaffFire ? { ...G.lastStaffFire } : null,
     };
   },
   open() { openStore(); return G.open; },
