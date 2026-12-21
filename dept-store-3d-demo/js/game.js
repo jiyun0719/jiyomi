@@ -3639,10 +3639,22 @@ function fireStaff(role) {
       return false;
     }
   }
-  try { s.setCarry(null); } catch (e) {}
+  // 소지 상자 시각 모델 정리 — 상자 반환·소지 상태 해제는 이미 끝났으므로 여기서 예외가 나도 해고는 계속 진행한다
+  // (FB-012-FIX-01 경계 반례: setCarry(null) 예외로 해고를 중단하면 이미 반환된 상자 12 + 직원 소지 12 = 24 가 된다).
+  let carryVisualOk = true;
+  try { s.setCarry(null); }
+  catch (e) {
+    carryVisualOk = false;
+    console.warn('[fireStaff] 소지 상자 시각 모델 정리 실패 — 해고·재고 반환은 그대로 진행', e);
+    try {
+      if (s.carry && typeof scene !== 'undefined' && scene && typeof scene.remove === 'function') scene.remove(s.carry);
+      s.carry = null;
+      if (s.group && s.group.userData) s.group.userData.carryPose = false;
+    } catch (e2) { console.warn(e2); }
+  }
   scene.remove(s.group);
   G.staff[role] = null;
-  G.lastStaffFire = { role, ok: true, error: null, detail: null, at: G.time };
+  G.lastStaffFire = { role, ok: true, error: null, detail: null, at: G.time, carryVisualOk };
   toast((role === 'stocker' ? '진열 직원' : '직원') + '을 해고했습니다 — 오늘 마감 정산부터 인건비가 나가지 않습니다');
   updateHUD(true); markSave();
   return true;
@@ -3757,8 +3769,24 @@ function stockerReturnCarried(s, reason = 'stocker_return') {
   const pid = s.boxPid;
   const units = s.units | 0;
   const fromBoothId = s.boxFromBooth || null;
+  // 시각 모델 정리(setCarry(null)) 전용 — 원장·실재고 반환이 이미 확정된 뒤에는 이 정리가 실패해도
+  // 반환을 실패로 되돌리지 않고 소지 상태만 해제한다(직원 소지 12 + 반환 상자 12 = 24 이중 계산 방지).
+  const clearCarryVisual = () => {
+    try { s.setCarry(null); return true; }
+    catch (e) {
+      s._carryCleanupFailed = true;
+      console.warn('[stocker] 소지 상자 시각 모델 정리 실패 — 재고·원장은 유지하고 소지 상태만 해제', e);
+      try {
+        const sc = s.scene || (typeof scene !== 'undefined' ? scene : null);
+        if (s.carry && sc && typeof sc.remove === 'function') sc.remove(s.carry);
+        s.carry = null;
+        if (s.group && s.group.userData) s.group.userData.carryPose = false;
+      } catch (e2) { console.warn(e2); }
+      return false;
+    }
+  };
   if (!pid || units <= 0) {
-    s.setCarry(null);   // 빈 상자 정리
+    clearCarryVisual();   // 빈 상자 정리
     s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
     return false;
   }
@@ -3834,7 +3862,9 @@ function stockerReturnCarried(s, reason = 'stocker_return') {
     } catch (e2) { console.warn(e2); }
     throw e;
   }
-  s.setCarry(null);   // 반환 성공 후에만 소지 상태·시각 모델 해제
+  // 반환(원장·실재고)은 try 안에서 이미 확정됐다 — 여기서는 시각 모델·소지 상태만 정리한다.
+  // setCarry(null) 정리 예외는 반환 성공을 뒤집지 않는다(부분 롤백은 try/catch 안에서만 수행).
+  clearCarryVisual();   // 반환 성공 후에만 시각 모델 해제 (기존처럼 남은 units 를 관찰한 뒤 소지 상태를 비운다)
   s.boxPid = null; s.units = 0; s.boxFromBooth = null; s.boxBoothId = null; s.targetShelf = null;
   return true;
 }
