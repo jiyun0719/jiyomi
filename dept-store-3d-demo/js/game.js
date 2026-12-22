@@ -2117,7 +2117,9 @@ function returnUnits(pid, units, reason = 'return', boothId = null, from = null)
   statsAdd('dayReturnsOverflow', units);
   return { ok: false, moved: units, overflow: true };
 }
-/* 개별 상품(uid) 1개 반환 — 같은 참조(uid)는 두 번 반환하지 않는다 (장바구니·벨트가 같은 상품을 참조해도 중복 반환 0) */
+/* 개별 상품(uid) 1개 반환 — 같은 참조(uid)는 두 번 반환하지 않는다 (장바구니·벨트가 같은 상품을 참조해도 중복 반환 0)
+   FB-012-FIX-01(공용 호출자 원자성): UID 마킹·dayReturns 통계는 물리 반환(매대/부스/overflow)과 원장 logMove 가
+   함께 확정된 뒤에만 유지한다. 실패하면 방금 넣은 매대 상품과 UID 마킹을 원상복구하고 예외를 그대로 전파한다. */
 function returnItemUnit(it, reason = 'return') {
   ensureInv();
   if (!it) return 0;
@@ -2125,22 +2127,44 @@ function returnItemUnit(it, reason = 'return') {
   if (!pid) return 0;
   if (!it.uid) it.uid = Econ.nextItemUid(G);
   if (!Econ.markReturned(G, it.uid)) return 0;   // 이미 판매·반환·손실 처리된 상품 참조
+  const sh = it.fromShelfId ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
+  let shelfAdded = false;
+  try {
+    if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) {
+      shelfAdded = true;
+      Econ.logMove(G, { pid, qty: 1, uid: it.uid, from: reason, to: 'shelf:' + sh.id });
+    } else {
+      returnUnits(pid, 1, reason, it.boothId || null);
+    }
+  } catch (e) {
+    if (shelfAdded) {
+      try {
+        if (typeof sh.takeItem === 'function') sh.takeItem(pid);
+        else if (Array.isArray(sh.items) && sh.items.length) {
+          const m = sh.items[sh.items.length - 1];
+          sh.items.pop();
+          if (m && m.userData && m.userData.slotIndex != null && Array.isArray(sh.slotPid)) sh.slotPid[m.userData.slotIndex] = null;
+          if (sh.group && sh.group.remove) sh.group.remove(m);
+        }
+      } catch (e2) { console.warn(e2); }
+    }
+    try { if (G.inv && G.inv.returned) delete G.inv.returned[it.uid]; } catch (e2) { console.warn(e2); }
+    throw e;
+  }
   statsAdd('dayReturns', 1);
   statsAdd('returns', 1);
-  const sh = it.fromShelfId ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
-  if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) {
-    Econ.logMove(G, { pid, qty: 1, uid: it.uid, from: reason, to: 'shelf:' + sh.id });
-    return 1;
-  }
-  returnUnits(pid, 1, reason, it.boothId || null);
   return 1;
 }
-/* 고객 장바구니의 미결제 상품 반환 (이미 벨트·판매로 넘어간 uid 는 건너뛴다) */
+/* 고객 장바구니의 미결제 상품 반환 (이미 벨트·판매로 넘어간 uid 는 건너뛴다)
+   성공(또는 이미 처리된 중복 참조) 항목만 1회 제거한다 — 예외 시 실패 항목과 나머지는 장바구니에 그대로 남아 재시도에 안전하다. */
 function returnBasket(c, reason = 'basket') {
   if (!c || !Array.isArray(c.basket) || !c.basket.length) return 0;
   let n = 0;
-  for (const it of c.basket) n += returnItemUnit(it, reason);
-  c.basket = [];
+  while (c.basket.length) {
+    const r = returnItemUnit(c.basket[0], reason);
+    n += r;
+    c.basket.shift();
+  }
   c.basketValue = 0;
   return n;
 }
@@ -6825,16 +6849,41 @@ function finishShopliftEvent(msg, kind) {
   later(2.5, () => { if (G.secEvent === ev) G.secEvent = null; });
   if (msg) pushAlert(kind || 'ok', msg, 10);
 }
+/* 좀도둑이 집어 간 상품 반환 — batch(ev.taken) 를 앞에서부터 1건씩 처리하고 성공 항목만 즉시 1회 제거한다.
+   FB-012-FIX-01(공용 호출자 원자성): 원장/물리 반환이 실패하면 실패 항목(=매대 추가 롤백)과 남은 항목을
+   ev.taken 에 그대로 보존하고 예외를 전파한다 — 재시도 시 이미 성공한 항목 재반환 0·무손실·무중복. */
 function returnShopliftTaken(ev, reason) {
   if (!ev || !ev.taken || !ev.taken.length) return 0;
   let n = 0;
-  for (const pid of ev.taken) {
-    if (!BY_ID[pid]) { Econ.overflowAdd(G, pid, 1); n++; continue; }
+  while (ev.taken.length) {
+    const pid = ev.taken[0];
+    if (!BY_ID[pid]) { Econ.overflowAdd(G, pid, 1); n++; ev.taken.shift(); continue; }
     const sh = ev.shelf;
-    if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) { Econ.logMove(G, { pid, qty: 1, from: reason, to: 'shelf:' + sh.id }); n++; }
-    else { const r = returnUnits(pid, 1, reason, sh ? sh.boothId : null); n += r.moved; }
+    let shelfAdded = false;
+    try {
+      if (sh && sh.active && sh.accepts(pid) && sh.addItem(false, pid)) {
+        shelfAdded = true;
+        Econ.logMove(G, { pid, qty: 1, from: reason, to: 'shelf:' + sh.id });
+      } else {
+        returnUnits(pid, 1, reason, sh ? sh.boothId : null);
+      }
+    } catch (e) {
+      if (shelfAdded) {
+        try {
+          if (typeof sh.takeItem === 'function') sh.takeItem(pid);
+          else if (Array.isArray(sh.items) && sh.items.length) {
+            const m = sh.items[sh.items.length - 1];
+            sh.items.pop();
+            if (m && m.userData && m.userData.slotIndex != null && Array.isArray(sh.slotPid)) sh.slotPid[m.userData.slotIndex] = null;
+            if (sh.group && sh.group.remove) sh.group.remove(m);
+          }
+        } catch (e2) { console.warn(e2); }
+      }
+      throw e;
+    }
+    ev.taken.shift();   // 성공 항목만 1회 제거 — 실패 항목·나머지는 ev.taken 에 그대로 보존
+    n++;
   }
-  ev.taken = [];
   return n;
 }
 function catchShoplifter(by) {
@@ -7889,22 +7938,41 @@ function applySave(d) {
     let _uid = it.uid || null;
     if (!_uid) _uid = Econ.nextItemUid(G);          // uid 없는 구세이브 규격 — 새 uid 부여
     if (!Econ.markReturned(G, _uid)) { _unpaidStat.skipped += 1; continue; }   // 이미 판매·반환·손실된 uid — 중복 반환 금지
-    _unpaidStat.restored += 1;
-    if (!BY_ID[it.pid]) {
-      // 미등록 상품(소속 불명 포함) — 삭제하지 않고 overflow 에 보존
-      returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
-      _unpaidStat.overflow += 1;
-      continue;
-    }
-    statsAdd('dayReturns', 1); statsAdd('returns', 1);
     const _sh = it.fromShelfId ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
-    if (_sh && _sh.active && _sh.accepts && _sh.accepts(it.pid) && _sh.free() > 0 && _sh.addItem(false, it.pid)) {
-      Econ.logMove(G, { pid: it.pid, qty: 1, uid: _uid, from: 'load_unpaid', to: 'shelf:' + _sh.id });
-      _unpaidStat.shelf += 1;
-      continue;
+    let _shelfAdded = false;
+    try {
+      if (!BY_ID[it.pid]) {
+        // 미등록 상품(소속 불명 포함) — 삭제하지 않고 overflow 에 보존
+        returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
+        _unpaidStat.overflow += 1; _unpaidStat.restored += 1;
+      } else {
+        if (_sh && _sh.active && _sh.accepts && _sh.accepts(it.pid) && _sh.free() > 0 && _sh.addItem(false, it.pid)) {
+          _shelfAdded = true;
+          Econ.logMove(G, { pid: it.pid, qty: 1, uid: _uid, from: 'load_unpaid', to: 'shelf:' + _sh.id });
+          _unpaidStat.shelf += 1;
+        } else {
+          const _res = returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
+          if (_res && _res.ok) _unpaidStat.booth += 1; else _unpaidStat.overflow += 1;
+        }
+        statsAdd('dayReturns', 1); statsAdd('returns', 1);
+        _unpaidStat.restored += 1;
+      }
+    } catch (e) {
+      // FB-012-FIX-01(공용 호출자 원자성): 물리 반환+원장 확정 전 실패 — 매대 추가·UID 마킹·통계를 원상복구하고 예외 전파
+      if (_shelfAdded) {
+        try {
+          if (typeof _sh.takeItem === 'function') _sh.takeItem(it.pid);
+          else if (Array.isArray(_sh.items) && _sh.items.length) {
+            const m = _sh.items[_sh.items.length - 1];
+            _sh.items.pop();
+            if (m && m.userData && m.userData.slotIndex != null && Array.isArray(_sh.slotPid)) _sh.slotPid[m.userData.slotIndex] = null;
+            if (_sh.group && _sh.group.remove) _sh.group.remove(m);
+          }
+        } catch (e2) { console.warn(e2); }
+      }
+      try { if (G.inv && G.inv.returned) delete G.inv.returned[_uid]; } catch (e2) { console.warn(e2); }
+      throw e;
     }
-    const _res = returnUnits(it.pid, 1, 'load_unpaid', it.boothId || null);
-    if (_res && _res.ok) _unpaidStat.booth += 1; else _unpaidStat.overflow += 1;
   }
   G.unpaidRestoreStat = _unpaidStat;
   // P0-05: 진행 중 VIP 퍼스널 쇼퍼 복원 (uid·요청·전달 상태·누적 보너스 유지 → 중복 보상 방지)
