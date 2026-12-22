@@ -2066,23 +2066,54 @@ function gainCash(kind, amount, note = '', opts = {}) {
 }
 function ensureInv() { if (!G.inv) G.inv = Econ.createEconomyState(G.money); return G.inv; }
 /* 상품 units 를 원 소속 매대 → 부스 창고 → 실패 시 안전한 임시 보관(overflow) 순으로 되돌린다.
-   어떤 경로로도 상품을 삭제하지 않는다 — 반환 실패분은 G.inv.overflow 에 수량이 보존된다. */
-function returnUnits(pid, units, reason = 'return', boothId = null) {
+   어떤 경로로도 상품을 삭제하지 않는다 — 반환 실패분은 G.inv.overflow 에 수량이 보존된다.
+   FB-012-FIX-01(원자성 계약): 물리 추가(부스/overflow)와 원장 logMove 1회를 하나의 반환 단위로 묶는다.
+   logMove 등이 실패하면 방금 추가한 수량을 완전히 롤백하고 예외를 그대로 전파한다(부분 반영·중복 원장·
+   부스+overflow 복제 0). from 을 주면 원장의 출처를 그 값으로 기록한다(진열 직원 반환은 'stocker'). */
+function returnUnits(pid, units, reason = 'return', boothId = null, from = null) {
   ensureInv();
   if (!pid || units <= 0) return { ok: true, moved: 0 };
+  const src = from || reason;
   if (BY_ID[pid]) {
     let b = boothId ? W.booths.find((x) => x.id === boothId) : null;
     if (!b || !b.group || !b.group.visible) b = boothForProduct(pid);
     if (b && b.rack && b.group && b.group.visible) {
+      const prevBox = b.rack.boxes.find((x) => x.productId === pid) || null;
       try {
         boothAddUnits(b.id, pid, units);
-        Econ.logMove(G, { pid, qty: units, from: reason, to: 'booth:' + b.id });
+        const mv = { pid, qty: units, from: src, to: 'booth:' + b.id };
+        if (from) mv.reason = reason;
+        Econ.logMove(G, mv);
         return { ok: true, moved: units, booth: b.id };
-      } catch (e) { console.warn(e); }
+      } catch (e) {
+        // 물리 추가 롤백 — 기존 상자에 더했으면 그만큼 빼고, 새 상자를 만들었으면 통째로 제거한다
+        try {
+          if (prevBox) prevBox.units = Math.max(0, prevBox.units - units);
+          else {
+            const created = b.rack.boxes.find((x) => x.productId === pid);
+            if (created) removeBoxFromBooth(created);
+          }
+        } catch (e2) { console.warn(e2); }
+        throw e;
+      }
     }
   }
-  Econ.overflowAdd(G, pid, units);
-  Econ.logMove(G, { pid, qty: units, from: reason, to: 'overflow' });
+  let overflowAdded = false;
+  try {
+    Econ.overflowAdd(G, pid, units);
+    overflowAdded = true;
+    const mv = { pid, qty: units, from: src, to: 'overflow' };
+    if (from) mv.reason = reason;
+    Econ.logMove(G, mv);
+  } catch (e) {
+    if (overflowAdded && G.inv && G.inv.overflow) {
+      try {
+        const cur = G.inv.overflow[pid] || 0;
+        if (cur > units) G.inv.overflow[pid] = cur - units; else delete G.inv.overflow[pid];
+      } catch (e2) { console.warn(e2); }
+    }
+    throw e;
+  }
   statsAdd('dayReturnsOverflow', units);
   return { ok: false, moved: units, overflow: true };
 }
@@ -3827,16 +3858,13 @@ function stockerReturnCarried(s, reason = 'stocker_return') {
           addedBox = box;
           Econ.logMove(G, { pid, qty: units, from: 'stocker', to: 'floorBox', reason });
         } else {
-          // 매대도 부스도 없는 상품 — returnUnits 규약(부스 → overflow)으로 보존
-          const r = returnUnits(pid, units, reason, null);
-          retInfo = r;
-          Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+          // 매대도 부스도 없는 상품 — returnUnits 규약(부스 → overflow)으로 보존.
+          // returnUnits 가 물리 추가 + 원장 1건(from:'stocker')을 원자적으로 처리한다(외부 중복 logMove 금지).
+          retInfo = returnUnits(pid, units, reason, null, 'stocker');
         }
       } else {
-        // 원래 부스가 비활성·소실 — returnUnits 규약(다른 활성 부스 → overflow)으로 보존
-        const r = returnUnits(pid, units, reason, fromBoothId);
-        retInfo = r;
-        Econ.logMove(G, { pid, qty: units, from: 'stocker', to: r.ok ? 'booth:' + r.booth : 'overflow', reason });
+        // 원래 부스가 비활성·소실 — returnUnits 규약(다른 활성 부스 → overflow)으로 보존. 원장 1건.
+        retInfo = returnUnits(pid, units, reason, fromBoothId, 'stocker');
       }
     }
   } catch (e) {
