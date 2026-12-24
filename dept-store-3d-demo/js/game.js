@@ -6529,12 +6529,19 @@ function orderNowFromModal() {
   const btn = $('orderNowBtn');
   if (btn) { btn.classList.add('busy'); btn.disabled = true; }
   nextDay();
+  if (G.phase === 'modal') { orderNowBusy = 0; if (btn) { btn.classList.remove('busy'); btn.disabled = false; } return false; }   // P1-4: 저장 실패로 전환이 보류되면 발주 탭을 열지 않는다(재시도 즉시 가능)
   openTablet('order');
   if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
   toast('다음 날 준비 — <b>발주</b> 탭에서 재고를 채우세요', 'info');
   return true;
 }
 function nextDay() {
+  // P1-4: 저장 성공 전 진행 보류 — 다음 날로 넘어가기 전에 저장 가능 여부를 먼저 확인한다.
+  //   일반 모드에서 저장이 실패하면 day·통계를 건드리지 않고 결산 모달을 그대로 둬 다시 시도할 수 있다(진행 유실 0).
+  if (!MASTER && !saveGame(false)) {
+    toast('저장하지 못해 다음 날로 넘어가지 못했습니다 — 브라우저 저장 공간을 확인한 뒤 다시 시도해 주세요 (결산은 그대로 유지됩니다)', 'warn');
+    return false;
+  }
   purgeCustomers();
   const nextQuest = (G.quest && G.quest.next) || null;
   G.day += 1;
@@ -6571,7 +6578,9 @@ function nextDay() {
   const info = seasonInfo(G.day);
   if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
   else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
-  saveGame(false);   // P1-1: day+1·dayClosed 0·phase play 확정 후 즉시 저장 — 저장 전 새로고침 시 DAY 롤백 방지(마스터 모드는 saveGame 내부에서 자동 skip)
+  const saved = saveGame(false);   // P1-1: day+1·dayClosed 0·phase play 확정 후 즉시 저장 — 저장 전 새로고침 시 DAY 롤백 방지(마스터 모드는 saveGame 내부에서 자동 skip)
+  if (!MASTER && !saved) toast(`DAY ${G.day} 진행을 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요 (저장 전 새로고침하면 이전 결산으로 돌아갑니다)`, 'warn');
+  return saved;
 }
 
 /* ================= 영업 오픈 / 마감 ================= */
@@ -6614,7 +6623,7 @@ function openStore() {
   if (G.openRun && G.openRun.state === 'standby') startOpenRunRush();
   else toast('영업 오픈 — 손님이 입장합니다');
   updateHUD(true);
-  markSave();
+  markSaveNow();   // P1-7(R6): 직전 마감·다음 날 저장의 8초 스로틀에 걸려 영업 오픈이 저장되지 않던 문제 — 상태 전이는 즉시 직렬화
 }
 function closeStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
@@ -8513,6 +8522,11 @@ function closeSettings() {
 }
 function returnToTitle() {
   const saved = saveGame(false);
+  // P1-5: 일반 모드 저장 실패 시 퇴장 전 확인 — 취소하면 현재 화면을 유지해 다시 저장·재시도할 수 있다(quitGame 과 일관)
+  if (!saved && !MASTER) {
+    toast('저장하지 못했습니다 — 이전 저장본은 유지됩니다 (<b>K</b> 또는 [저장]으로 다시 시도)', 'warn');
+    if (!confirm('저장하지 못한 채 타이틀로 나갈까요? 지금 진행한 내용은 사라지고 이전 저장본만 남습니다.')) return;
+  }
   clearFloor();
   G.phase = 'title';
   G.started = false;
@@ -9223,7 +9237,7 @@ document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListene
 // HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
 const HUD_BINDS = {
   btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true), tabSaveBtn: () => saveGame(true),
-  quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
+  quickStart: () => { if (G.phase === 'title') { $('modePicker') && $('modePicker').classList.add('hidden'); startNewGame($('storeNameInput').value); } },   // P1-6: Enter/startBtn 과 동일한 덮어쓰기 확인 경로
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), btnLowSpec: () => toggleLowSpec(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
   tabletClose2: () => closeTablet(), nextDayBtn: () => nextDay(), orderNowBtn: () => orderNowFromModal(), closeSettingsBtn: () => closeSettings(),
