@@ -846,7 +846,7 @@ window.addEventListener('keydown', (e) => {
     if (G.phase === 'play') { openSettings(true); return; }
     return;
   }
-  if (G.phase === 'title') { if (code === 'Enter') { e.preventDefault(); startGame(); } return; }
+  if (G.phase === 'title') { if (code === 'Enter') { e.preventDefault(); startNewGame($('storeNameInput').value); } return; }
   if (G.phase === 'modal') { if (code === 'Enter') { e.preventDefault(); nextDay(); } return; }
   if (G.phase !== 'play') return;
   keys.add(code);
@@ -6571,6 +6571,7 @@ function nextDay() {
   const info = seasonInfo(G.day);
   if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
   else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
+  saveGame(false);   // P1-1: day+1·dayClosed 0·phase play 확정 후 즉시 저장 — 저장 전 새로고침 시 DAY 롤백 방지(마스터 모드는 saveGame 내부에서 자동 skip)
 }
 
 /* ================= 영업 오픈 / 마감 ================= */
@@ -7760,7 +7761,7 @@ function saveGame(manual) {
     rep: +(G.rep || 0), rating: +(G.rating || 0), reviews: (G.reviews || []).slice(-60).map((r) => ({ ...r })),
     lastRank: G.lastRank != null ? G.lastRank : null, security: G.security || 0, promo: { ...(G.promo || {}) },
     lastDaySummary: G.lastDaySummary || null, dayClosed: G.dayClosed || 0,
-    open: G.open, closing: false, lastCall: false, lastCallEmpty: false,
+    open: G.open, closing: !!G.closing, lastCall: !!G.lastCall, lastCallEmpty: !!G.lastCallEmpty,
     zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
     // MGD-006 1F A안 — 1F 단계 단일 권위 + 어느 구세이브 이관인지(SAVE_VERSION=2 유지, 선택 필드)
     f1Stage: Math.max(1, Math.min(F1_STAGES.length, Number(G.f1Stage) || 1)), f1Legacy: G.f1Legacy || null,
@@ -8119,8 +8120,12 @@ function applySave(d) {
     for (const g of G.quest.goals) { const sv = (d.quest.goals || []).find((x) => x.key === g.key); if (sv) g.done = !!sv.done; }
   } else G.quest = newDayQuest(G.day, null);
   // P0-05: 마감 완료한 날을 불러오면 같은 날 재마감(인건비 중복) 불가 — 저장된 결산 모달을 그대로 보여준다
-  G.open = !!d.open && G.dayClosed !== G.day;
-  G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
+  const _sameDay = G.dayClosed === G.day;
+  G.open = !!d.open && !_sameDay && !d.closing && !d.lastCall;
+  G.closing = !!d.closing && !_sameDay;
+  G.lastCall = !!d.lastCall && !_sameDay;
+  G.lastCallEmpty = !!d.lastCallEmpty && G.lastCall;
+  if (G.closing) { G.closeDeadline = 0; G.closeWallAt = performance.now() + 600; }   // P1-2: 복원 직후 stepSim 이 기존 마감 정산(endDay)으로 자연스럽게 이어받는다
   if (G.dayClosed === G.day) {
     G.phase = 'modal';
     if (G.lastDaySummary && $('mReceipt')) {
@@ -8507,7 +8512,7 @@ function closeSettings() {
   if (G.phase === 'title') refreshStartScreen();
 }
 function returnToTitle() {
-  saveGame(false);
+  const saved = saveGame(false);
   clearFloor();
   G.phase = 'title';
   G.started = false;
@@ -8518,11 +8523,22 @@ function returnToTitle() {
   $('startScreen').classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
   refreshStartScreen();
-  toast('저장하고 타이틀로 나왔습니다');
+  // P1-3: 저장 결과를 사실대로 안내 — 성공 토스트는 실제 저장 성공 시에만
+  if (saved) toast('저장하고 타이틀로 나왔습니다');
+  else if (MASTER) toast('마스터 모드는 자동 저장되지 않습니다 — 타이틀로 나왔습니다 (일반 세이브는 변경되지 않음)', 'info');
+  else toast('저장하지 못한 채 타이틀로 나왔습니다 — 이전 저장본은 유지됩니다', 'warn');
 }
 function quitGame() {
-  saveGame(false);
-  toast('저장 완료 — 창을 닫아도 됩니다');
+  if (G.phase === 'title') { setTimeout(() => { try { window.close(); } catch (e) {} }, 250); return; }   // 타이틀에서는 저장할 진행 상태가 없다
+  const saved = saveGame(false);
+  if (saved) {
+    toast('저장 완료 — 창을 닫아도 됩니다');
+  } else if (MASTER) {
+    toast('마스터 모드는 자동 저장되지 않습니다 — 일반 세이브는 변경되지 않습니다', 'info');
+  } else {
+    toast('저장하지 못했습니다 — 이전 저장본은 유지됩니다', 'warn');
+    if (!confirm('저장하지 못한 채 창을 닫을까요? (이전 저장본은 유지됩니다)')) return;
+  }
   setTimeout(() => { try { window.close(); } catch (e) {} }, 250);
 }
 function startNewGame(name) {
@@ -9206,7 +9222,7 @@ $('nameSave').addEventListener('click', () => { setStoreName($('nameInput').valu
 document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.tab; renderTablet(); }));
 // HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
 const HUD_BINDS = {
-  btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true),
+  btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true), tabSaveBtn: () => saveGame(true),
   quickStart: () => { if (G.phase === 'title') { $('startScreen').classList.add('hidden'); $('modePicker') && $('modePicker').classList.add('hidden'); startGame(false); } },
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), btnLowSpec: () => toggleLowSpec(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
