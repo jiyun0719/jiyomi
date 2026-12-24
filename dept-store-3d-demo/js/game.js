@@ -6528,10 +6528,11 @@ function orderNowFromModal() {
   orderNowBusy = now + 700;
   const btn = $('orderNowBtn');
   if (btn) { btn.classList.add('busy'); btn.disabled = true; }
-  nextDay();
+  const saved = nextDay();
   if (G.phase === 'modal') { orderNowBusy = 0; if (btn) { btn.classList.remove('busy'); btn.disabled = false; } return false; }   // P1-4: 저장 실패로 전환이 보류되면 발주 탭을 열지 않는다(재시도 즉시 가능)
   openTablet('order');
   if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+  if (!saved && !MASTER) return false;   // P1-4b(ROOM-103 제안): 전환 후 저장 실패(meta_storage 등) 시 nextDay 경고 토스트만 남기고 성공 반환·성공 안내를 하지 않는다
   toast('다음 날 준비 — <b>발주</b> 탭에서 재고를 채우세요', 'info');
   return true;
 }
@@ -6623,7 +6624,7 @@ function openStore() {
   if (G.openRun && G.openRun.state === 'standby') startOpenRunRush();
   else toast('영업 오픈 — 손님이 입장합니다');
   updateHUD(true);
-  markSaveNow();   // P1-7(R6): 직전 마감·다음 날 저장의 8초 스로틀에 걸려 영업 오픈이 저장되지 않던 문제 — 상태 전이는 즉시 직렬화
+  if (!markSaveNow() && !MASTER) toast('영업 오픈 상태를 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요', 'warn');   // P1-7b(ROOM-103 제안): 저장 실패를 정상 오픈으로 오인하지 않게 경고
 }
 function closeStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
@@ -7850,7 +7851,7 @@ function markSave() {
 /* 즉시 저장 — 해금·배치·타임세일처럼 상태 변화를 놓치면 안 되는 순간에 쓰로톨을 건너뛰고 바로 직렬화한다 */
 function markSaveNow() {
   saveThrottle = performance.now();
-  saveGame(false);
+  return saveGame(false);   // ROOM-103 제안: 저장 성공/실패 반환(기존 호출자 무시 가능, 실패 시 호출부가 경고 가능)
 }
 function clearSave() {
   // P0 R2: 미래 버전 세이브는 새 게임으로도 덮어쓰지 않는다 (원본 보존)
