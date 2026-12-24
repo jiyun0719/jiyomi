@@ -49,6 +49,11 @@
         <div id="seasonChip" class="season-chip"></div>
         <div id="alertBar" class="alert-bar hidden"></div>
       </div>
+      <div id="saveBlockedBanner" class="save-banner hidden" role="alert" aria-live="polite">
+        <b>⚠ 저장 실패</b>
+        <span id="saveBlockedText">지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도</span>
+        <button id="saveBlockedRetry" type="button" class="mini-btn">저장 재시도</button>
+      </div>
     </div>
 
     <div id="floorRail" class="floor-rail"></div>
@@ -295,6 +300,7 @@
         <div id="mQuest" class="quest-pick"></div>
         <p id="mComment" class="m-comment">차분한 하루였습니다.</p>
       </div>
+      <div id="daySaveBlocked" class="save-banner hidden" role="alert"><b>⚠ 저장 실패</b><span>이 결산은 아직 저장되지 않았습니다 — <b>[저장 재시도]</b>로 저장만 다시 시도 · <b>Enter</b>는 다음 날로 전환</span><button id="daySaveBlockedRetry" type="button" class="mini-btn">저장 재시도</button></div>
       <div class="m-actions">
         <button id="orderNowBtn" class="cta small ghost" title="태블릿 발주 탭까지 바로 엽니다"><span data-i18n="orderNow">바로 발주 열기</span> <small>태블릿 · 발주</small></button>
         <button id="nextDayBtn" class="cta small"><span data-i18n="nextDay">다음 날 열기</span> <small>Enter</small></button>

@@ -1771,6 +1771,33 @@ function updateCheckoutUI() {
   guide.classList.remove('hidden');
 }
 
+let _sbShown = false, _sbTextKey = '';   // MGD-006 안 B: 저장 실패 배너 표시·문구 상태 캐시 — 0.2초 tick마다 DOM 재작성 방지
+function renderSaveBlockedUI() {
+  const on = !!G.saveBlocked && G.phase !== 'title';
+  if (on !== _sbShown) {
+    _sbShown = on;
+    const b = $('saveBlockedBanner'); if (b) b.classList.toggle('hidden', !on);
+    const d = $('daySaveBlocked');    if (d) d.classList.toggle('hidden', !on);
+  }
+  // K 단축키는 play 전용 → 태블릿·결산 모달·일시정지에서는 K 안내 금지, [저장 재시도] 버튼 안내
+  const inPlay = G.phase === 'play';
+  const tk = on ? (inPlay ? 'play' : G.phase) : '';
+  if (tk !== _sbTextKey) {
+    _sbTextKey = tk;
+    const st = $('saveBlockedText');
+    if (st) st.innerHTML = inPlay ? '지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도' : '지금 진행은 새로고침하면 사라집니다 — <b>[저장 재시도]</b>로 다시 시도';
+  }
+  const btn = $('btnSave'); if (btn) btn.classList.toggle('save-blocked', on);
+  const lbl = $('saveLabel');
+  if (lbl) { const txt = on ? '저장 실패 · 재시도' : (G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save); if (lbl.textContent !== txt) lbl.textContent = txt; }
+  const tb = $('tabSaveBtn');
+  if (tb) { tb.classList.toggle('save-blocked', on); const txt = on ? '저장 실패 · 재시도' : '저장'; if (tb.textContent !== txt) tb.textContent = txt; }
+}
+/* 저장 실패 중 새 거래 전 소프트 확인 — 정상(saveBlocked=false)이면 즉시 true(비용 0) */
+function confirmSaveBlocked(actionLabel) {
+  if (!G.saveBlocked || MASTER) return true;
+  return confirm(`저장이 되지 않고 있습니다.\n지금 ${actionLabel}하면 저장되지 않아 새로고침·창 닫기 시 사라질 수 있습니다.\n취소를 권장합니다. 계속할까요?`);
+}
 function updateBizButtons() {
   const open = $('btnOpen'), close = $('btnClose');
   if (!open || !close) return;
@@ -1788,8 +1815,7 @@ function updateBizButtons() {
   const lbl = $('closeLabel');
   const _lt = langTable();
   if (lbl) lbl.textContent = G.closing ? '■ 정산 중' : G.lastCall ? '■ 영업 마감 (결산)' : '■ 영업 마감';
-  const saveLbl = $('saveLabel');
-  if (saveLbl) saveLbl.textContent = G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save;
+  renderSaveBlockedUI();
   // 타임세일 — 피크타임(15:00) 전·사용 후에는 흐리게, ON 이면 강조 + 남은 초 표시
   const sb = $('btnSale');
   if (sb) {
@@ -1912,7 +1938,7 @@ function applyTheme(id) {
 // P0 R2: 발주 만료 후 입고 실패 시 정책 — 먼저 재시도(5초 간격 3회)하고, 끝내 실패하면 삭제하지 않고 overflow 로 보존
 const ORDER_DELIVER_RETRY_MAX = 3;
 const ORDER_DELIVER_RETRY_GAP = 5;
-function orderBox(pid, silent) {
+function orderBox(pid, silent, confirmed) {
   const p = BY_ID[pid];
   if (!p) { toast('상품을 찾을 수 없습니다', 'warn'); return false; }
   if (!G.brands.has(p.brand)) { toast('아직 입점하지 않은 브랜드입니다', 'warn'); return false; }
@@ -1920,6 +1946,7 @@ function orderBox(pid, silent) {
   if (G.money < cost) { toast('잔고가 부족합니다', 'warn'); audio.error(); return false; }
   const booth = boothForProduct(pid);
   if (!booth) { toast('납품할 부스를 찾을 수 없습니다', 'warn'); return false; }
+  if (!confirmed && !confirmSaveBlocked('발주')) return false;   // MGD-006 안 B: 저장 실패 중 소프트 확인(취소 시 거래 ID·원장 변화 0)
   // P0 공통: 발주 고유 ID + 중복 처리 방지 + 현금 변동 원장 (현금 원장 ID = 발주 ID)
   // P0 R3: 발주 시점의 recoveryEpoch 를 주문에 바인딩 — 롤백 이전 stale 주문·콜백은 차단된다
   const oid = Econ.nextTxId(G, 'order');
@@ -2642,6 +2669,7 @@ function payRegister(reg, method, byStaff = false) {
     const left = reg.items.filter((b) => !b.scanned).length;
     toast(`아직 ${left}개 남았습니다 — 상품을 클릭해 스캔하세요`, 'warn'); audio.error(); return;
   }
+  if (!byStaff && !confirmSaveBlocked('결제')) return;   // MGD-006 안 B: 수동 결제만 소프트 확인(취소 시 _payTxId 발급·원장 변화 0) · 부스 캐셔 자동 계산은 확인창으로 루프를 막지 않는다
   const c = reg.customer;
   // P0 R2: 결제 거래 ID 는 이 고객에게 1회 생성해 보관 — 재시도(중복 호출·예외 후 재호출)해도 같은 ID 를 재사용한다
   // P0 R3: 발급 시점의 recoveryEpoch 도 함께 바인딩 — 롤백 이전 stale 재시도는 epoch 불일치로 차단
@@ -5443,12 +5471,13 @@ function viewOrder() {
 const BRAND_ZONE_FLOOR = { starter: '1F', fashion: '1F', food: 'B1', floor2: '2F', floor3: '3F', floor4: '4F', b1: 'B1' };
 function orderBrandAll(bid) {
   const items = PRODUCTS.filter((p) => p.brand === bid && G.brands.has(p.brand));
+  if (items.length && !confirmSaveBlocked('전체 발주')) return;   // MGD-006 안 B: 일괄 발주는 확인 1회만(품목마다 반복 확인 금지)
   let bought = 0, spent = 0, short = 0, noBooth = 0;
   for (const p of items) {
     const price = boxPriceOf(p.id);
     if (!boothForProduct(p.id)) { noBooth++; continue; }
     if (G.money < price) { short++; continue; }
-    orderBox(p.id, true);
+    orderBox(p.id, true, true);
     bought++; spent += price;
   }
   if (bought) toast(`<b>${brandName(bid)}</b> 전체 구매 — ${bought}종 · ${fmt(spent)} 발주`, 'ok');
@@ -6118,6 +6147,7 @@ function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
   G.phase = 'play';
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.lastSaveResult = null; renderSaveBlockedUI();   // MGD-006 안 B: 세션 내 잔여 저장 실패 플래그 리셋
   player.yaw = 0; player.pitch = -0.02;
   // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
   const typedName = $('storeNameInput').value;
@@ -6615,6 +6645,7 @@ function openStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
   if (G.lastCall) { toast('오늘 영업 시간이 끝났습니다 — <b>[영업 마감]</b> 버튼으로 결산하세요', 'info'); return; }
   if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
+  if (!confirmSaveBlocked('영업 오픈')) return;   // MGD-006 안 B: 저장 실패 중 소프트 확인
   G.open = true; G.closing = false; G.lastCall = false; G.lastCallEmpty = false;
   if (G.sale.active) setSale(false, true);
   G.sale.until = 0;
@@ -7820,8 +7851,9 @@ function saveGame(manual) {
   const res = Econ.writeSaveSafely(localStorage, saveKey(), data, { backupKey: saveBackupKey(), now: Date.now() });
   G.lastSaveResult = { ok: !!res.ok, reason: res.reason || null, at: Date.now(), attemptedSaveRev: nextSaveRev, saveRev: res.saveRev != null ? res.saveRev : null };
   if (!res.ok) {
-    G.saveBlocked = (res.reason === 'storage' || res.reason === 'meta_storage' || res.reason === 'stringify' || res.reason === 'verify');
+    if (res.reason === 'storage' || res.reason === 'meta_storage' || res.reason === 'stringify' || res.reason === 'verify') G.saveBlocked = true;   // MGD-006 안 B: 실패 원인 변경(future_version·legacy_backup_failed) 시 기존 경고 오해제 방지
     G.saveMetaBlocked = res.reason === 'meta_storage';
+    renderSaveBlockedUI();
     if (manual) {
       const msg = res.reason === 'legacy_backup_failed' || res.reason === 'legacy_backup_required'
         ? '저장할 수 없습니다 (구버전 세이브 백업 실패 — 기존 원본 보존)'
@@ -9237,7 +9269,7 @@ $('nameSave').addEventListener('click', () => { setStoreName($('nameInput').valu
 document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.tab; renderTablet(); }));
 // HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
 const HUD_BINDS = {
-  btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true), tabSaveBtn: () => saveGame(true),
+  btnOpen: () => openStore(), btnClose: () => closeStore(), btnSave: () => saveGame(true), tabSaveBtn: () => saveGame(true), saveBlockedRetry: () => saveGame(true), daySaveBlockedRetry: () => saveGame(true),
   quickStart: () => { if (G.phase === 'title') { $('modePicker') && $('modePicker').classList.add('hidden'); startNewGame($('storeNameInput').value); } },   // P1-6: Enter/startBtn 과 동일한 덮어쓰기 확인 경로
   btnTablet: () => toggleTablet(), btnSale: () => toggleSale(), btnHelp: () => toggleHelp(),
   btnSound: () => toggleSound(), btnLowSpec: () => toggleLowSpec(), closeHelp: () => toggleHelp(), closeTablet: () => closeTablet(),
