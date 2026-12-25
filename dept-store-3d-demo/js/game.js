@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -335,6 +335,7 @@ const G = {
   recoveryEpoch: 0,
   saveMetaBlocked: false,
   saveBlocked: false,
+  saveRefused: false, saveRefuseReason: null,   // MGD-006 P1-1: future_version·legacy_backup_failed 등 원본 보존형 저장 거부 — 지속 경고·confirm 대상(원본 보존 로직은 그대로)
   lastSaveResult: null,
   staleTimersDropped: 0,
   staleOrdersBlocked: 0,
@@ -1772,8 +1773,11 @@ function updateCheckoutUI() {
 }
 
 let _sbShown = false, _sbTextKey = '';   // MGD-006 안 B: 저장 실패 배너 표시·문구 상태 캐시 — 0.2초 tick마다 DOM 재작성 방지
+const SB_REFUSED_TEXT = '이 세이브는 덮어쓸 수 없어 진행이 저장되지 않습니다 — 원본 세이브는 그대로 보존됩니다';
+function saveWarnActive() { return !!(G.saveBlocked || G.saveRefused); }   // MGD-006 P1-1: 지속 경고·confirm 공통 가드(saveBlocked ‖ saveRefused)
 function renderSaveBlockedUI() {
-  const on = !!G.saveBlocked && G.phase !== 'title';
+  const refused = !G.saveBlocked && !!G.saveRefused;   // P1-1: 원본 보존형 거부(future_version·legacy_backup_failed)는 배너 문구만 다르게
+  const on = saveWarnActive() && G.phase !== 'title';
   if (on !== _sbShown) {
     _sbShown = on;
     const b = $('saveBlockedBanner'); if (b) b.classList.toggle('hidden', !on);
@@ -1781,11 +1785,11 @@ function renderSaveBlockedUI() {
   }
   // K 단축키는 play 전용 → 태블릿·결산 모달·일시정지에서는 K 안내 금지, [저장 재시도] 버튼 안내
   const inPlay = G.phase === 'play';
-  const tk = on ? (inPlay ? 'play' : G.phase) : '';
+  const tk = on ? (refused ? 'refused' : (inPlay ? 'play' : G.phase)) : '';
   if (tk !== _sbTextKey) {
     _sbTextKey = tk;
     const st = $('saveBlockedText');
-    if (st) st.innerHTML = inPlay ? '지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도' : '지금 진행은 새로고침하면 사라집니다 — <b>[저장 재시도]</b>로 다시 시도';
+    if (st) st.innerHTML = refused ? SB_REFUSED_TEXT : (inPlay ? '지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도' : '지금 진행은 새로고침하면 사라집니다 — <b>[저장 재시도]</b>로 다시 시도');
   }
   const btn = $('btnSave'); if (btn) btn.classList.toggle('save-blocked', on);
   const lbl = $('saveLabel');
@@ -1793,10 +1797,30 @@ function renderSaveBlockedUI() {
   const tb = $('tabSaveBtn');
   if (tb) { tb.classList.toggle('save-blocked', on); const txt = on ? '저장 실패 · 재시도' : '저장'; if (tb.textContent !== txt) tb.textContent = txt; }
 }
-/* 저장 실패 중 새 거래 전 소프트 확인 — 정상(saveBlocked=false)이면 즉시 true(비용 0) */
+/* MGD-006 P1-2: confirm() 대화상자 억제(임베드·일부 모바일 웹뷰·"추가 대화상자 차단") 추정 휴리스틱.
+   사람이 취소를 누르면 대화상자가 떠 있는 동안 수십~수백 ms 이상 걸리지만, 억제되면 confirm() 이 즉시(≈0ms) false 로 돌아온다.
+   연속 2회 SB_CONFIRM_SUPPRESS_MS 미만으로 false 면 억제로 보고, 이후 확인을 생략해 수동 결제·발주가 조용히 영구 불가가 되지 않게 한다(지속 배너로만 경고). */
+const SB_CONFIRM_SUPPRESS_MS = 30;
+let _sbFastFalse = 0, _sbConfirmSuppressed = false;
+const _sbJosa = (s) => { const n = String(s || '').trim().slice(-1).charCodeAt(0); return (n >= 0xAC00 && n <= 0xD7A3 && (n - 0xAC00) % 28 !== 0) ? '을' : '를'; };
+/* 저장 실패 중 새 거래 전 소프트 확인 — 정상(경고 없음)이면 즉시 true(비용 0) */
 function confirmSaveBlocked(actionLabel) {
-  if (!G.saveBlocked || MASTER) return true;
-  return confirm(`저장이 되지 않고 있습니다.\n지금 ${actionLabel}하면 저장되지 않아 새로고침·창 닫기 시 사라질 수 있습니다.\n취소를 권장합니다. 계속할까요?`);
+  if (!saveWarnActive() || MASTER) return true;
+  if (_sbConfirmSuppressed) return true;   // 대화상자 억제 추정 — 확인 생략(지속 배너로만 경고)
+  const t0 = performance.now();
+  let ok = false;
+  try { ok = confirm(`저장이 되지 않고 있습니다.\n지금 ${actionLabel}하면 저장되지 않아 새로고침·창 닫기 시 사라질 수 있습니다.\n취소를 권장합니다. 계속할까요?`); } catch (e) { ok = false; }
+  if (ok) { _sbFastFalse = 0; return true; }
+  // P1-2: 취소(또는 대화상자 억제) 시 항상 피드백 — 조용히 아무 반응 없이 끝나지 않게 한다
+  if (performance.now() - t0 < SB_CONFIRM_SUPPRESS_MS) {
+    if (++_sbFastFalse >= 2) {
+      _sbConfirmSuppressed = true;
+      toast('브라우저가 확인창을 차단하고 있어 확인 없이 진행합니다 — 저장이 되지 않는 동안 새로고침하면 진행이 사라집니다', 'warn');
+      return true;   // 억제로 보이면 이번 동작부터 확인 없이 진행
+    }
+  } else _sbFastFalse = 0;
+  toast(`저장 실패 중 — ${actionLabel}${_sbJosa(actionLabel)} 취소했습니다. 저장될 때까지 새로고침하면 진행이 사라집니다`, 'warn');
+  return false;
 }
 function updateBizButtons() {
   const open = $('btnOpen'), close = $('btnClose');
@@ -5821,8 +5845,18 @@ function drawPlan(mode) {
     const _f1u = f1UnlockedStage();
     rect(-12.6, -3.4, 1.6, 10, _f1u >= 2 ? 'rgba(201,164,92,0.22)' : 'rgba(201,164,92,0.11)', 'rgba(201,164,92,0.5)', '뷰티 코너', `1F ${Math.min(_f1u, 2)}/2단계 · ${_f1u >= 2 ? '오픈' : '2단계 잠금'}`);
     if (_f1u < 2) planHits.push({ x1: -12.6, x2: -3.4, z1: 1.6, z2: 10, action: 'exp:f1', tip: `1F 2단계 확장 ${fmt(F1_STAGES[1].cost)}` });
-    rect(0.55, 8.3, 1.6, 10, _f1u >= 4 ? 'rgba(201,164,92,0.22)' : 'rgba(120,60,60,0.28)', _f1u >= 4 ? 'rgba(201,164,92,0.5)' : 'rgba(200,90,90,0.6)', '명품관', _f1u >= 4 ? 'OPEN' : `${_f1u >= 3 ? '3단계 오픈 · 4단계 잠금' : '클릭해 확장'}`);
-    if (_f1u < 4) planHits.push({ x1: 0.55, x2: 8.3, z1: 1.6, z2: 10, action: 'exp:f1', tip: `1F ${_f1u + 1}단계 확장 ${fmt(F1_STAGES[_f1u].cost)}` });
+    // MGD-006 P1 ROOM-122: 명품관은 3단계(서·중앙 x<7.0)와 4단계(동측 x≥7.0)를 F1_STAGE_SPLIT_X 로 나눠 색·라벨·클릭 핫스팟을 각각 정한다
+    const _fxc = F1_STAGE_SPLIT_X, _fopenF = 'rgba(201,164,92,0.22)', _fopenL = 'rgba(201,164,92,0.5)', _flockF = 'rgba(120,60,60,0.28)', _flockL = 'rgba(200,90,90,0.6)';
+    if (_f1u >= 4) {
+      rect(0.55, 8.3, 1.6, 10, _fopenF, _fopenL, '명품관', 'OPEN');
+    } else {
+      const _s3open = _f1u >= 3;   // 3단계(서·중앙) 개방 여부 — 4단계(동측)는 _f1u>=4 전까지 잠금
+      rect(0.55, _fxc, 1.6, 10, _s3open ? _fopenF : _flockF, _s3open ? _fopenL : _flockL, '명품관', _s3open ? '3단계 오픈' : '클릭해 확장');
+      if (!_s3open) planHits.push({ x1: 0.55, x2: _fxc, z1: 1.6, z2: 10, action: 'exp:f1', tip: `1F ${_f1u + 1}단계 확장 ${fmt(F1_STAGES[_f1u].cost)}` });
+      rect(_fxc, 8.3, 1.6, 10, _flockF, _flockL);   // 4단계 동측(도면 폭 ≈10px) — 라벨은 아래 잠금 문구로 표시
+      if (_s3open) tag('4단계 잠금', (_fxc + 8.3) / 2 + 1.5, 2.6, 'rgba(250,200,190,0.95)', 8);
+      planHits.push({ x1: _fxc, x2: 8.3, z1: 1.6, z2: 10, action: 'exp:f1', tip: _s3open ? `1F 4단계 확장 ${fmt(F1_STAGES[3].cost)}` : `1F ${_f1u + 1}단계 확장 ${fmt(F1_STAGES[_f1u].cost)}` });
+    }
     rect(-12.6, 12.6, -14, 0, 'rgba(201,164,92,0.10)', 'rgba(201,164,92,0.3)', '아트리움 라운지', 'OPEN');
     rect(-7.1, -4.1, 12.9, 14.8, G.popup ? 'rgba(200,140,180,0.35)' : 'rgba(110,70,90,0.3)', 'rgba(220,160,200,0.6)', '팝업존', G.popup ? G.popup.kor : '계약 가능');
     planHits.push({ x1: -7.1, x2: -4.1, z1: 12.9, z2: 14.8, action: 'tab:decor', tip: '팝업존 계약' });
@@ -6147,7 +6181,7 @@ function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
   G.phase = 'play';
-  G.saveBlocked = false; G.saveMetaBlocked = false; G.lastSaveResult = null; renderSaveBlockedUI();   // MGD-006 안 B: 세션 내 잔여 저장 실패 플래그 리셋
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.lastSaveResult = null; _sbFastFalse = 0; _sbConfirmSuppressed = false; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1): 세션 내 잔여 저장 실패·거부 플래그 리셋
   player.yaw = 0; player.pitch = -0.02;
   // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
   const typedName = $('storeNameInput').value;
@@ -6562,7 +6596,8 @@ function orderNowFromModal() {
   if (G.phase === 'modal') { orderNowBusy = 0; if (btn) { btn.classList.remove('busy'); btn.disabled = false; } return false; }   // P1-4: 저장 실패로 전환이 보류되면 발주 탭을 열지 않는다(재시도 즉시 가능)
   openTablet('order');
   if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
-  if (!saved && !MASTER) return false;   // P1-4b(ROOM-103 제안): 전환 후 저장 실패(meta_storage 등) 시 nextDay 경고 토스트만 남기고 성공 반환·성공 안내를 하지 않는다
+  if (saved === false) return false;   // P1-3: nextDay() 는 항상 boolean(전환·저장 성공 true / 실패 false) — false 일 때만 실패로 보고 성공 안내를 하지 않는다(undefined 는 성공 취급, MASTER 성공도 true)
+  // P1-4b(ROOM-103 제안): 전환 후 저장 실패(meta_storage 등) 시 nextDay 경고 토스트만 남기고 성공 반환·성공 안내를 하지 않는다
   toast('다음 날 준비 — <b>발주</b> 탭에서 재고를 채우세요', 'info');
   return true;
 }
@@ -6610,8 +6645,8 @@ function nextDay() {
   if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
   else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
   const saved = saveGame(false);   // P1-1: day+1·dayClosed 0·phase play 확정 후 즉시 저장 — 저장 전 새로고침 시 DAY 롤백 방지(마스터 모드는 saveGame 내부에서 자동 skip)
-  if (!MASTER && !saved) toast(`DAY ${G.day} 진행을 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요 (저장 전 새로고침하면 이전 결산으로 돌아갑니다)`, 'warn');
-  return saved;
+  if (!MASTER && !saved) { toast(`DAY ${G.day} 진행을 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요 (저장 전 새로고침하면 이전 결산으로 돌아갑니다)`, 'warn'); return false; }
+  return true;   // P1-3: 모든 return 경로를 boolean 으로 통일 — MASTER 는 자동 저장 skip(saveGame=false)이 정상이므로 전환 성공(true)
 }
 
 /* ================= 영업 오픈 / 마감 ================= */
@@ -7852,6 +7887,7 @@ function saveGame(manual) {
   G.lastSaveResult = { ok: !!res.ok, reason: res.reason || null, at: Date.now(), attemptedSaveRev: nextSaveRev, saveRev: res.saveRev != null ? res.saveRev : null };
   if (!res.ok) {
     if (res.reason === 'storage' || res.reason === 'meta_storage' || res.reason === 'stringify' || res.reason === 'verify') G.saveBlocked = true;   // MGD-006 안 B: 실패 원인 변경(future_version·legacy_backup_failed) 시 기존 경고 오해제 방지
+    else if (res.reason === 'future_version' || res.reason === 'legacy_backup_failed' || res.reason === 'legacy_backup_required') { G.saveRefused = true; G.saveRefuseReason = res.reason; }   // MGD-006 P1-1: 원본 보존형 저장 거부도 지속 경고·confirm 대상(saveRefused, 원본 보존 로직 무변경)
     G.saveMetaBlocked = res.reason === 'meta_storage';
     renderSaveBlockedUI();
     if (manual) {
@@ -7866,7 +7902,7 @@ function saveGame(manual) {
     }
     return false;
   }
-  G.saveBlocked = false; G.saveMetaBlocked = false;
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null;
   G.saveRev = res.saveRev != null ? res.saveRev : nextSaveRev;   // 성공 시에만 리비전 확정
   G.lastSaveAt = Date.now();
   G.saveNote = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
