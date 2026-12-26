@@ -336,6 +336,7 @@ const G = {
   saveMetaBlocked: false,
   saveBlocked: false,
   saveRefused: false, saveRefuseReason: null,   // MGD-006 P1-1: future_version·legacy_backup_failed 등 원본 보존형 저장 거부 — 지속 경고·confirm 대상(원본 보존 로직은 그대로)
+  saveConfirmBlocked: false,   // MGD-006 P1-2(R3): 저장 실패 중 confirm 취소·억제·예외로 거래를 차단한 상태 — 정상 저장 시 초기화
   lastSaveResult: null,
   staleTimersDropped: 0,
   staleOrdersBlocked: 0,
@@ -1797,28 +1798,25 @@ function renderSaveBlockedUI() {
   const tb = $('tabSaveBtn');
   if (tb) { tb.classList.toggle('save-blocked', on); const txt = on ? '저장 실패 · 재시도' : '저장'; if (tb.textContent !== txt) tb.textContent = txt; }
 }
-/* MGD-006 P1-2: confirm() 대화상자 억제(임베드·일부 모바일 웹뷰·"추가 대화상자 차단") 추정 휴리스틱.
-   사람이 취소를 누르면 대화상자가 떠 있는 동안 수십~수백 ms 이상 걸리지만, 억제되면 confirm() 이 즉시(≈0ms) false 로 돌아온다.
-   연속 2회 SB_CONFIRM_SUPPRESS_MS 미만으로 false 면 억제로 보고, 이후 확인을 생략해 수동 결제·발주가 조용히 영구 불가가 되지 않게 한다(지속 배너로만 경고). */
-const SB_CONFIRM_SUPPRESS_MS = 30;
-let _sbFastFalse = 0, _sbConfirmSuppressed = false;
+/* MGD-006 P1-2(R3): 저장 실패 중 새 거래 전 소프트 확인.
+   confirm() 이 false 를 반환하면 사용자 취소인지 브라우저 대화상자 억제인지 구분할 수 없으므로, 반환 시간(속도)으로 억제를 추정해 거래를 강행하지 않는다.
+   true 일 때만 진행하고, 취소·억제(false)·예외는 모두 같은 실패로 보고 안전하게 차단한다(거래·저장 미진행, 지속 배너로 저장 실패 안내 유지). */
 const _sbJosa = (s) => { const n = String(s || '').trim().slice(-1).charCodeAt(0); return (n >= 0xAC00 && n <= 0xD7A3 && (n - 0xAC00) % 28 !== 0) ? '을' : '를'; };
 /* 저장 실패 중 새 거래 전 소프트 확인 — 정상(경고 없음)이면 즉시 true(비용 0) */
 function confirmSaveBlocked(actionLabel) {
-  if (!saveWarnActive() || MASTER) return true;
-  if (_sbConfirmSuppressed) return true;   // 대화상자 억제 추정 — 확인 생략(지속 배너로만 경고)
-  const t0 = performance.now();
+  if (!saveWarnActive() || MASTER) { G.saveConfirmBlocked = false; return true; }
   let ok = false;
-  try { ok = confirm(`저장이 되지 않고 있습니다.\n지금 ${actionLabel}하면 저장되지 않아 새로고침·창 닫기 시 사라질 수 있습니다.\n취소를 권장합니다. 계속할까요?`); } catch (e) { ok = false; }
-  if (ok) { _sbFastFalse = 0; return true; }
-  // P1-2: 취소(또는 대화상자 억제) 시 항상 피드백 — 조용히 아무 반응 없이 끝나지 않게 한다
-  if (performance.now() - t0 < SB_CONFIRM_SUPPRESS_MS) {
-    if (++_sbFastFalse >= 2) {
-      _sbConfirmSuppressed = true;
-      toast('브라우저가 확인창을 차단하고 있어 확인 없이 진행합니다 — 저장이 되지 않는 동안 새로고침하면 진행이 사라집니다', 'warn');
-      return true;   // 억제로 보이면 이번 동작부터 확인 없이 진행
-    }
-  } else _sbFastFalse = 0;
+  try {
+    ok = confirm(`저장이 되지 않고 있습니다.\n지금 ${actionLabel}하면 저장되지 않아 새로고침·창 닫기 시 사라질 수 있습니다.\n취소를 권장합니다. 계속할까요?`) === true;
+  } catch (e) {
+    // P1-2(R3): 확인 호출 예외 — false 로 뭉개 우회하지 않고 명시적으로 차단하고 오류를 안내한다
+    G.saveConfirmBlocked = true;
+    toast(`확인창을 표시하지 못해 ${actionLabel}${_sbJosa(actionLabel)} 취소했습니다. 저장될 때까지 새로고침하면 진행이 사라집니다`, 'warn');
+    return false;
+  }
+  if (ok) { G.saveConfirmBlocked = false; return true; }
+  // P1-2: 취소·억제(false) 시 항상 피드백 — 조용히 아무 반응 없이 끝나지 않게 하고 차단 상태를 남긴다
+  G.saveConfirmBlocked = true;
   toast(`저장 실패 중 — ${actionLabel}${_sbJosa(actionLabel)} 취소했습니다. 저장될 때까지 새로고침하면 진행이 사라집니다`, 'warn');
   return false;
 }
@@ -6181,7 +6179,7 @@ function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
   G.phase = 'play';
-  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.lastSaveResult = null; _sbFastFalse = 0; _sbConfirmSuppressed = false; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1): 세션 내 잔여 저장 실패·거부 플래그 리셋
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.saveConfirmBlocked = false; G.lastSaveResult = null; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1·R3): 세션 내 잔여 저장 실패·거부·차단 플래그 리셋
   player.yaw = 0; player.pitch = -0.02;
   // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
   const typedName = $('storeNameInput').value;
@@ -6596,7 +6594,7 @@ function orderNowFromModal() {
   if (G.phase === 'modal') { orderNowBusy = 0; if (btn) { btn.classList.remove('busy'); btn.disabled = false; } return false; }   // P1-4: 저장 실패로 전환이 보류되면 발주 탭을 열지 않는다(재시도 즉시 가능)
   openTablet('order');
   if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
-  if (saved === false) return false;   // P1-3: nextDay() 는 항상 boolean(전환·저장 성공 true / 실패 false) — false 일 때만 실패로 보고 성공 안내를 하지 않는다(undefined 는 성공 취급, MASTER 성공도 true)
+  if (saved !== true) return false;   // P1-3(R3): nextDay() 반환은 === true 일 때만 성공 — false·undefined·null·truthy 비-boolean 은 모두 실패로 보고 성공 안내를 하지 않는다(MASTER 성공은 true)
   // P1-4b(ROOM-103 제안): 전환 후 저장 실패(meta_storage 등) 시 nextDay 경고 토스트만 남기고 성공 반환·성공 안내를 하지 않는다
   toast('다음 날 준비 — <b>발주</b> 탭에서 재고를 채우세요', 'info');
   return true;
@@ -6604,7 +6602,7 @@ function orderNowFromModal() {
 function nextDay() {
   // P1-4: 저장 성공 전 진행 보류 — 다음 날로 넘어가기 전에 저장 가능 여부를 먼저 확인한다.
   //   일반 모드에서 저장이 실패하면 day·통계를 건드리지 않고 결산 모달을 그대로 둬 다시 시도할 수 있다(진행 유실 0).
-  if (!MASTER && !saveGame(false)) {
+  if (!MASTER && saveGame(false) !== true) {
     toast('저장하지 못해 다음 날로 넘어가지 못했습니다 — 브라우저 저장 공간을 확인한 뒤 다시 시도해 주세요 (결산은 그대로 유지됩니다)', 'warn');
     return false;
   }
@@ -6645,7 +6643,7 @@ function nextDay() {
   if (G.season !== beforeSeason) toast(`${info.icon} <b>${info.kr}</b>이 시작됐습니다 — 시즌 상품 수요 +42%`, 'ok');
   else toast(`DAY ${G.day} 준비 중 — <b>Tab</b>으로 준비하고 <b>O</b>로 영업 오픈`);
   const saved = saveGame(false);   // P1-1: day+1·dayClosed 0·phase play 확정 후 즉시 저장 — 저장 전 새로고침 시 DAY 롤백 방지(마스터 모드는 saveGame 내부에서 자동 skip)
-  if (!MASTER && !saved) { toast(`DAY ${G.day} 진행을 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요 (저장 전 새로고침하면 이전 결산으로 돌아갑니다)`, 'warn'); return false; }
+  if (!MASTER && saved !== true) { toast(`DAY ${G.day} 진행을 저장하지 못했습니다 — <b>K</b> 또는 [저장]으로 다시 시도해 주세요 (저장 전 새로고침하면 이전 결산으로 돌아갑니다)`, 'warn'); return false; }
   return true;   // P1-3: 모든 return 경로를 boolean 으로 통일 — MASTER 는 자동 저장 skip(saveGame=false)이 정상이므로 전환 성공(true)
 }
 
@@ -7902,7 +7900,8 @@ function saveGame(manual) {
     }
     return false;
   }
-  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null;
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.saveConfirmBlocked = false;   // MGD-006 P1-1·P1-2(R3): 정상 저장 완료 시 경고·차단 관련 상태 모두 초기화
+  renderSaveBlockedUI();   // P1-1(R3): 성공 즉시 배너·버튼 라벨 해제
   G.saveRev = res.saveRev != null ? res.saveRev : nextSaveRev;   // 성공 시에만 리비전 확정
   G.lastSaveAt = Date.now();
   G.saveNote = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
