@@ -2706,20 +2706,58 @@ function payRegister(reg, method, byStaff = false) {
   if (!c._payTxId) { c._payTxId = Econ.nextTxId(G, 'pos'); c._payTxEpoch = Econ.currentRecoveryEpoch(G); }
   const _payTx = c._payTxId;
   const _payEpoch = c._payTxEpoch != null ? c._payTxEpoch : Econ.currentRecoveryEpoch(G);
+  // P2-2: claimTx 선점 직전의 txSeen 값을 기억 — 원장 기록(recordCash) 완료 전 실패·예외 시 선점을 되돌려 같은 거래 ID 재시도가 막히지 않게 한다
+  const _payInv = G.inv;
+  const _payPrevSeen = (_payInv && _payInv.txSeen && Object.prototype.hasOwnProperty.call(_payInv.txSeen, _payTx)) ? _payInv.txSeen[_payTx] : undefined;
   if (!Econ.claimTx(G, _payTx, null, { epoch: _payEpoch })) return;   // 이미 처리된 결제·구 세대 재시도 차단 (중복 결제 방지)
-  ensureInv();
-  const total = registerTotal(reg);
-  const wantsGift = c.wantsGift;
-  const wrapped = reg.wrap;
-  const tip = wantsGift && wrapped ? Math.max(500, Math.round(total * 0.06 / 100) * 100) : 0;
-  const popBonus = G.popup ? Math.round(total * G.popup.bonus) : 0;
-  // 🏃 오픈런 손님 — 계산 완료 시 평판 보너스(+1~2 PT) + 오픈런 보너스 매출(10%, 최소 ₩1,000)
-  let openRunBonus = 0, openRunPt = 0;
-  // P2: 오픈런 진행 중(rush)에만 보너스·응대 수를 적립한다 — 종료 알림 숫자와 정산·영수증 최종값 1원 단위 일치
-  if (c.openRunner && !c.openRunPaid && G.openRun && G.openRun.state === 'rush') {
+  let _payClaimPending = true;   // 원장 기록 확정 전까지만 true — 확정 뒤에는 롤백하지 않는다(중복 결제 방지)
+  const _rollbackPayClaim = () => {
+    if (!_payClaimPending) return;
+    _payClaimPending = false;
+    try {
+      const inv = G.inv;
+      if (inv && inv.txSeen) {
+        if (_payPrevSeen === undefined) delete inv.txSeen[_payTx];
+        else inv.txSeen[_payTx] = _payPrevSeen;
+      }
+    } catch (e) {}
+  };
+  let total = 0, wantsGift = false, wrapped = false, tip = 0, popBonus = 0;
+  let openRunBonus = 0, openRunPt = 0, _openRunDue = false;
+  let paid = 0, qty = 0, cogs = 0, _cashBooked = 0;
+  try {
+    ensureInv();
+    total = registerTotal(reg);
+    wantsGift = c.wantsGift;
+    wrapped = reg.wrap;
+    tip = wantsGift && wrapped ? Math.max(500, Math.round(total * 0.06 / 100) * 100) : 0;
+    popBonus = G.popup ? Math.round(total * G.popup.bonus) : 0;
+    // 🏃 오픈런 손님 — 계산 완료 시 평판 보너스(+1~2 PT) + 오픈런 보너스 매출(10%, 최소 ₩1,000)
+    // P2: 오픈런 진행 중(rush)에만 보너스·응대 수를 적립한다 — 종료 알림 숫자와 정산·영수증 최종값 1원 단위 일치
+    // P2-2: 오픈런 카운터·c.openRunPaid 적립은 원장 기록(recordCash) 성공 뒤로 미룬다(실패 시 허수 적립 방지)
+    if (c.openRunner && !c.openRunPaid && G.openRun && G.openRun.state === 'rush') {
+      _openRunDue = true;
+      openRunBonus = Math.max(1000, Math.round(total * OPENRUN_BONUS_RATE / 100) * 100);
+      openRunPt = c.openRunPt || 1;
+    }
+    paid = total + tip + popBonus + openRunBonus;
+    // P0-02: 판매 통계 분리 — 결제 건수·상품 수량·실제 고객 수·상품가·원가를 각각 기록
+    qty = reg.items.length;
+    cogs = reg.items.reduce((s, b) => s + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
+    // P0 R2: 현금 원장 row.id == 거래 ID (txLog.id 와 동일) — 같은 거래 ID 현금 기록은 1회만
+    if (paid > 0) {
+      _cashBooked = Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, _payTx, { epoch: _payEpoch });
+      if (!_cashBooked) { _rollbackPayClaim(); return; }   // 방어: 원장 중복 기록 차단 + 선점 롤백(재시도 허용)
+    }
+  } catch (e) {
+    _rollbackPayClaim();
+    toast('결제 처리 중 오류가 발생했습니다 — 잠시 후 다시 시도해 주세요', 'warn');
+    audio.error();
+    return;
+  }
+  _payClaimPending = false;   // 원장 기록 확정(또는 0원 거래) 이후에는 선점을 되돌리지 않는다
+  if (_openRunDue) {
     c.openRunPaid = true;
-    openRunBonus = Math.max(1000, Math.round(total * OPENRUN_BONUS_RATE / 100) * 100);
-    openRunPt = c.openRunPt || 1;
     const o = G.openRun;
     if (o) { o.served = (o.served || 0) + 1; o.bonusPt = (o.bonusPt || 0) + openRunPt; o.bonusSales = (o.bonusSales || 0) + openRunBonus; }
     G.stats.dayOpenRunServed = (G.stats.dayOpenRunServed || 0) + 1;
@@ -2727,16 +2765,6 @@ function payRegister(reg, method, byStaff = false) {
     G.stats.openRunServed = (G.stats.openRunServed || 0) + 1;
     G.stats.openRunBonus = (G.stats.openRunBonus || 0) + openRunBonus;
     if (c.openRunSprite) { c.group.remove(c.openRunSprite); if (c.openRunSprite.material) c.openRunSprite.material.dispose(); c.openRunSprite = null; }
-  }
-  const paid = total + tip + popBonus + openRunBonus;
-  // P0-02: 판매 통계 분리 — 결제 건수·상품 수량·실제 고객 수·상품가·원가를 각각 기록
-  const qty = reg.items.length;
-  const cogs = reg.items.reduce((s, b) => s + ((BY_ID[b.productId] && BY_ID[b.productId].cost) || 0), 0);
-  // P0 R2: 현금 원장 row.id == 거래 ID (txLog.id 와 동일) — 같은 거래 ID 현금 기록은 1회만
-  let _cashBooked = 0;
-  if (paid > 0) {
-    _cashBooked = Econ.recordCash(G, 'pos_sale', paid, `${reg.def ? reg.def.id : 'pos'} 결제 ${qty}개`, _payTx, { epoch: _payEpoch });
-    if (!_cashBooked) return;   // 방어: 원장 중복 기록 차단
   }
   G.money += _cashBooked;
   G.stats.daySales += paid;
@@ -7834,58 +7862,69 @@ function serializeVipShopper() {
 function saveGame(manual) {
   if (G.phase === 'title') return false;
   if (MASTER && !manual) return false;   // 마스터 모드는 자동 저장하지 않는다(일반 세이브 보호)
-  ensureInv();
   const nextSaveRev = (Number(G.saveRev) || 0) + 1;   // P0 R3: 일반 저장은 saveRev 만 올린다(recoveryEpoch 는 그대로)
-  const data = {
-    v: Econ.SAVE_VERSION, at: Date.now(), saveRev: nextSaveRev, recoveryEpoch: Econ.currentRecoveryEpoch(G),
-    saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
-    // P0-05: 평판·별점·리뷰·순위·보안요원·프로모션·마감 상태 복원
-    rep: +(G.rep || 0), rating: +(G.rating || 0), reviews: (G.reviews || []).slice(-60).map((r) => ({ ...r })),
-    lastRank: G.lastRank != null ? G.lastRank : null, security: G.security || 0, promo: { ...(G.promo || {}) },
-    lastDaySummary: G.lastDaySummary || null, dayClosed: G.dayClosed || 0,
-    open: G.open, closing: !!G.closing, lastCall: !!G.lastCall, lastCallEmpty: !!G.lastCallEmpty,
-    zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
-    // MGD-006 1F A안 — 1F 단계 단일 권위 + 어느 구세이브 이관인지(SAVE_VERSION=2 유지, 선택 필드)
-    f1Stage: Math.max(1, Math.min(F1_STAGES.length, Number(G.f1Stage) || 1)), f1Legacy: G.f1Legacy || null,
-    floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
-    transport: { ...G.transport }, loungeLevel: G.loungeLevel,
-    decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
-    cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
-    cctvStock: G.cctvStock || 0,
-    props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region, visible }) => ({ kind, x, y, z, yaw, floor, region, visible: visible !== false })),
-    propStock: { ...(G.propStock || {}) },
-    // Phase C — VIP 보상·특별 장식 해금 상태 (고유 키 중복 지급 방지 기록 포함)
-    unlocked: [...(G.unlocked || [])],
-    rewards: { ...(G.rewards || {}) },
-    vipDone: G.vipDone || 0,
-    vipSeq: G.vipSeq || 0,
-    brandStyle: { ...(G.brandStyle || {}) },
-    staff: {
-      stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
-      booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
-    },
-    prices: { ...G.prices },
-    reliefDay: G.reliefDay || 0,
-    theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty, region: G.region,
-    shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
-    booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
-    stats: { ...G.stats },
-    legacy: { ...(G.legacy || {}) },
-    inv: serializeInv(),
-    sale: { ...G.sale },
-    quest: G.quest ? {
-      day: G.quest.day, setId: G.quest.setId, claimed: !!G.quest.claimed, next: G.quest.next || null,
-      goals: G.quest.goals.map((g) => ({ key: g.key, done: !!g.done })),
-    } : null,
-    character: { ...playerLook },
-    // P0-05: 발주 대기 · 운반 중 · 바닥 박스 · 미결제 상품 · 진행 중 VIP 보존
-    orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0, epoch: o.epoch != null ? o.epoch : null })),
-    holding: G.holding ? { productId: G.holding.productId, units: G.holding.units } : null,
-    floorBoxes: G.boxes.filter((b) => !b.booth).map((b) => ({ productId: b.productId, units: b.units, x: +b.group.position.x.toFixed(2), z: +b.group.position.z.toFixed(2), floor: b.floor !== undefined ? b.floor : 0 })),
-    stockerCarry: (G.staff.stocker && G.staff.stocker.boxPid && G.staff.stocker.units > 0) ? { productId: G.staff.stocker.boxPid, units: G.staff.stocker.units, x: +G.staff.stocker.pos.x.toFixed(2), z: +G.staff.stocker.pos.z.toFixed(2), floor: G.staff.stocker.layer !== undefined ? G.staff.stocker.layer : 0 } : null,
-    unpaid: collectUnpaid(),
-    vipShopper: serializeVipShopper(),
-  };
+  // P2-3: 데이터 구성부(serializeInv·collectUnpaid·serializeVipShopper 등) 예외도 배너·플래그로 안전 처리한다
+  let data;
+  try {
+    ensureInv();
+    data = {
+      v: Econ.SAVE_VERSION, at: Date.now(), saveRev: nextSaveRev, recoveryEpoch: Econ.currentRecoveryEpoch(G),
+      saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
+      // P0-05: 평판·별점·리뷰·순위·보안요원·프로모션·마감 상태 복원
+      rep: +(G.rep || 0), rating: +(G.rating || 0), reviews: (G.reviews || []).slice(-60).map((r) => ({ ...r })),
+      lastRank: G.lastRank != null ? G.lastRank : null, security: G.security || 0, promo: { ...(G.promo || {}) },
+      lastDaySummary: G.lastDaySummary || null, dayClosed: G.dayClosed || 0,
+      open: G.open, closing: !!G.closing, lastCall: !!G.lastCall, lastCallEmpty: !!G.lastCallEmpty,
+      zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
+      // MGD-006 1F A안 — 1F 단계 단일 권위 + 어느 구세이브 이관인지(SAVE_VERSION=2 유지, 선택 필드)
+      f1Stage: Math.max(1, Math.min(F1_STAGES.length, Number(G.f1Stage) || 1)), f1Legacy: G.f1Legacy || null,
+      floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
+      transport: { ...G.transport }, loungeLevel: G.loungeLevel,
+      decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
+      cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
+      cctvStock: G.cctvStock || 0,
+      props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region, visible }) => ({ kind, x, y, z, yaw, floor, region, visible: visible !== false })),
+      propStock: { ...(G.propStock || {}) },
+      // Phase C — VIP 보상·특별 장식 해금 상태 (고유 키 중복 지급 방지 기록 포함)
+      unlocked: [...(G.unlocked || [])],
+      rewards: { ...(G.rewards || {}) },
+      vipDone: G.vipDone || 0,
+      vipSeq: G.vipSeq || 0,
+      brandStyle: { ...(G.brandStyle || {}) },
+      staff: {
+        stocker: G.staff.stocker ? G.staff.stocker.grade : 0,
+        booths: Object.fromEntries(Object.entries(G.boothStaff).map(([k, v]) => [k, v.grade])),
+      },
+      prices: { ...G.prices },
+      reliefDay: G.reliefDay || 0,
+      theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty, region: G.region,
+      shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
+      booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
+      stats: { ...G.stats },
+      legacy: { ...(G.legacy || {}) },
+      inv: serializeInv(),
+      sale: { ...G.sale },
+      quest: G.quest ? {
+        day: G.quest.day, setId: G.quest.setId, claimed: !!G.quest.claimed, next: G.quest.next || null,
+        goals: G.quest.goals.map((g) => ({ key: g.key, done: !!g.done })),
+      } : null,
+      character: { ...playerLook },
+      // P0-05: 발주 대기 · 운반 중 · 바닥 박스 · 미결제 상품 · 진행 중 VIP 보존
+      orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0, epoch: o.epoch != null ? o.epoch : null })),
+      holding: G.holding ? { productId: G.holding.productId, units: G.holding.units } : null,
+      floorBoxes: G.boxes.filter((b) => !b.booth).map((b) => ({ productId: b.productId, units: b.units, x: +b.group.position.x.toFixed(2), z: +b.group.position.z.toFixed(2), floor: b.floor !== undefined ? b.floor : 0 })),
+      stockerCarry: (G.staff.stocker && G.staff.stocker.boxPid && G.staff.stocker.units > 0) ? { productId: G.staff.stocker.boxPid, units: G.staff.stocker.units, x: +G.staff.stocker.pos.x.toFixed(2), z: +G.staff.stocker.pos.z.toFixed(2), floor: G.staff.stocker.layer !== undefined ? G.staff.stocker.layer : 0 } : null,
+      unpaid: collectUnpaid(),
+      vipShopper: serializeVipShopper(),
+    };
+  } catch (e) {
+    // P2-3: 직렬화 예외 — 기존 저장본은 건드리지 않고(무손상) 실패 플래그·사유를 남긴다
+    G.lastSaveResult = { ok: false, reason: 'serialize', at: Date.now(), attemptedSaveRev: nextSaveRev, saveRev: null };
+    G.saveBlocked = true;
+    renderSaveBlockedUI();
+    if (manual) toast('저장할 수 없습니다 (저장 데이터 구성 실패 — 기존 저장본 유지)', 'warn');
+    return false;
+  }
   // 안전 저장 — 직전 정상본(-prev)을 남기고, 직렬화·검증·쓰기 실패 시 기존 세이브를 유지한다.
   // P0 R2: v1 원본 백업 성공을 확인한 뒤에만 v2 로 덮어쓰며, 미래 버전 세이브는 덮어쓰지 않는다.
   // P0 R3: 메타(__mgd_tx_meta) 또는 본문 쓰기 실패 시 상태 플래그를 남기고 안전 중단(기존 저장본 유지).
