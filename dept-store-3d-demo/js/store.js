@@ -1547,7 +1547,8 @@ function buildPartitions(scene, W, M) {
    · 가림막 16개(1단계 12 · 3단계 4, 두께 0.08m) — until 단계 이상에서 철거(충돌 비활성 + 패널 제거)
      비차단 2번: 2단계 해금 시 대기 회랑 측벽·z=13.5 전면(1단계 구간)까지 전부 철거(until: 2).
    · 단계 가구 16종 — 해금 전 숨김·무충돌, 해금 시 표시 + 본체(body) AABB 만 콜라이더(접근 공간은 비충돌)
-   · 신규 GLB·신규 모델 0 — 기존 재질·프리미티브만 사용. bo_lum·bo_atelier 등 보존 자산은 건드리지 않는다. */
+   · 1F 명품관 가구 4종(FURN) 9개는 실사형 GLB 로 교체(향수 2·가방 3·계산대F 1·테스터 3) — 나머지 7개(카운터1·쇼케이스1·상담1·카운터3·카운터2·쇼케이스2·상담2)는 기존 프리미티브 유지
+     기존 프리미티브는 GLB 로드 전/실패 폴백으로 남기고 적용 시 숨긴다(간판 frontSign 은 유지). bo_lum·bo_atelier 등 보존 자산은 건드리지 않는다. */
 function buildF1Stage(scene, W, M) {
   const fg = (W.floorGroups && W.floorGroups['1F']) || scene;
   const S = { current: 1, barriers: [], furniture: [] };
@@ -1609,6 +1610,20 @@ function buildF1Stage(scene, W, M) {
     else { s.position.set(-w / 2 - e, y, 0); s.rotation.y = -Math.PI / 2; }
     g.add(s);
   };
+  /* 1F 명품관 가구 4종 GLB(FURN) 매핑 — 9개만 교체. key = glb.js GLB 키, front = 모델 정면 축
+     (PERFUME·LEATHER·TESTER +Z · CHECKOUT F 긴 축 Z/전면 -X · TESTER 세로 배치 2개는 90° 회전) */
+  const FURN_GLB = {
+    f2_perfume1: { key: 'f1-perfume-counter', front: '+z' },
+    f2_perfume2: { key: 'f1-perfume-counter', front: '+z' },
+    f3_bag1: { key: 'f1-leather-counter', front: '+z' },
+    f3_bag2: { key: 'f1-leather-counter', front: '+z' },
+    f4_bag3: { key: 'f1-leather-counter', front: '+z' },
+    f3_checkoutF: { key: 'f1-checkout-f', front: '-x' },
+    f2_tester1: { key: 'f1-tester-stand', front: '+z' },
+    f2_tester2: { key: 'f1-tester-stand', front: '+z' },
+    f3_tester3: { key: 'f1-tester-stand', front: '+z' },
+  };
+  const dirAngle = { '+z': 0, '+x': Math.PI / 2, '-z': Math.PI, '-x': -Math.PI / 2 };
   for (const f of F1_STAGE_FURNITURE) {
     const [x1, x2, z1, z2] = f.body;
     const w = x2 - x1, d = z2 - z1, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
@@ -1668,8 +1683,24 @@ function buildF1Stage(scene, W, M) {
       addBox(g, w * 0.35, 0.04, Math.min(0.24, d * 0.5), M.paper, 0, 0.81, 0, { receive: false, cast: false });
       frontSign(g, adir, w, d, 0.52, title);
     }
+    const glbDef = FURN_GLB[f.id];
+    let glbMountInfo = null;
+    if (glbDef) {
+      // 기존 addBox 메시 = 폴백(적용 시 숨김). 간판(userData.sign)은 그대로 둔다.
+      const codeMeshes = g.children.filter((c) => !(c.userData && c.userData.sign));
+      const yaw = dirAngle[adir] - dirAngle[glbDef.front];
+      const holder = mountGLB(g, glbDef.key, {
+        position: [0, 0, 0], yaw, castShadow: true, receiveShadow: true,
+        onApplied: (inst) => {
+          for (const c of codeMeshes) c.visible = false;
+          // 유리(투명) 재질은 그림자 캐스터에서 제외 — 코드 폴백의 glassCase(cast:false)와 같은 규칙
+          inst.traverse((o) => { if (o.isMesh && o.material && (o.material.transparent || o.material.opacity < 1)) o.castShadow = false; });
+        },
+      });
+      glbMountInfo = { key: glbDef.key, yaw: +yaw.toFixed(4), holder };
+    }
     const col = W.addCollider(x1, x2, z1, z2, { floor: 0, tag: 'f1stage-furn-' + f.id, active: false, kind: 'f1stage-furn' });
-    S.furniture.push({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: [x1, x2, z1, z2], group: g, colliders: [col] });
+    S.furniture.push({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: [x1, x2, z1, z2], group: g, colliders: [col], glb: glbMountInfo });
   }
 
   /* 단계 적용 — stage 1..4 (실제 개방 단계). opts.animate 면 방금 개방된 가림막을 위로 들어올려 철거하고
@@ -1711,7 +1742,8 @@ function buildF1Stage(scene, W, M) {
   W.f1StageInfo = () => ({
     current: S.current,
     barriers: S.barriers.map((b) => ({ id: b.id, section: b.section, until: b.until, rect: b.rect.slice(), active: b.colliders.every((c) => c.active !== false), visible: b.group.visible })),
-    furniture: S.furniture.map((f) => ({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: f.body.slice(), visible: f.group.visible, active: f.colliders.every((c) => c.active !== false) })),
+    furniture: S.furniture.map((f) => ({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: f.body.slice(), visible: f.group.visible, active: f.colliders.every((c) => c.active !== false),
+      glb: f.glb ? (() => { let meshes = 0; f.glb.holder.traverse((o) => { if (o.isMesh) meshes++; }); return { key: f.glb.key, yaw: f.glb.yaw, applied: !!f.glb.holder.userData.glbApplied, meshes }; })() : null })),
   });
   return S;
 }

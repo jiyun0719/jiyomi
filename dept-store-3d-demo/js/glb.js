@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 const BASE = './assets/glb/';
 
@@ -16,6 +17,13 @@ export const GLB = {
   //   경사 구간 z∈[-1,1](2단위), 양끝 착지판은 0.06 비율로 압축(층 바닥 위에 짧게 얹힘). 딥그린·황동·스틸 재색.
   //   배치는 mountEscalatorGLB() 가 램프 폭·층간 상승·경사 길이에 맞춰 stretch 스케일한다.
   'escalator-realistic': { file: 'escalator-realistic.glb', src: [1.0, 1.42, 2.12], fixture: true },
+  // ── 1F 명품관 단계 가구 4종 (FURN · 2026-12-30 뮤즈 납품 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 1unit=1m)
+  //   정면 축: PERFUME·LEATHER·TESTER +Z / CHECKOUT F -X (전면 문구 없음 — 간판은 store.js frontSign 유지)
+  //   mergeMat: 템플릿 1회 재질별 메시 병합(드로어블 56/30/17/44 → 8/7/7/7) — 원본 GLB 파일은 그대로
+  'f1-perfume-counter': { file: 'f1-perfume-counter.glb', src: [2.44, 1.1458, 0.49], fixture: true, mergeMat: true },
+  'f1-leather-counter': { file: 'f1-leather-counter.glb', src: [2.44, 1.1188, 0.54], fixture: true, mergeMat: true },
+  'f1-checkout-f': { file: 'f1-checkout-f.glb', src: [0.92, 1.27, 2.01], fixture: true, mergeMat: true },
+  'f1-tester-stand': { file: 'f1-tester-stand.glb', src: [1.83, 1.232, 0.93], fixture: true, mergeMat: true },
   // ── 진열대 · 쇼케이스 · 행거 · 거울 · 마네킹 (1차 우선)
   'island-display-table': { file: 'island-display-table.glb', src: [1.8, 0.9, 0.9], exclude: [/Device.?screens/i, /Dummy.?devices/i, /Security.?stands/i, /Blank.?sign/i], fixture: true },
   'glass-jewelry-display-case': { file: 'glass-jewelry-display-case.glb', src: [1.386, 1.012, 0.655], fixture: true },
@@ -291,6 +299,71 @@ export function loadGLB(key) {
             for (const img of releaseImgs) { try { img.close(); } catch (e) { /* noop */ } }
             releaseImgs.clear(); canvases.clear();
           }
+          /* def.mergeMat: 템플릿의 메시를 재질별로 하나로 병합한다(1회, 모든 인스턴스 공유).
+             · Meshopt/quantized(KHR_mesh_quantization) 속성은 getX/getY/getZ 로 비정규화한 Float32 로 다시 적고,
+               노드 변환(translation·scale·rotation)을 구운 뒤 비인덱스 지오메트리로 합친다.
+             · 재질별 1메시가 되므로 draw call 이 메시 수에서 재질 수로 줄어든다. 실패한 버킷이 있으면 원본 유지. */
+          if (def.mergeMat) {
+            try {
+              scene.updateMatrixWorld(true);
+              const invRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+              const buckets = new Map();
+              const mM = new THREE.Matrix4(), mN = new THREE.Matrix3();
+              const vP = new THREE.Vector3(), vN = new THREE.Vector3();
+              const srcMeshes = [];
+              scene.traverse((o) => { if (o.isMesh && o.geometry && o.material && !Array.isArray(o.material)) srcMeshes.push(o); });
+              for (const o of srcMeshes) {
+                const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+                if (!pos) continue;
+                mM.multiplyMatrices(invRoot, o.matrixWorld);
+                mN.getNormalMatrix(mM);
+                const idx = g.index ? g.index.array : null;
+                const n = idx ? idx.length : pos.count;
+                const P = new Float32Array(n * 3), N = nor ? new Float32Array(n * 3) : null, U = uv ? new Float32Array(n * 2) : null;
+                for (let i = 0; i < n; i++) {
+                  const k = idx ? idx[i] : i;
+                  vP.set(pos.getX(k), pos.getY(k), pos.getZ(k)).applyMatrix4(mM);
+                  P[i * 3] = vP.x; P[i * 3 + 1] = vP.y; P[i * 3 + 2] = vP.z;
+                  if (N) { vN.set(nor.getX(k), nor.getY(k), nor.getZ(k)).applyMatrix3(mN).normalize(); N[i * 3] = vN.x; N[i * 3 + 1] = vN.y; N[i * 3 + 2] = vN.z; }
+                  if (U) { U[i * 2] = uv.getX(k); U[i * 2 + 1] = uv.getY(k); }
+                }
+                const ng = new THREE.BufferGeometry();
+                ng.setAttribute('position', new THREE.BufferAttribute(P, 3));
+                if (N) ng.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+                if (U) ng.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+                let b = buckets.get(o.material.uuid);
+                if (!b) { b = { material: o.material, geoms: [], parts: 0 }; buckets.set(o.material.uuid, b); }
+                b.geoms.push(ng); b.parts++;
+              }
+              if (buckets.size && srcMeshes.length) {
+                const out = [];
+                let mergedAll = true;
+                for (const b of buckets.values()) {
+                  let mg = null;
+                  try { mg = mergeGeometries(b.geoms, false); } catch (e) { mg = null; }
+                  if (!mg) { mergedAll = false; for (const gg of b.geoms) gg.dispose(); break; }
+                  mg.name = 'glbMerged:' + (b.material.name || 'mat');
+                  out.push({ geo: mg, mat: b.material, parts: b.parts });
+                }
+                if (mergedAll) {
+                  for (const b of buckets.values()) for (const gg of b.geoms) gg.dispose();
+                  for (const c of [...scene.children]) scene.remove(c);
+                  for (const r of out) {
+                    const mesh = new THREE.Mesh(r.geo, r.mat);
+                    mesh.name = 'glbMerged:' + (r.mat.name || 'mat');
+                    mesh.userData.glbMerged = { key, parts: r.parts };
+                    scene.add(mesh);
+                  }
+                  for (const o of srcMeshes) { try { o.geometry.dispose(); } catch (e) { /* noop */ } }
+                  stats.mergedMat = stats.mergedMat || {};
+                  stats.mergedMat[key] = { parts: srcMeshes.length, meshes: out.length, materials: out.map((r) => r.mat.name) };
+                } else {
+                  for (const r of out) r.geo.dispose();
+                  for (const b of buckets.values()) for (const gg of b.geoms) gg.dispose();
+                }
+              }
+            } catch (e) { console.warn('[glb] mergeMat 실패', key, e && e.message || e); }
+          }
           // def.quat 가 있으면 원본 자세를 먼저 돌린다(대각선으로 놓인 모델을 축에 맞춤)
           if (def.quat) {
             try { scene.quaternion.set(def.quat[0], def.quat[1], def.quat[2], def.quat[3]); } catch (e) { /* noop */ }
@@ -472,6 +545,7 @@ export function glbInfo() {
     instances: stats.instances,
     productSwaps: stats.productSwaps,
     texShrunk: stats.texShrunk,
+    mergedMat: stats.mergedMat || {},
     fixtureKeys: FIXTURE_KEYS,
     productKeys: PRODUCT_KEYS,
   };
