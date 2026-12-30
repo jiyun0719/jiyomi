@@ -2,8 +2,8 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
-import { mountGLB } from './glb.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
+import { mountGLB, mountGLBInstanced } from './glb.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 // 사각 영역에서 구멍(h)을 빼고 남은 사각형 조각들
@@ -415,10 +415,10 @@ function buildFloor(scene, W, def, M) {
     // B1 천장 — d37: 양쪽 웰 아래 1F↔B1 에스컬레이터가 천장을 뚫고 올라가는 구간을 비운다
     //   (램프면+난간이 B1 천장(-0.45)보다 위로 올라오는 z 구간 ≈ z1-0.12 ~ z1+4.6)
     let parts = [[X1, X2, Z1, Z2]];
-    for (const s of B1_STAIRS) {
+    for (const h of B1_ESC_OPENING.ceilHoles) {
       // 1F↔B1 에스컬레이터 전체 경사 구간(z1~z2) 위를 뚫는다 — 예전엔 z1+4.6 까지만 뚫려
       //   에스컬레이터 중간~끝을 흰 천장판이 덮고 있었다(사용자 제보).
-      const h = { x1: s.x1 - 0.08, x2: s.x2 + 0.08, z1: s.z1 - 0.12, z2: s.z2 + 0.05 };
+      //   경계(±0.08 · z1-0.12 · z2+0.05)는 layout.js B1_ESC_OPENING 단일 출처 → 천장 개구부 2.16×11.32×2 = 48.9024㎡.
       parts = parts.flatMap(([a, b, c, d]) => rectMinusHole(a, b, c, d, h));
     }
     for (const [a, b, c, d] of parts) addCeil(a, b, c, d);
@@ -1290,13 +1290,11 @@ function buildB1Modern(scene, W, def, M, T, H_) {
      6) BEVERAGE — 세로형 유리 도어 음료 냉장고 줄 (동벽 · 남쪽 구역)
      ============================================================ */
   {
-    const row = [
-      ['upright-freezer', 14.42], ['upright-freezer', 15.42], ['upright-freezer', 16.42],
-      ['drink-cooler-outdoor', 17.46], ['upright-freezer', 18.48],
-    ];
-    for (const [key, z] of row) {
-      mountGLB(g, key, { position: [16.58, 0, z], yaw: -Math.PI / 2, size: [0.95, 2.06, 0.92], mode: 'height', maxW: 0.98, castShadow: false, receiveShadow: false });
-    }
+    // V4 정정 #3: 동일 자산 upright-freezer 4대는 primitive 별 InstancedMesh 1개로 묶는다(16 prims → 4 draws).
+    //   drink-cooler-outdoor 1대는 별도 자산이라 기존 mountGLB 유지(5 prims). 줄 합계 21 → 9 draws · 74,028 tris 유지.
+    const fridgeOpts = { yaw: -Math.PI / 2, size: [0.95, 2.06, 0.92], mode: 'height', maxW: 0.98, castShadow: false, receiveShadow: false };
+    mountGLBInstanced(g, 'upright-freezer', [14.42, 15.42, 16.42, 18.48].map((z) => ({ position: [16.58, 0, z] })), fridgeOpts);
+    mountGLB(g, 'drink-cooler-outdoor', { ...fridgeOpts, position: [16.58, 0, 17.46] });
     // 냉장고 하단 받침 · LED 라인
     addBox(g, 0.9, 0.08, 4.9, blackSteel, 16.62, 0.04, 16.45, flat);
     addBox(g, 0.035, 0.035, 4.7, ledWarm, 16.15, 0.115, 16.45, flat);
@@ -1415,12 +1413,14 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     // bo_deli 앞 델리 카운터 (실사형 GLB · 3.02×1.61)
     mountGLB(g, 'deli-counter', { position: [-6.4, 0, -15.4], size: [2.9, 1.56, 0.9], mode: 'height', maxW: 2.9, castShadow: false, receiveShadow: false });
     addBox(g, 2.9, 0.03, 0.03, ledWarm, -6.4, 0.10, -14.93, flat);
-    col(-7.9, -4.9, -15.9, -14.9, 'deli-island');
+    const DI = B1_ISLAND_COLLIDERS.deliIsland;
+    col(DI.x1, DI.x2, DI.z1, DI.z2, 'deli-island');
     // bo_grocer 앞 오픈 칠러 2대 (유제품 냉장)
     mountGLB(g, 'refrigerated-display', { position: [0.35, 0, -15.0], size: [1.52, 2.02, 0.84], mode: 'height', maxW: 1.52, castShadow: false, receiveShadow: false });
     mountGLB(g, 'refrigerated-display', { position: [1.95, 0, -15.0], size: [1.52, 2.02, 0.84], mode: 'height', maxW: 1.52, castShadow: false, receiveShadow: false });
     addBox(g, 3.1, 0.035, 0.035, ledWarm, 1.15, 0.1, -14.58, flat);
-    col(-0.45, 2.75, -15.45, -14.55, 'chiller-island');
+    const CH = B1_ISLAND_COLLIDERS.chillerIsland;
+    col(CH.x1, CH.x2, CH.z1, CH.z2, 'chiller-island');
   }
 
   /* ============================================================

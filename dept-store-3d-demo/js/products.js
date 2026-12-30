@@ -515,9 +515,13 @@ export const BOOTHS = [
     levels: [{ pid: 'gift_set', y: 1.12, slots: 4 }, { pid: 'wine', y: 1.44, slots: 6 }, { pid: 'tea_set', y: 1.68, slots: 5 }] },
   { id: 'bo_bakery', brand: 'bakery', kind: 'food', x: -12.60, z: -19.40, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
     levels: [{ pid: 'baguette', y: 1.12, slots: 8 }, { pid: 'tart', y: 1.44, slots: 6 }, { pid: 'sourdough', y: 1.68, slots: 6 }] },
+  // V4 정정 #2: 앞 고정 집기(deli-island z -15.9~ · chiller-island z -15.45~)와 직선 대기열 2·3칸이 충돌 →
+  //   1칸 뒤로 부스 앞면과 평행하게 꺾는다(row 0.78 · 칸 간격 0.85 · 서쪽 = -1). 기존 집기·카운터·POS는 그대로.
   { id: 'bo_deli', brand: 'deli', kind: 'food', x: -6.40, z: -19.40, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    queueTurn: { straight: 1, side: -1, row: 0.78 },
     levels: [{ pid: 'sandwich', y: 1.12, slots: 7 }, { pid: 'salad', y: 1.44, slots: 7 }] },
   { id: 'bo_grocer', brand: 'grocer', kind: 'food', x: -0.20, z: -19.40, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
+    queueTurn: { straight: 1, side: -1, row: 0.78 },
     levels: [{ pid: 'eggs', y: 1.12, slots: 8 }, { pid: 'milk', y: 1.44, slots: 8 }, { pid: 'cheese', y: 1.68, slots: 6 }] },
   { id: 'bo_sushi', brand: 'sushi', kind: 'food', x: 6.00, z: -19.40, face: 'S', w: 4.0, d: 1.1, cs: 1, floor: -1,
     levels: [{ pid: 'sushi_set', y: 1.12, slots: 5 }, { pid: 'ramen', y: 1.44, slots: 6 }] },

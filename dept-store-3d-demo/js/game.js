@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -9736,7 +9736,65 @@ window.__DEPT__ = {
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },
   navPath(x0, z0, l0, x1, z1, l1) { const p = nav.findPath(x0, z0, l0, x1, z1, l1); return p ? p.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2), l: q.layer })) : null; },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
-  b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES }; },
+  b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES, openings: B1_ESC_OPENING }; },
+  /* B1 식품관 V4 정정 3건 QA — ESC 개구부 수치 · 대기열/동선 콜라이더 충돌 · 냉장고 인스턴싱 스탯 */
+  b1V4Audit() {
+    const cols = W.colliders.filter((c) => c.active !== false && (c.floor === -1 || c.floor === null || c.floor === undefined));
+    const activeB1 = G.registers.filter((r) => r.active && (r.def.floor || 0) === -1);
+    const hitsAt = (x, z, r) => cols.filter((c) => x > c.x1 - r && x < c.x2 + r && z > c.z1 - r && z < c.z2 + r).map((c) => c.tag);
+    const queueCollisions = [];
+    let slotsChecked = 0;
+    const regReach = [];
+    for (const reg of activeB1) {
+      const base = reg.world.queueSlots || [];
+      const extra = queueExtraSlots(reg);
+      const all = base.concat(extra);
+      all.forEach((s, i) => {
+        slotsChecked++;
+        for (const r of [0.26, 0.30]) {
+          const hit = hitsAt(s.x, s.z, r);
+          if (hit.length) queueCollisions.push({ reg: reg.def.id, slot: i + 1, base: i < base.length, r, x: +s.x.toFixed(2), z: +s.z.toFixed(2), hit });
+        }
+      });
+      const p = nav.findPath(-14.0, 14.6, -1, reg.def.customer.x, reg.def.customer.z, -1);
+      regReach.push({ reg: reg.def.id, found: !!p, baseSlots: base.map((s) => [+s.x.toFixed(2), +s.z.toFixed(2)]), extraSlots: extra.length });
+    }
+    const routeDefs = [
+      ['escL_arrive→center_band', -14.0, 14.6, -1, 0, 12.6, -1],
+      ['center_band_ew_x-3.5→3.5_z12.6', -3.5, 12.6, -1, 3.5, 12.6, -1],
+      ['escL_arrive→escR_arrive', -14.0, 14.6, -1, 14.0, 14.6, -1],
+      ['east_pinch_15.6_z13.2→19.3', 15.6, 13.2, -1, 15.6, 19.3, -1],
+      ['west_pinch_-15.8_z13.2→19.3', -15.8, 13.2, -1, -15.8, 19.3, -1],
+      ['north_aisle_x-8→8_z-13.0', -8.0, -13.0, -1, 8.0, -13.0, -1],
+    ];
+    const routes = routeDefs.map(([name, x0, z0, l0, x1, z1, l1]) => {
+      const p = nav.findPath(x0, z0, l0, x1, z1, l1);
+      let clearanceHits = 0;
+      if (p) for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i], b = p[i + 1]; if (a.layer !== b.layer) continue;
+        const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.ceil(d / 0.14));
+        for (let k = 0; k <= n; k++) { const t = k / n; if (!nav.pointFree(a.layer, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, 0.24)) { clearanceHits++; break; } }
+      }
+      return { name, found: !!p, waypoints: p ? p.length : 0, clearanceHits };
+    });
+    // 음료 냉장고 줄 — 실제 B1 그룹의 메시 수(drawables) · InstancedMesh 수 · 삼각형 합
+    const root = W.floorGroups['B1'];
+    const fridge = { drawables: 0, instanced: 0, prims: 0, tris: 0, upright: null, cooler: null };
+    const triOf = (g) => (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3;
+    if (root) root.traverse((o) => {
+      if (!o.isMesh) return;
+      let p = o, holder = null;
+      while (p && p !== root) { if (p.name === 'glbMount:upright-freezer' || p.name === 'glbMount:drink-cooler-outdoor') { holder = p.name; break; } p = p.parent; }
+      if (!holder) return;
+      const cnt = o.isInstancedMesh ? o.count : 1;
+      const tris = Math.round(triOf(o.geometry) * cnt);
+      fridge.drawables++; fridge.prims += 1; fridge.tris += tris; if (o.isInstancedMesh) fridge.instanced++;
+      const slot = holder === 'glbMount:upright-freezer' ? 'upright' : 'cooler';
+      if (!fridge[slot]) fridge[slot] = { drawables: 0, instanced: 0, tris: 0, count: 0 };
+      fridge[slot].drawables++; if (o.isInstancedMesh) fridge[slot].instanced++; fridge[slot].tris += tris; fridge[slot].count = Math.max(fridge[slot].count, cnt);
+    });
+    return { openings: B1_ESC_OPENING, queue: { activeRegisters: activeB1.length, slotsChecked, collisions: queueCollisions, registers: regReach }, routes, fridge };
+  },
   carsInfo() { return G.cars.map((c) => ({ state: c.state, x: +c.group.position.x.toFixed(2), z: +c.group.position.z.toFixed(2), bay: c.bay ? { x: c.bay.x, z: c.bay.z } : null, hasCol: !!c.collider, colActive: c.collider ? c.collider.active !== false : null })); },
   trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },
   setCarsN(n) { return G.cars.length; },

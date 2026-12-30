@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS, F1_STAGE_FURNITURE } from './layout.js';
+import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS, F1_STAGE_FURNITURE } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
 import { mountGLB, onGLB, mountEscalatorGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
@@ -655,7 +655,7 @@ function buildShell(scene, W, M) {
   const F = L.floor;
 
   // 1F 바닥 — 양쪽 1F↔2F 웰 아래로 옮긴 1F↔B1 에스컬레이터 구멍(B1_HOLES)을 빼고 깐다(d37)
-  const B1_FLOOR_HOLES = B1_HOLES.map((s) => ({ x1: s.x1 - 0.05, x2: s.x2 + 0.05, z1: s.z1, z2: s.z2 }));
+  const B1_FLOOR_HOLES = B1_ESC_OPENING.floor1Holes;
   for (const r of rectsMinus({ x1: F.x1, x2: F.x2, z1: F.z1, z2: F.z2 }, B1_FLOOR_HOLES)) {
     const floor = plane(r.x2 - r.x1, r.z2 - r.z1, M.floor, { rx: -Math.PI / 2 });
     floor.position.set((r.x1 + r.x2) / 2, 0, (r.z1 + r.z2) / 2);
@@ -1393,7 +1393,9 @@ function buildB1Escalator(scene, W, M) {
   // ── 콜라이더 ──
   //   1F(층 0): 웰 개구부는 북쪽(z1) 입구 0.5m 만 열고 막는다 — 그 안으로 들어서면 inB1Ramp 가 레이어 7로 올린다
   //   B1(층 -1): 남쪽(z2) 출구 0.55m 만 열고 막는다
-  for (const S of B1_STAIRS) {
+  for (let si = 0; si < B1_STAIRS.length; si++) {
+    const S = B1_STAIRS[si];
+    const well = B1_ESC_OPENING.wells[si];
     // 1F: 북쪽(z1) 1F→B1 입구 0.5m 만 열고 막는다. 남쪽(z2) 끝은 1F→2F 승강구 앞 0.65m 를 비워
     //   걸어 들어가 1F↔2F 램프로 올라가는 길(레이어 0 → 2)이 막히지 않게 한다.
     W.addCollider(S.x1, S.x2, S.z1 + 0.5, S.z2 - 0.65, { floor: 0, tag: 'b1-stair-hole' });
@@ -1404,7 +1406,8 @@ function buildB1Escalator(scene, W, M) {
     //   1F 쪽 측면 보호는 위 1F↔2F 램프의 escalator-side 콜라이더(±0.15m)가 이미 담당하므로 남쪽 가장자리 콜라이더를 뺀다.
     //   (B1 레이어의 남쪽 출구 가장자리 콜라이더는 아래에 그대로 유지)
     // B1: 상단~머리 높이 확보 구간(z ≤ z1+5.05 ≈ 7.4m, 여유 1.9m)은 에스컬레이터 아래로 통행 가능 — 낮은 하단 구간만 막는다
-    W.addCollider(S.x1 - 0.05, S.x2 + 0.05, S.z1 + 5.05, S.z2 - 0.55, { floor: -1, tag: 'b1-stair-hole' });
+    //   웰 경계(x ±0.05 · z1+5.05 ~ z2-0.55)는 layout.js B1_ESC_OPENING 단일 출처 → 2.10×5.55×2 = 23.31㎡.
+    W.addCollider(well.x1, well.x2, well.z1, well.z2, { floor: -1, tag: 'b1-stair-hole' });
     W.addCollider(S.x1 - 0.05, S.x1 + 0.42, S.z2 - 0.55, S.z2 + 0.05, { floor: -1, tag: 'b1-stair-edge' });
     W.addCollider(S.x2 - 0.42, S.x2 + 0.05, S.z2 - 0.55, S.z2 + 0.05, { floor: -1, tag: 'b1-stair-edge' });
   }
