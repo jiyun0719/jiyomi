@@ -504,6 +504,67 @@ export function mountGLB(parent, key, opts = {}) {
   return holder;
 }
 
+/* 같은 GLB 여러 대를 primitive(메시)별 InstancedMesh 로 묶어 한 번에 마운트한다 (B1 V4 정정 #3).
+   · draw call = placements 수 × primitive 수 → primitive 수 (인스턴스 수와 무관).
+   · placements: [{ position:[x,y,z], yaw?, size?, mode?, maxW?, maxD? }], opts = 공통 기본값.
+   · 반환: holder Group — 이름 'glbMount:'+key (buildGLBFloorMap·mergeStaticGroup 의 GLB 마운트 규칙 유지).
+   · 템플릿 로드 전/실패 시엔 placeholder holder 만 남는다(mountGLB 와 동일한 지연 적용). */
+export function mountGLBInstanced(parent, key, placements, opts = {}) {
+  const holder = new THREE.Group();
+  holder.name = 'glbMount:' + key;
+  parent.add(holder);
+  const apply = () => {
+    if (holder.userData.glbApplied) return true;
+    const t = templates.get(key);
+    if (!t || !placements || !placements.length) return false;
+    t.scene.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(t.scene.matrixWorld).invert();
+    const prims = [];
+    t.scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.material) return;
+      const rel = new THREE.Matrix4().multiplyMatrices(invRoot, o.matrixWorld);
+      const tris = (o.geometry.index ? o.geometry.index.count : (o.geometry.attributes && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0)) / 3;
+      prims.push({ geo: o.geometry, mat: o.material, rel, tris, name: o.name || '' });
+    });
+    if (!prims.length) return false;
+    // makeGLBInstance 와 같은 정규화 행렬(T(pos)·R(yaw)·T(-center·k)·S(k), quat 포함)을 인스턴스별로 만든다
+    const instM = [];
+    for (const pl of placements) {
+      const o = { ...opts, ...(pl.opts || {}) };
+      const size = pl.size || o.size, mode = pl.mode || o.mode;
+      const maxW = pl.maxW !== undefined ? pl.maxW : o.maxW, maxD = pl.maxD !== undefined ? pl.maxD : o.maxD;
+      const f = fitDims(t.size.x, t.size.y, t.size.z, size, { ...o, mode, maxW, maxD });
+      const p = pl.position || [0, 0, 0];
+      const yaw = pl.yaw !== undefined ? pl.yaw : (o.yaw || 0);
+      const M = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(1, 1, 1));
+      const N = new THREE.Matrix4().compose(new THREE.Vector3(-t.center.x * f.kx, -t.min.y * f.ky, -t.center.z * f.kz), t.scene.quaternion.clone(), new THREE.Vector3(f.kx, f.ky, f.kz));
+      instM.push(M.multiply(N));
+    }
+    const cast = !!opts.castShadow, receive = !!opts.receiveShadow;
+    const maxTris = opts.shadowMaxTris === undefined ? 8000 : opts.shadowMaxTris;
+    const meshes = [];
+    for (const pr of prims) {
+      const im = new THREE.InstancedMesh(pr.geo, pr.mat, placements.length);
+      for (let i = 0; i < placements.length; i++) im.setMatrixAt(i, new THREE.Matrix4().multiplyMatrices(instM[i], pr.rel));
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = cast && !(pr.tris > maxTris);
+      im.receiveShadow = receive;
+      im.name = 'glbInstMesh:' + key + ':' + pr.name;
+      im.userData.glb = { key, part: pr.name, count: placements.length, tris: Math.round(pr.tris) };
+      if (im.computeBoundingSphere) im.computeBoundingSphere();
+      holder.add(im);
+      meshes.push(im);
+    }
+    holder.userData.glbApplied = true;
+    holder.userData.instanced = { key, count: placements.length, prims: prims.length, tris: Math.round(prims.reduce((s, pr) => s + pr.tris, 0) * placements.length) };
+    stats.instances += placements.length;
+    if (typeof opts.onApplied === 'function') { try { opts.onApplied(holder, meshes); } catch (e) { console.warn('[glb] onApplied', key, e); } }
+    return true;
+  };
+  if (!apply()) onGLB(key, () => { if (!holder.userData.glbApplied) apply(); });
+  return holder;
+}
+
 /* 에스컬레이터 전용 배치 — 정규화 모델(x 폭 1.0 · y 디딤판 상승 1.0, 아래 착지판=0 · z 경사 ∈[-1,1], 꼭대기=-z)을
    게임 램프 규격에 맞춰 비균등 스케일(stretch)로 앉힌다.
    · opts: x1,x2(웰 폭) · z1(북·꼭대기), z2(남·아래) · yBottom(아래 착지판 윗면 월드 y) · rise(층간 상승)

@@ -237,6 +237,51 @@ export const B1_STAIRS = [
 export const B1_HOLES = B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 }));
 // 두 웰을 모두 아우르는 참고 경계(예전 단일 B1_HOLE 자리)
 export const B1_HOLE = { x1: -15.0, x2: 15.0, z1: B1_STAIR.z1, z2: B1_STAIR.z2 };
+/* ================= B1↔1F 에스컬레이터 개구부 경계 — 단일 출처 (B1 V4 정정 #1) =================
+   문서의 "개구부 44.60㎡(2.0×11.15×2)"는 램프 본체 풋프린트다. 실제 코드 경계는 서로 다르다.
+   · 천장 홀 (floors.js buildFloor B1): x ±0.08 · z1-0.12 · z2+0.05 → 2.16×11.32×2 = 48.9024㎡
+   · B1 바닥 웰 콜라이더 (store.js buildB1Escalator): x ±0.05 · z1+5.05 ~ z2-0.55 → 2.10×5.55×2 = 23.31㎡
+   · 램프 본체 폭 2.0m · 풋프린트 2.0×11.15×2 = 44.60㎡ (구 '개구부' 표기값)
+   floors.js · store.js · game.js QA 훅이 모두 이 상수를 쓴다. */
+export const B1_ESC_PAD = Object.freeze({
+  ceilX: 0.08, ceilZ1: 0.12, ceilZ2: 0.05,
+  wellX: 0.05, wellZ1: 5.05, wellZ2: 0.55,
+  floor1X: 0.05,
+});
+export const B1_ESC_OPENING = (() => {
+  const ceilHoles = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.ceilX, x2: s.x2 + B1_ESC_PAD.ceilX, z1: s.z1 - B1_ESC_PAD.ceilZ1, z2: s.z2 + B1_ESC_PAD.ceilZ2 }));
+  const wells = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.wellX, x2: s.x2 + B1_ESC_PAD.wellX, z1: s.z1 + B1_ESC_PAD.wellZ1, z2: s.z2 - B1_ESC_PAD.wellZ2 }));
+  const floor1Holes = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.floor1X, x2: s.x2 + B1_ESC_PAD.floor1X, z1: s.z1, z2: s.z2 }));
+  const foot = B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 }));
+  const area = (r) => (r.x2 - r.x1) * (r.z2 - r.z1);
+  const sum = (a) => +a.reduce((t, r) => t + area(r), 0).toFixed(4);
+  return {
+    width: B1_STAIR.width, ceilHoles, wells, floor1Holes, foot,
+    ceilEach: +area(ceilHoles[0]).toFixed(4), ceilTotal: sum(ceilHoles),
+    wellEach: +area(wells[0]).toFixed(4), wellTotal: sum(wells),
+    footEach: +area(foot[0]).toFixed(4), footTotal: sum(foot),
+  };
+})();
+/* B1 대기열 3칸과 정적 충돌했던 고정 집기 AABB — floors.js col() 등록과 테스트가 함께 쓰는 단일 출처 */
+export const B1_ISLAND_COLLIDERS = Object.freeze({
+  deliIsland: Object.freeze({ x1: -7.9, x2: -4.9, z1: -15.9, z2: -14.9 }),
+  chillerIsland: Object.freeze({ x1: -0.45, x2: 2.75, z1: -15.45, z2: -14.55 }),
+});
+/* ================= B1 동측 음료 냉장고 줄 — 단일 출처 (B1 V4 REWORK #2) =================
+   동측 z=13.7~13.8 병목(자유폭 0.53m) 해소: 음료 냉장고 5대(4+1) · 간판/LED/받침 · 천장 조명 레일 ·
+   콜라이더(beverage-wall)를 전부 +Z 0.35m(남쪽 · z+ = B1 남벽 방향)로 이동했다.
+   · b1-stair-edge z2=13.55 (+r .26 = 13.81) ↔ beverage-wall z1=14.25 (-r .26 = 13.99) → z 겹침 0 (여유 0.18m)
+   · 동측 자유폭(z=12.5~14.5): r=0.26 → 1.48m · r=0.30 → 1.40m (기존 0.53m).
+   · 계단/충돌 반경은 그대로(축소 금지) · 4+1 자산 구성 유지. */
+export const B1_BEVERAGE_ROW = Object.freeze({
+  shiftZ: 0.35,
+  x: 16.58,                                                  // 냉장고 5대 중심 x (고정)
+  uprightZ: Object.freeze([14.77, 15.77, 16.77, 18.83]),     // upright-freezer ×4 (구 14.42/15.42/16.42/18.48 + 0.35)
+  coolerZ: 17.81,                                            // drink-cooler-outdoor ×1 (구 17.46 + 0.35)
+  centerZ: 16.8,                                             // 받침·LED·간판 중심 z (구 16.45 + 0.35)
+  railX: 15.9,                                               // 천장 조명 레일 x (고정)
+  wall: Object.freeze({ x1: 16.1, x2: 17.15, z1: 14.25, z2: 19.35 }),   // beverage-wall 콜라이더 (구 13.90~19.00)
+});
 export function inB1Ramp(x, z) {
   for (const s of B1_STAIRS) {
     if (x > s.x1 + 0.40 && x < s.x2 - 0.40 && z > s.z1 - 0.30 && z < s.z2 + 0.30) return true;
@@ -307,9 +352,25 @@ export function boothModule(cfg) {
   const customerLocal = { x: counterX, z: d / 2 + M.customerZ };
   const shelf = shelfSpanLocal(cfg);
   const standLocal = { x: (shelf.x1 + shelf.x2) / 2, z: d / 2 + M.standZ };
+  // 대기열 3칸 — 기본은 카운터 정면(+z) 직선. cfg.queueTurn 이 있으면 straight 칸 뒤로 부스 앞면과
+  //   평행하게 꺾는다(B1 V4 정정 #2: bo_deli·bo_grocer 앞 고정 집기와의 대기열 충돌 해소).
+  //   queueTurn = { straight: 1, side: -1, row: 0.78, gap: 0.85 } → 첫 1칸까지는 앞면 직선,
+  //   그 칸이 customerLocal.z + row 에 서고, 나머지는 같은 줄에서 로컬 x side 방향 gap 간격.
   const queue = [];
+  const qt = cfg.queueTurn || null;
+  const qgap = qt && qt.gap ? qt.gap : M.queueGap;
+  const qrow = qt && qt.row ? qt.row : qgap;
+  const qStraight = qt ? Math.max(0, qt.straight | 0) : M.queueMax;
   for (let i = 0; i < M.queueMax; i++) {
-    queue.push(localToWorld(cfg, customerLocal.x, customerLocal.z + (i + 1) * M.queueGap));
+    let lx, lz;
+    if (i < qStraight) {
+      lx = customerLocal.x; lz = customerLocal.z + qrow + i * qgap;
+    } else {
+      const k = i - qStraight + 1;
+      lx = customerLocal.x + (qt.side === undefined ? -1 : (qt.side < 0 ? -1 : 1)) * qgap * k;
+      lz = customerLocal.z + qrow + Math.max(0, qStraight - 1) * qgap;
+    }
+    queue.push(localToWorld(cfg, lx, lz));
   }
   const counter = localToWorld(cfg, counterLocal.x, counterLocal.z);
   const isVertical = cfg.face === 'E' || cfg.face === 'W';
