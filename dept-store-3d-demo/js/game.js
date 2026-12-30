@@ -2480,11 +2480,64 @@ function queueHasSpace(reg) {
   return !!(reg && reg.active && reg.world && reg.world.queueSlots && queueSlot(reg, reg.q ? reg.q.length : 0));
 }
 /* 대기열 추가 슬롯(4번째 이후) — 줄 방향 연장선을 먼저, 막히면 좌우 옆줄로 펼쳐 복도·홀에 서지 않게 한다.
-   nav.version(층·콜라이더 변경)마다 다시 계산해 캐시한다. */
+   nav.version(층·콜라이더 변경)마다 다시 계산해 캐시한다.
+   B1 V4 REWORK(2026-12-30): B1 식품관 8 POS 는 계산대별 추가 슬롯 상한(추가 칸 cafe/trat/green/gift/sushi 10 ·
+   bakery 7 · deli/grocer 4 → 기본 3칸 포함 89칸)과 교차 POS 공동 거리(≥0.62m) 검사를 적용한다.
+   · 같은 층(B1) 활성 계산대 전체의 기본 슬롯을 점유로 두고 G.registers 순(결정적)으로 추가 슬롯을 배정한다.
+   · 후보가 콜라이더 또는 기존·타 POS 슬롯과 0.62m 미만이면 그 계산대의 후속 추가 슬롯을 그 지점부터 절삭한다.
+   · 안전한 후보가 없으면 수용량이 줄고, joinQueue 가 다른 계산대 또는 정상 퇴장으로 처리한다(104칸 강제 금지).
+   · 다른 층(0·1·3·4)은 기존 규칙 그대로 — 회귀 0. */
 function queueExtraSlots(reg) {
   const rf = reg.def.floor || 0;
   const base = reg.world.queueSlots;
   const gen = nav.version || 0;
+  if (rf === -1) {
+    const CAP = { c_bo_cafe: 10, c_bo_trat: 10, c_bo_green: 10, c_bo_gift: 10, c_bo_sushi: 10, c_bo_bakery: 7, c_bo_deli: 4, c_bo_grocer: 4 };
+    const MIN_GAP = 0.62, GAP = 0.85;
+    const qaCap = G.__qaQueueExtraCap;
+    const regs = (G.registers || []).filter((r) => r && r.active && r.world && r.world.queueSlots && (r.def.floor || 0) === -1);
+    const sig = regs.map((r) => r.def.id + ':' + r.world.queueSlots.length).join('|');
+    const plan = G.__b1QueueExtraPlan;
+    if (plan && plan.gen === gen && plan.sig === sig && plan.qaCap === qaCap) return plan.byReg.get(reg) || [];
+    const used = [];
+    for (const r of regs) for (const s of r.world.queueSlots) used.push({ x: s.x, z: s.z });
+    const byReg = new Map();
+    for (const r of regs) {
+      const rb = r.world.queueSlots;
+      let cap = CAP[r.def.id] != null ? CAP[r.def.id] : 0;
+      if (qaCap != null && cap > qaCap) cap = qaCap;
+      const slots = [];
+      const a = rb[rb.length - 2] || rb[0], b = rb[rb.length - 1];
+      if (b && cap > 0) {
+        let dx = b.x - a.x, dz = b.z - a.z;
+        const dl = Math.hypot(dx, dz) || 1;
+        dx /= dl; dz /= dl;
+        const px = -dz, pz = dx;
+        const okPoint = (x, z) => nav.pointFree(-1, x, z, 0.30)
+          && !used.some((s) => Math.hypot(s.x - x, s.z - z) < MIN_GAP);
+        for (let k = 1; k <= 18 && slots.length < cap; k++) {
+          const sx = b.x + dx * GAP * k, sz = b.z + dz * GAP * k;
+          const cands = [
+            [sx, sz],
+            [sx + px * 0.95, sz + pz * 0.95], [sx - px * 0.95, sz - pz * 0.95],
+            [sx + px * 1.9, sz + pz * 1.9], [sx - px * 1.9, sz - pz * 1.9],
+          ];
+          let pick = null;
+          for (const [x, z] of cands) {
+            if (Math.abs(x) > 17.2 || Math.abs(z) > 19.9) continue;
+            if (okPoint(x, z)) { pick = { x, z }; break; }
+          }
+          if (!pick) break;   // 최초 불안전 슬롯부터 후속 슬롯 절삭 — k+1 이후로 건너뛰지 않는다
+          slots.push(pick);
+          used.push(pick);
+        }
+      }
+      byReg.set(r, slots);
+      r.world._queueExtra = { gen, rf, slots };
+    }
+    G.__b1QueueExtraPlan = { gen, sig, qaCap, byReg };
+    return byReg.get(reg) || [];
+  }
   const cache = reg.world._queueExtra;
   if (cache && cache.gen === gen && cache.rf === rf) return cache.slots;
   const slots = [];
@@ -2573,7 +2626,11 @@ function advanceQueues() {
     if (!reg.active || reg.customer || !reg.q.length) continue;
     const c = reg.q[0];
     if (!c.alive || c.moving || c.state !== 'queue') continue;
-    if (Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) > 0.6 && c.queueWait > 1.6) {
+    // B1 V4 REWORK 실주행에서 발견한 dead zone 제거 — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
+    //   혼잡 밀치기(separate)나 북측 접근으로 슬롯보다 0.6m 안쪽에 멈춘 맨 앞 손님은 queueWait 가 영원히 쌓이고
+    //   layoutQueue 는 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아 대기열 전체가 멈췄다(원본과 동일한 기존 조건).
+    //   맨 앞이 정지·1.6초 이상 대기가 끝났으면 거리와 무관하게 고객 자리로 올린다(도달 시 updateCustomers 가 atRegister).
+    if (c.queueWait > 1.6) {
       c.state = 'toRegister';
       c.queueWait = 0;
       c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0);
@@ -9641,6 +9698,7 @@ window.__DEPT__ = {
   },
   queueExtraCap(n) {
     G.__qaQueueExtraCap = (n == null ? null : Math.max(0, n | 0));
+    G.__b1QueueExtraPlan = null;
     for (const r of G.registers) if (r.world) r.world._queueExtra = null;
     return G.__qaQueueExtraCap == null ? null : G.__qaQueueExtraCap;
   },
@@ -9657,6 +9715,34 @@ window.__DEPT__ = {
       out.push({ state: c.state, leaving: !!c._leaving, reg: c.reg && c.reg.def ? c.reg.def.id : null, qBefore: q0, qAfter: reg ? reg.q.length : null });
     }
     return out;
+  },
+  /* B1 V4 REWORK QA — 실주행: 분산 좌표에 실제 Customer 를 스폰한다(같은 점 (-8.5,9) 고정 아님).
+     opts: { basket: true|['pid'], checkout: true, walkTo: [x,z,layer], lane, vip }
+     · 실제 상태머신(goTo→queue→toRegister→atRegister→결제→leaveStore)을 그대로 쓴다.
+     · 인스턴스별 _qa 에 goTo 성공/실패 횟수를 기록한다. */
+  qaSpawnAt(x, z, layer = -1, opts = {}) {
+    const c = new Customer(GAME, { vip: !!opts.vip, child: !!opts.child });
+    c.group.position.set(x, 0, z);
+    c.layer = layer;
+    c.state = 'walk';
+    c.startedShopping = true;
+    c.lane = opts.lane || (Math.random() < 0.5 ? -1 : 1);
+    if (opts.basket) {
+      const pids = Array.isArray(opts.basket) ? opts.basket : [opts.basket === true ? 'baguette' : opts.basket];
+      c.basket = pids.map((pid) => ({ pid, price: saleUnitPrice(pid), snapSale: !!G.sale.active, uid: Econ.nextItemUid(G) }));
+      c.basketValue = c.basket.reduce((s, b) => s + b.price, 0);
+    }
+    c._qa = { id: G.customers.length + 1, x0: +x.toFixed(2), z0: +z.toFixed(2), layer0: layer, goOk: 0, goFail: 0, failTargets: [] };
+    const baseGoTo = c.goTo.bind(c);
+    c.goTo = (tx, tz, tl, cb) => {
+      const ok = baseGoTo(tx, tz, tl, cb);
+      if (ok) c._qa.goOk++; else { c._qa.goFail++; if (c._qa.failTargets.length < 6) c._qa.failTargets.push([+tx.toFixed(2), +tz.toFixed(2), tl]); }
+      return ok;
+    };
+    G.customers.push(c);
+    if (opts.walkTo) c.goTo(opts.walkTo[0], opts.walkTo[1], opts.walkTo[2] ?? layer);
+    else if (opts.checkout) goCheckout(c);
+    return { id: c._qa.id, state: c.state, reg: c.reg && c.reg.def ? c.reg.def.id : null, leaving: !!c._leaving };
   },
   simTimeExtra(rawDt, dt) { return simTimeExtra(rawDt, dt); },
   promo(v) { buyPromo(v || 100000); return { ...G.promo }; },
@@ -9745,20 +9831,44 @@ window.__DEPT__ = {
     const queueCollisions = [];
     let slotsChecked = 0;
     const regReach = [];
+    const slotRecs = [];
+    const perRegSlots = {};
     for (const reg of activeB1) {
       const base = reg.world.queueSlots || [];
       const extra = queueExtraSlots(reg);
       const all = base.concat(extra);
+      perRegSlots[reg.def.id] = { base: base.length, extra: extra.length, total: all.length };
       all.forEach((s, i) => {
         slotsChecked++;
+        slotRecs.push({ reg: reg.def.id, slot: i + 1, base: i < base.length, x: s.x, z: s.z });
         for (const r of [0.26, 0.30]) {
           const hit = hitsAt(s.x, s.z, r);
           if (hit.length) queueCollisions.push({ reg: reg.def.id, slot: i + 1, base: i < base.length, r, x: +s.x.toFixed(2), z: +s.z.toFixed(2), hit });
         }
       });
       const p = nav.findPath(-14.0, 14.6, -1, reg.def.customer.x, reg.def.customer.z, -1);
-      regReach.push({ reg: reg.def.id, found: !!p, baseSlots: base.map((s) => [+s.x.toFixed(2), +s.z.toFixed(2)]), extraSlots: extra.length });
+      regReach.push({ reg: reg.def.id, found: !!p, baseSlots: base.map((s) => [+s.x.toFixed(2), +s.z.toFixed(2)]), extraSlots: extra.length, totalSlots: all.length });
     }
+    // 교차 POS 슬롯 쌍 공동 거리(≥0.62m) — 최소 거리 · <0.62 충돌 쌍 · 타 POS 서비스 앵커(손님 자리) 최소 거리
+    let crossMin = null, crossConflicts = 0;
+    for (let i = 0; i < slotRecs.length; i++) for (let j = i + 1; j < slotRecs.length; j++) {
+      const a = slotRecs[i], b = slotRecs[j];
+      if (a.reg === b.reg) continue;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (d < 0.62) crossConflicts++;
+      if (!crossMin || d < crossMin.d) crossMin = { d: +d.toFixed(4), a: a.reg + ' #' + a.slot, b: b.reg + ' #' + b.slot };
+    }
+    let anchorMin = null;
+    for (const reg of activeB1) {
+      const cp = reg.def.customer;
+      for (const s of slotRecs) {
+        if (s.reg === reg.def.id) continue;
+        const d = Math.hypot(s.x - cp.x, s.z - cp.z);
+        if (!anchorMin || d < anchorMin.d) anchorMin = { d: +d.toFixed(4), slot: s.reg + ' #' + s.slot, anchor: reg.def.id };
+      }
+    }
+    const queueAudit = { activeRegisters: activeB1.length, slotsChecked, totalSlots: slotRecs.length, perRegister: perRegSlots,
+      collisions: queueCollisions, crossMinDistance: crossMin, crossConflictsUnder062: crossConflicts, anchorMinDistance: anchorMin, registers: regReach };
     const routeDefs = [
       ['escL_arrive→center_band', -14.0, 14.6, -1, 0, 12.6, -1],
       ['center_band_ew_x-3.5→3.5_z12.6', -3.5, 12.6, -1, 3.5, 12.6, -1],
@@ -9793,7 +9903,7 @@ window.__DEPT__ = {
       if (!fridge[slot]) fridge[slot] = { drawables: 0, instanced: 0, tris: 0, count: 0 };
       fridge[slot].drawables++; if (o.isInstancedMesh) fridge[slot].instanced++; fridge[slot].tris += tris; fridge[slot].count = Math.max(fridge[slot].count, cnt);
     });
-    return { openings: B1_ESC_OPENING, queue: { activeRegisters: activeB1.length, slotsChecked, collisions: queueCollisions, registers: regReach }, routes, fridge };
+    return { openings: B1_ESC_OPENING, queue: queueAudit, routes, fridge };
   },
   carsInfo() { return G.cars.map((c) => ({ state: c.state, x: +c.group.position.x.toFixed(2), z: +c.group.position.z.toFixed(2), bay: c.bay ? { x: c.bay.x, z: c.bay.z } : null, hasCol: !!c.collider, colActive: c.collider ? c.collider.active !== false : null })); },
   trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },

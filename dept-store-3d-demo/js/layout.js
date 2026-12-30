@@ -267,6 +267,21 @@ export const B1_ISLAND_COLLIDERS = Object.freeze({
   deliIsland: Object.freeze({ x1: -7.9, x2: -4.9, z1: -15.9, z2: -14.9 }),
   chillerIsland: Object.freeze({ x1: -0.45, x2: 2.75, z1: -15.45, z2: -14.55 }),
 });
+/* ================= B1 동측 음료 냉장고 줄 — 단일 출처 (B1 V4 REWORK #2) =================
+   동측 z=13.7~13.8 병목(자유폭 0.53m) 해소: 음료 냉장고 5대(4+1) · 간판/LED/받침 · 천장 조명 레일 ·
+   콜라이더(beverage-wall)를 전부 +Z 0.35m(남쪽 · z+ = B1 남벽 방향)로 이동했다.
+   · b1-stair-edge z2=13.55 (+r .26 = 13.81) ↔ beverage-wall z1=14.25 (-r .26 = 13.99) → z 겹침 0 (여유 0.18m)
+   · 동측 자유폭(z=12.5~14.5): r=0.26 → 1.48m · r=0.30 → 1.40m (기존 0.53m).
+   · 계단/충돌 반경은 그대로(축소 금지) · 4+1 자산 구성 유지. */
+export const B1_BEVERAGE_ROW = Object.freeze({
+  shiftZ: 0.35,
+  x: 16.58,                                                  // 냉장고 5대 중심 x (고정)
+  uprightZ: Object.freeze([14.77, 15.77, 16.77, 18.83]),     // upright-freezer ×4 (구 14.42/15.42/16.42/18.48 + 0.35)
+  coolerZ: 17.81,                                            // drink-cooler-outdoor ×1 (구 17.46 + 0.35)
+  centerZ: 16.8,                                             // 받침·LED·간판 중심 z (구 16.45 + 0.35)
+  railX: 15.9,                                               // 천장 조명 레일 x (고정)
+  wall: Object.freeze({ x1: 16.1, x2: 17.15, z1: 14.25, z2: 19.35 }),   // beverage-wall 콜라이더 (구 13.90~19.00)
+});
 export function inB1Ramp(x, z) {
   for (const s of B1_STAIRS) {
     if (x > s.x1 + 0.40 && x < s.x2 - 0.40 && z > s.z1 - 0.30 && z < s.z2 + 0.30) return true;

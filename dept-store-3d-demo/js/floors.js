@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, B1_BEVERAGE_ROW, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
 import { mountGLB, mountGLBInstanced } from './glb.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
@@ -1018,7 +1018,7 @@ function buildB1Modern(scene, W, def, M, T, H_) {
   railX(-4.6, 4.6, 10.6, 1.3);              // 푸드코트 바
   railX(-11.6, 6.2, 17.5, 1.75);            // 베이커리·프로모션 아일랜드
   railX(10.8, 15.4, -17.8, 1.5);            // 와인 백바
-  railZ(13.9, 19.0, 15.9, 1.5);             // 음료 냉장고 줄
+  railZ(B1_BEVERAGE_ROW.wall.z1, B1_BEVERAGE_ROW.wall.z2, B1_BEVERAGE_ROW.railX, 1.5);   // 음료 냉장고 줄 (+Z 0.35 이동 — V4 REWORK #2)
 
   /* ============================================================
      2) 적벽돌 기둥 (0.8×0.8m) + 블랙 스틸 프레임
@@ -1292,16 +1292,19 @@ function buildB1Modern(scene, W, def, M, T, H_) {
   {
     // V4 정정 #3: 동일 자산 upright-freezer 4대는 primitive 별 InstancedMesh 1개로 묶는다(16 prims → 4 draws).
     //   drink-cooler-outdoor 1대는 별도 자산이라 기존 mountGLB 유지(5 prims). 줄 합계 21 → 9 draws · 74,028 tris 유지.
+    // V4 REWORK #2: 동측 z=13.7~13.8 병목(0.53m) 해소 — 냉장고 5대·간판/LED/받침·조명 레일·콜라이더를
+    //   전부 +Z 0.35m 남쪽으로 이동(layout.js B1_BEVERAGE_ROW 단일 출처). 4+1 구성 유지.
+    const BR = B1_BEVERAGE_ROW;
     const fridgeOpts = { yaw: -Math.PI / 2, size: [0.95, 2.06, 0.92], mode: 'height', maxW: 0.98, castShadow: false, receiveShadow: false };
-    mountGLBInstanced(g, 'upright-freezer', [14.42, 15.42, 16.42, 18.48].map((z) => ({ position: [16.58, 0, z] })), fridgeOpts);
-    mountGLB(g, 'drink-cooler-outdoor', { ...fridgeOpts, position: [16.58, 0, 17.46] });
+    mountGLBInstanced(g, 'upright-freezer', BR.uprightZ.map((z) => ({ position: [BR.x, 0, z] })), fridgeOpts);
+    mountGLB(g, 'drink-cooler-outdoor', { ...fridgeOpts, position: [BR.x, 0, BR.coolerZ] });
     // 냉장고 하단 받침 · LED 라인
-    addBox(g, 0.9, 0.08, 4.9, blackSteel, 16.62, 0.04, 16.45, flat);
-    addBox(g, 0.035, 0.035, 4.7, ledWarm, 16.15, 0.115, 16.45, flat);
+    addBox(g, 0.9, 0.08, 4.9, blackSteel, 16.62, 0.04, BR.centerZ, flat);
+    addBox(g, 0.035, 0.035, 4.7, ledWarm, 16.15, 0.115, BR.centerZ, flat);
     const sg = addSign(3.9, 0.5, 'BEVERAGE', 'COLD DRINKS · DAILY', { glow: 0.9 });
-    sg.position.set(16.86, 2.48, 16.45); sg.rotation.y = -Math.PI / 2; g.add(sg);
-    addBox(g, 0.04, 0.04, 3.96, ledWarm, 16.83, 2.20, 16.45, flat);
-    col(16.1, 17.15, 13.9, 19.0, 'beverage-wall');
+    sg.position.set(16.86, 2.48, BR.centerZ); sg.rotation.y = -Math.PI / 2; g.add(sg);
+    addBox(g, 0.04, 0.04, 3.96, ledWarm, 16.83, 2.20, BR.centerZ, flat);
+    col(BR.wall.x1, BR.wall.x2, BR.wall.z1, BR.wall.z2, 'beverage-wall');
   }
 
   /* ============================================================

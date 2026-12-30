@@ -1,8 +1,10 @@
-/* B1 식품관 V4 정정 3건 단위 검증 — 격리 브랜치 feat/b1-foodcourt-v4-20261230
+/* B1 식품관 V4 정정 3건 + REWORK(공동 슬롯 0.62m · 동측 병목 +0.35m) 단위 검증 — 격리 브랜치 feat/b1-foodcourt-v4-20261230
    실행: node --test dept-store-3d-demo/tests/b1_v4_foodcourt_unit_test.mjs
    A. ESC 개구부 수치 정정 — layout.js B1_ESC_OPENING (천장 48.9024㎡ · 바닥 웰 23.31㎡ · 램프 풋프린트 44.60㎡)
    B. 대기열 3칸 충돌 해소 — B1 부스 8곳 queue 슬롯이 고정 집기 AABB 와 충돌 0 (r 0.26/0.30) · 기존 8 POS/카운터 유지
-   C. 냉장고 인스턴싱 소스 — upright-freezer 4대 InstancedMesh 묶음 + drink-cooler-outdoor 1대 유지 (21→9 prims, 74,028 tris) */
+   C. 냉장고 인스턴싱 소스 — upright-freezer 4대 InstancedMesh 묶음 + drink-cooler-outdoor 1대 유지 (21→9 prims, 74,028 tris)
+   D. V4 REWORK #1 — B1 공동 슬롯: 계산대별 상한 10/7/4(총 89칸) · 교차 POS 최소 ≥0.62m(충돌 0쌍) · 결정적 배정 · 최초 불안전 절삭 · overflow
+   E. V4 REWORK #2 — 음료 냉장고 줄 +Z 0.35m 이동: B1_BEVERAGE_ROW 좌표 · 콜라이더 z 14.25~19.35 · 동측 자유폭 r.26 1.48m / r.30 1.40m */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -122,11 +124,186 @@ test('C1. upright-freezer 4대는 InstancedMesh 1홀더 · drink-cooler-outdoor 
   assert.match(glbSrc, /export function mountGLBInstanced\(parent, key, placements, opts = \{\}\)/);
   assert.match(glbSrc, /new THREE\.InstancedMesh\(pr\.geo, pr\.mat, placements\.length\)/);
   assert.match(glbSrc, /holder\.name = 'glbMount:' \+ key;/);
-  assert.match(floorsSrc, /mountGLBInstanced\(g, 'upright-freezer', \[14\.42, 15\.42, 16\.42, 18\.48\]/);
-  assert.match(floorsSrc, /mountGLB\(g, 'drink-cooler-outdoor', \{ \.\.\.fridgeOpts, position: \[16\.58, 0, 17\.46\] \}\);/);
+  assert.match(floorsSrc, /mountGLBInstanced\(g, 'upright-freezer', BR\.uprightZ\.map\(\(z\) => \(\{ position: \[BR\.x, 0, z\] \}\)\), fridgeOpts\);/);
+  assert.match(floorsSrc, /mountGLB\(g, 'drink-cooler-outdoor', \{ \.\.\.fridgeOpts, position: \[BR\.x, 0, BR\.coolerZ\] \}\);/);
   assert.match(floorsSrc, /import \{ mountGLB, mountGLBInstanced \} from '\.\/glb\.js';/);
   // tris 산식 = 13,899×4 + 18,432 = 74,028 (자산 유지)
   assert.equal(13899 * 4 + 18432, 74028);
   // 예상 drawable = upright 4 prims(인스턴스 4대 묶음) + cooler 5 prims = 9
   assert.equal(4 + 5, 9);
+});
+
+/* ================= D. B1 공동 슬롯 상한 + 교차 POS 거리 (V4 REWORK #1) ================= */
+function extractFn(source, name) {
+  const idx = source.indexOf(`function ${name}(`);
+  if (idx < 0) return null;
+  let i = source.indexOf('{', idx), depth = 0;
+  for (let j = i; j < source.length; j++) {
+    const ch = source[j];
+    if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return source.slice(idx, j + 1); }
+  }
+  throw new Error('unclosed function ' + name);
+}
+const qesFn = extractFn(gameSrc, 'queueExtraSlots');
+const B1_ORDER = ['bo_cafe', 'bo_trat', 'bo_green', 'bo_gift', 'bo_bakery', 'bo_deli', 'bo_grocer', 'bo_sushi'];
+/* B1 콜라이더 스냅샷(런타임 export · 139개) — queueExtraSlots 의 nav.pointFree 를 Node 에서 재현하기 위한 고정 fixture */
+const B1_COLLIDERS = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'b1_v4_rework_colliders.json'), 'utf8'))
+  .map(([tag, x1, x2, z1, z2]) => ({ tag, x1, x2, z1, z2 }));
+const F_B1 = Layout.L.floor;
+const inRegionB1 = (x, z) => Layout.inRestBlock(-1, x, z) || (x > F_B1.x1 + 0.35 && x < F_B1.x2 - 0.35 && z > F_B1.z1 + 0.35 && z < F_B1.z2 - 0.35);
+const pointFreeB1 = (cols) => (ly, x, z, r) => {
+  if (!inRegionB1(x, z)) return false;
+  for (const c of cols) if (x > c.x1 - r && x < c.x2 + r && z > c.z1 - r && z < c.z2 + r) return false;
+  return true;
+};
+function makeB1Env(order, opts = {}) {
+  const base = {};
+  for (const id of B1_ORDER) base['c_' + id] = Layout.boothModule({ ...BO1.find((b) => b.id === id) }).queue.map((p) => ({ x: p.x, z: p.z }));
+  const G = { __qaQueueExtraCap: opts.qaCap ?? null, registers: [] };
+  for (const id of order) {
+    G.registers.push({ def: { id: 'c_' + id, floor: -1 }, active: true, world: { queueSlots: base['c_' + id].map((p) => ({ x: p.x, z: p.z })), _queueExtra: null }, q: [], customer: null });
+  }
+  const nav = { version: opts.version ?? 1, pointFree: opts.pointFree || pointFreeB1(B1_COLLIDERS) };
+  const api = new Function('env', `with (env) {\n${qesFn}\nreturn { queueExtraSlots };\n}`)({ G, nav, Math, Object, console });
+  return { G, nav, api, base, regOf: (id) => G.registers.find((r) => r.def.id === id) };
+}
+const allSlotsOf = (env) => env.G.registers.flatMap((r) => r.world.queueSlots.concat(env.api.queueExtraSlots(r))
+  .map((s, i) => ({ reg: r.def.id, slot: i + 1, base: i < r.world.queueSlots.length, x: s.x, z: s.z })));
+
+test('D1. B1 추가 슬롯 상한 10/7/4 → 총 89칸 (기본 24 + 추가 65) · 런타임 좌표 재현', () => {
+  const env = makeB1Env(B1_ORDER);
+  const lens = {};
+  for (const r of env.G.registers) lens[r.def.id] = env.api.queueExtraSlots(r).length;
+  assert.deepEqual(lens, { c_bo_cafe: 10, c_bo_trat: 10, c_bo_green: 10, c_bo_gift: 10, c_bo_bakery: 7, c_bo_deli: 4, c_bo_grocer: 4, c_bo_sushi: 10 });
+  const all = allSlotsOf(env);
+  assert.equal(all.length, 89);
+  assert.equal(all.filter((s) => s.base).length, 24);
+  assert.equal(all.filter((s) => !s.base).length, 65);
+  const ex = (id) => env.api.queueExtraSlots(env.regOf(id)).map((p) => [r4(p.x), r4(p.z)]);
+  assert.deepEqual(ex('c_bo_bakery').slice(-1)[0], [-11.175, -8.59]);
+  assert.deepEqual(ex('c_bo_deli').slice(-1)[0], [-10.075, -16.31]);
+  assert.deepEqual(ex('c_bo_grocer').slice(-1)[0], [-3.875, -16.31]);
+  assert.deepEqual(ex('c_bo_trat')[5], [-7.04, 1.025]);   // 장애물(table) 측면 후보 — 기존 동작 유지
+  assert.deepEqual(ex('c_bo_trat')[6], [-6.19, 1.025]);
+});
+
+test('D2. 교차 POS 전 슬롯 쌍 ≥0.62m (0.60m 충돌 0쌍) · 최소 1.071m · 앵커 ≥1.348m · r=0.30 콜라이더 침범 0', () => {
+  const env = makeB1Env(B1_ORDER);
+  const all = allSlotsOf(env);
+  let crossMin = Infinity, conf060 = 0, conf062 = 0, crossMinPair = null;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    if (all[i].reg === all[j].reg) continue;
+    const d = Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z);
+    if (d < 0.60 - 1e-9) conf060++;
+    if (d < 0.62 - 1e-9) conf062++;
+    if (d < crossMin) { crossMin = d; crossMinPair = [all[i], all[j]]; }
+  }
+  assert.equal(conf060, 0, '교차 POS <0.60m 충돌 쌍');
+  assert.equal(conf062, 0, '교차 POS <0.62m 충돌 쌍');
+  assert.ok(crossMin >= 0.62);
+  assert.equal(r4(crossMin), 1.0712);
+  assert.equal(`${crossMinPair[0].reg} #${crossMinPair[0].slot}`, 'c_bo_cafe #4');
+  assert.equal(`${crossMinPair[1].reg} #${crossMinPair[1].slot}`, 'c_bo_bakery #10');
+  let anchorMin = Infinity;
+  for (const reg of BO1) {
+    const m = Layout.boothModule({ ...reg }).customer;
+    for (const s of all) { if (s.reg === 'c_' + reg.id) continue; anchorMin = Math.min(anchorMin, Math.hypot(s.x - m.x, s.z - m.z)); }
+  }
+  assert.equal(r4(anchorMin), 1.3485);
+  for (const s of all) assert.equal(pointFreeB1(B1_COLLIDERS)(-1, s.x, s.z, 0.30), true, `${s.reg} #${s.slot} r=0.30`);
+});
+
+test('D3. 배정 결정적 — 계산대 순서를 뒤집어도 추가 슬롯 동일 · QA cap/nav.version 변경 시 재계산', () => {
+  const fwd = makeB1Env(B1_ORDER);
+  const rev = makeB1Env([...B1_ORDER].reverse());
+  let maxDiff = 0;
+  for (const id of B1_ORDER) {
+    const a = fwd.api.queueExtraSlots(fwd.regOf('c_' + id));
+    const b = rev.api.queueExtraSlots(rev.regOf('c_' + id));
+    assert.equal(a.length, b.length);
+    a.forEach((s, i) => { maxDiff = Math.max(maxDiff, Math.hypot(s.x - b[i].x, s.z - b[i].z)); });
+  }
+  assert.equal(maxDiff, 0);
+  const env = makeB1Env(B1_ORDER);
+  assert.equal(env.api.queueExtraSlots(env.regOf('c_bo_cafe')).length, 10);
+  env.G.__qaQueueExtraCap = 2;
+  for (const r of env.G.registers) env.api.queueExtraSlots(r);   // 재계산 유도
+  assert.equal(env.api.queueExtraSlots(env.regOf('c_bo_cafe')).length, 2);
+  env.G.__qaQueueExtraCap = null;
+  assert.equal(env.api.queueExtraSlots(env.regOf('c_bo_cafe')).length, 10);
+  env.nav.version = 2;
+  assert.equal(env.api.queueExtraSlots(env.regOf('c_bo_cafe')).length, 10);
+});
+
+test('D4. 최초 불안전 슬롯부터 후속 절삭 — 건너뛰기 없음 · 수용량 축소 안전', () => {
+  const base3 = [{ x: 0, z: 0 }, { x: 0, z: 0.85 }, { x: 0, z: 1.7 }];
+  const env = makeB1Env([], { pointFree: (ly, x, z) => z <= 1.7 + 0.85 * 4.5 });
+  env.G.registers.push({ def: { id: 'c_bo_cafe', floor: -1 }, active: true, world: { queueSlots: base3.map((p) => ({ ...p })), _queueExtra: null }, q: [], customer: null });
+  const ex = env.api.queueExtraSlots(env.G.registers[0]);
+  assert.equal(ex.length, 4);
+  assert.equal(r4(ex[3].z), 5.1);
+  assert.deepEqual(env.G.registers[0].world.queueSlots, base3);
+});
+
+/* ================= E. 동측 병목 해소 — 음료 냉장고 줄 +Z 0.35m (V4 REWORK #2) ================= */
+test('E1. B1_BEVERAGE_ROW — 냉장고 5대(4+1) · 간판/LED 중심 z 16.80 · 콜라이더 z 14.25~19.35 (+0.35)', () => {
+  const BR = Layout.B1_BEVERAGE_ROW;
+  assert.equal(BR.shiftZ, 0.35);
+  assert.equal(BR.x, 16.58);
+  assert.deepEqual([...BR.uprightZ], [14.77, 15.77, 16.77, 18.83]);
+  assert.equal(r4(BR.uprightZ[0] - 14.42), 0.35);
+  assert.equal(r4(BR.uprightZ[3] - 18.48), 0.35);
+  assert.equal(BR.coolerZ, 17.81);
+  assert.equal(r4(BR.coolerZ - 17.46), 0.35);
+  assert.equal(BR.centerZ, 16.8);
+  assert.equal(r4(BR.centerZ - 16.45), 0.35);
+  assert.deepEqual({ ...BR.wall }, { x1: 16.1, x2: 17.15, z1: 14.25, z2: 19.35 });
+  assert.equal(r4(BR.wall.z1 - 13.9), 0.35);
+  assert.equal(r4(BR.wall.z2 - 19.0), 0.35);
+  assert.equal(BR.uprightZ.length + 1, 5);
+});
+
+test('E2. floors.js 가 B1_BEVERAGE_ROW 단일 출처를 쓴다 — 간판·LED·받침·레일·콜라이더', () => {
+  assert.match(floorsSrc, /B1_BEVERAGE_ROW/);
+  assert.match(floorsSrc, /railZ\(B1_BEVERAGE_ROW\.wall\.z1, B1_BEVERAGE_ROW\.wall\.z2, B1_BEVERAGE_ROW\.railX, 1\.5\)/);
+  assert.match(floorsSrc, /addBox\(g, 0\.9, 0\.08, 4\.9, blackSteel, 16\.62, 0\.04, BR\.centerZ, flat\)/);
+  assert.match(floorsSrc, /addBox\(g, 0\.035, 0\.035, 4\.7, ledWarm, 16\.15, 0\.115, BR\.centerZ, flat\)/);
+  assert.match(floorsSrc, /sg\.position\.set\(16\.86, 2\.48, BR\.centerZ\)/);
+  assert.match(floorsSrc, /addBox\(g, 0\.04, 0\.04, 3\.96, ledWarm, 16\.83, 2\.20, BR\.centerZ, flat\)/);
+  assert.match(floorsSrc, /col\(BR\.wall\.x1, BR\.wall\.x2, BR\.wall\.z1, BR\.wall\.z2, 'beverage-wall'\)/);
+  assert.doesNotMatch(floorsSrc, /col\(16\.1, 17\.15, 13\.9, 19\.0, 'beverage-wall'\)/);
+  assert.doesNotMatch(floorsSrc, /railZ\(13\.9, 19\.0, 15\.9, 1\.5\)/);
+  assert.doesNotMatch(floorsSrc, /\[14\.42, 15\.42, 16\.42, 18\.48\]/);
+});
+
+test('E3. 동측 자유폭 — z=12.5~14.5 전 구간 r=0.26 1.48m · r=0.30 1.40m (계단 가장자리 z2=13.55 ↔ beverage z1=14.25)', () => {
+  const edgeX2 = 15.05, wallX1 = 17.05, edgeZ2 = 13.55, bevZ1 = Layout.B1_BEVERAGE_ROW.wall.z1;
+  const freeW = (r) => (wallX1 - r) - (edgeX2 + r);
+  assert.equal(r4(freeW(0.26)), 1.48);
+  assert.equal(r4(freeW(0.30)), 1.40);
+  assert.equal(r4((bevZ1 - 0.26) - (edgeZ2 + 0.26)), 0.18);
+  assert.equal(r4((bevZ1 - 0.30) - (edgeZ2 + 0.30)), 0.10);
+  assert.ok(bevZ1 - 0.26 > edgeZ2 + 0.26);
+  assert.ok(bevZ1 - 0.30 > edgeZ2 + 0.30);
+});
+
+/* ================= F. advanceQueues dead zone 제거 (V4 REWORK 실주행 발견) ================= */
+test('F1. 대기열 맨 앞이 고객 자리 0.6m 안쪽에 멈춰도(queueWait>1.6) toRegister 로 올라간다', () => {
+  const advFn = extractFn(gameSrc, 'advanceQueues');
+  assert.ok(advFn);
+  assert.doesNotMatch(advFn, /> 0\.6 && c\.queueWait > 1\.6/);
+  const calls = [];
+  const reg = { active: true, customer: null, q: [], def: { customer: { x: -4.975, z: -17.09 }, floor: -1 } };
+  const c = { alive: true, moving: false, state: 'queue', queueWait: 5, pos: { x: -4.96, z: -16.73 }, goTo(x, z, l) { calls.push([x, z, l]); this.moving = true; return true; } };
+  reg.q.push(c);
+  new Function('env', `with (env) {\n${advFn}\nadvanceQueues();\n}`)({ G: { registers: [reg] }, Math, console });
+  assert.equal(c.state, 'toRegister');
+  assert.equal(c.queueWait, 0);
+  assert.deepEqual(calls, [[-4.975, -17.09, -1]]);
+  // 아직 1.6초가 안 됐으면 올리지 않는다
+  const c2 = { alive: true, moving: false, state: 'queue', queueWait: 1.0, pos: { x: 0, z: 0 }, goTo() { return true; } };
+  const reg2 = { active: true, customer: null, q: [c2], def: { customer: { x: 1, z: 1 }, floor: -1 } };
+  new Function('env', `with (env) {\n${advFn}\nadvanceQueues();\n}`)({ G: { registers: [reg2] }, Math, console });
+  assert.equal(c2.state, 'queue');
 });
