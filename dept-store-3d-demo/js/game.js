@@ -3465,21 +3465,22 @@ function browse(c, shelf, cb, opts = {}) {
   } else go();
 }
 function Layer(l) { return l === 1 ? 1 : 0; }
-function elevatorRide(c, floor, cb, onFail = null) {
+function elevatorRide(c, floor, cb, onFail = null, allowLeaving = false) {
   const p = W.elevatorPad || { x: -16.56, z: -2.5 };
   const cur = c.layer;
   if (cur === floor) { cb && cb(); return true; }
   // 경로·승강구 실패 — 도착 콜백(cb)을 부르지 않고 호출자의 실패 처리(onFail)로 안전하게 복귀한다
+  //   allowLeaving: 퇴장(leaveStore) 중에는 _leaving=true 라서 도착·실패 콜백이 막히면 안 된다(P1-1)
   const fail = () => {
     if (c.state === 'elevator') c.state = 'walk';
-    if (c.alive && !c._leaving && typeof onFail === 'function') onFail();
+    if (c.alive && (allowLeaving || !c._leaving) && typeof onFail === 'function') onFail();
     return false;
   };
   c.state = 'elevator';
   c.bubble('엘리베이터', 1.2);
   const arrive = () => {
     later(1.3, () => {
-      if (!c.alive || c._leaving) return;
+      if (!c.alive || (c._leaving && !allowLeaving)) return;
       c.pos.set(p.x, 0, p.z);
       c.layer = floor;
       c.group.position.set(p.x, surfaceY(p.x, p.z, floor), p.z);
@@ -3651,7 +3652,7 @@ function leaveStore(c) {
   } else if (c.layer === 3 || c.layer === 4 || c.layer === 5) {
     // 3F~5F — 엘리베이터 문 앞까지 걸어가 엘리베이터를 타고 1F로 내려온 뒤 정문으로 걸어 나간다
     //   (예전엔 findPath 가 층 간 연결을 못 찾아 즉시 cb → 그 자리에서 순간이동 소멸)
-    if (G.transport.elevator) elevatorRide(c, 0, () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); }, rideFallback);
+    if (G.transport.elevator) elevatorRide(c, 0, () => { if (!c.alive) return; c.state = 'leave'; c.goTo(0, 11.4, 0, inside); if (!c.moving) inside(); }, rideFallback, true);
     else rideFallback();
   } else {
     // 1F·B1(-1)·B2(-2)·램프(2·7) — findPath 가 램프/계단 경유 경로를 잇는다

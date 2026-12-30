@@ -891,21 +891,29 @@ export class Customer {
       let target = this.path[0];
       let dx = target.x - this.pos.x, dz = target.z - this.pos.z;
       let dist = Math.hypot(dx, dz);
+      let holdWaypoint = false;
       if (dist < 0.45) {
-        this.layer = target.layer;
-        this.path.shift();
-        this._steerAng = 0; this._avoidHold = 0; this._avoidLockT = 0; this._avoidLockAng = 0;
-        if (!this.path.length) {
-          this.moving = false;
-          this._stuckT = 0; this._stuckSX = undefined;
-          const cb = this.onArrive; this.onArrive = null;
-          if (cb) cb(this);
+        // 다른 층 경유지(램프 진입·이탈)는 지금 위치에서 대상 층이 실제로 통행 가능(pointFree)할 때만 레이어를 바꾼다.
+        //   0.45m 반경 안에서 미리 바꾸면 램프 영역 밖(layer 2)에서 pointFree 가 막혀 제자리에 멈춘다(P1-2).
+        const canEnterLayer = target.layer === this.layer || this.game.nav.pointFree(target.layer, this.pos.x, this.pos.z, 0.24);
+        if (canEnterLayer) {
+          this.layer = target.layer;
+          this.path.shift();
+          this._steerAng = 0; this._avoidHold = 0; this._avoidLockT = 0; this._avoidLockAng = 0;
+          if (!this.path.length) {
+            this.moving = false;
+            this._stuckT = 0; this._stuckSX = undefined;
+            const cb = this.onArrive; this.onArrive = null;
+            if (cb) cb(this);
+          }
+          target = this.path[0];
+          this._stuckT = 0; this._stuckSX = undefined;   // 경유지 하나 건넜다 — 스턱 창 새로 시작
+          if (target) { dx = target.x - this.pos.x; dz = target.z - this.pos.z; dist = Math.hypot(dx, dz); }
+        } else {
+          holdWaypoint = true;   // 아직 대상 층에 못 들어섰다 — 같은 층에서 경유지 쪽으로 계속 걸어간다
         }
-        target = this.path[0];
-        this._stuckT = 0; this._stuckSX = undefined;   // 경유지 하나 건넜다 — 스턱 창 새로 시작
-        if (target) { dx = target.x - this.pos.x; dz = target.z - this.pos.z; dist = Math.hypot(dx, dz); }
       }
-      if (target && dist >= 0.45) {
+      if (target && (dist >= 0.45 || holdWaypoint)) {
         // ── 스턱 감지: 1.25초 동안 0.15m도 못 움직였으면 갇힘 → 열린 통로 노드로 탈출
         if (npcStuckTick(this, dt)) {
           const onRampNow = isRampLayer(this.layer) || (isRampLayer(target.layer) && this.game.nav.pointFree(target.layer, this.pos.x, this.pos.z, 0.24));
@@ -939,7 +947,7 @@ export class Customer {
           const t2 = this.path[0];
           const ddx = t2.x - this.pos.x, ddz = t2.z - this.pos.z;
           const d2 = Math.hypot(ddx, ddz);
-          if (d2 >= 0.45) {
+          if (d2 >= 0.45 || holdWaypoint) {
             const nav = this.game.nav;
             const tgtLayer = t2.layer;
             const thisRamp = isRampLayer(this.layer), tgtRamp = isRampLayer(tgtLayer);
