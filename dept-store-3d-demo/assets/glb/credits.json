@@ -1010,5 +1010,47 @@
    "EXT_texture_webp",
    "KHR_mesh_quantization"
   ]
+ },
+ {
+  "file": "f1-display-counter.glb",
+  "source": "self",
+  "title": "MGD 1F FURN — display counter v1 (meshopt)",
+  "url": "",
+  "license": "자체 제작물 (MGD FURN 2차 2026-12-30, 외부 에셋·폰트 미사용)",
+  "mb": 0.04,
+  "tris": 1180,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp",
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "f1-glass-showcase.glb",
+  "source": "self",
+  "title": "MGD 1F FURN — glass showcase v1 (meshopt)",
+  "url": "",
+  "license": "자체 제작물 (MGD FURN 2차 2026-12-30, 외부 에셋·폰트 미사용)",
+  "mb": 0.05,
+  "tris": 1648,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp",
+   "KHR_mesh_quantization"
+  ]
+ },
+ {
+  "file": "f1-consultation-desk.glb",
+  "source": "self",
+  "title": "MGD 1F FURN — consultation desk v1 (meshopt)",
+  "url": "",
+  "license": "자체 제작물 (MGD FURN 2차 2026-12-30, 외부 에셋·폰트 미사용)",
+  "mb": 0.04,
+  "tris": 304,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp",
+   "KHR_mesh_quantization"
+  ]
  }
 ]

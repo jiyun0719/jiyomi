@@ -24,6 +24,12 @@ export const GLB = {
   'f1-leather-counter': { file: 'f1-leather-counter.glb', src: [2.44, 1.1188, 0.54], fixture: true, mergeMat: true },
   'f1-checkout-f': { file: 'f1-checkout-f.glb', src: [0.92, 1.27, 2.01], fixture: true, mergeMat: true },
   'f1-tester-stand': { file: 'f1-tester-stand.glb', src: [1.83, 1.232, 0.93], fixture: true, mergeMat: true },
+  // ── 1F 명품관 남은 단계 가구 3종 (FURN 2차 · 2026-12-30 뮤즈 납품 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 1unit=1m)
+  //   정면 축: 전부 +Z (전면 무문구 — 간판은 store.js frontSign 유지) · 세로 배치(쇼케이스1·상담1)는 yaw 90° 회전 배치
+  //   mergeMat: 템플릿 1회 재질별 메시 병합(드로어블 27/46/16 → 8/10/8) — 원본 GLB 파일은 그대로
+  'f1-display-counter': { file: 'f1-display-counter.glb', src: [1.54, 0.9481, 0.69], fixture: true, mergeMat: true },
+  'f1-glass-showcase': { file: 'f1-glass-showcase.glb', src: [1.24, 1.43, 0.595], fixture: true, mergeMat: true },
+  'f1-consultation-desk': { file: 'f1-consultation-desk.glb', src: [1.64, 0.79, 1.24], fixture: true, mergeMat: true },
   // ── 진열대 · 쇼케이스 · 행거 · 거울 · 마네킹 (1차 우선)
   'island-display-table': { file: 'island-display-table.glb', src: [1.8, 0.9, 0.9], exclude: [/Device.?screens/i, /Dummy.?devices/i, /Security.?stands/i, /Blank.?sign/i], fixture: true },
   'glass-jewelry-display-case': { file: 'glass-jewelry-display-case.glb', src: [1.386, 1.012, 0.655], fixture: true },

@@ -1550,7 +1550,7 @@ function buildPartitions(scene, W, M) {
    · 가림막 16개(1단계 12 · 3단계 4, 두께 0.08m) — until 단계 이상에서 철거(충돌 비활성 + 패널 제거)
      비차단 2번: 2단계 해금 시 대기 회랑 측벽·z=13.5 전면(1단계 구간)까지 전부 철거(until: 2).
    · 단계 가구 16종 — 해금 전 숨김·무충돌, 해금 시 표시 + 본체(body) AABB 만 콜라이더(접근 공간은 비충돌)
-   · 1F 명품관 가구 4종(FURN) 9개는 실사형 GLB 로 교체(향수 2·가방 3·계산대F 1·테스터 3) — 나머지 7개(카운터1·쇼케이스1·상담1·카운터3·카운터2·쇼케이스2·상담2)는 기존 프리미티브 유지
+   · 1F 명품관 단계 가구 16개 전부 실사형 GLB(FURN) 로 교체 — 1차 4종 9개(향수 2·가방 3·계산대F 1·테스터 3) + 2차 3종 7개(카운터1·2·3·쇼케이스1·2·상담1·2)
      기존 프리미티브는 GLB 로드 전/실패 폴백으로 남기고 적용 시 숨긴다(간판 frontSign 은 유지). bo_lum·bo_atelier 등 보존 자산은 건드리지 않는다. */
 function buildF1Stage(scene, W, M) {
   const fg = (W.floorGroups && W.floorGroups['1F']) || scene;
@@ -1613,8 +1613,9 @@ function buildF1Stage(scene, W, M) {
     else { s.position.set(-w / 2 - e, y, 0); s.rotation.y = -Math.PI / 2; }
     g.add(s);
   };
-  /* 1F 명품관 가구 4종 GLB(FURN) 매핑 — 9개만 교체. key = glb.js GLB 키, front = 모델 정면 축
-     (PERFUME·LEATHER·TESTER +Z · CHECKOUT F 긴 축 Z/전면 -X · TESTER 세로 배치 2개는 90° 회전) */
+  /* 1F 명품관 단계 가구 16개 GLB(FURN) 매핑 — 1차 4종 9개 + 2차 3종 7개 전부 교체. key = glb.js GLB 키, front = 모델 정면 축
+     (PERFUME·LEATHER·TESTER·DISPLAY COUNTER·GLASS SHOWCASE·CONSULTATION DESK 모두 +Z · CHECKOUT F 만 -X
+      · 쇼케이스1·상담1 은 본체가 세로(Z) 배치라 접근 방향(+x)에 맞춰 yaw 90° 회전) */
   const FURN_GLB = {
     f2_perfume1: { key: 'f1-perfume-counter', front: '+z' },
     f2_perfume2: { key: 'f1-perfume-counter', front: '+z' },
@@ -1625,6 +1626,14 @@ function buildF1Stage(scene, W, M) {
     f2_tester1: { key: 'f1-tester-stand', front: '+z' },
     f2_tester2: { key: 'f1-tester-stand', front: '+z' },
     f3_tester3: { key: 'f1-tester-stand', front: '+z' },
+    // 2차 3종(7개) — 카운터 3 · 쇼케이스 2 · 상담 데스크 2
+    f2_counter1: { key: 'f1-display-counter', front: '+z' },
+    f3_counter3: { key: 'f1-display-counter', front: '+z' },
+    f3_counter2: { key: 'f1-display-counter', front: '+z' },
+    f2_showcase1: { key: 'f1-glass-showcase', front: '+z' },
+    f4_showcase2: { key: 'f1-glass-showcase', front: '+z' },
+    f2_desk1: { key: 'f1-consultation-desk', front: '+z' },
+    f4_desk2: { key: 'f1-consultation-desk', front: '+z' },
   };
   const dirAngle = { '+z': 0, '+x': Math.PI / 2, '-z': Math.PI, '-x': -Math.PI / 2 };
   for (const f of F1_STAGE_FURNITURE) {
