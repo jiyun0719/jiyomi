@@ -1,0 +1,229 @@
+# MGD 자동 테스트 CI — GitHub Actions · 추가 비용 0원
+name: MGD CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'fix/**'
+      - 'ci/**'
+  workflow_dispatch:
+
+concurrency:
+  group: mgd-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: 1) 문법 점검
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: node --check (js/*.js + tests/*.mjs)
+        working-directory: dept-store-3d-demo
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(js/*.js tests/*.mjs)
+          echo "문법 점검 대상 ${#files[@]}개 · Node $(node -v)"
+          for f in "${files[@]}"; do node --check "$f"; done
+          echo "OK node --check 통과 ${#files[@]}개"
+          {
+            echo "### 1) 문법 점검 (필수)"
+            echo "- \`node --check\` 통과: **${#files[@]}개** 파일 (\`js/*.js\` + \`tests/*.mjs\`) · Node $(node -v)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  unit:
+    name: 2) 단위·회귀 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: node --test (tests/*_test.mjs)
+        working-directory: dept-store-3d-demo
+        shell: bash
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          files=(tests/*_test.mjs)
+          log="$RUNNER_TEMP/unit-test.log"
+          rc=0
+          node --test --test-reporter=spec "${files[@]}" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
+          tests=$(grep -E '^ℹ tests ' "$log" | tail -1 | awk '{print $3}')
+          pass=$(grep -E '^ℹ pass ' "$log" | tail -1 | awk '{print $3}')
+          fail=$(grep -E '^ℹ fail ' "$log" | tail -1 | awk '{print $3}')
+          pass_lines=$(grep -cE '^PASS ' "$log" || true)
+          fail_lines=$(grep -cE '^FAIL ' "$log" || true)
+          echo "단위·회귀: 파일 ${#files[@]}개 · node:test tests=${tests:-?} pass=${pass:-?} fail=${fail:-?} · 게임함수 체크 PASS ${pass_lines} / FAIL ${fail_lines} · exit ${rc}"
+          {
+            echo "### 2) 단위·회귀 테스트 (필수)"
+            echo ""
+            echo "| 항목 | 값 |"
+            echo "|---|---|"
+            echo "| 테스트 파일 | ${#files[@]}개 (\`tests/*_test.mjs\`) |"
+            echo "| node:test | tests ${tests:-?} · pass ${pass:-?} · fail ${fail:-?} |"
+            echo "| 게임 함수 체크(PASS 줄) | ${pass_lines}건 (FAIL ${fail_lines}건) |"
+            echo "| exit code | ${rc} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: pathfind 경로 스무딩 시뮬레이션 (1,500회 · 시드 7)
+        working-directory: dept-store-3d-demo
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pathfind-sim.json"
+          node tests/cto_v2_pathfind_sim.mjs js/pathfind.js 1500 7 > "$out"
+          node -e '
+            const fs = require("fs");
+            const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const ok = s.found > 0 && s.clearanceViolations === 0 && s.penetrations === 0;
+            console.log(`pathfind 시뮬레이션: trials=${s.trials} found=${s.found} 여유미달=${s.clearanceViolations} 관통=${s.penetrations} 최소여유=${s.minClearance}m 평균경유지=${s.avgWaypoints} → ${ok ? "PASS" : "FAIL"}`);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### 3) pathfind 경로 스무딩 시뮬레이션 (필수)\n- trials ${s.trials} · found ${s.found} · 여유(0.24m) 미달 **${s.clearanceViolations}** · 장애물 관통 **${s.penetrations}** · 최소 여유 \`${s.minClearance}m\` · 평균 경유지 \`${s.avgWaypoints}\` → **${ok ? "PASS" : "FAIL"}**\n`);
+            process.exit(ok ? 0 : 1);
+          ' "$out"
+
+  smoke:
+    name: 4) Playwright 스모크 (선택·비차단)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: playwright-core 설치 (브라우저 다운로드 0 · 러너 내장 Chrome 사용)
+        shell: bash
+        run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw-tools" playwright-core@1.66.1
+      - name: 헤드리스 Chromium 스모크 (타이틀 → 바로 게임 시작 → play)
+        working-directory: dept-store-3d-demo
+        env:
+          PW_NODE_MODULES: ${{ runner.temp }}/pw-tools/node_modules
+        shell: bash
+        run: node tests/ci_playwright_smoke.mjs
+
+  lighthouse:
+    name: 5) Lighthouse CI (선택·비차단·무료)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Lighthouse CI autorun (모바일 에뮬레이션 · 성능/접근성/권장사항/SEO)
+        working-directory: dept-store-3d-demo
+        shell: bash
+        run: npx --yes @lhci/cli@0.18.0 autorun --config=./lighthouserc.json
+      - name: Lighthouse 점수 요약
+        if: always()
+        working-directory: dept-store-3d-demo
+        shell: bash
+        run: |
+          if [ ! -f lhci-report/manifest.json ]; then
+            echo "Lighthouse 리포트 없음 → 요약 생략"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("lhci-report/manifest.json", "utf8"));
+            const s = (m[0] && m[0].summary) || {};
+            const pct = (v) => (v == null ? "?" : Math.round(v * 100));
+            const line = `performance **${pct(s.performance)}** · accessibility **${pct(s.accessibility)}** · best-practices **${pct(s["best-practices"])}** · seo **${pct(s.seo)}** (모바일 · 1회)`;
+            console.log("Lighthouse 점수: " + line);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### 5) Lighthouse CI (선택 · 비차단 · 무료)\n- ${line}\n- 리포트: \`dept-store-3d-demo/lhci-report/\` (아티팩트 \`lhci-report\`)\n`);
+          '
+      - name: Lighthouse 리포트 아티팩트 업로드 (7일)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lhci-report
+          path: dept-store-3d-demo/lhci-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  notify:
+    name: 6) 결과 요약 · Discord 알림 (선택)
+    if: always()
+    needs: [syntax, unit, smoke, lighthouse]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 전체 결과 요약 ($GITHUB_STEP_SUMMARY)
+        shell: bash
+        env:
+          R_SYNTAX: ${{ needs.syntax.result }}
+          R_UNIT: ${{ needs.unit.result }}
+          R_SMOKE: ${{ needs.smoke.result }}
+          R_LIGHTHOUSE: ${{ needs.lighthouse.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo ""
+            echo "### 전체 CI 결과 — ${EVENT_NAME} · \`${REF_NAME}\` · \`${SHA:0:7}\`"
+            echo ""
+            echo "| Job | 결과 | 비고 |"
+            echo "|---|---|---|"
+            echo "| 1) 문법 점검 | ${R_SYNTAX} | 필수 |"
+            echo "| 2) 단위·회귀 테스트 | ${R_UNIT} | 필수 |"
+            echo "| 4) Playwright 스모크 | ${R_SMOKE} | 선택(비차단) |"
+            echo "| 5) Lighthouse CI | ${R_LIGHTHOUSE} | 선택(비차단) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: '#기술설계-코드검수 1줄 알림 (DISCORD_CI_WEBHOOK_URL 있을 때만)'
+        shell: bash
+        env:
+          DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+          R_SYNTAX: ${{ needs.syntax.result }}
+          R_UNIT: ${{ needs.unit.result }}
+          R_SMOKE: ${{ needs.smoke.result }}
+          R_LIGHTHOUSE: ${{ needs.lighthouse.result }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "${DISCORD_CI_WEBHOOK_URL:-}" ]; then
+            echo "DISCORD_CI_WEBHOOK_URL secret 없음 → Discord 알림 skip"
+            exit 0
+          fi
+          if [ "$R_SYNTAX" = "cancelled" ] || [ "$R_UNIT" = "cancelled" ]; then
+            echo "취소된 실행 → Discord 알림 skip"
+            exit 0
+          fi
+          if [ "$R_SYNTAX" = "success" ] && [ "$R_UNIT" = "success" ]; then
+            color=$((0x2563EB))
+            title="✅ MGD CI 통과"
+          else
+            color=$((0xDC2626))
+            title="❌ MGD CI 실패"
+          fi
+          desc="\`${REPO}@${REF_NAME}\` \`${SHA:0:7}\` (${EVENT_NAME}) · 필수: 문법 ${R_SYNTAX} / 테스트 ${R_UNIT} · 선택: 스모크 ${R_SMOKE} / Lighthouse ${R_LIGHTHOUSE} · [로그](${RUN_URL})"
+          payload=$(node -e '
+            const [title, desc, color] = process.argv.slice(1);
+            process.stdout.write(JSON.stringify({ embeds: [{ title, description: desc, color: Number(color) }] }));
+          ' "$title" "$desc" "$color")
+          curl -sS -o /dev/null -w "discord webhook HTTP %{http_code}\n" -X POST -H "Content-Type: application/json" -d "$payload" "$DISCORD_CI_WEBHOOK_URL" || echo "Discord webhook 전송 실패(CI 결과에는 영향 없음)"
