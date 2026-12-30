@@ -616,14 +616,19 @@ function npcSteerStep(self, game, dt, target, ly, step, radius, useNpc = true) {
   self._moveAng = Math.atan2(vx, vz);
 }
 
-/* 스턱 판정 창 — 1.25초마다 창 시작점 대비 0.15m 미만이면 true */
+/* 스턱 판정 창 — 1.25초마다 창 시작점 대비 0.15m 미만이거나, 현재 경유지까지 거리가 0.15m 도 줄지 않았으면 true.
+   경유지 진전 판정은 B1 식품관(layer -1)만 — 모서리를 빙빙 도는 조향 락 순환은 이동량은 있지만 진전이 0 이라
+   기존 기준에 안 걸렸다(B1 바 코너 정지). 타층(0·1·3·4)은 기존 이동량 기준 그대로다(회귀 0). */
 function npcStuckTick(self, dt) {
-  if (self._stuckSX === undefined) { self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z; self._stuckT = 0; return false; }
+  const wp = self.path && self.path[0];
+  const dw = wp ? Math.hypot(wp.x - self.pos.x, wp.z - self.pos.z) : null;
+  if (self._stuckSX === undefined) { self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z; self._stuckT = 0; self._stuckDW = dw; return false; }
   self._stuckT = (self._stuckT || 0) + dt;
   if (self._stuckT < STUCK_WINDOW) return false;
   const moved = Math.hypot(self.pos.x - self._stuckSX, self.pos.z - self._stuckSZ);
-  self._stuckT = 0; self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z;
-  return moved < STUCK_MIN_MOVE;
+  const gain = (dw !== null && self._stuckDW != null && self.layer === -1) ? self._stuckDW - dw : Infinity;
+  self._stuckT = 0; self._stuckSX = self.pos.x; self._stuckSZ = self.pos.z; self._stuckDW = dw;
+  return moved < STUCK_MIN_MOVE || gain < STUCK_MIN_MOVE;
 }
 
 function npcApplyPath(self, points, cb, layerHint) {
