@@ -4,7 +4,8 @@
    B. 대기열 3칸 충돌 해소 — B1 부스 8곳 queue 슬롯이 고정 집기 AABB 와 충돌 0 (r 0.26/0.30) · 기존 8 POS/카운터 유지
    C. 냉장고 인스턴싱 소스 — upright-freezer 4대 InstancedMesh 묶음 + drink-cooler-outdoor 1대 유지 (21→9 prims, 74,028 tris)
    D. V4 REWORK #1 — B1 공동 슬롯: 계산대별 상한 10/7/4(총 89칸) · 교차 POS 최소 ≥0.62m(충돌 0쌍) · 결정적 배정 · 최초 불안전 절삭 · overflow
-   E. V4 REWORK #2 — 음료 냉장고 줄 +Z 0.35m 이동: B1_BEVERAGE_ROW 좌표 · 콜라이더 z 14.25~19.35 · 동측 자유폭 r.26 1.48m / r.30 1.40m */
+   E. V4 REWORK #2 — 음료 냉장고 줄 +Z 0.35m 이동: B1_BEVERAGE_ROW 좌표 · 콜라이더 z 14.25~19.35 · 동측 자유폭 r.26 1.48m / r.30 1.40m
+   F. advanceQueues dead zone 완화 — B1(floor -1) 한정으로 queueWait>1.6 이면 0.6m 안쪽도 전진 · 타층(0·1·3·4)은 기존 dist>0.6 && queueWait>1.6 유지 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -288,22 +289,87 @@ test('E3. 동측 자유폭 — z=12.5~14.5 전 구간 r=0.26 1.48m · r=0.30 1.4
   assert.ok(bevZ1 - 0.30 > edgeZ2 + 0.30);
 });
 
-/* ================= F. advanceQueues dead zone 제거 (V4 REWORK 실주행 발견) ================= */
-test('F1. 대기열 맨 앞이 고객 자리 0.6m 안쪽에 멈춰도(queueWait>1.6) toRegister 로 올라간다', () => {
-  const advFn = extractFn(gameSrc, 'advanceQueues');
-  assert.ok(advFn);
-  assert.doesNotMatch(advFn, /> 0\.6 && c\.queueWait > 1\.6/);
+/* ================= F. advanceQueues dead zone 완화 — B1(-1) 한정 · 타층(0·1·3·4) 기존 조건 유지 ================= */
+const advFn = extractFn(gameSrc, 'advanceQueues');
+function runAdvance(regs) {
+  new Function('env', `with (env) {\n${advFn}\nadvanceQueues();\n}`)({ G: { registers: regs }, Math, console });
+}
+function mkReg(floor, cx, cz) {
+  return { active: true, customer: null, q: [], def: { customer: { x: cx, z: cz }, floor } };
+}
+function mkHead(x, z, queueWait) {
   const calls = [];
-  const reg = { active: true, customer: null, q: [], def: { customer: { x: -4.975, z: -17.09 }, floor: -1 } };
-  const c = { alive: true, moving: false, state: 'queue', queueWait: 5, pos: { x: -4.96, z: -16.73 }, goTo(x, z, l) { calls.push([x, z, l]); this.moving = true; return true; } };
+  const c = { alive: true, moving: false, state: 'queue', queueWait, pos: { x, z }, calls,
+    goTo(tx, tz, l) { calls.push([tx, tz, l]); this.moving = true; return true; } };
+  return c;
+}
+
+test('F1. B1(floor -1)은 고객 자리 0.6m 안쪽에 멈춰도 queueWait>1.6 이면 toRegister 로 올라간다', () => {
+  assert.ok(advFn);
+  // B1 한정 분기가 소스에 있고, 0.6m 조건 자체는 남아 있어야 한다(타층 유지)
+  assert.match(advFn, /=== -1/);
+  assert.match(advFn, /> 0\.6/);
+  assert.match(advFn, /c\.queueWait > 1\.6/);
+  // B1: 거리 0.36m(<0.6m) · queueWait 5s → 전진
+  const reg = mkReg(-1, -4.975, -17.09);
+  const c = mkHead(-4.96, -16.73, 5);
+  assert.ok(Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) < 0.6);
   reg.q.push(c);
-  new Function('env', `with (env) {\n${advFn}\nadvanceQueues();\n}`)({ G: { registers: [reg] }, Math, console });
+  runAdvance([reg]);
   assert.equal(c.state, 'toRegister');
   assert.equal(c.queueWait, 0);
-  assert.deepEqual(calls, [[-4.975, -17.09, -1]]);
-  // 아직 1.6초가 안 됐으면 올리지 않는다
-  const c2 = { alive: true, moving: false, state: 'queue', queueWait: 1.0, pos: { x: 0, z: 0 }, goTo() { return true; } };
-  const reg2 = { active: true, customer: null, q: [c2], def: { customer: { x: 1, z: 1 }, floor: -1 } };
-  new Function('env', `with (env) {\n${advFn}\nadvanceQueues();\n}`)({ G: { registers: [reg2] }, Math, console });
-  assert.equal(c2.state, 'queue');
+  assert.deepEqual(c.calls, [[-4.975, -17.09, -1]]);
+  // B1: 아직 1.6초가 안 됐으면(경계 1.6 포함) 거리와 무관하게 올리지 않는다
+  const regB = mkReg(-1, 1, 1);
+  const cB = mkHead(1, 1, 1.6);
+  regB.q.push(cB);
+  runAdvance([regB]);
+  assert.equal(cB.state, 'queue');
+  assert.deepEqual(cB.calls, []);
+  // B1: 0.6m 밖(1.5m) + queueWait>1.6 → 기존대로 전진
+  const regC = mkReg(-1, 1, 1);
+  const cC = mkHead(1, 2.5, 5);
+  regC.q.push(cC);
+  runAdvance([regC]);
+  assert.equal(cC.state, 'toRegister');
+  assert.deepEqual(cC.calls, [[1, 1, -1]]);
+});
+
+test('F2. 타층(0·1·3·4)은 기존 dist>0.6 && queueWait>1.6 조건 100% 유지 — 0.6m 안쪽이면 전진 안 함', () => {
+  for (const floor of [0, 1, 3, 4]) {
+    // 0.6m 안쪽(dist 0.2) + queueWait 5 → 기존 조건(dist>0.6 미충족)대로 queue 유지
+    const r1 = mkReg(floor, 0, 0);
+    const c1 = mkHead(0.2, 0, 5);
+    r1.q.push(c1);
+    runAdvance([r1]);
+    assert.equal(c1.state, 'queue', `floor ${floor} 0.6m 안쪽은 전진 금지`);
+    assert.deepEqual(c1.calls, [], `floor ${floor} goTo 호출 0`);
+    assert.equal(c1.queueWait, 5);
+    // 경계 정확히 0.6m 도 기존 '>' 조건대로 전진 금지
+    const r2 = mkReg(floor, 0, 0);
+    const c2 = mkHead(0.6, 0, 5);
+    r2.q.push(c2);
+    runAdvance([r2]);
+    assert.equal(c2.state, 'queue', `floor ${floor} 정확히 0.6m 전진 금지`);
+    // 0.6m 밖(dist 1.5) + queueWait 5 → 전진
+    const r3 = mkReg(floor, 0, 0);
+    const c3 = mkHead(1.5, 0, 5);
+    r3.q.push(c3);
+    runAdvance([r3]);
+    assert.equal(c3.state, 'toRegister', `floor ${floor} 0.6m 밖은 전진`);
+    assert.deepEqual(c3.calls, [[0, 0, floor]]);
+    // 0.6m 밖 + queueWait 1.0 → 대기 시간 미충족으로 전진 금지
+    const r4 = mkReg(floor, 0, 0);
+    const c4 = mkHead(1.5, 0, 1.0);
+    r4.q.push(c4);
+    runAdvance([r4]);
+    assert.equal(c4.state, 'queue', `floor ${floor} queueWait<=1.6 전진 금지`);
+  }
+  // def.floor 가 없는 1F(0층 취급) 손님도 B1 완화를 받지 않는다
+  const r5 = mkReg(undefined, 0, 0);
+  const c5 = mkHead(0.2, 0, 5);
+  r5.q.push(c5);
+  runAdvance([r5]);
+  assert.equal(c5.state, 'queue');
+  assert.deepEqual(c5.calls, []);
 });

@@ -2626,11 +2626,15 @@ function advanceQueues() {
     if (!reg.active || reg.customer || !reg.q.length) continue;
     const c = reg.q[0];
     if (!c.alive || c.moving || c.state !== 'queue') continue;
-    // B1 V4 REWORK 실주행에서 발견한 dead zone 제거 — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
+    // B1 V4 REWORK 실주행에서 발견한 dead zone — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
     //   혼잡 밀치기(separate)나 북측 접근으로 슬롯보다 0.6m 안쪽에 멈춘 맨 앞 손님은 queueWait 가 영원히 쌓이고
-    //   layoutQueue 는 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아 대기열 전체가 멈췄다(원본과 동일한 기존 조건).
-    //   맨 앞이 정지·1.6초 이상 대기가 끝났으면 거리와 무관하게 고객 자리로 올린다(도달 시 updateCustomers 가 atRegister).
-    if (c.queueWait > 1.6) {
+    //   layoutQueue 는 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아 대기열 전체가 멈췄다.
+    //   B1 V4 PR(2026-12-30): 이 완화는 B1 식품관(floor === -1)에만 한정한다 — B1 은 거리와 무관하게 queueWait > 1.6 이면
+    //   고객 자리로 올린다(도달 시 updateCustomers 가 atRegister). 다른 층(0·1·3·4)은 기존 조건
+    //   "고객 자리까지 0.6m 초과 && queueWait > 1.6" 을 그대로 유지한다(회귀 0).
+    const isB1 = (reg.def.floor || 0) === -1;
+    const distOk = isB1 || Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) > 0.6;
+    if (distOk && c.queueWait > 1.6) {
       c.state = 'toRegister';
       c.queueWait = 0;
       c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0);
