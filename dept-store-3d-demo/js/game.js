@@ -2817,84 +2817,123 @@ function payRegister(reg, method, byStaff = false) {
     return;
   }
   _payClaimPending = false;   // 원장 기록 확정(또는 0원 거래) 이후에는 선점을 되돌리지 않는다
-  if (_openRunDue) {
-    c.openRunPaid = true;
-    const o = G.openRun;
-    if (o) { o.served = (o.served || 0) + 1; o.bonusPt = (o.bonusPt || 0) + openRunPt; o.bonusSales = (o.bonusSales || 0) + openRunBonus; }
-    G.stats.dayOpenRunServed = (G.stats.dayOpenRunServed || 0) + 1;
-    G.stats.dayOpenRunBonus = (G.stats.dayOpenRunBonus || 0) + openRunBonus;
-    G.stats.openRunServed = (G.stats.openRunServed || 0) + 1;
-    G.stats.openRunBonus = (G.stats.openRunBonus || 0) + openRunBonus;
-    if (c.openRunSprite) { c.group.remove(c.openRunSprite); if (c.openRunSprite.material) c.openRunSprite.material.dispose(); c.openRunSprite = null; }
-  }
-  G.money += _cashBooked;
-  G.stats.daySales += paid;
-  // 정산 영수증 항목 분리 — 총매출(daySales) = 상품 판매 + 선물 포장 수익 + 팝업/오픈런/VIP 보너스 로 1원 단위 합계 일치
-  G.stats.dayGoods = (G.stats.dayGoods || 0) + total;
-  statsAdd('goodsSales', total);
-  statsAdd('dayPayCount', 1); statsAdd('payCount', 1);
-  statsAdd('dayItemQty', qty); statsAdd('itemQty', qty);
-  statsAdd('dayServedCustomers', 1); statsAdd('servedCustomers', 1);
-  statsAdd('dayCogs', cogs); statsAdd('cogs', cogs);
-  if (tip) G.stats.dayGiftTip = (G.stats.dayGiftTip || 0) + tip;
-  if (popBonus) G.stats.dayPopBonus = (G.stats.dayPopBonus || 0) + popBonus;
-  G.stats.brandSales = G.stats.brandSales || {};
-  const _bd = (reg.def && reg.def.brand) || 'lumiere';
-  G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + paid;
-  Econ.logTx(G, { id: _payTx, type: 'pos_sale', reg: reg.def ? reg.def.id : null, qty, goods: total, tip, popBonus, openRunBonus, paid, cogs,
-    items: reg.items.map((b) => ({ pid: b.productId, price: b.price, uid: b.uid })) });
-  try { if (c && c.total) applyPromoOnSale(c, c.total); } catch (e) {}
-  G.stats.served += 1; G.stats.dayServed += 1;
-  if (wantsGift && wrapped) { G.stats.gift += 1; G.stats.dayGift += 1; G.stats.tips += tip; }
-  if (c.vip) G.stats.vip += 1;
-  const ptMul = 1 + 0.06 * (prestigeLevel() - 1);
-  let ptGain = 3 + (c.vip ? 5 : 0) + (wantsGift && wrapped ? 2 : 0) + (popBonus ? (G.popup.pt || 1) : 0);
-  if (wantsGift && !wrapped) { ptGain = Math.max(0, ptGain - 2); G.rep = Math.max(0, G.rep - 0.08); }
-  ptGain = Math.round(ptGain * ptMul);
-  G.pt += ptGain; G.stats.dayPt += ptGain; G.stats.pt += ptGain;
-  if (openRunPt) { G.pt += openRunPt; G.stats.dayPt += openRunPt; G.stats.pt += openRunPt; }
-  // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업
-  // QA 검증용 결제 기록 — 표시 합(total)과 실제 반영(paid)의 차액을 바로 대조할 수 있다
-  G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, openRunBonus, openRunPt, paid, snapshotSale: reg.items.some((b) => b.snapSale), at: +G.time.toFixed(2) };
-  const spot = registerPopupSpot(reg);
-  if (byStaff) {
-    // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
-    if (spot && registerInView(reg)) {
-      popupFX.show('+' + fmt(paid), 'money mini', spot.x, spot.y, 900);
-      audio.coin();
+  // 신규 P2 (CTO V1.2.1): 원장 확정 뒤의 후처리 — 판매 상품 sold 확정·txLog·통계를 먼저 끝내고,
+  //   연출(소리·팝업·포장·화면)은 개별 try/catch 로 보호하며, 계산대 비우기·손님 퇴장은 finally 에서 1회 실행한다.
+  //   (Before: 원장 확정 후 statsAdd·audio.checkout·spawnGiftBox 예외 시 계산대가 영구 점유되고 returnBelt 가 결제 상품을 재고로 되돌림)
+  const _paySold = reg.items.slice();   // 원장 확정 시점의 판매 상품(정리 단계에서 reg.items 가 비워져도 유지)
+  let _payCleaned = false;
+  const _payTry = (fn) => { try { return fn(); } catch (e) { console.warn('[payRegister]', e); return undefined; } };
+  const _payStats = (k, n) => {
+    try { statsAdd(k, n); return; } catch (e) { /* 1회 재시도 */ }
+    try { statsAdd(k, n); return; } catch (e) { console.warn('[payRegister] statsAdd', k, e); }
+    try { G.stats[k] = (G.stats[k] || 0) + n; } catch (e) { console.warn('[payRegister] stats fallback', k, e); }
+  };
+  try {
+    // 1) 판매 상품을 sold 로 확정 — 이 뒤로는 어떤 예외에도 returnBelt 가 재고로 되돌리지 않는다
+    for (const b of _paySold) {
+      if (b.uid) {
+        _payTry(() => Econ.markReturned(G, b.uid));
+        _payTry(() => Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'sold', tx: _payTx }));
+      }
     }
-  } else {
-    const combo = comboMeter.hit();
-    audio.checkout(combo.step);
-    if (wantsGift && wrapped) audio.cash();
-    else if (method === 'cash') audio.cash(); else audio.card();
-    if (wantsGift && wrapped) popupText('🎀 선물 포장 +팁 ' + fmt(tip), 'gift');
-    popupFX.show('+' + fmt(paid), 'money' + (combo.step > 0 ? ' hi' + combo.step : ''), spot ? spot.x : null, spot ? spot.y : null);
-    if (popBonus) popupFX.show('팝업 보너스 +' + fmt(popBonus), 'info', spot ? spot.x : null, spot ? spot.y + 32 : null, 1100);
-    if (openRunBonus) popupFX.show('🔥 오픈런 보너스 +' + fmt(openRunBonus) + ' · +' + openRunPt + ' PT', 'gift', spot ? spot.x : null, spot ? spot.y + 60 : null, 1300);
+    // 2) 거래 원장(txLog) 확정 — 통계 예외와 무관하게 1회 기록
+    _payTry(() => Econ.logTx(G, { id: _payTx, type: 'pos_sale', reg: reg.def ? reg.def.id : null, qty, goods: total, tip, popBonus, openRunBonus, paid, cogs,
+      items: _paySold.map((b) => ({ pid: b.productId, price: b.price, uid: b.uid })) }));
+    // 3) 오픈런 카운터·통계 확정
+    if (_openRunDue) {
+      _payTry(() => {
+        c.openRunPaid = true;
+        const o = G.openRun;
+        if (o) { o.served = (o.served || 0) + 1; o.bonusPt = (o.bonusPt || 0) + openRunPt; o.bonusSales = (o.bonusSales || 0) + openRunBonus; }
+        G.stats.dayOpenRunServed = (G.stats.dayOpenRunServed || 0) + 1;
+        G.stats.dayOpenRunBonus = (G.stats.dayOpenRunBonus || 0) + openRunBonus;
+        G.stats.openRunServed = (G.stats.openRunServed || 0) + 1;
+        G.stats.openRunBonus = (G.stats.openRunBonus || 0) + openRunBonus;
+        if (c.openRunSprite) { c.group.remove(c.openRunSprite); if (c.openRunSprite.material) c.openRunSprite.material.dispose(); c.openRunSprite = null; }
+      });
+    }
+    _payTry(() => { G.money += _cashBooked; });
+    _payTry(() => { G.stats.daySales += paid; });
+    // 정산 영수증 항목 분리 — 총매출(daySales) = 상품 판매 + 선물 포장 수익 + 팝업/오픈런/VIP 보너스 로 1원 단위 합계 일치
+    _payTry(() => { G.stats.dayGoods = (G.stats.dayGoods || 0) + total; });
+    _payStats('goodsSales', total);
+    _payStats('dayPayCount', 1); _payStats('payCount', 1);
+    _payStats('dayItemQty', qty); _payStats('itemQty', qty);
+    _payStats('dayServedCustomers', 1); _payStats('servedCustomers', 1);
+    _payStats('dayCogs', cogs); _payStats('cogs', cogs);
+    if (tip) _payTry(() => { G.stats.dayGiftTip = (G.stats.dayGiftTip || 0) + tip; });
+    if (popBonus) _payTry(() => { G.stats.dayPopBonus = (G.stats.dayPopBonus || 0) + popBonus; });
+    _payTry(() => {
+      G.stats.brandSales = G.stats.brandSales || {};
+      const _bd = (reg.def && reg.def.brand) || 'lumiere';
+      G.stats.brandSales[_bd] = (G.stats.brandSales[_bd] || 0) + paid;
+    });
+    _payTry(() => { if (c && c.total) applyPromoOnSale(c, c.total); });
+    _payTry(() => { G.stats.served += 1; G.stats.dayServed += 1; });
+    if (wantsGift && wrapped) _payTry(() => { G.stats.gift += 1; G.stats.dayGift += 1; G.stats.tips += tip; });
+    if (c.vip) _payTry(() => { G.stats.vip += 1; });
+    const ptMul = _payTry(() => 1 + 0.06 * (prestigeLevel() - 1)) || 1;
+    let ptGain = 3 + (c.vip ? 5 : 0) + (wantsGift && wrapped ? 2 : 0) + (popBonus ? (G.popup.pt || 1) : 0);
+    if (wantsGift && !wrapped) { ptGain = Math.max(0, ptGain - 2); _payTry(() => { G.rep = Math.max(0, G.rep - 0.08); }); }
+    ptGain = Math.round(ptGain * ptMul);
+    _payTry(() => { G.pt += ptGain; G.stats.dayPt += ptGain; G.stats.pt += ptGain; });
+    if (openRunPt) _payTry(() => { G.pt += openRunPt; G.stats.dayPt += openRunPt; G.stats.pt += openRunPt; });
+    // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업 — 연출 구간: 개별 try/catch
+    // QA 검증용 결제 기록 — 표시 합(total)과 실제 반영(paid)의 차액을 바로 대조할 수 있다
+    _payTry(() => { G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, openRunBonus, openRunPt, paid, snapshotSale: _paySold.some((b) => b.snapSale), at: +G.time.toFixed(2) }; });
+    const spot = _payTry(() => registerPopupSpot(reg));
+    if (byStaff) {
+      // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
+      _payTry(() => {
+        if (spot && registerInView(reg)) {
+          popupFX.show('+' + fmt(paid), 'money mini', spot.x, spot.y, 900);
+          audio.coin();
+        }
+      });
+    } else {
+      const combo = _payTry(() => comboMeter.hit()) || { step: 0 };
+      _payTry(() => {
+        audio.checkout(combo.step);
+        if (wantsGift && wrapped) audio.cash();
+        else if (method === 'cash') audio.cash(); else audio.card();
+      });
+      _payTry(() => { if (wantsGift && wrapped) popupText('🎀 선물 포장 +팁 ' + fmt(tip), 'gift'); });
+      _payTry(() => popupFX.show('+' + fmt(paid), 'money' + (combo.step > 0 ? ' hi' + combo.step : ''), spot ? spot.x : null, spot ? spot.y : null));
+      if (popBonus) _payTry(() => popupFX.show('팝업 보너스 +' + fmt(popBonus), 'info', spot ? spot.x : null, spot ? spot.y + 32 : null, 1100));
+      if (openRunBonus) _payTry(() => popupFX.show('🔥 오픈런 보너스 +' + fmt(openRunBonus) + ' · +' + openRunPt + ' PT', 'gift', spot ? spot.x : null, spot ? spot.y + 60 : null, 1300));
+    }
+    _payTry(() => {
+      if (c.vip) c.bubble('VIP 서비스 감사합니다!', 3, true);
+      else if (c.openRunner) c.bubble('오픈런 성공! 최고예요!', 2.8);
+      else if (wantsGift && wrapped) c.bubble('포장 예쁘네요. 감사합니다!', 2.8);
+      else if (wantsGift && !wrapped) c.bubble('포장은 안 해주시나요…', 2.6);
+      else c.bubble('감사합니다!', 2.2);
+    });
+    // 선물 포장 박스
+    if (wrapped) _payTry(() => spawnGiftBox(reg));
+    _payTry(() => updateHUD(true));
+    if (G.phase === 'tablet') _payTry(() => renderTablet());
+  } finally {
+    // 정리 — 계산대 비우기와 손님 퇴장은 예외가 나도 정확히 1회 실행한다
+    if (!_payCleaned) {
+      _payCleaned = true;
+      _payTry(() => {
+        for (const b of _paySold) {
+          const g = b.group;
+          if (g) {
+            W.addAnim(0.2, (k) => { g.scale.setScalar(Math.max(0.001, 1 - k)); }, () => scene.remove(g));
+            beltMeshes = beltMeshes.filter((x) => x !== g);
+          }
+        }
+      });
+      _payTry(() => { reg.items = []; });
+      _payTry(() => { reg.customer = null; });
+      _payTry(() => { reg.wrap = false; });
+      _payTry(() => refreshPOS(reg));
+      _payTry(() => later(0.9, () => leaveStore(c)));
+      _payTry(() => later(1.2, () => { advanceQueues(); layoutQueue(reg); }));
+    }
   }
-  if (c.vip) c.bubble('VIP 서비스 감사합니다!', 3, true);
-  else if (c.openRunner) c.bubble('오픈런 성공! 최고예요!', 2.8);
-  else if (wantsGift && wrapped) c.bubble('포장 예쁘네요. 감사합니다!', 2.8);
-  else if (wantsGift && !wrapped) c.bubble('포장은 안 해주시나요…', 2.6);
-  else c.bubble('감사합니다!', 2.2);
-  // 선물 포장 박스
-  if (wrapped) spawnGiftBox(reg);
-  // 정리 — 판매된 상품 unit 은 sold 로 확정하고 다시 반환될 수 없게 표시한다
-  for (const b of reg.items) {
-    if (b.uid) { Econ.markReturned(G, b.uid); Econ.logMove(G, { pid: b.productId, qty: 1, uid: b.uid, from: 'belt:' + (reg.def ? reg.def.id : ''), to: 'sold', tx: _payTx }); }
-    const g = b.group;
-    W.addAnim(0.2, (k) => { g.scale.setScalar(Math.max(0.001, 1 - k)); }, () => scene.remove(g));
-    beltMeshes = beltMeshes.filter((x) => x !== g);
-  }
-  reg.items = [];
-  reg.customer = null;
-  reg.wrap = false;
-  refreshPOS(reg);
-  later(0.9, () => leaveStore(c));
-  later(1.2, () => { advanceQueues(); layoutQueue(reg); });
-  updateHUD(true);
-  if (G.phase === 'tablet') renderTablet();
 }
 function spawnGiftBox(reg) {
   const g = new THREE.Group();
@@ -3294,7 +3333,8 @@ function visitRestroom(c, cb) {
   c.bubble('화장실 다녀올게요', 2.0);
   const ok = c.goTo(W.restroom.x, W.restroom.z, 0, () => {
     later(2.2 + Math.random() * 1.2, () => {
-      G.rep = Math.min(5, G.rep + 0.03 * (G.region === 'town' ? 1.3 : 1));
+      // A1: 상한 5 클램프가 현재 평판(>5)을 깎지 않게 — Math.max(G.rep, ...) 로 기존 평판을 보존한다
+      G.rep = Math.max(G.rep, Math.min(5, G.rep + 0.03 * (G.region === 'town' ? 1.3 : 1)));
       G.stats.restroom = (G.stats.restroom || 0) + 1;
       G.pt += 0.5;
       c.bubble('깔끔하네요 👍', 1.8);
@@ -7403,25 +7443,51 @@ function completeVipShopper(sh) {
   if (!sh) return false;
   if (!sh.uid) sh.uid = nextVipUid();
   if (sh.rewarded) return false;
-  sh.rewarded = true;
   const key = 'vip-complete:' + sh.uid;
-  const granted = rewardOnce(key, () => {
-    G.vipDone = (G.vipDone || 0) + 1;
+  // A2 (CTO V1.2.1): 보상 키를 먼저 선점하되 지급과 연출을 분리한다.
+  //   지급(현금 원장 등) 실패일 때만 키를 되돌려 재시도 가능하게 하고, 지급 성공 뒤 연출 예외는 지급·키를 건드리지 않는다.
+  const _claim = Econ.claimRewardKey(G, key);
+  if (!_claim || !_claim.ok) {
+    if (_claim && _claim.reason === 'permanent_cap') { G.rewardCapBlocked = (G.rewardCapBlocked || 0) + 1; console.warn('[reward] permanent cap reached — blocked new non-VIP key', key); }
+    return false;   // 이미 지급된 고유 키 — 완료 횟수도 늘지 않는다
+  }
+  const completeTx = 'vipcomplete:' + sh.uid + ':cash';
+  // ① 지급 단계 — 현금 원장(거래 ID 고정) → 실패 시 키 반환·rewarded 유지(false) 로 재시도 허용
+  let _applied = 0;
+  try {
     // P0 R3: 완료 보상 15,000원을 결정적 거래 ID 로 현금 원장·txLog 에 별도 행으로 기록
     //   (첫 완료 시 해금 보상 20,000원과 합쳐 35,000원 — vip_sale 119,000원과 분리된 별도 행)
-    const completeTx = 'vipcomplete:' + sh.uid + ':cash';
-    const applied = gainCash('reward_vip_complete', VIP_COMPLETE_MONEY, 'VIP 완료 보상', { other: true, txId: completeTx });
-    if (applied) Econ.logTx(G, { id: completeTx, type: 'vip_reward_complete', vipUid: sh.uid, amount: applied, note: 'VIP 완료 보상' });
-    G.pt += VIP_COMPLETE_PT; G.stats.dayPt += VIP_COMPLETE_PT; G.stats.pt += VIP_COMPLETE_PT;
-    popupText('VIP 완료 보상 +' + fmt(VIP_COMPLETE_MONEY), 'money');
-  });
-  if (!granted) return false;   // 이미 지급된 고유 키 — 완료 횟수도 늘지 않는다
+    _applied = gainCash('reward_vip_complete', VIP_COMPLETE_MONEY, 'VIP 완료 보상', { other: true, txId: completeTx });
+    if (!_applied) {
+      // 같은 거래 ID 로 이미 현금이 원장에 있으면(이전 부분 성공) 재지급 없이 지급 완료로 본다
+      const _inv = G.inv;
+      const _already = !!(_inv && Array.isArray(_inv.cash) && _inv.cash.some((r) => r && r.id === completeTx));
+      if (!_already) throw new Error('vip complete cash grant failed');
+    }
+  } catch (e) {
+    try { delete G.rewards[key]; } catch (e2) {}
+    sh.rewarded = false;
+    console.warn('[completeVipShopper] grant failed', e);
+    return false;
+  }
+  // ② 지급 확정 — 이후로는 어떤 예외에도 보상 키를 되돌리지 않는다(재지급 0)
+  if (!_applied) _applied = VIP_COMPLETE_MONEY;
+  try {
+    const _inv = G.inv;
+    const _logged = !!(_inv && Array.isArray(_inv.txLog) && _inv.txLog.some((r) => r && r.id === completeTx));
+    if (!_logged) Econ.logTx(G, { id: completeTx, type: 'vip_reward_complete', vipUid: sh.uid, amount: _applied, note: 'VIP 완료 보상' });
+  } catch (e) { console.warn('[completeVipShopper] logTx', e); }
+  try { G.pt += VIP_COMPLETE_PT; G.stats.dayPt += VIP_COMPLETE_PT; G.stats.pt += VIP_COMPLETE_PT; } catch (e) { console.warn('[completeVipShopper] pt', e); }
+  try { G.vipDone = (G.vipDone || 0) + 1; } catch (e) { console.warn('[completeVipShopper] vipDone', e); }
+  sh.rewarded = true;
+  // ③ 연출 단계 — 예외가 나도 지급·키·vipDone 은 그대로 1회 유지
+  try { popupText('VIP 완료 보상 +' + fmt(VIP_COMPLETE_MONEY), 'money'); } catch (e) { console.warn('[completeVipShopper] popupText', e); }
   for (const r of VIP_REWARD_DECORS) {
     if ((G.vipDone || 0) < r.at) continue;
-    rewardOnce('vip-unlock:' + r.kind, () => unlockRewardDecor(r.kind, r.name, r.money, r.pt));
+    try { rewardOnce('vip-unlock:' + r.kind, () => unlockRewardDecor(r.kind, r.name, r.money, r.pt)); } catch (e) { console.warn('[completeVipShopper] unlock', e); }
   }
-  markSaveNow();     // 해금 상태·보상 기록 즉시 직렬화
-  updateHUD(true);
+  try { markSaveNow(); } catch (e) { console.warn('[completeVipShopper] markSaveNow', e); }     // 해금 상태·보상 기록 즉시 직렬화
+  try { updateHUD(true); } catch (e) { console.warn('[completeVipShopper] updateHUD', e); }
   return true;
 }
 function shopperPool() {
