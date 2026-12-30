@@ -29,7 +29,7 @@ export const GLB = {
   //   mergeMat: 템플릿 1회 재질별 메시 병합(드로어블 27/46/16 → 8/10/8) — 원본 GLB 파일은 그대로
   'f1-display-counter': { file: 'f1-display-counter.glb', src: [1.54, 0.9481, 0.69], fixture: true, mergeMat: true },
   'f1-glass-showcase': { file: 'f1-glass-showcase.glb', src: [1.24, 1.43, 0.595], fixture: true, mergeMat: true },
-  'f1-consultation-desk': { file: 'f1-consultation-desk.glb', src: [1.64, 0.79, 1.24], fixture: true, mergeMat: true },
+  'f1-consultation-desk': { file: 'f1-consultation-desk.glb', src: [1.64, 0.79, 1.24], fixture: true, mergeMat: true, screenUV: true },
   // ── 진열대 · 쇼케이스 · 행거 · 거울 · 마네킹 (1차 우선)
   'island-display-table': { file: 'island-display-table.glb', src: [1.8, 0.9, 0.9], exclude: [/Device.?screens/i, /Dummy.?devices/i, /Security.?stands/i, /Blank.?sign/i], fixture: true },
   'glass-jewelry-display-case': { file: 'glass-jewelry-display-case.glb', src: [1.386, 1.012, 0.655], fixture: true },
@@ -159,6 +159,23 @@ export function fitDims(bw, bh, bd, target, opts = {}) {
   }
   k = Math.max(k, 1e-5);
   return { kx: k, ky: k, kz: k, dims: [bw * k, bh * k, bd * k] };
+}
+
+/* 태블릿 화면(pos_screen) UV 보정 — GLB 원본의 큐브 기본 UV 는 256×192 텍스처의 1/16 영역
+   (u 0.625~0.875 · v 0.25~0.5)만 샘플링해 짙은 초록 단색으로 보인다. 모델·GLB 원본은 그대로 두고
+   런타임 템플릿에서 윗면(법선 +Y) 정점만 그 영역을 텍스처 전체 [0,1]² 로 다시 매핑한다(방향 유지). */
+export function remapScreenUV(geo) {
+  if (!geo || !geo.attributes || !geo.attributes.normal || !geo.attributes.uv) return 0;
+  const nor = geo.attributes.normal, uv = geo.attributes.uv;
+  const cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  let n = 0;
+  for (let i = 0; i < uv.count; i++) {
+    if (nor.getY(i) <= 0.5) continue;   // 화면 윗면만
+    uv.setXY(i, cl((uv.getX(i) - 0.625) / 0.25), cl((uv.getY(i) - 0.25) / 0.25));
+    n++;
+  }
+  if (n) uv.needsUpdate = true;
+  return n;
 }
 
 /* 로드 전에도 계산 가능한 정규화 크기(products.js 의 칸 간격 맞춤용) */
@@ -369,6 +386,13 @@ export function loadGLB(key) {
                 }
               }
             } catch (e) { console.warn('[glb] mergeMat 실패', key, e && e.message || e); }
+          }
+          // def.screenUV: 큐브 기본 UV 로 텍스처 일부만 보이던 태블릿 화면(pos_screen)을 런타임에서 전체 화면으로 보정(원본 GLB 무손상)
+          if (def.screenUV) {
+            scene.traverse((o) => {
+              if (!o.isMesh || !o.material || o.material.name !== 'pos_screen') return;
+              try { remapScreenUV(o.geometry); } catch (e) { /* noop */ }
+            });
           }
           // def.quat 가 있으면 원본 자세를 먼저 돌린다(대각선으로 놓인 모델을 축에 맞춤)
           if (def.quat) {
