@@ -1491,6 +1491,8 @@ function interact() {
 }
 
 /* ================= UI 기본 ================= */
+// P3: 사용자가 입력한 저장 이름·매장 이름이 innerHTML 에 들어갈 때는 이스케이프한다.
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hudCache = {};
 function setText(id, v) { if (hudCache[id] === v) return; hudCache[id] = v; const el = $(id); if (el) el.textContent = v; }
 const fmt = (n) => '₩' + Math.round(n).toLocaleString('ko-KR');
@@ -1499,7 +1501,13 @@ const R = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function priceOf(pid) { return G.prices[pid] ?? BY_ID[pid].price; }
 function setPrice(pid, v) {
   const p = BY_ID[pid];
-  const n = Math.max(100, Math.min(Math.round(v / 100) * 100, p.price * 3));
+  if (!p) return null;
+  const stored = G.prices[pid];
+  const cur = Number.isFinite(stored) ? stored : p.price;
+  // P3: NaN·Infinity·빈 값·비숫자 입력은 저장하지 않고 현재 가격을 그대로 돌려준다
+  const num = typeof v === 'number' ? v : Number(v);
+  if (v === null || v === '' || typeof v === 'boolean' || !Number.isFinite(num)) return cur;
+  const n = Math.max(100, Math.min(Math.round(num / 100) * 100, p.price * 3));
   G.prices[pid] = n;
   updateHUD(true);
   return n;
@@ -5499,8 +5507,8 @@ function orderBrandAll(bid) {
     const price = boxPriceOf(p.id);
     if (!boothForProduct(p.id)) { noBooth++; continue; }
     if (G.money < price) { short++; continue; }
-    orderBox(p.id, true, true);
-    bought++; spent += price;
+    // P1: 실제 발주가 성공(orderBox true)했을 때만 종수·금액을 집계한다(안내 금액 ↔ 실제 차감액 일치)
+    if (orderBox(p.id, true, true)) { bought++; spent += price; }
   }
   if (bought) toast(`<b>${brandName(bid)}</b> 전체 구매 — ${bought}종 · ${fmt(spent)} 발주`, 'ok');
   if (short) toast(`잔고 부족으로 ${short}종은 발주하지 못했습니다`, 'warn');
@@ -7704,7 +7712,7 @@ function dayReceiptHtml(s) {
   const bdOk = bd.sum === sales;
   const profitOk = profit.operatingProfit >= 0;
   return `<div class="receipt">
-    <div class="rc-head">${G.storeName}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || clockHHMM(hourNow())}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
+    <div class="rc-head">${escapeHtml(G.storeName)}<em>DAY ${G.day} · ${s.openTime || '10:00'}–${s.closeTime || clockHHMM(hourNow())}</em><em>${new Date().toLocaleDateString('ko-KR')} · SALES RECEIPT</em></div>
     <div class="rc-sep"></div>
     ${row('총 매출', fmt(sales), 'big')}
     ${sub('· 상품 판매 (POS 결제 ' + (bd.payCount || 0) + '건 · ' + (bd.itemQty || 0) + '개)', fmt(bd.goods))}
@@ -7943,7 +7951,7 @@ function refreshStartScreen() {
     const fl = d.floors || { '1F': true };
     const unlocked = ORDER7.filter((k) => fl[k]);
     const flTxt = unlocked.length ? `${unlocked.join(' · ')} (${unlocked.length}/7)` : '1F (1/7)';
-    info.innerHTML = `<span class="save-slot-tag">SAVE SLOT</span><b class="save-slot-name">${d.saveName || '1호점 플레이'}</b>`
+    info.innerHTML = `<span class="save-slot-tag">SAVE SLOT</span><b class="save-slot-name">${escapeHtml(d.saveName || '1호점 플레이')}</b>`
       + `<span class="save-slot-grid"><span>날짜</span><em>DAY ${d.day || 1}</em><span>보유금</span><em>${fmt(d.money || 0)}</em><span>층 진행</span><em>${flTxt}</em></span>`
       + `<span class="save-slot-date">${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 저장 · ${(d.brands || ['lumiere']).length}개 브랜드 · ${DIFFICULTY[d.difficulty] ? DIFFICULTY[d.difficulty].label : '보통'}</span>`;
     if (d.difficulty) { diffChoice = d.difficulty; pickDiff(d.difficulty); }

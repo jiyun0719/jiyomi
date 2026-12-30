@@ -374,17 +374,17 @@ export class NavWorld {
     //   절대 건너뛰지 않는다. 예전엔 램프(layer 2) 노드에서 바로 2F(layer 1) 먼 셀로 건너뛰어,
     //   손님이 램프 위에서 다음 레이어 판정으로 막혀 멈추는 버그가 있었다(에스컬레이터 위 정지 NPC).
     const out = [];
-    let k = 0;
-    while (k < cells.length) {
+    let k = 0;   // 직전에 출력한 경유지(처음엔 시작) 칸 인덱스 — 다음 구간의 기준점
+    while (k < cells.length - 1) {
       let m = cells.length - 1;
-      while (m > k) {
+      while (m > k + 1) {
         let sameRun = cells[m].layer === cells[k].layer;
         if (sameRun) for (let q = k + 1; q < m; q++) if (cells[q].layer !== cells[k].layer) { sameRun = false; break; }
         if (sameRun && this.lineFree(cells[k].layer, cells[k].x, cells[k].z, cells[m].x, cells[m].z)) break;
         m--;
       }
       out.push(cells[m]);
-      k = m + 1;
+      k = m;   // P2: 방금 출력한 경유지를 다음 구간의 기준점으로 삼는다(이전의 k = m + 1 은 실제로 걷는 구간을 건너뛰어 검사했다)
     }
     // 에스컬레이터(램프)에서 층으로 내려선 직후 — 출구 정면 2.6~2.8m 바깥 웨이포인트를 먼저 경유하게 강제한다.
     //   (손님이 출구를 완전히 빠져나오기 전에 옆 난간·매장 쪽으로 직선 조향해 난간에 걸려 제자리 걷던 문제)
