@@ -43,7 +43,7 @@ let quality = AUTOMATED ? 'low' : 'mid';
    반사(환경맵)·후처리 블룸·날씨 파티클·NPC 밀도를 낮춰 모바일/저사양 기기 프레임을 안정시킨다. */
 let lowSpec = !!settings.lowSpec;
 const LOWSPEC_RATIO = 1.0;                 // 저사양: devicePixelRatio 를 1.0 으로 제한
-const SHADOW_FULL = 512, SHADOW_LOWSPEC = 512;   // 그림자 맵 해상도 (P1 최적화: 1024 → 512, store.js 기본 512)
+const SHADOW_FULL = 512, SHADOW_LOWSPEC = 256;   // 그림자 맵 해상도 (P1 최적화: 1024 → 512 · P3 저사양 ON 256 / OFF 512, store.js 기본 512)
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 function basePixelRatio(q = quality) { return q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO; }
 function effectivePixelRatio(q = quality) { const r = basePixelRatio(q); return lowSpec ? Math.min(r, LOWSPEC_RATIO) : r; }
@@ -2530,6 +2530,16 @@ function retrieveFromShelf(shelf, point) {
   audio.pop();
   markSave();
 }
+/* 세이브 복원 중 못 넣은 상품(매대 ID 변경·칸 축소·부스 삭제·미등록 상품 ID)을 버리지 않고 overflow 에 보관.
+   복원 도중 예외로 불러오기가 중단되지 않게 overflow·원장 기록 실패는 삼킨다(유실 0·예외 0). */
+function _restoreOverflowOne(pid, units, from) {
+  const n = Math.floor(Number(units) || 0);
+  if (!pid || n <= 0) return 0;
+  ensureInv();
+  try { Econ.overflowAdd(G, pid, n); } catch (e) { console.warn('[restore] overflowAdd', pid, e); return 0; }
+  try { Econ.logMove(G, { pid, qty: n, from: from || 'load_restore', to: 'overflow' }); } catch (e) {}
+  return n;
+}
 /* 곤돌라 저장 복원 — restoreStacks 규칙으로 다시 쌓고, 못 넣은 상품은 버리지 않고 overflow 보관(유실 0) */
 function _gondolaOverflowOne(pid, boothId) {
   ensureInv();
@@ -2579,6 +2589,7 @@ function initRegisters() {
     const o = {
       def: r.def, world: r, customer: null, q: [], items: [], wrap: false,
       staff: null, autoT: 0, autoMode: null, activeId: r.def.id,
+      payRetryCust: null, payFailN: 0, payRetryWait: 0.6,
     };
     Object.defineProperty(o, 'active', { get: () => r.active, enumerable: true });
     return o;
@@ -2817,6 +2828,7 @@ function atRegister(c, reg) {
   reg.customer = c;
   reg.wrap = false;
   reg.items = [];
+  reg.payRetryCust = null; reg.payFailN = 0; reg.payRetryWait = 0.6;   // P3: 새 손님 — 자동 결제 재시도 간격 초기화
   c.state = 'atRegister';
   c.patience = (c.vip ? 200 : 150) * diff().patience;   // Phase C: 스캔 여유를 넉넉히(85 → 150초)
   c.queueWait = 0;
@@ -3376,6 +3388,7 @@ function parkCar(car) {
   car.collider = W.addCollider(car.bay.x - 0.8, car.bay.x + 0.8, car.bay.z - 1.9, car.bay.z + 1.9, { floor: 0, tag: 'car' });
   // 차 밑에 손님이 있으면 밖으로 비켜 세운다
   for (const c of G.customers) {
+    if (c._seated) continue;   // P2: 소파에 앉아 있는 손님은 주차 밀어내기에서 제외
     if (Math.hypot(c.pos.x - car.bay.x, c.pos.z - car.bay.z) < 5) c.trail = [];
     if (!nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.05)) continue;
     const side = c.pos.x >= car.bay.x ? 1.6 : -1.6;
@@ -3421,6 +3434,7 @@ function plazaSpawnSpot() {
 }
 // 손님이 차 콜라이더에 끼면 가장 가까운 보도로 꺼내고 경로를 다시 잡는다
 function unstickCustomer(c) {
+  if (c._seated) return false;   // P2: 소파 좌석에 앉아 있는 동안은 sofa 콜라이더 안이 정상 — 밖으로 꺼내지 않는다
   const tag = nav.insideCollider(c.layer, c.pos.x, c.pos.z, 0.02);
   if (!tag) return false;
   const isCar = tag === 'car' || tag === 'parked-car';
@@ -3453,6 +3467,20 @@ function enterStore(c) {
   const toShop = () => { if (!c.goTo(hx, hz, 0, () => planShopping(c))) planShopping(c); };
   if (!c.goTo(lane * (1.3 + Math.random() * 1.9), 12.2 + Math.random() * 1.6, 0, toShop)) toShop();
 }
+/* P2: 소파 좌석 예약·착석 해제 — 착석 중이면 걸어서 도착한 빈 자리(원위치)로 돌리고 좌석(seat.by)을 비운다.
+   착석 타이머·도착 콜백·경로 실패가 이 함수로 예약을 정리한다(leaveStore 는 인라인 정리). */
+function releaseCustomerSeat(c) {
+  if (!c) return;
+  const seat = c._seat || null;
+  if (c._seated && c._stand) {
+    c.pos.x = c._stand.x; c.pos.z = c._stand.z;
+    if (c.group && c.group.position && c.group.position.set) c.group.position.set(c._stand.x, c.group.position.y || 0, c._stand.z);
+  }
+  c._seated = false;
+  c._stand = null;
+  if (seat && seat.by === c) seat.by = null;
+  c._seat = null;
+}
 function planShopping(c) {
   if (!c.alive || c._leaving) return;
   // P1: 태블릿 열람 중(phase 'tablet')에도 손님이 쇼핑을 계속한다(예전엔 입장/쇼핑이 중단되고 퇴장했다)
@@ -3470,8 +3498,12 @@ function planShopping(c) {
       if (!W.tables.length) return afterFood(c);
       const sameFloor = W.tables.filter((t) => (t.floor ?? 0) === c.layer);
       const pool = sameFloor.length ? sameFloor : W.tables;
-      const table = pool[Math.floor(Math.random() * pool.length)];
-      const seat = table.seats[Math.floor(Math.random() * table.seats.length)];
+      // P2: 빈 좌석만 배정(seat.by) — 이미 앉았거나 자리를 잡은 좌석은 건너뛴다
+      const freeSeats = [];
+      for (const t of pool) for (const s of (t.seats || [])) if (!s.by || !s.by.alive || s.by === c) freeSeats.push({ table: t, seat: s });
+      if (!freeSeats.length) return afterFood(c);
+      const picked = freeSeats[Math.floor(Math.random() * freeSeats.length)];
+      const table = picked.table, seat = picked.seat;
       const tLayer = table.floor ?? 0;
       // P1: 의자 콜라이더 추가 후 — 의자 중심이 막혀 있으면 테이블 바깥쪽 빈 자리로 걸어가 선다
       let sx2 = seat.x, sz2 = seat.z;
@@ -3482,15 +3514,27 @@ function planShopping(c) {
           if (nav.pointFree(tLayer, px, pz, 0.29)) { sx2 = px; sz2 = pz; break; }
         }
       }
+      seat.by = c; c._seat = seat;   // 좌석 예약 — 다른 손님이 같은 좌석을 고르지 않게
       c.state = 'sit';
       const okSeat = c.goTo(sx2, sz2, tLayer, () => {
+        if (!c.alive || c._leaving) { releaseCustomerSeat(c); return; }
+        // P2: 좌석 좌표는 소파 콜라이더 안이라 경로가 가장자리에서 끝난다 — 도착하면 좌석으로 옮겨 앉히고 2.6초 뒤 원위치
+        c._stand = { x: c.pos.x, z: c.pos.z };
+        c.pos.x = seat.x; c.pos.z = seat.z;
+        c.group.position.set(seat.x, c.group.position.y, seat.z);
         c.group.rotation.y = seat.yaw;
+        c._seated = true;
         c.bubble('오, 여기 맛있네', 2.6);
         audio.pop();
-        later(2.6, () => { c.state = 'walk'; afterFood(c); });
+        later(2.6, () => {
+          if (!c.alive || c._leaving) return;
+          releaseCustomerSeat(c);   // 원위치(걸어서 도착한 빈 자리)로 일어나고 좌석 예약을 비운다
+          c.state = 'walk';
+          afterFood(c);
+        });
       });
       // 착석 경로 실패 — 앉은 척하지 않고 바로 다음 단계로 복귀
-      if (!okSeat) { c.state = 'walk'; afterFood(c); }
+      if (!okSeat) { releaseCustomerSeat(c); c.state = 'walk'; afterFood(c); }
     });
   } else {
     const n = c.vip ? 2 + Math.floor(Math.random() * 2) : (c.basket.length ? 1 : 1 + (Math.random() > 0.55 ? 1 : 0));
@@ -3821,6 +3865,16 @@ function leaveStore(c) {
   if (!c.alive) return;
   if (!c.trouble && !c.done) { try { addReview(c); } catch (e) { console.warn(e); } }
   if (c._leaving && c.moving) return;         // 이미 나가는 중
+  // P2: 소파 착석 중 퇴장 — c._seated=false 로 되돌리고 원위치(빈 자리)로 꺼내 좌석 예약(seat.by)을 비운다
+  if (c._seated) {
+    c._seated = false;
+    if (c._stand) {
+      c.pos.x = c._stand.x; c.pos.z = c._stand.z;
+      if (c.group && c.group.position && c.group.position.set) c.group.position.set(c._stand.x, c.group.position.y || 0, c._stand.z);
+    }
+  }
+  c._stand = null;
+  if (c._seat) { if (c._seat.by === c) c._seat.by = null; c._seat = null; }
   // 매대 예약 타이머 정리 — 퇴장 뒤 stale 타이머가 상품을 집지 않게
   endBrowse(c);
   c._leaving = true;
@@ -3911,6 +3965,8 @@ function updateRegisters(dt) {
       if (reg.staff) { reg.autoMode = 'cashier'; reg.autoT = 0; }
       else continue;
     }
+    // P3: 같은 손님의 자동 결제가 실패하면 재시도 간격을 0.6초부터 2배씩(최대 30초) 늘린다 — 손님 변경·성공 시 초기화
+    if (reg.payRetryCust !== reg.customer) { reg.payRetryCust = reg.customer; reg.payFailN = 0; reg.payRetryWait = 0.6; reg.autoT = 0; }
     const speed = reg.staff ? BOOTH_STAFF[reg.staff.grade - 1].speed : 1;
     const wrapAuto = reg.autoMode === 'cashier' && reg.customer.wantsGift && reg.staff && reg.staff.grade >= 2;
     if (wrapAuto) reg.wrap = true;
@@ -3919,7 +3975,19 @@ function updateRegisters(dt) {
     if (next) {
       if (reg.autoT >= speed) { reg.autoT = 0; scanItem(next); }
     } else if (reg.items.length) {
-      if (reg.autoT >= 0.6) { reg.autoT = 0; payRegister(reg, 'card', true); }
+      const wait = reg.payFailN > 0 ? Math.min(30, reg.payRetryWait || 0.6) : 0.6;
+      if (reg.autoT >= wait) {
+        reg.autoT = 0;
+        const cust = reg.customer;
+        payRegister(reg, 'card', true);
+        // 실패 = 같은 손님이 계산대·벨트 상품을 그대로 점유(성공하면 payRegister 가 customer·items 를 비운다)
+        if (reg.customer === cust && reg.items && reg.items.length > 0) {
+          reg.payFailN = (reg.payFailN || 0) + 1;
+          reg.payRetryWait = Math.min(30, (reg.payRetryWait || 0.6) * 2);
+        } else {
+          reg.payFailN = 0; reg.payRetryWait = 0.6; reg.payRetryCust = reg.customer || null;
+        }
+      }
     }
   }
 }
@@ -8439,12 +8507,24 @@ function applySave(d) {
   applySeason(true);
   if (G.floors['1F']) W.setFloorView(player.floor === 2 ? 2 : player.floor);
   applyTheme(d.theme || 'cream');
-  // 진열 재고 복원
+  // 진열 재고 복원 — 구세이브 변형(매대 ID 변경·칸 축소·비활성 매대·미등록 상품 ID)에서도 상품을 버리지 않는다:
+  //   B1 곤돌라는 아래 d.gondola 전용 복원에 맡기고, 못 넣은 상품은 Econ.overflowAdd 로 안전 보관한다(유실 0·예외 0).
   for (const sh of W.shelves) sh.clearItems();
+  const _gondolaSaveIds = new Set((d.gondola || []).map((r) => r && r.id));
   for (const rec of d.shelves || []) {
+    if (!rec) continue;
     const sh = W.shelves.find((x) => x.id === rec.id);
-    if (!sh || sh.isGondola) continue;   // 곤돌라(깊이 스택)는 아래 d.gondola 전용 복원에서 처리
-    (rec.slots || []).forEach((pid, i) => { if (pid) sh.addItem(false, pid, i); });
+    if (_gondolaSaveIds.has(rec.id) || (sh && sh.isGondola)) continue;   // 곤돌라(깊이 스택)는 아래 d.gondola 전용 복원에서 처리
+    const slots = Array.isArray(rec.slots) ? rec.slots : [];
+    for (let i = 0; i < slots.length; i++) {
+      const pid = slots[i];
+      if (!pid) continue;
+      let placed = false;
+      if (sh && BY_ID[pid]) {
+        try { placed = !!sh.addItem(false, pid, i); } catch (e) { console.warn('[restore] shelf', rec.id, pid, e); }
+      }
+      if (!placed) _restoreOverflowOne(pid, 1, 'load_shelf');
+    }
   }
   // B1 직접 채우기 곤돌라 복원 — 저장된 24칸 × 깊이 스택을 규칙대로 다시 쌓고,
   //   plan 변경·칸 축소·매대 비활성 등으로 못 넣은 상품은 버리지 않고 overflow 로 보존한다(유실 0).
@@ -8473,9 +8553,18 @@ function applySave(d) {
   }
   G.boxes = [];
   for (const rec of d.booths || []) {
+    if (!rec) continue;
     const b = W.booths.find((x) => x.id === rec.id);
-    if (!b) continue;
-    for (const it of rec.stock || []) addBoxToBooth(b, it.pid, it.units);
+    const stock = Array.isArray(rec.stock) ? rec.stock : [];
+    for (const it of stock) {
+      if (!it || !it.pid) continue;
+      const units = (Number.isFinite(Number(it.units)) && Number(it.units) > 0) ? Math.floor(Number(it.units)) : ((BY_ID[it.pid] && BY_ID[it.pid].qty) || 1);
+      let placed = false;
+      if (b && BY_ID[it.pid]) {
+        try { addBoxToBooth(b, it.pid, it.units); placed = true; } catch (e) { console.warn('[restore] booth', rec.id, it.pid, e); }
+      }
+      if (!placed) _restoreOverflowOne(it.pid, units, 'load_booth');
+    }
   }
   // 직원
   if (d.staff && d.staff.stocker) createStocker(d.staff.stocker);
