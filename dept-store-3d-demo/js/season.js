@@ -245,7 +245,9 @@ export class WeatherFX {
 
   mkWinterTree() {
     const g = new THREE.Group();
-    g.position.set(-2.6, 0, 0.4);   // 1F 중앙 로비(아트리움 남쪽 가장자리) — 에스컬레이터·카운터 앞 통로를 막지 않는 자리
+    // MGD-1F-RENEWAL-001 시안 A — 시즌 전시는 정문~중앙 홀에서 제외한다(실내 중앙 배치 폐지).
+    //   앞 광장 서쪽 석재 데크(outdoorY 0.16)로 내보내 외부 시즌 장식으로만 남긴다.
+    g.position.set(-14.5, 0.16, 23.8);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.4, 10), new THREE.MeshStandardMaterial({ color: 0x4a3424, roughness: 0.9 }));
     trunk.position.y = 0.7; g.add(trunk);
     const lm = new THREE.MeshStandardMaterial({ color: 0x1f5a3a, roughness: 0.85 });
