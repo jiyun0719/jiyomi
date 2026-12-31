@@ -124,7 +124,8 @@ export const GLB = {
   'espresso-machine': { file: 'espresso-machine.glb', src: [0.78, 0.64, 0.62], fixture: true },
   // ── B1 식품관 부스 소파 · 영문 메뉴판 (B1 v5 · 2026-12-31 경현팀 납품 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 정면 +Z)
   //   b1-sofa-booth = sofa_booth v5 (b02 2인, 2.26×0.97×0.90) — NVIDIA SimReady sofa_soft_b02 베이스, CC BY 4.0 (credits.json)
-  //   b1-sofa-booth-long = sofa_booth_long v1 (b03 3~4인, 3.10×0.97×0.90) — NVIDIA SimReady sofa_soft_b03 베이스, CC BY 4.0
+  //     · 2026-12-31 톤다운: 부클레 아이보리 → 딥 카멜 가죽(camel_leather · base/normal/rough 512px 3장 · roughness 0.56×map 0.74~1.0) + 기하 AO(COLOR_0 버텍스 컬러)
+  //   b1-sofa-booth-long = sofa_booth_long v1 (b03 3~4인, 3.10×0.97×0.90) — NVIDIA SimReady sofa_soft_b03 베이스, CC BY 4.0 · 텍스처 5장 바이트 동일(reuseTexFrom 공유)
   //   b1-menu-stand = menu_stand v4 (영문 B1 FOOD COURT 메뉴판, 1.02×1.81×0.42) — menu_print 1024×384 는 글자 판독용이라 축소하지 않는다(texMax 1024)
   'b1-sofa-booth': { file: 'b1-sofa-booth.glb', src: [2.26, 0.97, 0.90], fixture: true },
   'b1-sofa-booth-long': { file: 'b1-sofa-booth-long.glb', src: [3.10, 0.97, 0.90], fixture: true, reuseTexFrom: 'b1-sofa-booth' },

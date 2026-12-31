@@ -849,6 +849,53 @@ function buildFoodHall(scene, W, def, g, M, T) {
     W._rawAddCollider(mx - 0.51, mx + 0.51, mz - 0.21, mz + 0.21, { floor: def.code, tag: 'menu-stand' });
   }
   mountGLBInstanced(boothG, 'b1-menu-stand', menuPlacements, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of menuFallback) o.visible = false; } });
+  /* ── 부스 소파 12대 바닥 접촉 그림자(fake soft contact shadow) — `castShadow:false` 성능 원칙은 그대로 ─────────────
+     소파 발자국(w × 0.90) 바로 아래 바닥(y 0.010)에 사각 페더 알파 텍스처를 깐 `InstancedMesh` 2개(b02 8대 · b03 4대).
+     · draw call = 2(종류별 1 call, 인스턴스 수와 무관) · 그림자 패스 비용 0(castShadow:false).
+     · 투명 알파(검정) + depthWrite:false + polygonOffset — 바닥 타일 위에 반투명 그림자만 얹는다.
+     · 텍스처는 캔버스 1장씩(종류별 실제 치수 비율 · 256px) — 발자국 안은 진한 코어, 밖은 0.30m 페더로 0까지. */
+  const contactShadowTex = (w, d) => {
+    const PAD = 0.30, tw = w + PAD * 2, td = d + PAD * 2;
+    const TW = 256, TH = Math.max(16, Math.round(TW * td / tw));
+    const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
+    const ctx = cv.getContext('2d'), im = ctx.createImageData(TW, TH);
+    const hx = w / 2, hz = d / 2, rr = 0.09;                 // 발자국 반폭·반깊이·모서리 반경(m)
+    for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+      const px = ((x + 0.5) / TW - 0.5) * tw, pz = ((y + 0.5) / TH - 0.5) * td;
+      const qx = Math.abs(px) - hx + rr, qz = Math.abs(pz) - hz + rr;
+      const sd = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rr;   // <0 발자국 안
+      const t = Math.min(1, Math.max(0, (sd + 0.04) / (PAD + 0.04)));
+      const a = 0.60 * Math.pow(1 - t, 1.7);
+      const i = (y * TW + x) * 4;
+      im.data[i] = 0; im.data[i + 1] = 0; im.data[i + 2] = 0; im.data[i + 3] = Math.round(a * 255);
+    }
+    ctx.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = 'b1-sofa-contact-shadow';
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return { tex, tw, td };
+  };
+  const addContactShadow = (name, list, w) => {
+    if (!list.length) return null;
+    const { tex, tw, td } = contactShadowTex(w, 0.90);
+    const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false, fog: false });
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    im.name = name; im.castShadow = false; im.receiveShadow = false; im.renderOrder = 2; im.frustumCulled = false;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(tw, 1, td);
+    list.forEach((pl, i) => {
+      q.setFromEuler(e.set(0, pl.yaw || 0, 0));
+      m4.compose(v.set(pl.position[0], 0.010, pl.position[2]), q, s);
+      im.setMatrixAt(i, m4);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    if (im.computeBoundingSphere) im.computeBoundingSphere();
+    boothG.add(im);
+    return im;
+  };
+  addContactShadow('b1-sofa-contact-shadow-short', boothShort, 2.26);
+  addContactShadow('b1-sofa-contact-shadow-long', boothLong, 3.10);
   // 시장 진열 (중앙 아일랜드) — 나무 바구니·트레이 위에 꼭지·잎사귀가 달린 과일 / 베이커리·디저트 +
   //   캔버스 텍스처 메뉴 간판(FRESH FRUIT · PATISSERIE · BAKERY). 예전의 단색 구슬 + 빈 흰 팻말 교체.
   const mkFruitMats = (hex, rough = 0.62) => ({ m: new THREE.MeshStandardMaterial({ color: hex, roughness: rough }), hex });

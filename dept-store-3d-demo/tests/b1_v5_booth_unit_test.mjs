@@ -35,8 +35,8 @@ test('A1. glb.js — B1 v5 신규 3키 등록(치수·fixture·texMax·텍스처
 
 /* ================= B. 에셋 파일·크레딧 ================= */
 const FILES = [
-  ['b1-sofa-booth.glb', 287596, '93a59a45658dcdebbb0d37831c14bd3b70ce541acb74fe9c0eabefa858ec41fe'],
-  ['b1-sofa-booth-long.glb', 318176, '50c5b8b9922cbcb53409fad95d1afcf9ce1a9404bf706431672e1a5ee472e5a3'],
+  ['b1-sofa-booth.glb', 432380, 'ac2a0d2e225f0c4f2b5d56ef018988590296fef3eb67b401cb773dcc8aeefaa5'],
+  ['b1-sofa-booth-long.glb', 465376, '2f408f9462c79ba048cdaba59ba7d07c5224eb57df8887e5bd41613d188cc361'],
   ['b1-menu-stand.glb', 130692, '8076659904d8e9870e969c451f6e55dda7d50418d7c756a4e46a8724f3e4b1d3'],
 ];
 test('B1. meshopt GLB 3개 존재 · 바이트 크기 · sha256 일치', () => {

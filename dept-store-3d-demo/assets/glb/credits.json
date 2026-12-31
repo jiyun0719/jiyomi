@@ -1058,8 +1058,8 @@
   "source": "nvidia-simready",
   "title": "MGD B1 FURN — sofa_booth v5 (b02 2인, meshopt)",
   "url": "https://huggingface.co/datasets/codepawl/simready-glb",
-  "license": "sofa_booth v5 base model: NVIDIA SimReady sofa_soft_b02, via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), licensed CC BY 4.0. Modified: resized to 2.26x0.97x0.90m, decimated, retextured (ivory boucle / walnut / brushed gold).",
-  "mb": 0.29,
+  "license": "sofa_booth v5 base model: NVIDIA SimReady sofa_soft_b02, via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), licensed CC BY 4.0. Modified: resized to 2.26x0.97x0.90m, decimated, retextured (deep camel leather with vertex AO / walnut / brushed gold).",
+  "mb": 0.41,
   "tris": 9488,
   "extensions": [
    "EXT_meshopt_compression",
@@ -1071,8 +1071,8 @@
   "source": "nvidia-simready",
   "title": "MGD B1 FURN — sofa_booth_long v1 (b03 3~4인, meshopt)",
   "url": "https://huggingface.co/datasets/nvidia/simready-assets",
-  "license": "Base sofa geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0. Modified: resized to 3.10x0.97x0.90m, decimated, retextured (ivory boucle / walnut / brushed gold).",
-  "mb": 0.32,
+  "license": "Base sofa geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0. Modified: resized to 3.10x0.97x0.90m, decimated, retextured (deep camel leather with vertex AO / walnut / brushed gold).",
+  "mb": 0.44,
   "tris": 9548,
   "extensions": [
    "EXT_meshopt_compression",
