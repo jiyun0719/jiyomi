@@ -233,6 +233,8 @@ export function buildFloors(scene, W) {
   W.setFloorView = (code) => {
     // Phase A: 3F~5F 아트리움 난간에서 내려다볼 때 1F·2F 매장(부스·간판·진열장)도 보이게 유지한다.
     //   대신 비현재 층은 castShadow/receiveShadow를 꺼 렉을 줄인다(캐시 목록 토글 — 매 프레임 traverse 없음).
+    // P2 Step1: 층 전환 전에 정적 그림자 대리 메시를 풀고 원본 castShadow 를 원래 의도(_c0)로 되돌린다.
+    if (W.shadowProxy) W.shadowProxy.prepareView();
     const lookDown = code === 3 || code === 4 || code === 5;
     for (const def of FLOORS) {
       const pair12 = (code === 0 || code === 1) && (def.code === 0 || def.code === 1);
@@ -243,13 +245,15 @@ export function buildFloors(scene, W) {
       if (g) g.visible = on;
       for (const l of W.floorLights[def.id] || []) l.visible = on;
       if (g && on) {
-        if (!g.userData._shCache) {
-          const list = [];
-          g.traverse((o) => { if (o.isMesh) { if (o.userData._c0 === undefined) o.userData._c0 = o.castShadow; if (o.userData._r0 === undefined) o.userData._r0 = o.receiveShadow; list.push(o); } });
-          g.userData._shCache = list;
-        }
+        // P2 Step1 버그 수정: 캐시 목록을 최초 1회만 만들면, 그 뒤에 층 그룹으로 옮겨 담긴 메시
+        //   (1F·2F 부스·계산대·승강기 등 — buildFloors 끝 setFloorView 뒤에 이동)가 목록에 빠져
+        //   1F 뷰에서도 2F 부스가 castShadow=true 로 남아 그림자를 그렸다(890 → 762).
+        //   층 전환(함수 호출) 때마다 목록을 다시 훑어 새 메시를 포함시킨다(매 프레임 traverse 는 여전히 없음).
+        const list = [];
+        g.traverse((o) => { if (o.isMesh) { if (o.userData._c0 === undefined) o.userData._c0 = o.castShadow; if (o.userData._r0 === undefined) o.userData._r0 = o.receiveShadow; list.push(o); } });
+        g.userData._shCache = list;
         const cur = (def.code === code) || (code === 1 && def.code === 0) || (code === 2 && (def.code === 0 || def.code === 1));
-        for (const m of g.userData._shCache) {
+        for (const m of list) {
           m.castShadow = cur && m.userData._c0;
           m.receiveShadow = cur && m.userData._r0;
         }
@@ -265,6 +269,8 @@ export function buildFloors(scene, W) {
       f.group.visible = !(fg && fg.visible);
     }
     W.viewFloor = code;
+    // P2 Step1: 이 층 뷰에서 castShadow 가 켜진 정적 캐스터를 대리 메시 2개로 합친다.
+    if (W.shadowProxy) W.shadowProxy.refresh('view');
   };
 
   // 천장 오픈 탑뷰 — 위에서 내려다보므로 모든 층의 천장과 위층 슬래브를 숨긴다.
