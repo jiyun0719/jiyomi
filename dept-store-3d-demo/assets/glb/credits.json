@@ -1128,5 +1128,57 @@
    "EXT_meshopt_compression",
    "EXT_texture_webp"
   ]
+ },
+ {
+  "file": "b1-food-chocolate-cake.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 PROP — chocolate_cake v2 (0.19×0.088×0.19, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base food geometry and textures from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Base: food_prepared_cake_a01 / sm_food_prepared_cake_a01_mesh_00. Modified: rescaled, decimated, albedo desaturated/tone-downed (v2), ORM removed (fixed roughness), vertex AO added, self-made ceramic plate added.",
+  "mb": 0.1,
+  "tris": 2886,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-food-croissant.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 PROP — croissant v2 (0.23×0.074×0.23, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base food geometry and textures from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Base: food_prepared_croissant_b01 / sm_food_prepared_croissant_b01_mesh_00. Modified: rescaled, decimated, albedo desaturated/tone-downed (v2), ORM removed (fixed roughness), vertex AO added, self-made ceramic plate added.",
+  "mb": 0.13,
+  "tris": 2924,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-food-hotdog.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 PROP — hotdog v2 (0.27×0.070×0.27, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base food geometry and textures from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Base: food_prepared_hotDog_a01 / sm_food_prepared_hotDog_a01_mesh_00. Modified: rescaled, decimated, albedo desaturated/tone-downed (v2), ORM removed (fixed roughness), vertex AO added, self-made ceramic plate added.",
+  "mb": 0.11,
+  "tris": 2948,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-food-waffle.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 PROP — waffle v2 (0.27×0.033×0.27, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base food geometry and textures from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Base: food_prepared_waffle_a01 / sm_food_produce_waffle_a01_mesh_00. Modified: rescaled, decimated, albedo desaturated/tone-downed (v2), ORM removed (fixed roughness), vertex AO added, self-made ceramic plate added.",
+  "mb": 0.12,
+  "tris": 2986,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
  }
 ]
