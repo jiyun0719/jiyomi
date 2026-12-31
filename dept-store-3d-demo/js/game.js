@@ -6,7 +6,7 @@ import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actor
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -8639,8 +8639,9 @@ function updateStreet(dt) {
     }
   };
   for (const w of G.walkers) {
-    // 발 높이 — 광장 포장(0.16m) / 건너편 인도(0.03m) / 차로·주차장(0.005m) 위에 정확히 밀착
-    w.y = w.pos.z < 23.0 ? 0.17 : (w.pos.z > 49.5 ? 0.035 : 0.02);
+    // 발 높이 — 야외 포장 높이(outdoorY 단일 출처) + 0.01m 여유. 예전엔 z<23.0 일 때만 0.17 이라
+    //   광장 데크(z 20.25~25.65)의 23.0~23.2 구간에서 발이 0.14m 박혔다(2026-12-31 Mega-Batch).
+    { const oy = outdoorY(w.pos.x, w.pos.z); w.y = (oy === null ? 0 : oy) + 0.01; }
     w.update(dt, G.time * 0.5);
     if (w.pos.z < 30) { pushOutOfPlazaObs(w.pos); w.pos.z = Math.max(21.3, Math.min(23.2, w.pos.z)); }
     pushOutOfCars(w.pos);

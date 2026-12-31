@@ -303,11 +303,31 @@ export function b1RampY(z) {
   const t = (z - B1_STAIR.z1) / (B1_STAIR.z2 - B1_STAIR.z1);
   return -B1_STAIR.rise * Math.max(0, Math.min(1, t));
 }
+/* 야외(1F 남측 앞 광장) 포장 윗면 높이 — 2026-12-31 Mega-Batch(외부 NPC 발 접지):
+   buildParking·buildExterior 가 깐 포장면 수치를 그대로 옮긴다. 예전엔 surfaceY 가 건물 밖에서도 0 을 돌려줘
+   앞 광장 석재 데크(0.16m) 위를 걷는 손님의 발이 포장 속에 0.16m 박혔다(발목까지 잠김).
+   · 앞 광장 석재 데크: z 20.25~25.65 · x -26~26 (지하주차장 램프 구멍 x 18.3~22.7 제외) → 윗면 0.16
+   · 중앙 보행로: x -9.3~9.3 · z 25.9~38.3 → 윗면 0.16
+   · 도로쪽 인도: z 36.1~38.7 · 건너편 인도: z 50.8~53.8 → 윗면 0.03
+   · 주차장 아스팔트: z ~38.6 → 0.005 · 차도: z ~50.7 → 0.002
+   건물 안(또는 앞 광장 밖)이면 null — 호출부는 기존 floorY 를 그대로 쓴다. */
+export function outdoorY(x, z) {
+  if (z <= L.floor.z2) return null;
+  if (z <= 25.65 && Math.abs(x) <= 26 && !(x > PRAMP.x1 && x < PRAMP.x2)) return 0.16;
+  if (z > 25.9 && z <= 38.3 && Math.abs(x) <= 9.3) return 0.16;
+  if (z > 36.1 && z <= 38.7) return 0.03;
+  if (z > 50.8 && z <= 53.8) return 0.03;
+  if (z <= 26.2) return 0;       // 데크~아스팔트 사이 틈(평면 -0.03) — 기존 0 유지
+  if (z <= 38.6) return 0.005;
+  if (z <= 50.7) return 0.002;
+  return null;
+}
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
   if (c === 6) return pRampY(z);
   if (c === 7) return b1RampY(z);
   if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
+  if (c === 0) { const oy = outdoorY(x, z); if (oy !== null) return oy; }   // 1F 바깥 광장 포장 높이
   return floorY(c);
 }
 
