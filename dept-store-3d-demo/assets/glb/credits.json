@@ -1089,5 +1089,44 @@
    "EXT_meshopt_compression",
    "EXT_texture_webp"
   ]
+ },
+ {
+  "file": "2f-lounge-chair.glb",
+  "source": "nvidia-simready",
+  "title": "MGD 2F FURN — lounge_chair v2 (0.72×0.82×0.76, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (sofa_soft_b01). Modified: resized to 0.72x0.82x0.76m, decimated, retextured (ivory boucle / deep walnut / brushed gold), materials merged.",
+  "mb": 0.33,
+  "tris": 9124,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "2f-coffee-table.glb",
+  "source": "nvidia-simready",
+  "title": "MGD 2F FURN — coffee_table v2 (1.20×0.45×0.60, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (furniture_table_coffee_low_a01). Modified: resized to 1.20x0.45x0.60m, decimated, retextured (deep walnut / brushed gold), materials merged.",
+  "mb": 0.16,
+  "tris": 6140,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "2f-full-mirror.glb",
+  "source": "nvidia-simready",
+  "title": "MGD 2F FURN — full_mirror v2 (0.70×1.80×0.06, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "Base geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0 (fixture_mirror_wallMounted_a01). Modified: resized to 0.70x1.80x0.06m, decimated, retextured (deep walnut / brushed gold), materials merged.",
+  "mb": 0.14,
+  "tris": 6410,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
  }
 ]

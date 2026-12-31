@@ -17,6 +17,12 @@ export const GLB = {
   //   경사 구간 z∈[-1,1](2단위), 양끝 착지판은 0.06 비율로 압축(층 바닥 위에 짧게 얹힘). 딥그린·황동·스틸 재색.
   //   배치는 mountEscalatorGLB() 가 램프 폭·층간 상승·경사 길이에 맞춰 stretch 스케일한다.
   'escalator-realistic': { file: 'escalator-realistic.glb', src: [1.0, 1.42, 2.12], fixture: true },
+  // ── 2F 패션관 라운지 · 피팅 코너 3종 (2026-12-31 경현팀 납품 v2 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 정면 +Z)
+  //   NVIDIA SimReady 베이스(sofa_soft_b01 · furniture_table_coffee_low_a01 · fixture_mirror_wallMounted_a01) CC BY 4.0 — credits.json
+  //   walnut 재질(map walnut_base · normalMap walnut_normal)이 3파일 바이트 동일 → chair(도너) 먼저 로드 후 나머지 2종은 reuseTexFrom 공유(고유 VRAM 4.00 MiB)
+  '2f-lounge-chair': { file: '2f-lounge-chair.glb', src: [0.72, 0.82, 0.76], fixture: true },
+  '2f-coffee-table': { file: '2f-coffee-table.glb', src: [1.20, 0.45, 0.60], fixture: true, reuseTexFrom: '2f-lounge-chair' },
+  '2f-full-mirror': { file: '2f-full-mirror.glb', src: [0.70, 1.80, 0.06], fixture: true, reuseTexFrom: '2f-lounge-chair' },
   // ── 1F 명품관 단계 가구 4종 (FURN · 2026-12-30 뮤즈 납품 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 1unit=1m)
   //   정면 축: PERFUME·LEATHER·TESTER +Z / CHECKOUT F -X (전면 문구 없음 — 간판은 store.js frontSign 유지)
   //   mergeMat: 템플릿 1회 재질별 메시 병합(드로어블 56/30/17/44 → 8/7/7/7) — 원본 GLB 파일은 그대로
@@ -40,7 +46,7 @@ export const GLB = {
   'grab3d-clothes-rack': { file: 'grab3d-clothes-rack.glb', src: [1.17, 1.675, 0.46], fixture: true },
   'ornate_mirror_01_1k': { file: 'ornate_mirror_01_1k.glb', src: [0.486, 0.744, 0.026], fixture: true },
   'dressing-table-mirror': { file: 'dressing-table-mirror.glb', src: [0.949, 1.903, 0.852], fixture: true },
-  'full-length-floor-mirror': { file: 'full-length-floor-mirror.glb', src: [0.626, 1.894, 0.477], fixture: true },
+  // 2026-12-31: 2F 전신거울은 SimReady v2 `2f-full-mirror` 로 교체 — 구 `full-length-floor-mirror` 키는 레지스트리에서 제외(파일·credits.json 은 보존)
   'dress-form-mannequin': { file: 'dress-form-mannequin.glb', src: [0.495, 1.906, 0.531], fixture: true },
   // ── 1F 뷰티 · 패션 & B1 푸드 핵심 상품
   'perfume-bottle': { file: 'perfume-bottle.glb', src: [0.092, 0.112, 0.058] },
