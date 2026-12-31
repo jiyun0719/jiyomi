@@ -14,6 +14,7 @@ import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
 import * as Econ from './economy.js';
+import { GONDOLA, restoreStacks, exportStacks } from './stocking_rules.js';
 import { EffectComposer } from '../vendor/EffectComposer.js';
 import { RenderPass } from '../vendor/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
@@ -904,6 +905,28 @@ window.addEventListener('pointerdown', unlockAudio, { passive: true });
 window.addEventListener('touchstart', unlockAudio, { passive: true });
 window.addEventListener('keydown', unlockAudio);
 
+/* ── B1 직접 채우기: 길게 누르면 연속 채우기 ── */
+/* B1-STOCK-HOLD-START */
+const STOCK_HOLD = { delayMs: 420, intervalMs: 150 };
+const stockHold = { down: false, next: 0, filled: 0 };
+function armStockHold(now) { stockHold.down = true; stockHold.next = now + STOCK_HOLD.delayMs; stockHold.filled = 0; }
+function releaseStockHold() { const wasRepeat = stockHold.filled > 0; stockHold.down = false; stockHold.filled = 0; return wasRepeat; }
+function cancelStockHold() { stockHold.down = false; stockHold.filled = 0; }
+function updateStockHold(now) {
+  if (!stockHold.down) return 0;
+  if (now < stockHold.next) return 0;
+  if (G.phase !== 'play' || !G.holding) { stockHold.down = false; return 0; }
+  const h = G.hover;
+  if (h && h.kind === 'shelf' && h.shelf && h.shelf.active) {
+    fillShelf(h.shelf, h.point, { repeat: true });
+    stockHold.filled += 1;
+    stockHold.next = now + STOCK_HOLD.intervalMs;
+    return 1;
+  }
+  stockHold.next = now + 90;   // 아직 진열대를 안 보고 있으면 잠깐 뒤 다시 확인
+  return 0;
+}
+/* B1-STOCK-HOLD-END */
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   audio.init();
@@ -911,6 +934,8 @@ canvas.addEventListener('mousedown', (e) => {
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
   if (G.placing) return;
+  // 상자를 들고 진열대를 보고 있는 상태에서 누르고 있으면 길게 누르기(연속 채우기) 시작
+  if (G.holding && G.hover && G.hover.kind === 'shelf') armStockHold(performance.now());
   // 벨트 상품을 클릭한 거라면 포인터락을 요청하지 않는다 — 클릭 스캔에서 카메라가 튀지 않게(원천 차단)
   if (beltAtEvent(e)) return;
   if (deviceAtEvent(e)) return;   // 카드 단말·현금 트레이·POS 모니터 직접 클릭 — 포인터락 요청 없이 그 자리에서 결제
@@ -931,6 +956,7 @@ window.addEventListener('mousemove', (e) => {
   }
   dx = Math.max(-45, Math.min(45, dx)); dy = Math.max(-45, Math.min(45, dy));
   if (dragging) dragDist += Math.abs(dx) + Math.abs(dy);
+  if (stockHold.down && dragDist > (pointerLocked() ? 18 : 10)) cancelStockHold();   // 드래그로 카메라를 돌리면 길게 누르기 취소
   const sens = settings.sens || 1;
   if (pointerLocked()) { player.yaw -= dx * 0.0022 * sens; player.pitch -= dy * 0.0022 * sens; }
   else if (dragging && dragDist > 4) { player.yaw -= dx * 0.0028 * sens; player.pitch -= dy * 0.0028 * sens; }   // 클릭(미세 이동)과 드래그 회전을 구분
@@ -939,13 +965,14 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   if (!dragging) return;
   dragging = false;
+  const wasRepeat = releaseStockHold();   // 길게 눌러 연속 채우기가 이미 됐으면 마우스업의 클릭 1회는 건너뛴다
   if (performance.now() - uiDownAt < 350) return;
   if (G.phase !== 'play') return;
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
   // 클릭 = 상호작용. 포인터락 전환 중(잠금 직전 첫 클릭)에도 반드시 동작하도록 상태를 가리지 않는다.
   //   Phase C: 포인터락 중에는 마우스 미세 떨림(원시 movement)이 커서 클릭이 드래그로 버려지지 않게 여유를 둔다(10 → 18px).
-  if (dragDist < (pointerLocked() ? 18 : 10)) clickInteract(e);
+  if (dragDist < (pointerLocked() ? 18 : 10) && !wasRepeat) clickInteract(e);
 });
 
 /* ================= 이동 ================= */
@@ -1658,13 +1685,47 @@ function updateHUD(force) {
     $('tabSecurity').textContent = securityPct() + '%';
   }
 }
+const HELD_ICON = { eggs: '🥚', milk: '🥛', cheese: '🧀', yogurt: '🍦', butter: '🧈' };
+let heldLabelCtx = null, heldLabelTex = null;
+/* B1 직접 채우기 ② — 손에 든 박스 앞면 흰 라벨 + ×N (채울 때마다 updateCarry 가 1씩 줄여 다시 그린다) */
+function drawHeldBoxLabel(pid, units) {
+  if (!heldLabelCtx) return;
+  const x = heldLabelCtx;
+  x.clearRect(0, 0, 256, 160);
+  x.fillStyle = '#fffdf6'; x.fillRect(0, 0, 256, 160);
+  x.strokeStyle = '#1c1a16'; x.lineWidth = 8; x.strokeRect(6, 6, 244, 148);
+  if (pid) {
+    const p = BY_ID[pid];
+    x.fillStyle = '#1c1a16'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 46px "Pretendard", "Apple SD Gothic Neo", sans-serif';
+    x.fillText('×' + (units | 0), 128, 56);
+    x.font = '700 26px "Pretendard", "Apple SD Gothic Neo", sans-serif';
+    x.fillText(p ? p.short : '', 128, 114);
+  }
+  if (heldLabelTex) heldLabelTex.needsUpdate = true;
+}
 function updateCarry() {
   const card = $('carryCard');
-  if (!G.holding) { card.classList.add('hidden'); return; }
+  const hc = $('heldItemCard');
+  if (!G.holding) {
+    card.classList.add('hidden');
+    if (hc) hc.classList.add('hidden');
+    if (typeof drawHeldBoxLabel === 'function') drawHeldBoxLabel(null, 0);
+    return;
+  }
   card.classList.remove('hidden');
   const p = BY_ID[G.holding.productId];
   $('carryName').textContent = p.short + ' 상자';
   $('carryUnits').textContent = G.holding.units + '개 남음';
+  // B1 직접 채우기 ②·③ — 손에 든 박스 라벨(흰 라벨 + ×N)과 우상단 "든 아이템 카드"(노랑 테두리)
+  if (typeof drawHeldBoxLabel === 'function') drawHeldBoxLabel(G.holding.productId, G.holding.units);
+  if (hc) {
+    hc.classList.remove('hidden');
+    const ico = $('heldIco'), nm = $('heldName'), un = $('heldUnits');
+    if (ico) ico.textContent = HELD_ICON[G.holding.productId] || '📦';
+    if (nm) nm.textContent = p.short + ' 상자';
+    if (un) un.textContent = '×' + G.holding.units;
+  }
 }
 function vipShopperNear(maxD = 3.2) {
   const sh = G.vipShopper;
@@ -1692,12 +1753,24 @@ function updateHoverUI() {
   if (h.kind === 'box') { action = '상자 집기'; note = BY_ID[h.box.productId].short + ' · ' + h.box.units + '개' + (h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''); }
   else if (h.kind === 'shelf') {
     const s = h.shelf;
-    const _sp = BY_ID[s.productId] || BY_ID[s.tier];   // 빈 선반은 productId 가 null — 기본 상품명으로 안전하게
-    const need = _sp ? _sp.short : '상품';
-    if (!G.holding) { action = '진열대'; note = need + ' 상자 필요'; }
-    else if (G.holding.productId === (s.productId || s.tier)) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
-    else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
-    if (s.free() <= 0) { action = '가득 참'; note = need + ' 진열 완료'; }
+    if (s.plan) {
+      // B1 직접 채우기 곤돌라 — 조준한 면의 지정 상품과 손에 든 상자를 보여 준다
+      const ci = s.colAt && h.point ? s.colAt(h.point) : -1;
+      const colPid = ci >= 0 ? s.plan[ci] : null;
+      const cp = colPid ? BY_ID[colPid] : null;
+      const need = cp ? cp.short : '상품';
+      if (!G.holding) { action = ci >= 0 && s.colCount(ci) > 0 ? '진열대 · 회수' : '진열대'; note = need + ' 자리 · 빈손 클릭 = 1개 회수'; }
+      else if (G.holding.productId === colPid) { action = '진열하기'; note = need + ' · ' + s.freeFor(G.holding.productId) + '개 여유 · 길게 누르면 연속'; }
+      else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
+      if (s.free() <= 0) { action = '가득 참'; note = '72칸 모두 진열 완료'; }
+    } else {
+      const _sp = BY_ID[s.productId] || BY_ID[s.tier];   // 빈 선반은 productId 가 null — 기본 상품명으로 안전하게
+      const need = _sp ? _sp.short : '상품';
+      if (!G.holding) { action = '진열대'; note = need + ' 상자 필요'; }
+      else if (G.holding.productId === (s.productId || s.tier)) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
+      else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
+      if (s.free() <= 0) { action = '가득 참'; note = need + ' 진열 완료'; }
+    }
   } else if (h.kind === 'pos') {
     const gr = gameRegisterOf(h.reg);
     if (gr && gr.customer) {
@@ -1738,7 +1811,7 @@ function updateHintText(h) {
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
     else if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
-    else if (h.kind === 'shelf') hint = '클릭해 상품을 진열합니다';
+    else if (h.kind === 'shelf') hint = h.shelf && h.shelf.plan ? '클릭 = 1개 진열 · 길게 누르면 연속 채우기 · 빈손 클릭 = 1개 회수' : '클릭해 상품을 진열합니다';
     else if (h.kind === 'belt') hint = `E 또는 클릭 — ${BY_ID[h.item.productId].short} 바코드 스캔 (+${fmt(h.item.price)})`;
     else if (h.kind === 'card') hint = '클릭 또는 E — 카드 결제 (F3)';
     else if (h.kind === 'cash') hint = '클릭 또는 E — 현금 결제 (F2)';
@@ -2331,9 +2404,11 @@ function productDataAudit() {
 function shelfHasOther(shelf, pid) { return shelf.slotPid.some((p) => p && p !== pid); }
 /* P1-3: 진열 보충 가능한 매대인지 — 상품 tier/매대 일치 검사.
    · 이미 상품이 진열된 단은 그 상품(productId)만 보충한다.
-   · 빈 단은 기본 상품(tier)이 같은 단에만 보충한다 — 예: handcream 상자가 cleanser 기본 단(bo_lum_island)에 오진열되지 않게. */
+   · 빈 단은 기본 상품(tier)이 같은 단에만 보충한다 — 예: handcream 상자가 cleanser 기본 단(bo_lum_island)에 오진열되지 않게.
+   · B1 직접 채우기 곤돌라(plan 24면)는 면(z칸)마다 지정 상품이 정해져 있다 — 그 상품이면 언제든 보충한다. */
 function shelfStockerOk(sh, pid) {
   if (!sh || !pid) return false;
+  if (sh.isGondola && Array.isArray(sh.plan)) return sh.plan.includes(pid);
   if (sh.items.length) return sh.productId === pid;
   return sh.tier === pid;
 }
@@ -2347,7 +2422,7 @@ function emptyShelfToBooth(shelf) {
 }
 /* 진열대 한 줄을 '같은 상품'으로 가지런히 통일한다 (기존 상품은 부스 창고로 반납) */
 function unifyShelf(shelf, pid, silent) {
-  if (!shelf || !shelf.active || !pid) return { ok: false, filled: 0 };
+  if (!shelf || !shelf.active || !pid || shelf.isGondola) return { ok: false, filled: 0 };   // 곤돌라는 면별 지정 상품(plan)이라 한 상품으로 통일하지 않는다
   emptyShelfToBooth(shelf);
   const avail = (boothStock(shelf.boothId).items[pid] || 0);
   const want = Math.min(shelf.max, avail);
@@ -2364,24 +2439,46 @@ function unifyShelf(shelf, pid, silent) {
   markSave();
   return { ok: filled > 0, filled };
 }
-function fillShelf(shelf, point) {
+/* ── B1 직접 채우기 규칙(A) ──────────────────────────────────────────
+   · 클릭 1회 = 1개 진열(예전엔 빈 칸 전부를 한 번에 채워 우유 8/8 이 순식간에 찼다)
+   · 길게 누르면 연속 채우기(입력부 updateStockHold 가 fillShelf 를 일정 간격으로 반복 호출)
+   · 빈손 클릭 = 1개 회수(부스 창고로 반납) · 다른 상품으로 오클릭 = 거절 + 기존 진열 유지(창고로 통째로 날리던 버그 차단) */
+function fillShelf(shelf, point, opts = {}) {
   G.guideOrder = false;
   if (!shelf) return;
   if (!shelf.active) return;
-  if (!G.holding) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
+  // ① 빈손 클릭 = 1개 회수
+  if (!G.holding) { retrieveFromShelf(shelf, point); return; }
   const pid = G.holding.productId;
-  // 다른 상품이 섞여 있으면 창고로 되돌리고 같은 상품으로 통일한다
+  // ② 곤돌라(면별 지정 상품 plan) — 다른 상품으로 클릭하면 거절하고 기존 진열은 그대로 둔다
+  if (shelf.plan) {
+    const col = shelf.colAt && point ? shelf.colAt(point) : -1;
+    const sameCol = col >= 0 && shelf.plan[col] === pid;
+    if (col >= 0 && !sameCol && !(opts.repeat && shelf.freeFor(pid) > 0)) {
+      const need = BY_ID[shelf.plan[col]] ? BY_ID[shelf.plan[col]].short : '다른 상품';
+      toast(`여기는 <b>${need}</b> 자리입니다 — <b>${BY_ID[pid].short}</b>는 넣을 수 없습니다`, 'warn');
+      audio.error(); return;
+    }
+    if (shelf.freeFor(pid) <= 0) { toast(`<b>${BY_ID[pid].short}</b> 진열 칸이 가득 찼습니다`, 'warn'); audio.error(); return; }
+    const prefer = sameCol ? col : -1;
+    const room = [];
+    for (let i = 0; i < shelf.max; i++) if (shelf.plan[i] === pid && shelf.colRoom(i) > 0) room.push(i);
+    if (!room.length) { audio.error(); return; }
+    room.sort((a, b) => (prefer >= 0 ? Math.abs(a - prefer) - Math.abs(b - prefer) : a - b));
+    if (G.fillTasks && G.fillTasks.some((t) => t.shelf === shelf && t.pid === pid)) return;   // 같은 틱 중복 예약 방지
+    (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time, pid, slot: room[0], first: !opts.repeat });
+    audio.place();
+    popupText(`${BY_ID[pid].short} 진열`, 'info');
+    return;
+  }
+  // ③ 일반 진열대 — 이미 다른 상품이 있으면 거절 + 기존 진열 유지(창고로 통째로 비우지 않는다)
   if (shelf.items.length && shelfHasOther(shelf, pid)) {
-    emptyShelfToBooth(shelf);
-    toast('다른 상품은 부스 창고로 되돌리고 <b>' + BY_ID[pid].short + '</b>로 통일합니다', 'info');
+    toast(`이 선반은 <b>${BY_ID[shelf.items[0].userData.pid].short}</b> 자리입니다 — 다른 상품은 진열할 수 없습니다`, 'warn');
+    audio.error(); return;
   }
   const empties = shelf.emptySlots();
-  if (!empties.length) {
-    const same = shelf.slotPid.filter((x) => x === pid).length;
-    if (!same) { toast('이 선반은 이미 다른 상품으로 가득 찼습니다 — 다 팔리면 다시 배치할 수 있습니다', 'warn'); audio.error(); return; }
-    toast('이 선반은 가득 찼습니다', 'warn'); return;
-  }
-  // 조준한 지점과 가장 가까운 빈 칸부터 채운다
+  if (!empties.length) { toast('이 선반은 가득 찼습니다', 'warn'); audio.error(); return; }
+  // 조준한 지점과 가장 가까운 빈 칸 1곳
   let first = empties[0];
   if (point) {
     let bd = 1e9;
@@ -2391,13 +2488,73 @@ function fillShelf(shelf, point) {
       if (d < bd) { bd = d; first = i; }
     }
   }
-  const order = [first, ...empties.filter((i) => i !== first)];
-  const n = Math.min(order.length, G.holding.units);
-  for (let i = 0; i < n; i++) {
-    (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time + i * 0.09, pid, slot: order[i], first: i === 0 });
-  }
+  if (G.fillTasks && G.fillTasks.some((t) => t.shelf === shelf && t.pid === pid)) return;   // 같은 틱 중복 예약 방지
+  // ★ 클릭 1회 = 1개만 예약 (우유 8/8 한 번에 채우기 버그 수정)
+  (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time, pid, slot: first, first: !opts.repeat });
   audio.place();
   popupText(`${BY_ID[pid].short} 진열`, 'info');
+}
+/* 빈손 클릭 = 1개 회수 — 조준한 면(일반 선반은 가장 가까운 칸)의 맨 앞 상품 1개를 부스 창고로 되돌린다(유실 0) */
+function retrieveFromShelf(shelf, point) {
+  let pid = null, col = null;
+  if (shelf.plan) {
+    const ci = shelf.colAt && point ? shelf.colAt(point) : -1;
+    if (ci < 0 || shelf.colCount(ci) <= 0) {
+      const need = ci >= 0 && BY_ID[shelf.plan[ci]] ? BY_ID[shelf.plan[ci]].short : '상품';
+      toast(`빈 진열 칸입니다 — <b>${need}</b> 자리 (빈손 클릭은 진열된 상품 1개를 창고로 회수합니다)`, 'warn');
+      audio.error(); return;
+    }
+    col = ci; pid = shelf.plan[ci];
+  } else {
+    if (!shelf.items.length) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
+    let best = null, bd = Infinity;
+    for (const m of shelf.items) {
+      const sp = shelf.slots[m.userData.slotIndex];
+      const d = point && sp ? Math.hypot(sp.x - point.x, sp.z - point.z) : 0;
+      if (d < bd) { bd = d; best = m.userData.pid; }
+    }
+    pid = best;
+  }
+  const got = col != null ? shelf.takeItem(pid, col) : shelf.takeItem(pid);
+  if (!got) { audio.error(); return; }
+  const short = BY_ID[got] ? BY_ID[got].short : got;
+  try {
+    // 원 소속 매대 → 부스 창고 → 실패 시 overflow 순으로 보존(returnUnits) — 어느 경우도 상품을 버리지 않는다
+    returnUnits(got, 1, 'retrieve', shelf.boothId, 'retrieve');
+    toast(`<b>${short}</b> 1개를 부스 창고로 회수했습니다`);
+  } catch (e) {
+    console.warn('[retrieve] 반환 실패 — 진열대로 되돌림', e);
+    try { shelf.addItem(false, got, col != null ? col : null); } catch (e2) { console.warn(e2); }
+    toast('회수 실패 — 진열대에 그대로 둡니다', 'warn');
+  }
+  audio.pop();
+  markSave();
+}
+/* 곤돌라 저장 복원 — restoreStacks 규칙으로 다시 쌓고, 못 넣은 상품은 버리지 않고 overflow 보관(유실 0) */
+function _gondolaOverflowOne(pid, boothId) {
+  ensureInv();
+  try {
+    Econ.overflowAdd(G, pid, 1);
+    Econ.logMove(G, { pid, qty: 1, from: 'load_gondola', to: 'overflow' });
+    statsAdd('dayReturnsOverflow', 1);
+    return true;
+  } catch (e) {
+    console.warn('[gondola] overflow 보관 실패 — 부스 반환 재시도', e);
+    try { returnUnits(pid, 1, 'load_gondola', boothId || null); return true; } catch (e2) { console.warn(e2); return false; }
+  }
+}
+function restoreGondolaFromSave(sh, cols) {
+  if (!sh || !sh.isGondola) return { placed: 0, overflow: 0 };
+  const r = restoreStacks(cols);
+  let placed = 0, overflow = 0;
+  for (let i = 0; i < r.stacks.length; i++) {
+    for (const pid of r.stacks[i]) {
+      if (sh.addItem(false, pid, i)) placed++;
+      else { _gondolaOverflowOne(pid, sh.boothId); overflow++; }
+    }
+  }
+  for (const pid of r.overflow) { _gondolaOverflowOne(pid, sh.boothId); overflow++; }
+  return { placed, overflow };
 }
 function processFill() {
   if (!G.fillTasks) return;
@@ -3130,7 +3287,8 @@ function pickShelfFor(c, opts = {}) {
   let pool = unlockedShelfPool({ ...opts, maxFloor: opts.maxFloor ?? 1, fromLayer: opts.fromLayer !== undefined ? opts.fromLayer : (c ? c.layer : null) });
   if (!pool.length) return null;
   if (c.vip) {
-    pool = [...pool].sort((a, b) => (BY_ID[b.productId] || BY_ID[b.tier]).price - (BY_ID[a.productId] || BY_ID[a.tier]).price).slice(0, 6);
+    const price0 = (s) => { const p = BY_ID[s.productId || s.tier] || BY_ID[(s.pickPid && s.pickPid()) || ''] || null; return p ? p.price : 0; };
+    pool = [...pool].sort((a, b) => price0(b) - price0(a)).slice(0, 6);
   }
   return pool[Math.floor(Math.random() * pool.length)];
 }
@@ -5520,7 +5678,7 @@ function viewReviews() {
 }
 
 function viewShelfUnify() {
-  const shelves = W.shelves.filter((s) => s.active);
+  const shelves = W.shelves.filter((s) => s.active && !s.isGondola);   // 곤돌라(72칸 plan)는 통일 대상이 아니다
   if (!shelves.length) return '';
   const rows = shelves.map((s) => {
     const opts = PRODUCTS.filter((p) => p.brand === s.brand).map((p) => `<option value="${p.id}" ${(s.productId || s.tier) === p.id ? 'selected' : ''}>${p.name}</option>`).join('');
@@ -6425,6 +6583,10 @@ function applyMasterState() {
   // 3) 전 진열대 기본 상품 진열
   for (const sh of W.shelves) {
     if (!sh.active) continue;
+    if (sh.isGondola) {   // 72칸 곤돌라 — 24면 plan 대로 깊이 3칸까지 전부 진열
+      for (let i = 0; i < sh.max; i++) { let guard = 0; while (sh.colCount(i) < sh.depth && guard++ < 4) { if (!sh.addItem(true, sh.plan[i], i)) break; } }
+      continue;
+    }
     let guard = 0;
     while (sh.items.length < sh.max && guard++ < 40) {
       if (!sh.addItem(true, sh.slotPid.find((x) => x) || sh.tier)) break;
@@ -8039,6 +8201,8 @@ function saveGame(manual) {
       reliefDay: G.reliefDay || 0,
       theme: G.theme, wholesale: { ...G.wholesale }, difficulty: G.difficulty, region: G.region,
       shelves: W.shelves.map((sh) => ({ id: sh.id, slots: sh.slotPid.slice() })),
+      // B1 직접 채우기 — 72칸 곤돌라는 깊이 3칸 스택까지 별도 필드로 저장(기존 shelves 슬롯과 무관·하위호환)
+      gondola: W.shelves.filter((sh) => sh.isGondola).map((sh) => ({ id: sh.id, cols: exportStacks(sh._stacks) })),
       booths: W.booths.map((b) => ({ id: b.id, stock: b.rack.boxes.map((x) => ({ pid: x.productId, units: x.units })) })),
       stats: { ...G.stats },
       legacy: { ...(G.legacy || {}) },
@@ -8279,8 +8443,25 @@ function applySave(d) {
   for (const sh of W.shelves) sh.clearItems();
   for (const rec of d.shelves || []) {
     const sh = W.shelves.find((x) => x.id === rec.id);
-    if (!sh) continue;
+    if (!sh || sh.isGondola) continue;   // 곤돌라(깊이 스택)는 아래 d.gondola 전용 복원에서 처리
     (rec.slots || []).forEach((pid, i) => { if (pid) sh.addItem(false, pid, i); });
+  }
+  // B1 직접 채우기 곤돌라 복원 — 저장된 24칸 × 깊이 스택을 규칙대로 다시 쌓고,
+  //   plan 변경·칸 축소·매대 비활성 등으로 못 넣은 상품은 버리지 않고 overflow 로 보존한다(유실 0).
+  {
+    const _gsh = W.shelves.find((x) => x.isGondola);
+    for (const rec of d.gondola || []) {
+      const cols = Array.isArray(rec && rec.cols) ? rec.cols : [];
+      if (_gsh && rec && rec.id === _gsh.id) {
+        const _gr = restoreGondolaFromSave(_gsh, cols);
+        G.lastGondolaRestore = { placed: _gr.placed, overflow: _gr.overflow, total: _gr.placed + _gr.overflow };
+      } else {
+        // 매대 자체가 없는 세이브 — 저장된 상품을 전부 overflow 로 보존
+        let n = 0;
+        for (const col of cols) for (const pid of (Array.isArray(col) ? col : [])) if (pid) { _gondolaOverflowOne(pid, null); n++; }
+        G.lastGondolaRestore = { placed: 0, overflow: n, total: n };
+      }
+    }
   }
   // 부스 창고 복원
   for (const b of W.booths) {
@@ -9058,7 +9239,7 @@ function animate() {
   // 손에 든 상자 (1인칭 뷰모델) — 3인칭에서는 아바타 가슴 앞 소품으로 따로 보여 준다
   if (heldBox.visible) {
     const sway = Math.sin(player.walkPhase * 0.9) * 0.012;
-    heldBox.position.set(0.33 + sway, -0.42 - player.bob * 0.5, -0.6);
+    heldBox.position.set(0.30 + sway, -0.27 - player.bob * 0.5, -0.60);   // B1 직접 채우기 ② — 앞면 흰 라벨(×N)이 화면에 보이게 살짝 올림
     heldBox.rotation.z = 0.05 + Math.sin(player.walkPhase * 0.9) * 0.02;
   }
   const regNear = currentRegister();
@@ -9067,17 +9248,38 @@ function animate() {
   heldBox.visible = !!G.holding && !player.third;   // 3인칭에서는 뷰모델 상자를 끄고 아바타 손에 든 상자를 쓴다
   if (scannerVM.visible) scannerVM.position.set(0.40, -0.34 - player.bob * 0.4, -0.58);
   if (PF.active) { updateFreePlace(); updateHoverUI(); }
-  else if (G.phase === 'play') { if ((frameNo & 1) === 0 || !G.hover) pickHover(); updateHoverUI(); }
-  // 진열대 하이라이트
+  else if (G.phase === 'play') { if ((frameNo & 1) === 0 || !G.hover) pickHover(); updateHoverUI(); updateStockHold(performance.now()); }   // 길게 누르면 연속 채우기
+  // 진열대 하이라이트 (곤돌라 plan 은 조준한 면의 지정 상품으로 판정 · 조준한 칸은 따로 은은하게)
   for (const s of W.shelves) {
     if (!s.hlMat) continue;
     let target = 0;
+    const heldPid = G.holding ? G.holding.productId : null;
+    const hoverMe = !!(G.hover && G.hover.kind === 'shelf' && G.hover.shelf === s);
     if (!s.active) target = 0;
-    else if (G.hover && G.hover.kind === 'shelf' && G.hover.shelf === s) target = G.holding && G.holding.productId === (s.productId || s.tier) ? 0.45 : 0.2;
+    else if (s.plan) {
+      const ci = hoverMe && s.colAt && G.hover.point ? s.colAt(G.hover.point) : -1;
+      if (hoverMe) target = heldPid ? (ci >= 0 && s.plan[ci] === heldPid ? 0.16 : 0.07) : 0.12;
+      else if (heldPid && s.plan.includes(heldPid) && s.freeFor(heldPid) > 0) target = 0.07;
+      else if (!heldPid && s.free() > 0) target = 0.04 + Math.sin(G.time * 2 + s.slots[0].z) * 0.012;
+    }
+    else if (hoverMe) target = G.holding && G.holding.productId === (s.productId || s.tier) ? 0.45 : 0.2;
     else if (G.holding && G.holding.productId === (s.productId || s.tier) && s.free() > 0) target = 0.14;
     else if (!G.holding && s.free() > 0) target = 0.06 + Math.sin(G.time * 2 + s.slots[0].z) * 0.02;
     s.hlMat.opacity += (target - s.hlMat.opacity) * Math.min(1, dt * 8);
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
+    if (s.colHl) {
+      let ct = 0;
+      if (s.active && hoverMe && G.hover.point && s.colAt) {
+        const ci = s.colAt(G.hover.point);
+        if (ci >= 0) {
+          const ls = s.localSlots[ci];
+          s.colHl.position.set(ls.x, ls.y + 0.16, ls.z + 0.21);
+          ct = heldPid && s.plan[ci] === heldPid ? 0.32 : 0.14;
+        }
+      }
+      s.colHlMat.opacity += (ct - s.colHlMat.opacity) * Math.min(1, dt * 10);
+      s.colHl.visible = s.colHlMat.opacity > 0.004 && s.active;
+    }
   }
   if (G.phase !== 'title') { updateStreet(dt); updateAmbient(dt); }
   // S1: 상자 하이라이트 껍질 숨쉬기 — 조준 중인 상자는 더 밝게
@@ -9379,11 +9581,23 @@ const heldBox = new THREE.Group();
 {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.3), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
   heldBox.add(m);
+  // B1 직접 채우기 ② — 박스 앞면 흰 라벨 + ×N (캔버스 텍스처, drawHeldBoxLabel 이 갱신)
+  {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160;
+    heldLabelCtx = cv.getContext('2d');
+    heldLabelTex = new THREE.CanvasTexture(cv);
+    heldLabelTex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.125), new THREE.MeshBasicMaterial({ map: heldLabelTex }));
+    label.position.set(0, 0.0, 0.1515);
+    label.name = 'held-box-label';
+    heldBox.add(label);
+    drawHeldBoxLabel(null, 0);
+  }
   heldBox.add(makeHand(-0.15, -0.1, 0.14, [0.5, 0, -0.3]));
   heldBox.add(makeHand(0.12, -0.08, -0.15, [0.2, 0, 0.3]));
   heldBox.scale.setScalar(0.85);
-  heldBox.position.set(0.33, -0.42, -0.6);
-  heldBox.rotation.set(0.2, -0.55, 0.06);
+  heldBox.position.set(0.30, -0.27, -0.60);
+  heldBox.rotation.set(0.10, -0.32, 0.05);
   heldBox.visible = false;
   vm.add(heldBox);
 }
@@ -10076,7 +10290,13 @@ window.__DEPT__ = {
   settings() { return { ...settings }; },
   setSetting(k, v) { settings[k] = v; applySettings(); saveSettings(); return { ...settings }; },
   frames() { return frameNo; },
-  restockAll() { for (const sh of W.shelves) if (sh.active) { let guard = 0; while (sh.items.length < sh.max && guard++ < 20) if (!sh.addItem(false, sh.slotPid.find((x) => x) || sh.tier)) break; } if (W.shelves.some((sh) => sh.active && sh.items.length)) G.guideOrder = false; return true; },
+  restockAll() {
+    for (const sh of W.shelves) if (sh.active) {
+      if (sh.isGondola) { for (let i = 0; i < sh.max; i++) { let g2 = 0; while (sh.colCount(i) < sh.depth && g2++ < 4) { if (!sh.addItem(false, sh.plan[i], i)) break; } } continue; }
+      let guard = 0; while (sh.items.length < sh.max && guard++ < 20) if (!sh.addItem(false, sh.slotPid.find((x) => x) || sh.tier)) break;
+    }
+    if (W.shelves.some((sh) => sh.active && sh.items.length)) G.guideOrder = false; return true;
+  },
   setMoney(n) { G.money = n; updateHUD(true); },
   addMoney(n) { G.money += n; updateHUD(true); },
   setPt(n) { G.pt = n; updateHUD(true); },
@@ -10581,6 +10801,7 @@ window.__DEPT__ = {
     updateCarry();
     return true;
   },
+  carryRefresh() { updateCarry(); return G.holding ? { productId: G.holding.productId, units: G.holding.units } : null; },
   stageCheckout(pids = ['handcream'], opts = {}) {
     const reg = G.registers.find((r) => r.active && (!opts.booth || r.def.boothId === opts.booth)) || G.registers.find((r) => r.active);
     if (reg.customer) {
@@ -10635,6 +10856,26 @@ window.__DEPT__ = {
   toggleWrap() { toggleWrap(); },
   register(id) { return G.registers.find((r) => r.def.id === id); },
   shelfInfo() { return W.shelves.filter((s) => s.active).map((s) => ({ id: s.id, brand: s.brand, pid: s.productId, slots: s.slotPid.slice(), zone: s.zone, n: s.items.length, max: s.max, stand: s.stand })); },
+  // B1 직접 채우기 곤돌라 QA — 24면 스택·용량·InstancedMesh·복원 상태
+  gondolaInfo() {
+    const s = W.shelves.find((x) => x.isGondola);
+    if (!s) return null;
+    const inst = [];
+    s.group.traverse((o) => { if (o.isInstancedMesh && o.name && o.name.startsWith('gondola-inst:')) inst.push({ name: o.name, count: o.count }); });
+    const byPid = {};
+    for (let i = 0; i < s.max; i++) { const p = s.plan[i]; byPid[p] = (byPid[p] || 0) + s.colCount(i); }
+    return { id: s.id, active: s.active, boothId: s.boothId, isGondola: true, plan: s.plan.slice(), depth: s.depth, max: s.max,
+      cols: s._stacks.map((c) => c.length), slotPid: s.slotPid.slice(), total: s.items.length, cap: s.max * s.depth, free: s.free(), byPid,
+      instanced: inst.length, instancedMeshes: inst, stand: s.stand, lastRestore: G.lastGondolaRestore || null };
+  },
+  gondolaStock(pid, n = 1) {
+    const s = W.shelves.find((x) => x.isGondola);
+    if (!s || !s.active) return 0;
+    let k = 0;
+    if (pid) { while (k < n && s.addItem(false, pid)) k++; }
+    else { for (let i = 0; i < s.max && k < n; i++) while (s.colCount(i) < s.depth && k < n) { if (!s.addItem(false, s.plan[i], i)) break; k++; } }
+    return k;
+  },
   // ── MGD-009 QA 훅: 매대 선택·도착·구매 검증용
   shelfSelectable(id, fromLayer = null) { const s = W.shelves.find((x) => x.id === id); return shelfSelectable(s, fromLayer); },
   shelfPool(opts = {}) { return unlockedShelfPool(opts).map((s) => s.id); },

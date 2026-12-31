@@ -6,6 +6,8 @@ import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMes
 import { mountGLB, onGLB, mountEscalatorGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
 import { buildCarModel } from './carmodel.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+import { GONDOLA, GONDOLA_PRODUCTS, nextColFor, stockAt, sellFront, freeForPid, totalFree, gondolaColFromPoint, exportStacks } from './stocking_rules.js';
 
 const geoCache = new Map();
 function boxGeo(w, h, d) {
@@ -2402,8 +2404,15 @@ function buildBooths(scene, W, M) {
       shelves.push(s);
       W.shelves.push(s);
     });
+    // B1 직접 채우기 — bo_grocer 앞 72칸(3단×8면×깊이3) 냉장 곤돌라를 같은 부스 진열대 목록에 추가한다
+    if (cfg.id === GONDOLA.boothId) {
+      const gs = buildGrocerGondola(W, group, cfg, M);
+      shelves.push(gs);
+      W.shelves.push(gs);
+    }
     // 입구 스탠드 지점
     for (const s of shelves) {
+      if (s.isGondola) continue;   // 곤돌라 스탠드는 곤돌라 남쪽 정면(자기 stand 유지)
       s.stand = { x: mod.stand.x, z: mod.stand.z, yaw: faceYaw + Math.PI };
     }
     // 콜라이더
@@ -2803,6 +2812,256 @@ let _invMat = null;
 function M_INVISIBLE() {
   if (!_invMat) _invMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
   return _invMat;
+}
+
+/* ================= B1 직접 채우기 — bo_grocer 앞 72칸(3단×8면×깊이3) 냉장 곤돌라 =================
+   · 기존 장식용 냉장 진열대(chillerIsland 콜라이더 x -0.45..2.75 · z -15.45..-14.55) 자리를 그대로 쓴다.
+   · 남향 1면 오픈(손님 쪽 +z) · 유리 프레임 · 흰 프레임 냉장 곤돌라. 정적 프레임은 부스 그룹에 넣어
+     mergeStaticGroup 으로 병합되고, 진열 상품은 상품·재질별 InstancedMesh 로 그려 72개가 꽉 차도 draw call 이 거의 늘지 않는다.
+   · 기존 진열대 인터페이스(slotPid 24칸 · items · addItem/takeItem/pickPid/free/accepts/clearItems)를 그대로 제공한다.
+     면별 지정 상품은 GONDOLA.plan(24칸), 깊이 3칸 스택 규칙은 stocking_rules.js 단일 출처. */
+function buildGrocerGondola(W, group, cfg, M) {
+  const GD = GONDOLA;
+  const F = foodBoothMats(M);
+  const flat = { cast: false, receive: false };
+  const lxOf = (wx) => wx - cfg.x;             // face 'S'(yaw 0) — 부스 로컬 = 월드 - 부스 원점
+  const lzOf = (wz) => wz - cfg.z;
+  const CX = lxOf(GD.cx), CZ = lzOf(GD.cz);   // 1.35, 4.40
+  const W2 = GD.width;
+  const frontZ = lzOf(GD.rowZ[0]);            // 4.68 (가장 앞줄)
+  const backZ = lzOf(GD.rowZ[2]);             // 4.16 (가장 뒷줄)
+  const amber = new THREE.MeshStandardMaterial({ color: 0xf2a51c, roughness: 0.5, metalness: 0.1 });   // 가격표 레일 바탕(발광 없음 — 정적 병합 대상)
+
+  // ── 1) 정적 프레임(불투명 → 부스 정적 병합에 함께 들어감)
+  addBox(group, W2, 0.10, 0.90, F.black, CX, 0.05, CZ, flat);                                       // 하부 킥 플린스
+  addBox(group, W2 - 0.12, 0.30, 0.84, F.white, CX, 0.21, CZ, flat);                                // 하부 캐비닛
+  addBox(group, W2 - 0.10, 1.80, 0.06, F.white, CX, 1.02, backZ - 0.14, flat);                      // 뒤판
+  for (const sx of [-1, 1]) addBox(group, 0.06, 1.86, 0.88, F.white, CX + sx * (W2 / 2 - 0.03), 1.03, CZ, flat);   // 옆판
+  addBox(group, W2, 0.10, 0.90, F.white, CX, 1.95, CZ, flat);                                       // 상단 캡
+  for (let t = 0; t < GD.tiers; t++) {
+    addBox(group, W2 - 0.16, 0.045, 0.84, F.white, CX, GD.tierY[t] - 0.0225, CZ, flat);             // 선반 판
+    addBox(group, W2 - 0.14, 0.06, 0.04, amber, CX, GD.tierY[t] - 0.06, frontZ + 0.15, flat);       // 앞 가격표 레일(주황)
+  }
+  // 상단 유리 프레임 스트립(남향 1면 오픈 · 유리 프레임)
+  const glassStrip = new THREE.Mesh(new THREE.PlaneGeometry(W2 - 0.16, 0.20), F.glass);
+  glassStrip.position.set(CX, 1.80, frontZ + 0.165); glassStrip.castShadow = false; glassStrip.receiveShadow = false;
+  group.add(glassStrip);
+  // 냉장 LED 스트립 4개 → 1개 메시로 병합(발광은 정적 병합 대상이 아니므로 직접 합친다)
+  {
+    const ledGeos = [];
+    const pushLed = (w, h, d, x, y, z) => { const gg = new THREE.BoxGeometry(w, h, d); gg.translate(x, y, z); ledGeos.push(gg); };
+    for (let t = 0; t < GD.tiers; t++) pushLed(W2 - 0.36, 0.02, 0.03, CX, GD.tierY[t] - 0.10, backZ - 0.10);
+    pushLed(W2 - 0.36, 0.025, 0.035, CX, 1.90, frontZ + 0.12);
+    const ledMesh = new THREE.Mesh(mergeGeometries(ledGeos, false), F.ledCool);
+    ledMesh.castShadow = false; ledMesh.receiveShadow = false; ledMesh.userData.noMerge = true;
+    group.add(ledMesh);
+  }
+
+  // ── 2) 가격표 레일(빈 칸에도 항상 보임) — 3단×8면 알약형 주황/노랑 라벨 1장 텍스처 · 1 draw call
+  const railTex = (() => {
+    const cw = 1536, ch = 288;
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const x = cv.getContext('2d');
+    x.clearRect(0, 0, cw, ch);
+    const faceW = cw / GD.faces, rowH = ch / GD.tiers;
+    const pill = (px, py, pw, ph, r) => {
+      x.beginPath(); x.moveTo(px + r, py); x.lineTo(px + pw - r, py); x.quadraticCurveTo(px + pw, py, px + pw, py + r);
+      x.lineTo(px + pw, py + ph - r); x.quadraticCurveTo(px + pw, py + ph, px + pw - r, py + ph);
+      x.lineTo(px + r, py + ph); x.quadraticCurveTo(px, py + ph, px, py + ph - r);
+      x.lineTo(px, py + r); x.quadraticCurveTo(px, py, px + r, py); x.closePath();
+    };
+    for (let t = 0; t < GD.tiers; t++) {
+      const cy = (GD.tiers - 1 - t) * rowH + rowH / 2;   // 캔버스 위쪽 = 위 단(2단)
+      for (let f = 0; f < GD.faces; f++) {
+        const pid = GD.plan[t * GD.faces + f];
+        const p = BY_ID[pid];
+        const cx = f * faceW + faceW / 2;
+        const pw = faceW - 14, ph = rowH - 24, r = ph / 2;
+        const g = x.createLinearGradient(0, cy - ph / 2, 0, cy + ph / 2);
+        g.addColorStop(0, '#ffc233'); g.addColorStop(1, '#f08c0a');
+        x.fillStyle = g; pill(cx - pw / 2, cy - ph / 2, pw, ph, r); x.fill();
+        x.lineWidth = 3; x.strokeStyle = 'rgba(255,244,200,0.92)'; x.stroke();
+        x.fillStyle = '#2a1a02'; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.font = '700 26px "Pretendard", "Apple SD Gothic Neo", sans-serif';
+        x.fillText(p ? p.short : String(pid), cx, cy - 10);
+        x.font = '700 20px "Pretendard", "Apple SD Gothic Neo", sans-serif';
+        x.fillText('₩' + (p ? p.price.toLocaleString() : ''), cx, cy + 16);
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    return tex;
+  })();
+  {
+    const railGeos = [];
+    for (let t = 0; t < GD.tiers; t++) {
+      const g2 = new THREE.PlaneGeometry(W2 - 0.18, 0.135);
+      const uv = g2.attributes.uv;
+      const r = GD.tiers - 1 - t;                                   // 캔버스 행(위=0)
+      const v0 = 1 - (r + 1) / GD.tiers, v1 = 1 - r / GD.tiers;     // 아래→위
+      for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + uv.getY(i) * (v1 - v0));
+      uv.needsUpdate = true;
+      g2.translate(CX, GD.tierY[t] - 0.06, frontZ + 0.178);
+      railGeos.push(g2);
+    }
+    const railMesh = new THREE.Mesh(mergeGeometries(railGeos, false), new THREE.MeshBasicMaterial({ map: railTex, transparent: true, depthWrite: false }));
+    railMesh.castShadow = false; railMesh.receiveShadow = false; railMesh.userData.noMerge = true;
+    railMesh.name = 'gondola-price-rail';
+    group.add(railMesh);
+  }
+
+  // ── 3) 상품 InstancedMesh — 상품·재질별 1개(정점 72개가 차도 상품 draw call 고정)
+  const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
+  const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3();
+  const cellMatrix = (col, depth, out) => {
+    const pid = GD.plan[col];
+    const sc = GD.itemScale[pid] || 1.3;
+    tmpP.set(lxOf(GD.colX[col % GD.faces]), GD.tierY[Math.floor(col / GD.faces)] + 0.004, lzOf(GD.rowZ[depth]));
+    tmpQ.identity(); tmpS.set(sc, sc, sc);
+    return out.compose(tmpP, tmpQ, tmpS);
+  };
+  const inst = {};
+  for (const pid of GONDOLA_PRODUCTS) {
+    const prod = BY_ID[pid];
+    if (!prod) continue;
+    const cols = [];
+    for (let i = 0; i < GD.plan.length; i++) if (GD.plan[i] === pid) cols.push(i);
+    const cap = cols.length * GD.depth;
+    const tpl = buildItemMeshSafe(prod);
+    tpl.updateMatrixWorld(true);
+    const byMat = new Map();
+    tpl.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.material) return;
+      const key = o.material.uuid;
+      let b = byMat.get(key);
+      if (!b) { b = { mat: o.material, geoms: [] }; byMat.set(key, b); }
+      let gg = o.geometry.clone();
+      gg.applyMatrix4(o.matrixWorld);
+      if (gg.index) { const ng = gg.toNonIndexed(); gg.dispose(); gg = ng; }
+      b.geoms.push(gg);
+    });
+    const meshes = [];
+    for (const b of byMat.values()) {
+      let geo = null;
+      try { geo = b.geoms.length === 1 ? b.geoms[0] : mergeGeometries(b.geoms, false); } catch (e) { geo = null; }
+      if (!geo) continue;
+      const im = new THREE.InstancedMesh(geo, b.mat, cap);
+      im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false; im.userData.noMerge = true;
+      for (let i = 0; i < cap; i++) im.setMatrixAt(i, ZERO_M);
+      im.instanceMatrix.needsUpdate = true;
+      im.name = 'gondola-inst:' + pid + ':' + meshes.length;
+      group.add(im);
+      meshes.push(im);
+    }
+    inst[pid] = { cols, cap, meshes };
+  }
+
+  // ── 4) 진열대 객체(기존 인터페이스) — slotPid 24칸 · 깊이 3칸 스택(규칙은 stocking_rules.js)
+  const s = {
+    id: GD.id, boothId: cfg.id, brand: cfg.brand, booth: cfg, zone: 'b1', floor: GD.floor,
+    isGondola: true, plan: GD.plan.slice(), depth: GD.depth,
+    productId: null, tier: null, label: '유제품 냉장', max: GD.plan.length, items: [],
+    active: false, level: 0, y: GD.tierY[0], everStocked: false, group, stand: { ...GD.stand },
+    slots: [], localSlots: [],
+  };
+  s._stacks = Array.from({ length: GD.plan.length }, () => []);   // 24칸 × [pid...] (앞줄→뒷줄)
+  s.slotPid = new Array(GD.plan.length).fill(null);                // 기존 진열대 인터페이스(24칸 점유 상품)
+  for (let i = 0; i < GD.plan.length; i++) {
+    const local = new THREE.Vector3(lxOf(GD.colX[i % GD.faces]), GD.tierY[Math.floor(i / GD.faces)] + 0.02, frontZ);
+    s.localSlots.push(local);
+    s.slots.push(new THREE.Vector3(GD.colX[i % GD.faces], floorY(GD.floor) + local.y, GD.rowZ[0]));
+  }
+
+  // 조준 타깃(남향 정면 전체) · 하이라이트(외곽 + 조준한 칸)
+  const target = new THREE.Mesh(new THREE.BoxGeometry(W2 - 0.10, 1.78, 0.50), M_INVISIBLE());
+  target.position.set(CX, 0.96, CZ + 0.20);
+  target.userData = { kind: 'shelf', shelf: s };
+  group.add(target); W.interactables.push(target); s.target = target;
+  const hMat = new THREE.MeshBasicMaterial({ color: 0xffcf6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const hl = new THREE.Mesh(new THREE.PlaneGeometry(W2 - 0.02, 1.84), hMat);
+  hl.position.set(CX, 0.97, frontZ + 0.20);
+  group.add(hl); s.highlight = hl; s.hlMat = hMat;
+  const colHlMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const colHl = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.40), colHlMat);
+  colHl.position.set(CX, GD.tierY[0] + 0.18, frontZ + 0.21); colHl.visible = false;
+  group.add(colHl); s.colHl = colHl; s.colHlMat = colHlMat;
+
+  /* 한 칸의 인스턴스 행렬을 스택 길이에 맞춰 갱신(빈 자리는 scale 0) */
+  s._syncCol = (col) => {
+    const pid = GD.plan[col];
+    const I = pid ? inst[pid] : null;
+    if (!I) return;
+    const k = I.cols.indexOf(col);
+    if (k < 0) return;
+    const n = s._stacks[col].length;
+    for (const im of I.meshes) {
+      for (let d = 0; d < GD.depth; d++) im.setMatrixAt(k * GD.depth + d, d < n ? cellMatrix(col, d, tmpM) : ZERO_M);
+      im.instanceMatrix.needsUpdate = true;
+    }
+  };
+  s._syncAll = () => { for (let i = 0; i < s.max; i++) s._syncCol(i); };
+  const mkItem = (pid, col, depth) => {
+    const o = new THREE.Object3D();
+    o.userData = { pid, slotIndex: col, depth, shelfRef: s };
+    o.position.set(GD.colX[col % GD.faces], floorY(GD.floor) + GD.tierY[Math.floor(col / GD.faces)] + 0.004, GD.rowZ[depth]);
+    return o;
+  };
+  /* 기존 addItem(animate, pid, slotIndex) 호환 — pid 없으면 첫 빈 칸의 지정 상품, slotIndex 없으면 같은 상품의 빈 칸 */
+  s.addItem = (animate = true, pid = null, slotIndex = null) => {
+    if (!s.active) return false;
+    let p = pid;
+    if (!p) {
+      const c0 = s._stacks.findIndex((st) => st.length < GD.depth);
+      if (c0 < 0) return false;
+      p = GD.plan[c0];
+      if (slotIndex == null) slotIndex = c0;
+    }
+    if (slotIndex == null) slotIndex = nextColFor(s._stacks, p, -1);
+    if (slotIndex < 0 || slotIndex >= s.max) return false;
+    const r = stockAt(s._stacks, slotIndex, p);
+    if (!r.ok) return false;
+    s.items.push(mkItem(p, slotIndex, r.depth));
+    s.slotPid[slotIndex] = p;
+    s.everStocked = true;
+    s.label = BY_ID[p] ? BY_ID[p].short : p;
+    s._syncCol(slotIndex);
+    return true;
+  };
+  /* 기존 takeItem(pid, col?) 호환 — 앞줄(깊이 0)부터 1개, 나머지는 앞으로 당긴다 */
+  s.takeItem = (pid = null, col = null) => {
+    let r;
+    if (col != null && s._stacks[col] && s._stacks[col].length && (!pid || GD.plan[col] === pid)) {
+      r = { ok: true, pid: s._stacks[col].shift(), col };
+    } else {
+      r = sellFront(s._stacks, pid);
+    }
+    if (!r.ok) return null;
+    const ci = r.col;
+    const idx = s.items.findIndex((m) => m.userData.slotIndex === ci && m.userData.depth === 0);
+    if (idx >= 0) s.items.splice(idx, 1);
+    for (const m of s.items) if (m.userData.slotIndex === ci) { m.userData.depth -= 1; m.position.z = GD.rowZ[m.userData.depth]; }
+    s.slotPid[ci] = s._stacks[ci].length ? GD.plan[ci] : null;
+    if (!s.items.length) { s.productId = null; s.label = '유제품 냉장'; }   // 품절 표시는 everStocked 로 유지
+    s._syncCol(ci);
+    return r.pid;
+  };
+  s.pickPid = () => { for (let i = 0; i < s.max; i++) if (s._stacks[i].length) return GD.plan[i]; return null; };
+  s.colCount = (i) => (s._stacks[i] ? s._stacks[i].length : 0);
+  s.colRoom = (i) => (s._stacks[i] ? GD.depth - s._stacks[i].length : 0);
+  s.freeFor = (pid) => freeForPid(s._stacks, pid);
+  s.free = () => totalFree(s._stacks);
+  s.emptySlots = () => { const out = []; for (let i = 0; i < s.max; i++) if (s._stacks[i].length < GD.depth) out.push(i); return out; };
+  s.accepts = (pid) => GD.plan.includes(pid) && freeForPid(s._stacks, pid) > 0;
+  s.colAt = (p) => gondolaColFromPoint(p.x, p.y - floorY(GD.floor));
+  s.exportCols = () => exportStacks(s._stacks);
+  s.clearItems = () => {
+    s.items = [];
+    for (const st of s._stacks) st.length = 0;
+    s.slotPid.fill(null);
+    s.productId = null; s.label = '유제품 냉장'; s.everStocked = false;
+    s._syncAll();
+  };
+  return s;
 }
 
 /* 전용 스톡룸 — 부스 옆 가벽 뒤 직원 전용 공간 (홀에서는 선반·박스가 보이지 않는다)
