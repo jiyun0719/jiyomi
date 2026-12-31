@@ -29,7 +29,7 @@ test('A1. f3_counter2·f3_counter3 간판은 LEATHER — 가방/가죽 존(3단�
   assert.equal(titleOf(byId.f2_perfume1), 'PERFUME');
   assert.equal(titleOf(byId.f3_bag1), 'LEATHER');
   assert.equal(titleOf(byId.f4_bag3), 'LEATHER');
-  assert.equal(titleOf(byId.f3_checkoutF), 'CHECKOUT F');
+  assert.equal(titleOf(byId.f3_checkoutF), 'CHECKOUT');
   assert.equal(titleOf(byId.f2_desk1), 'CONSULTING');
   assert.equal(titleOf(byId.f4_desk2), 'CONSULTING');
   // 1F 단계 가구 16개 전부 문구가 비어있지 않다
