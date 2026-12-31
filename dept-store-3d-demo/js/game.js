@@ -98,7 +98,8 @@ renderer.setPixelRatio(effectivePixelRatio(settings.quality));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.58;
+// 2026-12-31 조명·소재 톤다운 패치: 노출 0.58 → 0.51(−12%) — 대리석·황동·가죽 하이라이트가 하얗게 끊기던 '쨍한' 톤을 한 단계 낮춘다
+renderer.toneMappingExposure = 0.51;
 renderer.shadowMap.enabled = shadowWanted(settings.quality);
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // 그림자 맵은 6프레임에 한 번만 갱신 (매 프레임 씬 전체 재렌더 방지)
@@ -116,7 +117,9 @@ try { composer.renderTarget1.samples = 2; composer.renderTarget2.samples = 2; } 
 composer.addPass(new RenderPass(scene, camera));
 // P1 최적화: 블룸 해상도 55% → 35% (블룸은 본래 블러된 빛무리 — 보기엔 거의 같고 필레이트가 줄어든다)
 const BLOOM_RES = 0.35;
-const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * BLOOM_RES), Math.round(window.innerHeight * BLOOM_RES)), 0.18, 0.55, 0.94);
+// 2026-12-31 조명·소재 톤다운 패치: 블룸 strength 0.18 → 0.11 · radius 0.55 → 0.50 · threshold 0.94 → 1.15
+//   (선형 버퍼 기준 임계값 — 식탁 대리석 상판(~1.1)은 더 이상 번지지 않고, 천장 조명기구(1.4~1.9)만 은은하게 번진다)
+const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * BLOOM_RES), Math.round(window.innerHeight * BLOOM_RES)), 0.11, 0.50, 1.15);
 composer.addPass(bloom);
 let usePost = postWanted(settings.quality);
 function sizePost() {

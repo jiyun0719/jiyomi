@@ -594,19 +594,21 @@ function makeMaterials() {
   const stone = TEX.stoneTex('#2b2b30');
   const terrazzo = TEX.terrazzoTex();
   const M = {};
-  // 바닥 — 크림 대리석 (광택 + 은은한 결)
+  // 2026-12-31 조명·소재 톤다운 패치 — 1F/2F 표면(대리석·황동·강철)의 유광·거울반사를 한 단계 낮춰 '플라스틱/쨍한' 광택을 없앤다.
+  //   (노출 0.58 → 0.51(−12%)과 함께 쓸어 — 클리어코트·거칠기·금속 반사량만 조정, 색·텍스처·지오메트리 불변)
+  // 바닥 — 크림 대리석 (호닝드 광택 + 은은한 결)
   M.floor = new THREE.MeshPhysicalMaterial({
     map: fm.map, color: 0xc3b8a4, roughnessMap: fm.roughnessMap, roughness: 1.0, metalness: 0.02,
-    clearcoat: 0.7, clearcoatRoughness: 0.10, envMapIntensity: 1.15,
+    clearcoat: 0.48, clearcoatRoughness: 0.16, envMapIntensity: 1.0,
     side: THREE.DoubleSide,   // Phase A: B2·B1에서 위층 바닥 아랫면이 뻥 뚫려 보이지 않게 양면
   });
   M.floor2 = new THREE.MeshPhysicalMaterial({
     map: TEX.parquetTex(), roughness: 0.62, metalness: 0.02, clearcoat: 0.25, clearcoatRoughness: 0.35, envMapIntensity: 0.55,
     side: THREE.DoubleSide,
   });
-  M.brass = new THREE.MeshStandardMaterial({ map: brass, color: 0xf3dcae, roughness: 0.26, metalness: 0.95, envMapIntensity: 1.35 });
+  M.brass = new THREE.MeshStandardMaterial({ map: brass, color: 0xf3dcae, roughness: 0.36, metalness: 0.95, envMapIntensity: 1.12 });
   M.brassDim = new THREE.MeshStandardMaterial({ map: brass, color: 0xbb9a5c, roughness: 0.42, metalness: 0.85, envMapIntensity: 1.0 });
-  M.steel = new THREE.MeshStandardMaterial({ map: steel, roughness: 0.28, metalness: 0.9, envMapIntensity: 1.2 });
+  M.steel = new THREE.MeshStandardMaterial({ map: steel, roughness: 0.38, metalness: 0.9, envMapIntensity: 1.0 });
   M.darkMetal = new THREE.MeshStandardMaterial({ color: 0x24232a, roughness: 0.38, metalness: 0.75 });
   M.black = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.35 });
   M.wall = new THREE.MeshStandardMaterial({ map: wall, color: 0xd9cfbb, roughness: 0.94, metalness: 0.0 });
@@ -618,12 +620,12 @@ function makeMaterials() {
   M.ceiling2 = new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.95, side: THREE.DoubleSide });
   M.cream = new THREE.MeshStandardMaterial({ color: 0xefe7d8, roughness: 0.74 });
   M.ivory = new THREE.MeshStandardMaterial({ color: 0xf6f0e4, roughness: 0.6 });
-  M.marble = new THREE.MeshPhysicalMaterial({ map: fluted, color: 0xf7f1e5, roughness: 0.24, metalness: 0.02, clearcoat: 0.6, clearcoatRoughness: 0.12, envMapIntensity: 1.1 });
-  M.marblePlain = new THREE.MeshPhysicalMaterial({ map: fm.map, color: 0xf8f3e9, roughness: 0.2, metalness: 0.02, clearcoat: 0.65, clearcoatRoughness: 0.1, envMapIntensity: 1.15 });
-  M.marbleDark = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x4a4a52, roughness: 0.22, metalness: 0.1, clearcoat: 0.6, envMapIntensity: 1.0 });
+  M.marble = new THREE.MeshPhysicalMaterial({ map: fluted, color: 0xf7f1e5, roughness: 0.40, metalness: 0.02, clearcoat: 0.35, clearcoatRoughness: 0.2, envMapIntensity: 0.9 });
+  M.marblePlain = new THREE.MeshPhysicalMaterial({ map: fm.map, color: 0xf8f3e9, roughness: 0.38, metalness: 0.02, clearcoat: 0.38, clearcoatRoughness: 0.18, envMapIntensity: 0.95 });
+  M.marbleDark = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x4a4a52, roughness: 0.36, metalness: 0.1, clearcoat: 0.4, envMapIntensity: 0.85 });
   // 파사드 밴드 — 예전 검은 석재 띠가 '정문 위 검정 띠'로 보였다 → 밝은 트래버틴
   M.facadeStone = new THREE.MeshStandardMaterial({ map: wall, color: 0xe4d9c4, roughness: 0.72, metalness: 0.06 });
-  M.stoneTop = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x3c3c42, roughness: 0.18, metalness: 0.12, clearcoat: 0.7, clearcoatRoughness: 0.1, envMapIntensity: 1.1 });
+  M.stoneTop = new THREE.MeshPhysicalMaterial({ map: stone, color: 0x3c3c42, roughness: 0.34, metalness: 0.12, clearcoat: 0.45, clearcoatRoughness: 0.18, envMapIntensity: 0.9 });
   M.terrazzo = new THREE.MeshStandardMaterial({ map: terrazzo, color: 0xf3ece0, roughness: 0.4, metalness: 0.02, envMapIntensity: 0.7 });
   M.charcoal = new THREE.MeshStandardMaterial({ color: 0x221f1c, roughness: 0.72 });
   M.walnut = new THREE.MeshStandardMaterial({ map: walnut, color: 0x6f5136, roughness: 0.55, metalness: 0.02, envMapIntensity: 0.6 });
@@ -636,8 +638,8 @@ function makeMaterials() {
     color: 0xe6f2f4, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.09,
     side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.6,
   });
-  M.lightPanel = new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff0d8, emissiveIntensity: 1.5, roughness: 0.4 });
-  M.lightStrip = new THREE.MeshStandardMaterial({ color: 0xfff8ea, emissive: 0xffe2b8, emissiveIntensity: 1.9, roughness: 0.5 });
+  M.lightPanel = new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff0d8, emissiveIntensity: 1.4, roughness: 0.4 });
+  M.lightStrip = new THREE.MeshStandardMaterial({ color: 0xfff8ea, emissive: 0xffe2b8, emissiveIntensity: 1.75, roughness: 0.5 });
   M.mirror = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.04, metalness: 0.96, envMapIntensity: 2.0 });
   M.cloth = new THREE.MeshStandardMaterial({ color: 0x6f5548, roughness: 0.9 });
   M.leaf = new THREE.MeshStandardMaterial({ color: 0x35563a, roughness: 0.8 });
@@ -645,7 +647,7 @@ function makeMaterials() {
   M.paper = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.9 });
   M.screen = new THREE.MeshBasicMaterial({ color: 0x9fffc4 });
   M.red = new THREE.MeshBasicMaterial({ color: 0xff3020 });
-  M.gold = new THREE.MeshStandardMaterial({ color: 0xd9b45e, roughness: 0.2, metalness: 0.95, envMapIntensity: 1.4 });
+  M.gold = new THREE.MeshStandardMaterial({ color: 0xd9b45e, roughness: 0.32, metalness: 0.95, envMapIntensity: 1.15 });
   // ── Phase A 공용 팔레트 (크림 · 딥그린 · 골드) — 로비·복도·에스컬레이터·엘리베이터 프레임 등 '공용 건축'에만 쓴다.
   //    브랜드 부스 로고·고유색·진열 상품 색은 절대 이 재질로 덮지 않는다(카운터 경계 분리).
   M.deepGreen = new THREE.MeshStandardMaterial({ color: 0x1d3b31, roughness: 0.46, metalness: 0.18, envMapIntensity: 0.85 });
@@ -655,8 +657,8 @@ function makeMaterials() {
   M.cardboard = new THREE.MeshStandardMaterial({ map: TEX.cardboardTex ? TEX.cardboardTex() : null, color: 0xcba879, roughness: 0.9 });
   M.hoarding = new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(), color: 0xffffff, roughness: 0.55, metalness: 0.2, envMapIntensity: 0.9, emissive: 0x120f0c, emissiveIntensity: 0.5 });
   M.invisible = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
-  M.cove = new THREE.MeshStandardMaterial({ color: 0xfff6e6, emissive: 0xffdcae, emissiveIntensity: 1.7, roughness: 0.5 });
-  M.coveCool = new THREE.MeshStandardMaterial({ color: 0xf2f7ff, emissive: 0xdfeaff, emissiveIntensity: 1.2, roughness: 0.5 });
+  M.cove = new THREE.MeshStandardMaterial({ color: 0xfff6e6, emissive: 0xffdcae, emissiveIntensity: 1.55, roughness: 0.5 });
+  M.coveCool = new THREE.MeshStandardMaterial({ color: 0xf2f7ff, emissive: 0xdfeaff, emissiveIntensity: 1.05, roughness: 0.5 });
   return M;
 }
 
