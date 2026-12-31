@@ -67,6 +67,7 @@ function signPlane(w, h, main, sub, o = {}) {
    · opts.zone(x,z) 로 공간 구역을 나눠 구역별로 합친다 → 프러스텀 컬링 유지. */
 export function mergeStaticGroup(root, opts = {}) {
   const skipSet = opts.skip || null;
+  const skipSub = opts.skipSubtree || null;   // 동적 토글 그룹(예: 화장실 칸·세면대·미화실)은 서브트리째 병합 대상에서 뺀다
   const zoneOf = opts.zone || (() => 'all');
   const stats = { before: 0, removed: 0, merged: 0, materials: 0, zones: {} };
   root.updateMatrixWorld(true);
@@ -74,6 +75,7 @@ export function mergeStaticGroup(root, opts = {}) {
   const buckets = new Map();
   const wp = new THREE.Vector3();
   const collect = (o) => {
+    if (skipSub && skipSub.has(o)) return;
     if (o.userData && o.userData.noMerge) return;
     if (o.name && (o.name.startsWith('glbMount:') || o.name.startsWith('glb:'))) return;
     if (o.isInstancedMesh) return;
@@ -255,6 +257,8 @@ export function buildFloors(scene, W) {
     }
     // 1F·2F 부스/계산대/화장실은 그룹으로 옮겨 두었으므로 그룹 visible 로 함께 꺼진다
     if (W.setFloor2Lights) W.setFloor2Lights(code === 1 || code === 2);
+    // 1F/2F 존 조명은 지하(B1·B2) 뷰에서 끈다 — 셰이더 조명 루프에서 제외(P1 최적화)
+    if (W.setZoneLightsEnabled) W.setZoneLightsEnabled(code >= 0);
     // 화장실 블록 자리(동쪽 외벽) 개구부 덮개 — 블록이 속한 층 그룹이 숨겨질 때만 덮는다
     if (W.towerRestFills) for (const f of W.towerRestFills) {
       const fg = W.floorGroups[f.fid];
@@ -3139,6 +3143,19 @@ export function buildRestroomUnit(scene, W, opts) {
   rl4.position.set((nx1 + nx2) / 2, 2.3, (nz1 + nz2) / 2);
   g.add(rl4);
   for (const l of [rl, rl2, rl3, rl4]) (W.floorLights[floorId] || []).push(l);
+
+  /* P1 최적화(2026-12-31): 화장실 유닛은 층마다 182메시를 새로 만든다 — 칸·세면대·파우더룸·미화실·수유실 내부·탑뷰 천장처럼
+     나중에 visible 을 토글하는 동적 그룹(서브트리)은 그대로 두고, 항상 보이는 정적 메시만 재질·그림자 플래그별로 병합한다.
+     (mergeStaticGroup 은 투명·발광·간판·상호작용·인스턴스 메시를 알아서 분리 유지한다) */
+  const dyn = new Set([jan, nurseInner, ceilBlk, roofBlk, nCeil]);
+  for (const room of [men, women]) {
+    for (const s of room.stalls) { dyn.add(s.group); if (s.bidet) dyn.add(s.bidet); }
+    for (const s of room.sinks) { dyn.add(s.group); if (s.mirror) dyn.add(s.mirror); }
+    dyn.add(room.dryer); dyn.add(room.powder);
+  }
+  const restMerge = mergeStaticGroup(g, { skip: new Set(W.interactables || []), skipSubtree: dyn });
+  if (!W.restroomMerge) W.restroomMerge = {};
+  W.restroomMerge[id] = restMerge;
 
   const unit = {
     id, floor, group: g, x1, x2, z1, z2, az2: annexZ2, men, women, janitor: jan, nursing: nurse, nursingInner: nurseInner,

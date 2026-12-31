@@ -490,21 +490,47 @@ export function buildStore(scene, renderer) {
     if (W.loungeLv3) W.loungeLv3.visible = lvl >= 3;
   };
 
+  /* P1 최적화(2026-12-31): three.js WebGLRenderer 는 intensity=0 인 조명도 셰이더의 NUM_POINT_LIGHTS 에
+     그대로 넣고 프래그먼트마다 순회한다. 꺼진 조명은 visible=false 로 내려 셰이더 조명 루프에서 완전히 뺀다.
+     (켤 때는 visible=true + intensity 복원 — 화면 밝기는 종전과 같다) */
+  const setLightOn = (l, on, mx) => {
+    l.userData.max = mx;
+    l.visible = !!on;
+    l.intensity = on ? mx : 0;
+  };
   W.setFloor2Lights = (on) => {
     if (!W.lights.floor2) return;
-    for (const l of W.lights.floor2) l.intensity = on ? l.userData.max : 0;
+    for (const l of W.lights.floor2) setLightOn(l, on, l.userData.max || 10);
     if (W.lights.floor2Cove) W.lights.floor2Cove.emissiveIntensity = on ? 1.5 : 0.0;
   };
 
-  W.setZoneLights = (zone, on) => {
+  // 존 조명은 해금 상태(G.zones)뿐 아니라 '현재 층 뷰'에도 묶는다 — B1·B2 를 볼 때 1F/2F 존 조명(3.35m·7.0m)은
+  //   빛이 거의 닿지 않는 지하인데도 셰이더 조명 루프만 차지하므로 visible=false 로 내린다(C·P1 최적화).
+  W.zoneWanted = W.zoneWanted || {};
+  W.zoneLightsAllowed = true;
+  W.applyZoneLight = (zone) => {
     const arr = W.lights[zone];
-    if (!arr) return;
+    if (!arr || !Array.isArray(arr)) return;
+    if (arr === W.lights.floor2) return;   // 2F 조명은 setFloor2Lights 가 따로 관리
+    // 명시적으로 존 on/off 를 건드린 적 없는 존(lobby·starter 등)은 기본 켜짐으로 본다
+    const want = W.zoneWanted[zone] !== undefined ? !!W.zoneWanted[zone] : true;
+    const on = want && W.zoneLightsAllowed !== false;
     for (const l of arr) {
       const mx = l.userData.max || 6;
-      l.userData.max = mx;
-      l.intensity = on ? mx : 0;
+      setLightOn(l, on, mx);
     }
-    if (W.zoneCove && W.zoneCove[zone]) W.zoneCove[zone].emissiveIntensity = on ? 1.5 : 0.08;
+    if (W.zoneCove && W.zoneCove[zone]) W.zoneCove[zone].emissiveIntensity = want ? 1.5 : 0.08;
+  };
+  W.setZoneLights = (zone, on) => {
+    if (!W.lights[zone]) return;
+    W.zoneWanted[zone] = !!on;
+    W.applyZoneLight(zone);
+  };
+  W.setZoneLightsEnabled = (allow) => {
+    allow = allow !== false;
+    if (W.zoneLightsAllowed === allow) return;
+    W.zoneLightsAllowed = allow;
+    for (const z of Object.keys(W.lights || {})) W.applyZoneLight(z);
   };
 
   W.setFloor2Lights(false);
@@ -1049,9 +1075,10 @@ function buildLighting(scene, W, M) {
   sun.position.set(9, 16, 24);
   sun.target.position.set(0, 0, 2);
   sun.castShadow = true;
-  // Phase A(성능·떨림 방지): 2048 → 1024 로 줄이고 그림자 범위도 건물+광장에 맞게 조여 texel 밀도를 유지.
+  // P1 최적화(2026-12-31): 1024 → 512 — 그림자 맵 텍셀을 키워(≈10cm) 그림자 패스 필레이트·메모리를 절감.
+  //   Phase A(성능·떨림 방지): 2048 → 1024 로 줄이고 그림자 범위도 건물+광장에 맞게 조여 texel 밀도를 유지.
   //   광원·타겟은 고정 좌표(카메라 추적 없음) — 그림자 경계가 매 프레임 흔들리지 않는다.
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(512, 512);
   sun.position.set(24, 46, 62);
   sun.target.position.set(0, 0, 2);
   sun.shadow.camera.left = -27; sun.shadow.camera.right = 27;
@@ -1648,7 +1675,7 @@ function buildF1Stage(scene, W, M) {
     const dx = (a[0] + a[1]) / 2 - cx, dz = (a[2] + a[3]) / 2 - cz;
     const adir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? '+x' : '-x') : (dz > 0 ? '+z' : '-z');
     // 간판 문구는 실제 배치 존과 맞춘다 — 가방/가죽 존(3단계) 카운터(f3_counter2·f3_counter3)도 LEATHER(기존엔 PERFUME 오기)
-    const title = f.kind === 'desk' ? 'CONSULTING' : f.kind === 'checkout' ? 'CHECKOUT F' : (/bag/.test(f.id) || (f.stage === 3 && f.kind === 'counter')) ? 'LEATHER' : 'PERFUME';
+    const title = f.kind === 'desk' ? 'CONSULTING' : f.kind === 'checkout' ? 'CHECKOUT' : (/bag/.test(f.id) || (f.stage === 3 && f.kind === 'counter')) ? 'LEATHER' : 'PERFUME';
     if (f.kind === 'display') {
       addBox(g, w, 0.82, d, M.walnut, 0, 0.41, 0);
       addBox(g, w + 0.04, 0.05, d + 0.04, M.brassDim, 0, 0.845, 0, { receive: false });
@@ -3112,9 +3139,10 @@ function buildFloor2(scene, W, M) {
   const F = L.floor;
   // 2F 라운지 (소파 · 테이블 · 러그)
   const lx = 5.6, lz = -5.0;
+  const RUG_Y = F.h1 + 0.035;       // 러그 윗면 — 러그 위에 놓는 가구(테이블·체어)는 이 높이에 앉힌다
   // 러그가 검은 판처럼 보이던 문제 — 밝은 웜그레이 톤으로 (제보 28 '우측 검은 바')
   const rug = plane(5.0, 3.6, new THREE.MeshStandardMaterial({ color: 0x9b8a76, roughness: 0.98 }), { rx: -Math.PI / 2, receive: true });
-  rug.position.set(lx, F.h1 + 0.035, lz); scene.add(rug);
+  rug.position.set(lx, RUG_Y, lz); scene.add(rug);
   const sofa = new THREE.Group(); sofa.position.set(lx, F.h1, lz + 1.1); sofa.rotation.y = Math.PI; scene.add(sofa);
   // 2F 라운지 소파 — 좌판(쿠션)이 북쪽 커피 테이블(lz-0.1)을 바라보고 등받이가 바깥(남)을 향하게 180° 돌렸다(지윤 님 제보).
   // 2026-12-20: 코드 블록 소파 → 실사형 GLB(beige-three-seat-sofa) 교체. 콜라이더·위치·회전은 그대로,
@@ -3133,13 +3161,27 @@ function buildFloor2(scene, W, M) {
     onApplied: () => { sofaCode.visible = false; },
   });
   W.addCollider(lx - 1.25, lx + 1.25, lz + 0.62, lz + 1.58, { floor: 1, tag: 'sofa' });
-  const table = new THREE.Group(); table.position.set(lx, F.h1, lz - 0.1); scene.add(table);
-  addBox(table, 1.3, 0.06, 0.7, M.walnutLight, 0, 0.42, 0);
+  // 커피 테이블 — 2026-12-31 SimReady v2 `2f-coffee-table`(1.20×0.45×0.60 · 딥 월넛·브러시드 골드)로 교체.
+  //   위치(lx, lz-0.1 · 월드 7.56, -6.885)는 그대로, 기존 코드 테이블은 폴백 tableCode — 적용 시 숨김. 콜라이더 `table` 무변경.
+  const table = new THREE.Group(); table.position.set(lx, RUG_Y, lz - 0.1); scene.add(table);
+  const tableCode = new THREE.Group(); table.add(tableCode);
+  addBox(tableCode, 1.3, 0.06, 0.7, M.walnutLight, 0, 0.42, 0);
   // 다리를 상판 안쪽(8cm 이상 여유)에 확실히 물리고, 상판 밑 프레임(apron)으로 다리와 상판을 이어 준다
-  for (const [dx, dz] of [[-0.54, -0.25], [0.54, -0.25], [-0.54, 0.25], [0.54, 0.25]]) addBox(table, 0.05, 0.39, 0.05, M.darkMetal, dx, 0.195, dz, { receive: false });
-  for (const dz of [-0.25, 0.25]) addBox(table, 1.12, 0.05, 0.05, M.walnut, 0, 0.365, dz, { receive: false });
-  for (const dx of [-0.54, 0.54]) addBox(table, 0.05, 0.05, 0.54, M.walnut, dx, 0.365, 0, { receive: false });
+  for (const [dx, dz] of [[-0.54, -0.25], [0.54, -0.25], [-0.54, 0.25], [0.54, 0.25]]) addBox(tableCode, 0.05, 0.39, 0.05, M.darkMetal, dx, 0.195, dz, { receive: false });
+  for (const dz of [-0.25, 0.25]) addBox(tableCode, 1.12, 0.05, 0.05, M.walnut, 0, 0.365, dz, { receive: false });
+  for (const dx of [-0.54, 0.54]) addBox(tableCode, 0.05, 0.05, 0.54, M.walnut, dx, 0.365, 0, { receive: false });
+  mountGLB(table, '2f-coffee-table', {
+    position: [0, 0, 0], size: [1.20, 0.45, 0.60], mode: 'contain', castShadow: true, receiveShadow: true, shadowMaxTris: 12000,
+    onApplied: () => { tableCode.visible = false; },
+  });
   W.addCollider(lx - 0.7, lx + 0.7, lz - 0.4, lz + 0.2, { floor: 1, tag: 'table' });
+  // 라운지 체어 — 2F 라운지에는 기존 체어가 없어(3인 소파만) 소파·테이블 축 북쪽에 신규 1대 배치.
+  //   정면 +Z(남쪽 = 테이블·소파 쪽, yaw 0) · 테이블 북단까지 0.47m · 러그(북단 월드 z -8.55) 안. 콜라이더 `lounge-chair` 신규.
+  const chair = new THREE.Group(); chair.position.set(lx, RUG_Y, lz - 0.95); scene.add(chair);
+  mountGLB(chair, '2f-lounge-chair', {
+    position: [0, 0, 0], size: [0.72, 0.82, 0.76], mode: 'contain', castShadow: true, receiveShadow: true, shadowMaxTris: 12000,
+  });
+  W.addCollider(lx - 0.36, lx + 0.36, lz - 1.35, lz - 0.55, { floor: 1, tag: 'lounge-chair' });
   // MODE M 진열대 정면을 가리던 화분은 빼고, 통로를 비키는 동쪽 구석에만 둔다
   for (const [x, z] of [[12.0, -12.6]]) {
     const p = makePlant(M, 1.5); p.position.set(x, F.h1, z); scene.add(p);
@@ -3150,9 +3192,20 @@ function buildFloor2(scene, W, M) {
     const rack = new THREE.Group(); rack.position.set(8.60, F.h1, -4.10); rack.rotation.y = -Math.PI / 2; scene.add(rack);
     mountGLB(rack, 'grab3d-clothes-rack', { position: [0, 0, 0], size: [1.2, 1.66, 0.6], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
     W.addCollider(8.34, 8.86, -4.72, -3.50, { floor: 1, tag: 'lounge-rack' });
-    const flm = new THREE.Group(); flm.position.set(8.60, F.h1, -5.60); flm.rotation.y = -Math.PI / 2 + 0.2; scene.add(flm);
-    mountGLB(flm, 'full-length-floor-mirror', { position: [0, 0, 0], size: [0.7, 1.85, 0.6], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
-    W.addCollider(8.24, 8.96, -5.96, -5.24, { floor: 1, tag: 'lounge-mirror' });
+    // 전신 거울 — 2026-12-31 SimReady v2 `2f-full-mirror`(0.70×1.80×0.06 벽걸이형)로 교체.
+    //   기존 full-length-floor-mirror 자리(월드 11.61, -7.56)는 벽에서 6m 떨어진 개방 공간이라 6cm 벽걸이 판을 세우면 허공에 뜬 판처럼 보인다
+    //   → 동벽(x=17.55) 화장실 블록 남쪽(z -8.6 아래)·필라스터(z -13.5) 북쪽의 빈 벽면(z -10.60)에 등면 밀착(yaw -π/2 · 서쪽=라운지 방향).
+    //   콜라이더 `lounge-mirror`는 같은 tag 로 새 위치(벽면)에 맞춰 이동(월드 x 17.40~17.55 · z -10.95~-10.25) — content 그룹 안이라 설계 좌표 = 월드/EXP.
+    const MIRROR_WX = 17.52, MIRROR_WZ = -10.60;
+    const flm = new THREE.Group(); flm.position.set(MIRROR_WX / EXP, F.h1 + 0.02, MIRROR_WZ / EXP); flm.rotation.y = -Math.PI / 2; scene.add(flm);
+    mountGLB(flm, '2f-full-mirror', {
+      position: [0, 0, 0], size: [0.70, 1.80, 0.06], mode: 'contain', castShadow: true, receiveShadow: false, shadowMaxTris: 12000,
+      // 거울 재질 envMapIntensity 2.0 — 매장 다른 거울(M.mirror 2.0)과 같은 반사 밝기로 맞춤(GLB 원본 roughness 0.05·metal 1.0 그대로)
+      onApplied: (inst) => { inst.traverse((o) => { if (o.isMesh && o.material && o.material.name === 'mirror') o.material.envMapIntensity = 2.0; }); },
+    });
+    // spreadRect 는 중심만 ×EXP·크기는 그대로 → 설계 좌표 = (월드중심/EXP) ± 월드 반폭. 월드 x 17.40~17.55 · z -10.95~-10.25.
+    const MIRROR_CX = 17.475;   // 콜라이더 중심(거울 앞면 17.49 바로 앞) — 반폭 0.075
+    W.addCollider(MIRROR_CX / EXP - 0.075, MIRROR_CX / EXP + 0.075, MIRROR_WZ / EXP - 0.35, MIRROR_WZ / EXP + 0.35, { floor: 1, tag: 'lounge-mirror' });
     const van = new THREE.Group(); van.position.set(9.35, F.h1, -7.20); van.rotation.y = -Math.PI / 2; scene.add(van);
     mountGLB(van, 'dressing-table-mirror', { position: [0, 0, 0], size: [0.85, 1.62, 0.8], mode: 'height', castShadow: true, receiveShadow: false, shadowMaxTris: 20000 });
     W.addCollider(8.96, 9.74, -7.62, -6.78, { floor: 1, tag: 'lounge-vanity' });
@@ -3160,6 +3213,41 @@ function buildFloor2(scene, W, M) {
     const mane = makeMannequin(M); mane.scale.setScalar(0.98); man.add(mane);
     W.addCollider(7.85, 8.45, -3.25, -2.65, { floor: 1, tag: 'lounge-mannequin' });
   }
+  // 2F 가구 3종 바닥 접촉 그림자 — B1 소파·식탁(floors.js)과 같은 페더 알파 기법(가벼운 fake soft contact shadow).
+  //   · 발자국보다 사방 0.30m 페더 · 256px 캔버스 1장씩 · 투명(검정) + depthWrite:false + polygonOffset + renderOrder 2.
+  //   · draw call 3 · tris 6 · castShadow:false(그림자 패스 비용 0). y = 러그 윗면 +6mm(체어·테이블) / 바닥 +6mm(거울).
+  const furShadowTex = (w, d) => {
+    const PAD = 0.30, tw = w + PAD * 2, td = d + PAD * 2;
+    const TW = 256, TH = Math.max(16, Math.round(TW * td / tw));
+    const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
+    const ctx = cv.getContext('2d'), im = ctx.createImageData(TW, TH);
+    const hx = w / 2, hz = d / 2, rr = 0.09;
+    for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+      const px = ((x + 0.5) / TW - 0.5) * tw, pz = ((y + 0.5) / TH - 0.5) * td;
+      const qx = Math.abs(px) - hx + rr, qz = Math.abs(pz) - hz + rr;
+      const sd = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rr;
+      const t = Math.min(1, Math.max(0, (sd + 0.04) / (PAD + 0.04)));
+      const a = 0.55 * Math.pow(1 - t, 1.7);
+      const i = (y * TW + x) * 4;
+      im.data[i] = 0; im.data[i + 1] = 0; im.data[i + 2] = 0; im.data[i + 3] = Math.round(a * 255);
+    }
+    ctx.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = '2f-furn-contact-shadow'; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
+    return { tex, tw, td };
+  };
+  const addFurShadow = (name, w, d, wx, wy, wz) => {
+    const { tex, tw, td } = furShadowTex(w, d);
+    const geo = new THREE.PlaneGeometry(tw, td); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false, fog: false });
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name; m.position.set(wx / EXP, wy, wz / EXP); m.renderOrder = 2; m.castShadow = false; m.receiveShadow = false;
+    scene.add(m);   // scene = content 그룹 — spreadGroup 이 x/z 만 ×EXP, y 는 그대로
+    return m;
+  };
+  addFurShadow('2f-contact-shadow-table', 1.20, 0.60, lx * EXP, RUG_Y + 0.006, (lz - 0.1) * EXP);
+  addFurShadow('2f-contact-shadow-chair', 0.72, 0.76, lx * EXP, RUG_Y + 0.006, (lz - 0.95) * EXP);
+  addFurShadow('2f-contact-shadow-mirror', 0.70, 0.10, 17.52, F.h1 + 0.026, -10.60);
   // 2F 안내판
   const s2 = signPlane(3.2, 0.7, 'FASHION HALL', '2F · FASHION OBJECTS', { tone: 'dark', glow: 0.3 });
   s2.position.set(8.6, 6.4, -12.5);
