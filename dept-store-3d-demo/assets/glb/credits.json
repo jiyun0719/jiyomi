@@ -986,11 +986,11 @@
  {
   "file": "f1-checkout-f.glb",
   "source": "self",
-  "title": "MGD 1F FURN — CHECKOUT v2 (POS 기둥 관통 수정 · 쇼핑백/영수증 프린터/카드 단말기 디테일)",
+  "title": "MGD 1F FURN — CHECKOUT v2.1 (쇼핑백 오픈 탑·하얀 속지 · POS 기둥 관통 수정 · 쇼핑백/영수증 프린터/카드 단말기 디테일)",
   "url": "",
-  "license": "자체 제작물 (MGD FURN 2026-12-31 v2, Blender 4.2 절차적 · 외부 에셋·폰트 미사용 · POS 화면 텍스처 자체 생성)",
-  "mb": 0.31,
-  "tris": 3374,
+  "license": "자체 제작물 (MGD FURN 2026-12-31 v2.1, Blender 4.2 절차적 · 외부 에셋·폰트 미사용 · POS 화면 텍스처 자체 생성)",
+  "mb": 0.34,
+  "tris": 5822,
   "extensions": []
  },
  {
