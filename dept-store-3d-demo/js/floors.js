@@ -896,6 +896,88 @@ function buildFoodHall(scene, W, def, g, M, T) {
   };
   addContactShadow('b1-sofa-contact-shadow-short', boothShort, 2.26);
   addContactShadow('b1-sofa-contact-shadow-long', boothLong, 3.10);
+  /* ── B1 v5 부스 소파 플린스(받침대) — 월넛 원목 + 브러시드 골드 트림 (2026-12-31 지윤 님 "다리가 좀 부실해보이는ㄷ0") ──
+     소파 밑 얇은 금속 핀 다리(바닥 ~ 프레임 하단) 구간을 통째로 감싸는 리세스드 플린스를 InstancedMesh 4개로 얹는다(GLB 무수정).
+     · 실측(b1-sofa-booth.glb / b1-sofa-booth-long.glb · GLB 로컬 y=0 바닥, 바닥 타일 윗면 y=0.010):
+         몸통(가죽) 폭×깊이  b02 2.26×0.90 (x ±1.130 · z ±0.450) / b03 3.10×0.90 (x ±1.550 · z ±0.450), 가죽 하단 y 0.3891(b02)·0.3894(b03)
+         금속 프레임 하단 y 0.3616(b02) · 0.3617(b03) · 상단 y 0.4090 (프레임 띠 y 0.362~0.409)
+         핀 다리 외곽  b02 x −1.0954~+1.0890 · z −0.4232~+0.4474 (4개) / b03 x −1.5260~+1.5214 (중앙 다리 x +0.004~+0.021 포함 6개) · z 동일
+       → 다리를 감싸려면 플린스는 다리 외곽보다 커야 하고 몸통보다는 작아야 한다: 옆면 들어감 0.030m(b02)·0.020m(b03), 뒤 0.010m, 앞 0.0005m.
+         (브리프의 안쪽 0.06~0.08m 는 다리가 몸통 끝단에서 3~4cm 밖에 없어 그대로 넣으면 핀 다리가 박스 밖으로 튀어나온다 — 실측값으로 맞췄다.)
+     · 구성: ① 월넛 박스 — 바닥 타일(0.010) 위 y 0.012 → 상단 y 0.363(프레임 하단 0.3616에 1.4mm 물려 틈 0), 다크 월넛(#3E2718 계열 · roughness 0.48)
+             ② 브러시드 골드 트림 띠 — 상단 테두리 y 0.340~0.364(높이 0.024), 월넛 면에서 +0.008m 돌출(#B89554 · metalness 0.78 · roughness 0.34)
+                (앞면은 쿠션 앞선 z 0.450 과 나란히 두어 소파 콜라이더 밖으로 나가지 않는다.)
+     · draw call = 4(종류별 1 call: b02 월넛·골드 · b03 월넛·골드) · BoxGeometry 12 tris × 24 인스턴스 = +288 tris · castShadow:false(그림자 패스 비용 0).
+     · 콜라이더(소파 AABB w×0.90)·좌석 32칸·메뉴판·접촉 그림자(y 0.010) 변경 없음 — 플린스는 콜라이더 안쪽에만 있다. */
+  const PLINTH_Y0 = 0.012, PLINTH_Y1 = 0.363, PLINTH_TRIM_TOP = 0.364, PLINTH_TRIM_H = 0.024;
+  const PLINTH_KINDS = [
+    // tag · 인스턴스 목록 · 월넛 박스(w 폭 · d 깊이 · cz z중심) · 골드 띠(tw · td · tcz) · 몸통 반폭(halfBody)
+    { tag: 'short', list: boothShort, w: 2.200, d: 0.8895, cz: 0.00475, tw: 2.216, td: 0.898, tcz: 0.001, halfBody: 1.130 },
+    { tag: 'long', list: boothLong, w: 3.060, d: 0.8895, cz: 0.00475, tw: 3.076, td: 0.898, tcz: 0.001, halfBody: 1.550 },
+  ];
+  const plinthWalnutTex = () => {                // 다크 월넛 결 — 수평 결 + 미세 포어, 주기 함수라 타일 이음매 없음(256px)
+    const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#442b1b'; c.fillRect(0, 0, S, S);
+    let sd = 9917; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 170; i++) {
+      const y0 = rnd() * S, amp = 0.6 + rnd() * 2.2, ph = rnd() * 6.283, k = 1 + Math.floor(rnd() * 3);
+      const light = rnd() > 0.45, al = (light ? 0.03 : 0.04) + rnd() * 0.09;
+      c.strokeStyle = light ? `rgba(128,92,58,${al})` : `rgba(22,12,6,${al})`; c.lineWidth = 0.6 + rnd() * 1.8;
+      c.beginPath();
+      for (let x = 0; x <= S; x += 8) { const yy = y0 + Math.sin((x / S) * 6.283 * k + ph) * amp; if (x === 0) c.moveTo(x, yy); else c.lineTo(x, yy); }
+      c.stroke();
+    }
+    for (let i = 0; i < 420; i++) { c.fillStyle = `rgba(20,11,6,${0.05 + rnd() * 0.10})`; c.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 5, 0.8); }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = 'b1-sofa-plinth-walnut'; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    return tex;
+  };
+  const plinthBrassTex = () => {                 // 브러시드 골드 헤어라인(256×64 · 가로 결)
+    const W = 256, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#b89554'; c.fillRect(0, 0, W, H);
+    let sd = 3571; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 260; i++) {
+      c.strokeStyle = rnd() > 0.5 ? `rgba(255,240,206,${0.05 + rnd() * 0.14})` : `rgba(96,72,32,${0.05 + rnd() * 0.12})`;
+      c.lineWidth = 0.6 + rnd() * 0.9; const y = rnd() * H;
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y + (rnd() - 0.5) * 0.8); c.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = 'b1-sofa-plinth-brass'; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    return tex;
+  };
+  const plinthGeo = (w, h, d, cy, cz, uTile, vTile) => {   // 실치수(m) 기준 UV — 면마다 uTile·vTile(m) 당 1타일
+    const geo = new THREE.BoxGeometry(w, h, d); geo.translate(0, cy, cz);
+    const uv = geo.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // BoxGeometry 면 순서 +x −x +y −y +z −z
+    for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * dims[f][0] / uTile, uv.getY(i) * dims[f][1] / vTile);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+  const plinthMatW = new THREE.MeshStandardMaterial({ name: 'b1-sofa-plinth-walnut', map: plinthWalnutTex(), roughness: 0.48, metalness: 0.0, envMapIntensity: 0.55 });
+  const plinthMatG = new THREE.MeshStandardMaterial({ name: 'b1-sofa-plinth-brass', map: plinthBrassTex(), roughness: 0.34, metalness: 0.78, envMapIntensity: 1.15 });
+  const plinthH = PLINTH_Y1 - PLINTH_Y0, plinthCy = (PLINTH_Y0 + PLINTH_Y1) / 2;
+  const trimCy = PLINTH_TRIM_TOP - PLINTH_TRIM_H / 2;
+  for (const pk of PLINTH_KINDS) {
+    const parts = [
+      [plinthGeo(pk.w, plinthH, pk.d, plinthCy, pk.cz, 0.80, 0.45), plinthMatW, `b1-sofa-plinth-${pk.tag}`],
+      [plinthGeo(pk.tw, PLINTH_TRIM_H, pk.td, trimCy, pk.tcz, 0.50, PLINTH_TRIM_H), plinthMatG, `b1-sofa-plinth-trim-${pk.tag}`],
+    ];
+    for (const [geo, mat, name] of parts) {
+      const pm = new THREE.InstancedMesh(geo, mat, pk.list.length);
+      pm.name = name; pm.castShadow = false; pm.receiveShadow = true; pm.frustumCulled = false;
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+      pk.list.forEach((pl, i) => { q.setFromEuler(e.set(0, pl.yaw || 0, 0)); m4.compose(v.set(pl.position[0], 0, pl.position[2]), q, one); pm.setMatrixAt(i, m4); });
+      pm.instanceMatrix.needsUpdate = true;
+      if (pm.computeBoundingSphere) pm.computeBoundingSphere();
+      boothG.add(pm);
+    }
+  }
   // 시장 진열 (중앙 아일랜드) — 나무 바구니·트레이 위에 꼭지·잎사귀가 달린 과일 / 베이커리·디저트 +
   //   캔버스 텍스처 메뉴 간판(FRESH FRUIT · PATISSERIE · BAKERY). 예전의 단색 구슬 + 빈 흰 팻말 교체.
   const mkFruitMats = (hex, rough = 0.62) => ({ m: new THREE.MeshStandardMaterial({ color: hex, roughness: rough }), hex });
