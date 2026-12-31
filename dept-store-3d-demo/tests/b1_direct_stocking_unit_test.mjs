@@ -520,7 +520,16 @@ test('D4. Supermarket Together 3요소 HUD/뷰모델 — 흰 라벨 ×N · 우�
   assert.match(indexSrc, /<div id="heldItemCard" class="hidden" aria-live="polite">/);
   assert.match(indexSrc, /<span class="hi-ico" id="heldIco">/);
   assert.match(indexSrc, /<em id="heldUnits">×8<\/em>/);
-  assert.match(cssSrc, /#heldItemCard \{[^}]*top: 112px; right: 78px;[^}]*border: 2px solid #f5c542;/);
+  assert.match(cssSrc, /#heldItemCard \{[^}]*top: 112px; right: 112px;[^}]*border: 2px solid #f5c542;/);
+  // 층 레일(우측 20px + 버튼 58px = 78px)과 34px 분리 — 1280px에서 5F/4F 와 겹침 0
+  {
+    const mCard = cssSrc.match(/#heldItemCard \{[^}]*right: (\d+)px;/);
+    const mRail = cssSrc.match(/\.floor-rail \{[^}]*right: (\d+)px;/);
+    const mBtn = cssSrc.match(/\.floor-btn \{[^}]*width: (\d+)px;/);
+    assert.ok(mCard && mRail && mBtn, 'heldItemCard/floor-rail/floor-btn 수치 파싱');
+    const gap = Number(mCard[1]) - (Number(mRail[1]) + Number(mBtn[1]));
+    assert.ok(gap >= 30, `든 아이템 카드 ↔ 층 레일 간격 ${gap}px (≥30px)`);
+  }
   assert.match(gameSrc, /if \(un\) un\.textContent = '×' \+ G\.holding\.units;/);
   assert.match(gameSrc, /const HELD_ICON = \{ eggs: '🥚', milk: '🥛', cheese: '🧀', yogurt: '🍦', butter: '🧈' \};/);
   // 박스를 들고 칸을 바라보면 외곽/칸 하이라이트
