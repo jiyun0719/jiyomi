@@ -500,7 +500,8 @@ export function buildStore(scene, renderer) {
   const setLightOn = (l, on, mx) => {
     l.userData.max = mx;
     l.visible = !!on;
-    l.intensity = on ? mx : 0;
+    // P3: 밤(interiorK>1)에 존 조명을 다시 켤 때도 applySkyTime 이 올려 둔 밤 보정을 유지한다 — 3.2 → 3.2×1.18=3.776
+    l.intensity = on ? mx * (W.interiorK || 1) : 0;
   };
   W.setFloor2Lights = (on) => {
     if (!W.lights.floor2) return;

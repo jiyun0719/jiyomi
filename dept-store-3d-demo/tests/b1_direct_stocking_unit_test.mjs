@@ -501,7 +501,7 @@ test('D2. store.js — 남향 1면 오픈 곤돌라 · 상품·재질별 Instanc
 
 test('D3. game.js — 저장 필드 gondola 별도 추가 · 곤돌라 전용 복원 · unify/restock 예외', () => {
   assert.match(gameSrc, /gondola: W\.shelves\.filter\(\(sh\) => sh\.isGondola\)\.map\(\(sh\) => \(\{ id: sh\.id, cols: exportStacks\(sh\._stacks\) \}\)\),/);
-  assert.match(gameSrc, /if \(!sh \|\| sh\.isGondola\) continue;   \/\/ 곤돌라\(깊이 스택\)는 아래 d\.gondola 전용 복원에서 처리/);
+  assert.match(gameSrc, /if \(_gondolaSaveIds\.has\(rec\.id\) \|\| \(sh && sh\.isGondola\)\) continue;   \/\/ 곤돌라\(깊이 스택\)는 아래 d\.gondola 전용 복원에서 처리/);
   assert.match(gameSrc, /const _gr = restoreGondolaFromSave\(_gsh, cols\);/);
   assert.match(gameSrc, /function restoreGondolaFromSave\(sh, cols\)/);
   assert.match(gameSrc, /Econ\.logMove\(G, \{ pid, qty: 1, from: 'load_gondola', to: 'overflow' \}\);/);
