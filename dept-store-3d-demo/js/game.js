@@ -626,7 +626,7 @@ function resolveTrouble(by) {
   t.handledBy = by;
   const c = t.customer;
   if (c && c.alive) {
-    c.bubble(by === 'player' ? '죄송합니다…' : '다음엔 안 그러겠습니다', 2.4);
+    c.bubble(by === 'player' ? '죄송해요…' : '다음엔 조심할게요', 2.4);
     clearTroubleCustomer(c);
     c.state = 'leave';
     later(1.2, () => leaveStore(c));
@@ -651,7 +651,7 @@ function updateTrouble(dt) {
   if (G.trouble && !G.trouble.resolved) {
     G.trouble.t += dt;
     const c = G.trouble.customer;
-    if (c && c.alive && Math.random() < dt * 0.5) c.bubble(['아 뭐야', '비켜', '여기 물건 왜 이래'][Math.floor(Math.random() * 3)], 1.8);
+    if (c && c.alive && Math.random() < dt * 0.5) c.bubble(['어, 이건 좀 아닌데', '잠깐만요, 지나갈게요', '여기 응대가 왜 이래요'][Math.floor(Math.random() * 3)], 1.8);
     for (const o of G.customers) if (o !== c && o.alive && Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 3.4) o.sawTrouble = true;
     if (G.trouble.t > 40) {
       G.trouble.resolved = true;
@@ -2604,7 +2604,7 @@ function joinQueue(c, reg) {
       if (score < bs) { bs = score; alt = r; }
     }
     if (!alt) {
-      c.bubble('줄이 너무 길어요… 다음에 올게요', 2.2);
+      c.bubble('줄 길어서 다음에 올게요', 2.2);
       return leaveStore(c);
     }
     reg = alt;
@@ -2912,10 +2912,10 @@ function payRegister(reg, method, byStaff = false) {
       if (openRunBonus) _payTry(() => popupFX.show('🔥 오픈런 보너스 +' + fmt(openRunBonus) + ' · +' + openRunPt + ' PT', 'gift', spot ? spot.x : null, spot ? spot.y + 60 : null, 1300));
     }
     _payTry(() => {
-      if (c.vip) c.bubble('VIP 서비스 감사합니다!', 3, true);
-      else if (c.openRunner) c.bubble('오픈런 성공! 최고예요!', 2.8);
-      else if (wantsGift && wrapped) c.bubble('포장 예쁘네요. 감사합니다!', 2.8);
-      else if (wantsGift && !wrapped) c.bubble('포장은 안 해주시나요…', 2.6);
+      if (c.vip) c.bubble('잘 챙겨 주셔서 감사해요', 3, true);
+      else if (c.openRunner) c.bubble('겟했다…!', 2.8);
+      else if (wantsGift && wrapped) c.bubble('포장 진짜 깔끔하네요', 2.8);
+      else if (wantsGift && !wrapped) c.bubble('포장은 따로 안 되나요…', 2.6);
       else c.bubble('감사합니다!', 2.2);
     });
     // 선물 포장 박스
@@ -2980,7 +2980,7 @@ function resolveTheft(c, reg) {
   if (covered) {
     statsAdd('caught', 1); statsAdd('dayCaught', 1);
     G.pt += 1; statsAdd('dayPt', 1);
-    c.bubble('저, 저기요…', 2.4);
+    c.bubble('아, 죄송해요…', 2.4);
     toast('CCTV 적발 — 도난을 막았습니다 (+1 PT)', 'ok');
     audio.error();
     // 계산 없이 퇴장 — 적발된 벨트 상품은 재고로 반환
@@ -3021,9 +3021,9 @@ function drawPOSLocal(pos, info) {
 }
 
 /* ================= 손님 AI ================= */
-const BROWSE = ['이거 괜찮네', '선물용으로 좋겠다', '색이 예쁘다', '가격 괜찮은데?', '이번 시즌 인기라며', '고민되네…'];
-const PICK = ['이거 주세요', '이걸로 할게요', '하나만 더', '포장해 주세요'];
-const FOOD = ['여기 커피 맛있네', '디저트도 사야지', '잠깐 앉았다 갈까', '냄새 좋다…'];
+const BROWSE = ['어, 이거 예쁘다', '선물로 딱이겠다', '실물이 더 낫네', '생각보다 괜찮은데?', '요즘 많이 찾던 거네', '살까 말까…'];
+const PICK = ['이걸로 할게요', '하나 담아 갈게요', '이것도 같이 주세요', '선물 포장도 될까요?'];
+const FOOD = ['여기 커피 괜찮다', '디저트도 하나 챙길까', '잠깐 쉬었다 가자', '냄새 너무 좋다…'];
 /* ── 매대 선택·도착 검증의 단일 기준(MGD-009, fail-closed) ─────────────────────
    unlockedShelfPool·browse·takeFromShelf 가 모두 같은 규칙을 쓴다.
    미확인 zone 은 false(통과 금지), zone→층 매핑이 실제 부스 층과 다르면 false. */
@@ -3324,7 +3324,7 @@ function planShopping(c) {
       c.state = 'sit';
       const okSeat = c.goTo(sx2, sz2, tLayer, () => {
         c.group.rotation.y = seat.yaw;
-        c.bubble('음~ 맛있다', 2.6);
+        c.bubble('오, 여기 맛있네', 2.6);
         audio.pop();
         later(2.6, () => { c.state = 'walk'; afterFood(c); });
       });
@@ -3339,14 +3339,14 @@ function planShopping(c) {
 function visitRestroom(c, cb) {
   if (!c.alive || !W.restroom) { cb && cb(); return; }
   c.state = 'restroom';
-  c.bubble('화장실 다녀올게요', 2.0);
+  c.bubble('화장실 잠깐요', 2.0);
   const ok = c.goTo(W.restroom.x, W.restroom.z, 0, () => {
     later(2.2 + Math.random() * 1.2, () => {
       // A1: 상한 5 클램프가 현재 평판(>5)을 깎지 않게 — Math.max(G.rep, ...) 로 기존 평판을 보존한다
       G.rep = Math.max(G.rep, Math.min(5, G.rep + 0.03 * (G.region === 'town' ? 1.3 : 1)));
       G.stats.restroom = (G.stats.restroom || 0) + 1;
       G.pt += 0.5;
-      c.bubble('깔끔하네요 👍', 1.8);
+      c.bubble('오, 관리 잘 돼 있네', 1.8);
       cb && cb();
     });
   });
@@ -3365,7 +3365,7 @@ function afterFoodShop(c) {
     G.stats.food += 1;
     const shelf = pool[Math.floor(Math.random() * pool.length)];
     c.satisfied = true;
-    c.bubble('소화도 시킬 겸 둘러볼까', 2.4);
+    c.bubble('밥 먹었으니 한 바퀴 돌까', 2.4);
     browse(c, shelf, () => shopRounds(c, 1));
   } else shopRounds(c, 1);
 }
@@ -3526,7 +3526,7 @@ function elevatorRide(c, floor, cb, onFail = null, allowLeaving = false) {
     return false;
   };
   c.state = 'elevator';
-  c.bubble('엘리베이터', 1.2);
+  c.bubble('엘리베이터 타야지', 1.2);
   const arrive = () => {
     later(1.3, () => {
       if (!c.alive || (c._leaving && !allowLeaving)) return;
@@ -3569,7 +3569,7 @@ function takeFromShelf(c, shelf, cb, snap = null) {
     return;
   }
   const noStock = () => {
-    c.bubble('재고가 없네…', 2.0);
+    c.bubble('아, 품절이네…', 2.0);
     G.rep = Math.max(0, G.rep - 0.03);
     endBrowse(c, snap);
   };
@@ -3584,7 +3584,7 @@ function takeFromShelf(c, shelf, cb, snap = null) {
   if (ratio > 1.05) {
     const skip = Math.min(0.95, (ratio - 1.05) * 1.65 * diff().sens);
     if (Math.random() < skip) {
-      c.bubble('너무 비싸네…', 2.2);
+      c.bubble('가격대가 좀 있네…', 2.2);
       G.priceRejects += 1;
       G.rep = Math.max(0, G.rep - 0.01);
       endBrowse(c, snap);
@@ -3628,12 +3628,12 @@ function takeFromShelf(c, shelf, cb, snap = null) {
 function goCheckout(c) {
   if (!c.alive || c._leaving) return;
   if (!c.basket.length) {
-    c.bubble('오늘은 그냥 구경만…', 2.2);
+    c.bubble('오늘은 눈팅만…', 2.2);
     return leaveStore(c);
   }
   const reg = chooseRegister(c);
   if (!reg) {
-    c.bubble('계산할 곳이 없네', 2.2);
+    c.bubble('계산대가 없네…', 2.2);
     return later(2, () => leaveStore(c));
   }
   const rf = reg.def.floor || 0;
@@ -3728,7 +3728,7 @@ function updateCustomers(dt, t) {
     if (c.state === 'atRegister') {
       c.patience -= dt;
       if (c.patience <= 0 && c.reg && c.reg.customer === c) {
-        c.bubble('너무 오래 기다렸어요…', 2.2);
+        c.bubble('좀 오래 기다렸네요…', 2.2);
         G.rep = Math.max(0, G.rep - 0.2);
         G.stats.lost += 1; G.stats.dayPt = G.stats.dayPt;
         const reg = c.reg;
@@ -6894,9 +6894,9 @@ const OPENRUN_BONUS_RATE = 0.10;        // 오픈런 보너스 매출 10% (최�
 const OPENRUN_RUSH_TIME = 40;          // 오픈 순간부터 오픈런 진행 시간(초)
 const OPENRUN_RUSH_GRACE = 10;         // P2: 종료 직전 계산 중·대기 중인 오픈런 손님 응대 유예(초) — 이후 보너스 누적 중단
 const OPENRUN_HOT_BADGES = ['LIMIT', 'PREMIUM', 'BEST', 'HIT', 'NEW', 'SEASON', 'WINTER', 'GIFT'];
-const OPENRUN_SHOUT = ['오픈런!!', '드디어 열었다!', '한정판 간다!!', '빨리 가야 돼!'];
-const OPENRUN_BROWSE = ['드디어 찾았다!', '이거야 이거!', '하나 더 담자!', '빨리빨리!'];
-const OPENRUN_WAIT = ['10시 오픈이래요', '한정판 남아 있으려나', '줄 좀 서 볼게요', '오늘 놓치면 안 돼…'];
+const OPENRUN_SHOUT = ['드디어 열었다!', '빨리 들어가자', '한정판 바로 간다', '지금이야!'];
+const OPENRUN_BROWSE = ['드디어 찾았다', '이거 맞지?', '하나만 더 볼까', '서둘러야겠다'];
+const OPENRUN_WAIT = ['10시 오픈이래요', '재고 남아 있으려나', '조금만 기다려 보자', '오늘 꼭 사야 되는데…'];
 
 function freshOpenRun() {
   return { state: 'idle', day: 0, count: 0, waiting: [], startedAt: 0, t: 0, until: 0, served: 0, bonusPt: 0, bonusSales: 0, left: 0, forced: false };
@@ -7238,7 +7238,7 @@ function catchShoplifter(by) {
   ev.value = 0;
   const label = by === 'cctv' ? 'CCTV 자동 적발' : by === 'security' ? '보안요원 제지' : '직접 제지';
   popupText('보안 포상 +' + fmt(bonus), 'money');
-  if (ev.c && ev.c.alive) ev.c.bubble(by === 'cctv' ? '카메라가…!' : '죄송합니다…', 2.4);
+  if (ev.c && ev.c.alive) ev.c.bubble(by === 'cctv' ? '아, 카메라가…' : '죄송해요…', 2.4);
   audio.error && audio.error();
   finishShopliftEvent(`${label} — 좀도둑을 막았습니다 (포상 ${fmt(bonus)} · +${by === 'cctv' ? 2 : 3} PT)`, 'ok');
   toast(`<b>${label}</b> — 도난 방지 성공! 포상 ${fmt(bonus)}`, 'ok');
@@ -7540,8 +7540,8 @@ function spawnVipShopper() {
   enterStore(c);
   buildVipCrown(c);
   G.vipShopper = { c, t: 0, done: false, uid: nextVipUid(), rewarded: false, bonusPaid: 0, serviceRewarded: false };
-  c.goTo(1.4, 11.0, 0, () => { if (c.alive && !c.done) c.bubble('퍼스널 쇼퍼 불러 주세요', 3, true); });
-  c.bubble('퍼스널 쇼핑 부탁드려요', 4, true);
+  c.goTo(1.4, 11.0, 0, () => { if (c.alive && !c.done) c.bubble('담당 분 부탁드릴게요', 3, true); });
+  c.bubble('퍼스널 쇼핑 예약했어요', 4, true);
   pushAlert('ok', 'VIP 퍼스널 쇼퍼 방문 — 요청 상품 2~3종을 준비하세요', 14);
   toast('<b>VIP 퍼스널 쇼퍼</b>가 도착했습니다 — 우측 카드의 요청 상품을 매장에서 찾아 <b>E</b>로 전달하세요', 'ok');
   audio.door && audio.door();
@@ -7595,7 +7595,7 @@ function deliverToVipShopper() {
   }
   if (!got.length) {
     toast(`요청 상품 재고가 없습니다 — ${missing.join(', ')} 발주 후 다시 오세요`, 'warn');
-    c.bubble('아직 준비가 안 됐네요', 2.4, true);
+    c.bubble('아직 준비 중인가 보네요', 2.4, true);
     renderVipCard();
     return;
   }
@@ -7651,7 +7651,7 @@ function deliverToVipShopper() {
   audio.cash && audio.cash();
   if (wants.every((w) => w.delivered)) {
     sh.done = true;
-    c.bubble('완벽해요. 최고의 서비스였습니다!', 3.5, true);
+    c.bubble('이 조합 딱이네요. 감사해요', 3.5, true);
     // PT·평판·별점 서비스 보상은 요청 전체 완료 시 1회 — 고유 키(vip-service:<uid>)로 중복 방지
     if (!sh.serviceRewarded) {
       const svc = rewardOnce('vip-service:' + sh.uid, () => {
@@ -7671,7 +7671,7 @@ function deliverToVipShopper() {
     later(2.6, () => leaveStore(c));
     audio.register && audio.register();
   } else {
-    c.bubble('좋아요, 나머지도 부탁해요', 2.6, true);
+    c.bubble('좋네요, 나머지도 부탁해요', 2.6, true);
     toast(`요청 상품 ${got.length}종 전달 — ${fmt(pay)} 결제 (상품가 ${fmt(goods)}${bonus ? ' + 서비스 보너스 ' + fmt(bonus) : ''})`, 'ok');
   }
   renderVipCard();
@@ -7697,7 +7697,7 @@ function updateVipShopper(dt) {
     sh.t += dt;
     const c = sh.c;
     if (c && c.alive && sh.t > 6 && Math.random() < dt * 0.25 && !c.moving) {
-      c.bubble(['준비되면 알려 주세요', '이번 시즌 신상으로 부탁해요', '선물용이라 포장도 부탁드려요'][Math.floor(Math.random() * 3)], 2.6, true);
+      c.bubble(['준비되면 말씀해 주세요', '이번 시즌 신상으로 볼게요', '선물용이라 포장 부탁해요'][Math.floor(Math.random() * 3)], 2.6, true);
     }
     if (c && !c.alive) { G.vipShopper = null; renderVipCard(); return; }
     if (sh.t > 150) {
@@ -7793,7 +7793,7 @@ function updatePopupZone(dt) {
     c.goTo(pos.x, pos.z, 0, () => {
       c.group.rotation.y = Math.PI;
       c.state = 'idle';
-      c.bubble('여기서 한 장!', 2.6);
+      c.bubble('여기 조명 좋네', 2.6);
       audio.beep && audio.beep();
       G.rep = Math.min(10, G.rep + 0.03);
       G.rating = Math.min(5, G.rating + 0.02);
