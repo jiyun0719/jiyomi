@@ -1675,7 +1675,7 @@ function buildF1Stage(scene, W, M) {
     const dx = (a[0] + a[1]) / 2 - cx, dz = (a[2] + a[3]) / 2 - cz;
     const adir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? '+x' : '-x') : (dz > 0 ? '+z' : '-z');
     // 간판 문구는 실제 배치 존과 맞춘다 — 가방/가죽 존(3단계) 카운터(f3_counter2·f3_counter3)도 LEATHER(기존엔 PERFUME 오기)
-    const title = f.kind === 'desk' ? 'CONSULTING' : f.kind === 'checkout' ? 'CHECKOUT F' : (/bag/.test(f.id) || (f.stage === 3 && f.kind === 'counter')) ? 'LEATHER' : 'PERFUME';
+    const title = f.kind === 'desk' ? 'CONSULTING' : f.kind === 'checkout' ? 'CHECKOUT' : (/bag/.test(f.id) || (f.stage === 3 && f.kind === 'counter')) ? 'LEATHER' : 'PERFUME';
     if (f.kind === 'display') {
       addBox(g, w, 0.82, d, M.walnut, 0, 0.41, 0);
       addBox(g, w + 0.04, 0.05, d + 0.04, M.brassDim, 0, 0.845, 0, { receive: false });
