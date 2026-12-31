@@ -192,7 +192,8 @@ jobs:
             echo "| 4) Playwright 스모크 | ${R_SMOKE} | 선택(비차단) |"
             echo "| 5) Lighthouse CI | ${R_LIGHTHOUSE} | 선택(비차단) |"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: '#기술설계-코드검수 1줄 알림 (DISCORD_CI_WEBHOOK_URL 있을 때만)'
+      - name: '#기술설계-코드검수 1줄 알림 (실패 시에만 · DISCORD_CI_WEBHOOK_URL 있을 때만)'
+        if: failure()
         shell: bash
         env:
           DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
