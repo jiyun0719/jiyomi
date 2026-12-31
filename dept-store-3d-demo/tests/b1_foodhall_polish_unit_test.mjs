@@ -71,9 +71,10 @@ test('P1. floors.js — 플린스 통박스 흔적 0 · 레그 슬리브/풋캡 
   assert.equal(LEG.capH, 0.015); assert.equal(LEG.capW, 0.048); assert.equal(LEG.capD, 0.066); assert.equal(LEG.capProud, 0.003);
   assert.ok(LEG.capH >= 0.012 && LEG.capH <= 0.018, '풋캡 높이 1.5cm 내외');
   // 재질 — 매트블랙 #1E1D1C + 브러시드 황동(#b89554 헤어라인 캔버스)
-  assert.match(fh, /legBlackMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-sofa-leg-black', color: 0x1e1d1c, roughness: 0\.50, metalness: 0\.35, envMapIntensity: 0\.80 \}\)/);
+  // (2026-12-31 조명·소재 톤다운 패치: 레그·식탁 재질의 거칠기↑·반사↓·대리석 알베도 0xf0e9dc — 아래 식탁 재질과 함께 갱신)
+  assert.match(fh, /legBlackMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-sofa-leg-black', color: 0x1e1d1c, roughness: 0\.56, metalness: 0\.35, envMapIntensity: 0\.68 \}\)/);
   assert.match(fh, /c\.fillStyle = '#b89554'; c\.fillRect\(0, 0, W, H\);/);
-  assert.match(fh, /legBrassMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-foodhall-brass', map: foodHallBrassTex\(\), roughness: 0\.34, metalness: 0\.78, envMapIntensity: 1\.15 \}\)/);
+  assert.match(fh, /legBrassMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-foodhall-brass', map: foodHallBrassTex\(\), roughness: 0\.46, metalness: 0\.78, envMapIntensity: 0\.92 \}\)/);
   // 인스턴스 이름 · 개수 · castShadow:false · frustumCulled:false
   assert.match(fh, /legSleeveMesh\.name = 'b1-sofa-leg-sleeve'; legCapMesh\.name = 'b1-sofa-leg-cap';/);
   assert.match(fh, /new THREE\.InstancedMesh\(legSleeveGeo\(\), legBlackMat, LEG_COUNT\)/);
@@ -83,8 +84,8 @@ test('P1. floors.js — 플린스 통박스 흔적 0 · 레그 슬리브/풋캡 
   assert.equal(TAB.topY, 0.770); assert.equal(TAB.thick, 0.040); assert.equal(TAB.w, 1.485);
   assert.ok(TAB.thick >= 0.036 && TAB.thick <= 0.044, '상판 두께 0.036~0.044m');
   assert.equal(TAB.rimH, 0.016); assert.equal(TAB.rimIn, 0.016); assert.equal(TAB.pedR, 0.270);
-  assert.match(fh, /tableMarbleMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-table-marble', map: tableMarbleTex\(\), roughness: 0\.30, metalness: 0\.02, envMapIntensity: 0\.95 \}\)/);
-  assert.match(fh, /tablePedMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-table-pedestal', color: 0x1e1d1c, roughness: 0\.46, metalness: 0\.35, envMapIntensity: 0\.80 \}\)/);
+  assert.match(fh, /tableMarbleMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-table-marble', map: tableMarbleTex\(\), color: 0xf0e9dc, roughness: 0\.50, metalness: 0\.02, envMapIntensity: 0\.72 \}\)/);
+  assert.match(fh, /tablePedMat = new THREE\.MeshStandardMaterial\(\{ name: 'b1-table-pedestal', color: 0x1e1d1c, roughness: 0\.54, metalness: 0\.35, envMapIntensity: 0\.68 \}\)/);
   assert.match(fh, /c\.fillStyle = '#ece4d5'; c\.fillRect\(0, 0, S, S\);/, '웜 크림 대리석 베이스');
   assert.match(fh, /addTableInstances\(tableTopGeo, tableMarbleMat, 'b1-table-top'\);/);
   assert.match(fh, /addTableInstances\(tableRimGeo, legBrassMat, 'b1-table-brass-rim'\);/);

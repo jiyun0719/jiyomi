@@ -489,16 +489,18 @@ function buildFloor(scene, W, def, M) {
   const cine = def.theme === 'cinema';
   const b1 = def.id === 'B1';
   // g9: B1 식품관 — 차콜 천장이라 환경광은 약간 낮추고, 진열대(상품) 위 따뜻한 집중 포인트광(3000~3500K 톤)을 강화
-  const amb = new THREE.HemisphereLight(cine ? 0xd6c8c2 : 0xfff2e0, cine ? 0x8f8a86 : 0x8a8078, cine ? 3.6 : b1 ? 2.1 : 2.5);
+  // 2026-12-31 조명 톤다운 패치: 노출 0.58 → 0.51(−12%)에 맞춰 가장 뜨거운 점광 핫스팟만 낮추고(B1 62 → 50 · 그 외 52 → 46),
+  //   그림자 쪽이 죽지 않도록 부드러운 반구광·환경광 필을 조금 올린다(B1 2.1/1.7 → 2.3/1.9 · 그 외 2.5/2.0 → 2.7/2.15).
+  const amb = new THREE.HemisphereLight(cine ? 0xd6c8c2 : 0xfff2e0, cine ? 0x8f8a86 : 0x8a8078, cine ? 3.6 : b1 ? 2.3 : 2.7);
   amb.position.set(0, H - 0.2, 0);
   g.add(amb);
-  const amb2 = new THREE.AmbientLight(b1 ? 0xfff0dc : 0xfff4e8, cine ? 3.2 : b1 ? 1.7 : 2.0);
+  const amb2 = new THREE.AmbientLight(b1 ? 0xfff0dc : 0xfff4e8, cine ? 3.2 : b1 ? 1.9 : 2.15);
   g.add(amb2);
   lights.push(amb, amb2);
   const b1Spots = [[-8.0, 16.0], [2.2, 16.0], [12.6, -15.6], [-7.0, -16.8], [0.0, 9.6], [11.5, 2.0]];
   const ptSpots = b1 ? b1Spots : [[-8.0, 7.0], [-8.0, -6.0], [8.0, -6.0], [8.0, 7.0], [0, 0.5]];
   for (const [x, z] of ptSpots) {
-    const l = new THREE.PointLight(b1 ? 0xffdfb5 : cine ? 0xffcf9a : 0xffeed6, b1 ? 62 : cine ? 115 : 52, b1 ? 20 : 36, 2);
+    const l = new THREE.PointLight(b1 ? 0xffdfb5 : cine ? 0xffcf9a : 0xffeed6, b1 ? 50 : cine ? 115 : 46, b1 ? 20 : 36, 2);
     l.position.set(x, H - (b1 ? 0.62 : 0.55), z);
     if (b1) l.castShadow = false;
     g.add(l);
@@ -835,10 +837,18 @@ function buildFoodHall(scene, W, def, g, M, T) {
      핀 다리를 슬리브 안에 둔 채로 두면(여유 3~6mm) 소프트웨어 렌더러에서 금색이 슬리브 면에 산발적으로 비쳐 보여, 클리핑으로 겹침·비침을 0으로 만든다.
      금색 프레임 띠(y 0.362~0.409)와 상단 트림(0.948)은 그대로 남는다. 평면은 월드 y 기준(game.js renderer.localClippingEnabled = true). */
   const sofaPinClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(def.y + 0.3612));
+  /* 2026-12-31 조명·소재 톤다운 패치 — 부스 소파 GLB 재질을 반광(semi-matte)으로 절제한다.
+     GLB 파일·텍스처·지오메트리는 그대로(무손실 테스트 유지) — 런타임 재질 수치만 낮춘다.
+       · 카멜 가죽: roughness 0.56(× roughnessMap 0.74~1.0 = 실효 0.41~0.56) → 0.80(실효 0.59~0.80) · envMapIntensity 1.0 → 0.78
+       · 월넛: 0.58 → 0.62 · env 1.0 → 0.85   · 브러시드 골드: 0.32 → 0.40 · env 1.0 → 0.88 */
+  const SOFA_TONE = { leatherRough: 0.80, leatherEnv: 0.78, walnutRough: 0.62, walnutEnv: 0.85, goldRough: 0.40, goldEnv: 0.88 };
   const onSofaApplied = (hideList) => (holder, meshes) => {
     for (const o of hideList) o.visible = false;
     for (const mesh of meshes) {
       const mat = mesh.material;
+      if (mat && mat.name === 'camel_leather') { mat.roughness = SOFA_TONE.leatherRough; mat.envMapIntensity = SOFA_TONE.leatherEnv; }
+      else if (mat && mat.name === 'walnut') { mat.roughness = SOFA_TONE.walnutRough; mat.envMapIntensity = SOFA_TONE.walnutEnv; }
+      else if (mat && mat.name === 'brushed_gold') { mat.roughness = SOFA_TONE.goldRough; mat.envMapIntensity = SOFA_TONE.goldEnv; }
       if (mat && mat.name === 'brushed_gold') { mat.clippingPlanes = [sofaPinClipPlane]; mat.clipShadows = false; mat.needsUpdate = true; }
     }
   };
@@ -859,7 +869,17 @@ function buildFoodHall(scene, W, def, g, M, T) {
     menuPlacements.push({ position: [mx, 0, mz], yaw: 0 });
     W._rawAddCollider(mx - 0.51, mx + 0.51, mz - 0.21, mz + 0.21, { floor: def.code, tag: 'menu-stand' });
   }
-  mountGLBInstanced(boothG, 'b1-menu-stand', menuPlacements, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of menuFallback) o.visible = false; } });
+  mountGLBInstanced(boothG, 'b1-menu-stand', menuPlacements, { castShadow: false, receiveShadow: false, onApplied: (holder, meshes) => {
+    for (const o of menuFallback) o.visible = false;
+    // 2026-12-31 톤다운: 메뉴판 GLB 재질(대리석 0.26 · 황동 0.34 · 월넛 0.58 · env 1.0)도 같은 결로 절제
+    for (const mesh of meshes) {
+      const m = mesh.material;
+      if (!m) continue;
+      if (m.name === 'marble') { m.roughness = 0.48; m.envMapIntensity = 0.75; }
+      else if (m.name === 'brass_plain') { m.roughness = 0.44; m.envMapIntensity = 0.90; }
+      else if (m.name === 'walnut') { m.roughness = 0.62; m.envMapIntensity = 0.85; }
+    }
+  } });
   /* ── 부스 소파 12대 바닥 접촉 그림자(fake soft contact shadow) — `castShadow:false` 성능 원칙은 그대로 ─────────────
      소파 발자국(w × 0.90) 바로 아래 바닥(y 0.010)에 사각 페더 알파 텍스처를 깐 `InstancedMesh` 2개(b02 8대 · b03 4대).
      · draw call = 2(종류별 1 call, 인스턴스 수와 무관) · 그림자 패스 비용 0(castShadow:false).
@@ -957,8 +977,10 @@ function buildFoodHall(scene, W, def, g, M, T) {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
     return tex;
   };
-  const legBlackMat = new THREE.MeshStandardMaterial({ name: 'b1-sofa-leg-black', color: 0x1e1d1c, roughness: 0.50, metalness: 0.35, envMapIntensity: 0.80 });
-  const legBrassMat = new THREE.MeshStandardMaterial({ name: 'b1-foodhall-brass', map: foodHallBrassTex(), roughness: 0.34, metalness: 0.78, envMapIntensity: 1.15 });
+  // 2026-12-31 톤다운 패치 — B1 소파 다리·식탁 재질: 황동·대리석의 정면 반사를 낮춰 '쨍한' 하이라이트를 없앤다
+  //   (대리석 상판은 roughness 0.30 → 0.50 호닝드 매트 + 알베도 0xF0E9DC 로 순백 반사 억제 · 황동은 0.34 → 0.46 · env 1.15 → 0.92)
+  const legBlackMat = new THREE.MeshStandardMaterial({ name: 'b1-sofa-leg-black', color: 0x1e1d1c, roughness: 0.56, metalness: 0.35, envMapIntensity: 0.68 });
+  const legBrassMat = new THREE.MeshStandardMaterial({ name: 'b1-foodhall-brass', map: foodHallBrassTex(), roughness: 0.46, metalness: 0.78, envMapIntensity: 0.92 });
   const legSleeveGeo = () => {                    // 사각 프러스텀 — 바깥면 z=0 수직 · 안쪽 면 z=−d(y) 경사 · x 는 위 0.060 → 바닥 0.040
     const y0 = LEG_Y0, y1 = LEG_Y1, wb = LEG_WBOT / 2, wt = LEG_WTOP / 2, db = LEG_DBOT, dt = LEG_DTOP;
     const V = {
@@ -1052,8 +1074,8 @@ function buildFoodHall(scene, W, def, g, M, T) {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
     return tex;
   };
-  const tableMarbleMat = new THREE.MeshStandardMaterial({ name: 'b1-table-marble', map: tableMarbleTex(), roughness: 0.30, metalness: 0.02, envMapIntensity: 0.95 });
-  const tablePedMat = new THREE.MeshStandardMaterial({ name: 'b1-table-pedestal', color: 0x1e1d1c, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.80 });
+  const tableMarbleMat = new THREE.MeshStandardMaterial({ name: 'b1-table-marble', map: tableMarbleTex(), color: 0xf0e9dc, roughness: 0.50, metalness: 0.02, envMapIntensity: 0.72 });
+  const tablePedMat = new THREE.MeshStandardMaterial({ name: 'b1-table-pedestal', color: 0x1e1d1c, roughness: 0.54, metalness: 0.35, envMapIntensity: 0.68 });
   const tableTopGeo = uvBoxGeo(TABLE_W, TABLE_T, TABLE_W, TABLE_TOP_Y - TABLE_T / 2, 0, TABLE_W, TABLE_W);
   const tableRimGeo = uvBoxGeo(TABLE_RIM_W, TABLE_RIM_H, TABLE_RIM_W, TABLE_TOP_Y - TABLE_T - TABLE_RIM_H / 2, 0, 0.50, TABLE_RIM_H);
   const tablePedGeo = (() => {
