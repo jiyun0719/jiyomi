@@ -1747,10 +1747,9 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     addBox(g, 2.9, 0.03, 0.03, ledWarm, -6.4, 0.10, -14.93, flat);
     const DI = B1_ISLAND_COLLIDERS.deliIsland;
     col(DI.x1, DI.x2, DI.z1, DI.z2, 'deli-island');
-    // bo_grocer 앞 오픈 칠러 2대 (유제품 냉장)
-    mountGLB(g, 'refrigerated-display', { position: [0.35, 0, -15.0], size: [1.52, 2.02, 0.84], mode: 'height', maxW: 1.52, castShadow: false, receiveShadow: false });
-    mountGLB(g, 'refrigerated-display', { position: [1.95, 0, -15.0], size: [1.52, 2.02, 0.84], mode: 'height', maxW: 1.52, castShadow: false, receiveShadow: false });
-    addBox(g, 3.1, 0.035, 0.035, ledWarm, 1.15, 0.1, -14.58, flat);
+    // bo_grocer 앞 72칸 냉장 곤돌라(3단×8면×깊이3) — 예전 장식용 refrigerated-display GLB 2대를 이 자리(충돌 영역 그대로)에
+    //   store.js buildGrocerGondola 가 bo_grocer 부스 진열대로 세운다(직접 채우기·InstancedMesh·가격표 레일·손님/직원 판매).
+    //   충돌 영역 chillerIsland 는 그대로 유지한다.
     const CH = B1_ISLAND_COLLIDERS.chillerIsland;
     col(CH.x1, CH.x2, CH.z1, CH.z2, 'chiller-island');
   }
