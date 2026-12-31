@@ -351,6 +351,9 @@ const G = {
   saveRefused: false, saveRefuseReason: null,   // MGD-006 P1-1: future_version·legacy_backup_failed 등 원본 보존형 저장 거부 — 지속 경고·confirm 대상(원본 보존 로직은 그대로)
   saveConfirmBlocked: false,   // MGD-006 P1-2(R3): 저장 실패 중 confirm 취소·억제·예외로 거래를 차단한 상태 — 정상 저장 시 초기화
   lastSaveResult: null,
+  // GPT PR #20 사후검수(2027-01-01): 불러오기 중 overflow 보관(overflowAdd) 실패 집계 — { count, qty, items, logCount, logQty, logItems, preservedKey, warned }
+  restoreOverflowFail: null,
+  restoreSaveGuard: false,   // 위 실패가 1건 이상이면 원본 세이브 덮어쓰기 차단(저장 중단 + 원본을 <saveKey>-restore-guard-backup 키에 1회 보존)
   staleTimersDropped: 0,
   staleOrdersBlocked: 0,
   lastMapPrune: null,
@@ -1878,9 +1881,11 @@ function updateCheckoutUI() {
 
 let _sbShown = false, _sbTextKey = '';   // MGD-006 안 B: 저장 실패 배너 표시·문구 상태 캐시 — 0.2초 tick마다 DOM 재작성 방지
 const SB_REFUSED_TEXT = '이 세이브는 덮어쓸 수 없어 진행이 저장되지 않습니다 — 원본 세이브는 그대로 보존됩니다';
-function saveWarnActive() { return !!(G.saveBlocked || G.saveRefused); }   // MGD-006 P1-1: 지속 경고·confirm 공통 가드(saveBlocked ‖ saveRefused)
+const SB_RESTORE_GUARD_TEXT = '불러오기 중 일부 상품을 임시 보관(overflow)에 넣지 못해 원본 세이브를 보호하는 중입니다 — 저장을 멈췄고 원본 세이브는 그대로 보존됩니다';
+function saveWarnActive() { return !!(G.saveBlocked || G.saveRefused || G.restoreSaveGuard); }   // MGD-006 P1-1: 지속 경고·confirm 공통 가드(saveBlocked ‖ saveRefused ‖ 복원 실패 보호)
 function renderSaveBlockedUI() {
-  const refused = !G.saveBlocked && !!G.saveRefused;   // P1-1: 원본 보존형 거부(future_version·legacy_backup_failed)는 배너 문구만 다르게
+  const guard = !!G.restoreSaveGuard;   // GPT PR #20 사후검수: 불러오기 중 overflow 보관 실패 — 저장을 멈추고 원본 세이브 보존
+  const refused = !guard && !G.saveBlocked && !!G.saveRefused;   // P1-1: 원본 보존형 거부(future_version·legacy_backup_failed)는 배너 문구만 다르게
   const on = saveWarnActive() && G.phase !== 'title';
   if (on !== _sbShown) {
     _sbShown = on;
@@ -1889,17 +1894,17 @@ function renderSaveBlockedUI() {
   }
   // K 단축키는 play 전용 → 태블릿·결산 모달·일시정지에서는 K 안내 금지, [저장 재시도] 버튼 안내
   const inPlay = G.phase === 'play';
-  const tk = on ? (refused ? 'refused' : (inPlay ? 'play' : G.phase)) : '';
+  const tk = on ? (guard ? 'guard' : refused ? 'refused' : (inPlay ? 'play' : G.phase)) : '';
   if (tk !== _sbTextKey) {
     _sbTextKey = tk;
     const st = $('saveBlockedText');
-    if (st) st.innerHTML = refused ? SB_REFUSED_TEXT : (inPlay ? '지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도' : '지금 진행은 새로고침하면 사라집니다 — <b>[저장 재시도]</b>로 다시 시도');
+    if (st) st.innerHTML = guard ? SB_RESTORE_GUARD_TEXT : refused ? SB_REFUSED_TEXT : (inPlay ? '지금 진행은 새로고침하면 사라집니다 — <b>[저장]</b> 또는 <b>K</b>로 다시 시도' : '지금 진행은 새로고침하면 사라집니다 — <b>[저장 재시도]</b>로 다시 시도');
   }
   const btn = $('btnSave'); if (btn) btn.classList.toggle('save-blocked', on);
   const lbl = $('saveLabel');
-  if (lbl) { const txt = on ? '저장 실패 · 재시도' : (G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save); if (lbl.textContent !== txt) lbl.textContent = txt; }
+  if (lbl) { const txt = guard ? '저장 보류 · 원본 보호' : on ? '저장 실패 · 재시도' : (G.saveNote ? `${langTable().save} ${G.saveNote}` : langTable().save); if (lbl.textContent !== txt) lbl.textContent = txt; }
   const tb = $('tabSaveBtn');
-  if (tb) { tb.classList.toggle('save-blocked', on); const txt = on ? '저장 실패 · 재시도' : '저장'; if (tb.textContent !== txt) tb.textContent = txt; }
+  if (tb) { tb.classList.toggle('save-blocked', on); const txt = guard ? '저장 보류' : on ? '저장 실패 · 재시도' : '저장'; if (tb.textContent !== txt) tb.textContent = txt; }
 }
 /* MGD-006 P1-2(R3): 저장 실패 중 새 거래 전 소프트 확인.
    confirm() 이 false 를 반환하면 사용자 취소인지 브라우저 대화상자 억제인지 구분할 수 없으므로, 반환 시간(속도)으로 억제를 추정해 거래를 강행하지 않는다.
@@ -2541,14 +2546,66 @@ function retrieveFromShelf(shelf, point) {
   markSave();
 }
 /* 세이브 복원 중 못 넣은 상품(매대 ID 변경·칸 축소·부스 삭제·미등록 상품 ID)을 버리지 않고 overflow 에 보관.
-   복원 도중 예외로 불러오기가 중단되지 않게 overflow·원장 기록 실패는 삼킨다(유실 0·예외 0). */
+   복원 도중 예외로 불러오기가 중단되지 않게 overflow·원장 기록 실패를 격리한다(유실 0·예외 0).
+   GPT PR #20 사후검수(2027-01-01): overflowAdd 실패를 조용히 0 으로 삼키지 않는다.
+   · overflowAdd 실패 → 실패 건·수량·상품을 G.restoreOverflowFail.items 에 집계하고 G.restoreSaveGuard 를 세운 뒤 0 반환
+     (호출부가 _restoreSaveGuard 로 원본 세이브 덮어쓰기 차단·원본 백업 키 보존·사용자 경고를 켠다).
+   · logMove 실패 → 상품 보관(overflow)은 유지하고 원장 누락만 G.restoreOverflowFail.logCount/logItems 에 집계한 뒤 n 반환. */
+function _restoreOverflowStat() {
+  if (!G.restoreOverflowFail || typeof G.restoreOverflowFail !== 'object') G.restoreOverflowFail = { count: 0, qty: 0, items: [], logCount: 0, logQty: 0, logItems: [], preservedKey: null, warned: false };
+  const st = G.restoreOverflowFail;
+  if (!Array.isArray(st.items)) st.items = [];
+  if (!Array.isArray(st.logItems)) st.logItems = [];
+  return st;
+}
 function _restoreOverflowOne(pid, units, from) {
   const n = Math.floor(Number(units) || 0);
   if (!pid || n <= 0) return 0;
   ensureInv();
-  try { Econ.overflowAdd(G, pid, n); } catch (e) { console.warn('[restore] overflowAdd', pid, e); return 0; }
-  try { Econ.logMove(G, { pid, qty: n, from: from || 'load_restore', to: 'overflow' }); } catch (e) {}
+  const src = from || 'load_restore';
+  try { Econ.overflowAdd(G, pid, n); }
+  catch (e) {
+    // overflow 에도 넣지 못한 상품 — 조용히 0 으로 끝내지 않고 실패 건·수량·상품을 보존한다(원본 세이브 보호 플래그)
+    const st = _restoreOverflowStat();
+    st.count += 1; st.qty += n;
+    if (st.items.length < 100) st.items.push({ pid, units: n, from: src });
+    G.restoreSaveGuard = true;   // 실패 1건 이상 — 원본 세이브 덮어쓰기 보호 플래그
+    try { console.error('[restore] overflowAdd 실패 — 상품 보관 실패(원본 세이브 보호 활성)', pid, n, src, e); } catch (e1) {}
+    return 0;
+  }
+  try { Econ.logMove(G, { pid, qty: n, from: src, to: 'overflow' }); }
+  catch (e) {
+    // 상품 보관은 성공 — 복원은 유지하고 원장 누락 사실만 집계해 감지 가능하게 둔다
+    const st = _restoreOverflowStat();
+    st.logCount += 1; st.logQty += n;
+    if (st.logItems.length < 100) st.logItems.push({ pid, units: n, from: src });
+    try { console.warn('[restore] logMove 실패 — overflow 보관은 유지, 원장 기록 누락', pid, n, src, e); } catch (e1) {}
+  }
   return n;
+}
+/* 복원 실패 보호 — 호출부가 _restoreOverflowOne 의 0 반환(overflowAdd 실패)을 확인하면 부른다.
+   ① G.restoreSaveGuard 로 원본 세이브 덮어쓰기 차단 ② 지금 원본을 별도 백업 키(<saveKey>-restore-guard-backup)에 1회 보존 ③ 사용자 경고 1회. */
+function _restoreSaveGuard(pid, units, from) {
+  const st = _restoreOverflowStat();
+  G.restoreSaveGuard = true;
+  if (!st.preservedKey) {
+    try {
+      const key = saveKey();
+      const raw = (typeof localStorage !== 'undefined' && localStorage) ? localStorage.getItem(key) : null;
+      if (raw) {
+        const bk = key + '-restore-guard-backup';
+        if (!localStorage.getItem(bk)) localStorage.setItem(bk, raw);   // 최초 원본 1회 보존 — 이후 덮어쓰지 않는다
+        if (localStorage.getItem(bk) === raw) st.preservedKey = bk;
+      }
+    } catch (e) { try { console.warn('[restore] 원본 세이브 백업 실패', e); } catch (e1) {} }
+  }
+  G.saveBlocked = true;
+  if (!st.warned) {
+    st.warned = true;
+    try { toast(`<b>일부 상품을 임시 보관(overflow)에 넣지 못했습니다</b> — 원본 세이브를 보호하려고 저장을 멈췄습니다(실패 ${st.count}건 · ${st.qty}개). 새로고침해도 원본 세이브는 그대로 남아 있습니다`, 'warn'); } catch (e) {}
+    try { if (typeof renderSaveBlockedUI === 'function') renderSaveBlockedUI(); } catch (e) {}
+  }
+  return st;
 }
 /* 곤돌라 저장 복원 — restoreStacks 규칙으로 다시 쌓고, 못 넣은 상품은 버리지 않고 overflow 보관(유실 0) */
 function _gondolaOverflowOne(pid, boothId) {
@@ -6565,7 +6622,7 @@ function startGame(resume) {
   if (G.phase !== 'title') return;
   audio.init();
   G.phase = 'play';
-  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.saveConfirmBlocked = false; G.lastSaveResult = null; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1·R3): 세션 내 잔여 저장 실패·거부·차단 플래그 리셋
+  G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.saveConfirmBlocked = false; G.lastSaveResult = null; G.restoreSaveGuard = false; G.restoreOverflowFail = null; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1·R3): 세션 내 잔여 저장 실패·거부·차단 플래그 리셋 · GPT PR #20: 복원 실패 보호 플래그도 리셋
   player.yaw = 0; player.pitch = -0.02;
   // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
   const typedName = $('storeNameInput').value;
@@ -8242,6 +8299,15 @@ function serializeVipShopper() {
 function saveGame(manual) {
   if (G.phase === 'title') return false;
   if (MASTER && !manual) return false;   // 마스터 모드는 자동 저장하지 않는다(일반 세이브 보호)
+  // GPT PR #20 사후검수: 불러오기 중 overflowAdd 실패가 1건 이상이면 실패분이 빠진 상태로 원본 세이브를 덮어쓰지 않는다.
+  // 원본은 복원 실패 시점에 <saveKey>-restore-guard-backup 키로 이미 보존돼 있다(_restoreSaveGuard).
+  if (G.restoreSaveGuard) {
+    G.lastSaveResult = { ok: false, reason: 'restore_guard', at: Date.now(), attemptedSaveRev: null, saveRev: G.saveRev != null ? G.saveRev : null };
+    G.saveBlocked = true;
+    renderSaveBlockedUI();
+    if (manual) toast('저장을 멈췄습니다 — 불러오기 중 보관하지 못한 상품이 있어 원본 세이브를 보호하고 있습니다(원본은 백업 키에 보존)', 'warn');
+    return false;
+  }
   const nextSaveRev = (Number(G.saveRev) || 0) + 1;   // P0 R3: 일반 저장은 saveRev 만 올린다(recoveryEpoch 는 그대로)
   // P2-3: 데이터 구성부(serializeInv·collectUnpaid·serializeVipShopper 등) 예외도 배너·플래그로 안전 처리한다
   let data;
@@ -8519,6 +8585,9 @@ function applySave(d) {
   applyTheme(d.theme || 'cream');
   // 진열 재고 복원 — 구세이브 변형(매대 ID 변경·칸 축소·비활성 매대·미등록 상품 ID)에서도 상품을 버리지 않는다:
   //   B1 곤돌라는 아래 d.gondola 전용 복원에 맡기고, 못 넣은 상품은 Econ.overflowAdd 로 안전 보관한다(유실 0·예외 0).
+  // GPT PR #20 사후검수(2027-01-01): 이번 불러오기의 overflow 보관 실패 집계를 초기화 — 실패 1건 이상이면 원본 세이브 덮어쓰기 차단
+  G.restoreOverflowFail = { count: 0, qty: 0, items: [], logCount: 0, logQty: 0, logItems: [], preservedKey: null, warned: false };
+  G.restoreSaveGuard = false;
   for (const sh of W.shelves) sh.clearItems();
   const _gondolaSaveIds = new Set((d.gondola || []).map((r) => r && r.id));
   for (const rec of d.shelves || []) {
@@ -8533,7 +8602,9 @@ function applySave(d) {
       if (sh && BY_ID[pid]) {
         try { placed = !!sh.addItem(false, pid, i); } catch (e) { console.warn('[restore] shelf', rec.id, pid, e); }
       }
-      if (!placed) _restoreOverflowOne(pid, 1, 'load_shelf');
+      if (!placed) {
+        if (!_restoreOverflowOne(pid, 1, 'load_shelf')) _restoreSaveGuard(pid, 1, 'load_shelf');   // overflowAdd 실패 — 실패 집계·원본 세이브 보호
+      }
     }
   }
   // B1 직접 채우기 곤돌라 복원 — 저장된 24칸 × 깊이 스택을 규칙대로 다시 쌓고,
@@ -8573,7 +8644,9 @@ function applySave(d) {
       if (b && BY_ID[it.pid]) {
         try { addBoxToBooth(b, it.pid, it.units); placed = true; } catch (e) { console.warn('[restore] booth', rec.id, it.pid, e); }
       }
-      if (!placed) _restoreOverflowOne(it.pid, units, 'load_booth');
+      if (!placed) {
+        if (!_restoreOverflowOne(it.pid, units, 'load_booth')) _restoreSaveGuard(it.pid, units, 'load_booth');   // overflowAdd 실패 — 실패 집계·원본 세이브 보호
+      }
     }
   }
   // 직원
@@ -10450,7 +10523,7 @@ window.__DEPT__ = {
       key, metaKey: Econ.txMetaKey(key), meta, rawMetaLen: rawMeta ? rawMeta.length : 0,
       bodySaveRev: body ? (body.saveRev != null ? body.saveRev : null) : null, bodyRecoveryEpoch: body ? (body.recoveryEpoch != null ? body.recoveryEpoch : null) : null,
       G: { saveRev: G.saveRev || 0, recoveryEpoch: Econ.currentRecoveryEpoch(G), invEpoch: G.inv ? (G.inv.recoveryEpoch || 0) : 0, staleTxBlocked: G.inv ? (G.inv.staleTxBlocked || 0) : 0,
-        staleTimersDropped: G.staleTimersDropped || 0, staleOrdersBlocked: G.staleOrdersBlocked || 0, lastSaveResult: G.lastSaveResult || null, saveBlocked: !!G.saveBlocked, saveMetaBlocked: !!G.saveMetaBlocked },
+        staleTimersDropped: G.staleTimersDropped || 0, staleOrdersBlocked: G.staleOrdersBlocked || 0, lastSaveResult: G.lastSaveResult || null, saveBlocked: !!G.saveBlocked, saveMetaBlocked: !!G.saveMetaBlocked, restoreSaveGuard: !!G.restoreSaveGuard, restoreOverflowFail: G.restoreOverflowFail || null },
       watermark: G.inv ? { day: G.inv.txWatermarkDay || 0, seq: G.inv.txWatermarkSeq || 0, ret: G.inv.returnedWatermark || 0 } : null,
       lastMapPrune: G.lastMapPrune || null,
     };
