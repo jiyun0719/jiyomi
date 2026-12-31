@@ -7,9 +7,11 @@ import { attachPerson, personLook, poseSkinned, preloadPeople, peopleFailed } fr
 import { buildCarModel } from './carmodel.js';
 
 const bubbleCache = new Map();
-function getBubble(text) {
-  if (!bubbleCache.has(text)) bubbleCache.set(text, bubbleTex(text));
-  return bubbleCache.get(text);
+// 2026-12-31: 일반/ VIP(gold) 말풍선이 각자 다른 텍스처를 쓰므로 키에 종류를 붙인다.
+function getBubble(text, gold = false) {
+  const key = `${gold ? 'g' : 'n'}:${text}`;
+  if (!bubbleCache.has(key)) bubbleCache.set(key, bubbleTex(text, gold));
+  return bubbleCache.get(key);
 }
 const R = (a) => a[Math.floor(Math.random() * a.length)];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -876,10 +878,16 @@ export class Customer {
 
   bubble(text, seconds = 2.6, gold = false) {
     if (this.sprite) { this.group.remove(this.sprite); this.sprite.material.dispose(); this.sprite = null; }
-    const m = new THREE.SpriteMaterial({ map: getBubble(text), transparent: true, depthWrite: false });
-    if (gold) m.color.setHex(0xffe3a8);
+    const tex = getBubble(text, gold);
+    const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    // 2026-12-31: gold=true 텍스처가 자체 VIP 골드 스타일을 갖고 있어 색 틴트를 더하지 않는다.
     const sp = new THREE.Sprite(m);
-    sp.scale.set(1.2, 0.52, 1);
+    // Dark Luxury Capsule: 텍스처 실측 비율(userData.aspect)대로 폭을 맞춰 짧은 말은 좁게, 긴 말은 2줄 캡슐로.
+    const ud = tex.userData || {};
+    const lines2 = (ud.lines || 1) > 1;
+    const h = lines2 ? 0.46 : 0.34;
+    const w = Math.min(2.2, Math.max(0.5, h * (ud.aspect || 2.4)));
+    sp.scale.set(w, h, 1);
     // d18: VIP 배지(1.92m)·퍼스널 쇼퍼 왕관(2.06~2.18m)과 겹치지 않게 말풍선을 그 위로 올린다.
     //   (예전 1.98m 에서는 왕관·VIP 배지가 말풍선 글자를 가렸다)
     sp.position.set(0, this.vip ? 2.62 : (this.openRunSprite ? 2.36 : 1.98), 0);

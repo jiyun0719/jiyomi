@@ -1161,18 +1161,137 @@ export function checkoutLabelTex(text = '계산 위치 · 여기에 서서 계�
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
 }
 
-export function bubbleTex(text) {
-  const W = 384, H = 168, c = cv(W, H), x = c.getContext('2d');
+/* NPC 말풍선 — Dark Luxury Capsule (2026-12-31 리디자인)
+   고정 384×168 크림 박스 + 짙은 그림자 + 큰 삼각 꼬리 → 글자 실측 폭에 맞춘 다크 캡슐.
+   · 딥 차콜/옵시디언 알약(rgba(22,22,25,0.90)) + 얇은 샴페인 골드 테두리, warm-white 글자
+   · gold=true(VIP): 다크 에스프레소 + 브러시드 골드 테두리, 샴페인 글자 — 별도 틴트 없이 자체 완성
+   · 2× 캔버스 해상도로 굽고 texture.userData.aspect(=W/H)·lines 를 남겨 actors.js 스프라이트가 비율대로 그린다 */
+const BUBBLE = {
+  ss: 2,          // 캔버스 해상도 배율(2×) — 3D 스프라이트에서도 글자가 또렷하게
+  font: 27,       // 논리 px 글자 크기(캔버스 54px)
+  weight: 600,
+  lh: 34,         // 줄 간격
+  padX: 36,       // 좌우 여백
+  minW: 120,      // 캡슐 최소 폭
+  maxW: 440,      // 캡슐 최대 폭 — 넘으면 2줄로 접힌다
+  h1: 60,         // 1줄 캡슐 높이
+  h2: 92,         // 2줄 캡슐 높이
+  r2: 22,         // 2줄 모서리 반지름(1줄은 h/2 완전 알약)
+  tailW: 14,      // 아래 포인터 노치 밑변
+  tailH: 8,       // 포인터 노치 높이
+  margin: 4,      // 테두리 잘림 방지 여백
+};
+let bubbleMeasureCtx = null;
+
+// 말풍선 줄 나눔 — 공백 단위로 먼저 접고, 한 낱말이 한 줄 폭을 넘으면 글자 단위로 쪼갠다.
+function bubbleWrap(ctx, str, maxTextW) {
+  if (ctx.measureText(str).width <= maxTextW) return [str];
+  const pieces = [];
+  for (const word of str.split(/\s+/).filter(Boolean)) {
+    if (ctx.measureText(word).width <= maxTextW) { pieces.push({ s: word, sp: true }); continue; }
+    let chunk = '', first = true;
+    for (const ch of word) {
+      if (chunk && ctx.measureText(chunk + ch).width > maxTextW) { pieces.push({ s: chunk, sp: first }); first = false; chunk = ch; }
+      else chunk += ch;
+    }
+    if (chunk) pieces.push({ s: chunk, sp: first });
+  }
+  const lines = []; let line = '';
+  for (const p of pieces) {
+    const cand = line ? (p.sp ? line + ' ' + p.s : line + p.s) : p.s;
+    if (!line || ctx.measureText(cand).width <= maxTextW) line = cand;
+    else { lines.push(line); line = p.s; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// 캡슐 + 아래 포인터 노치를 한 패스로 — 테두리가 꼬리까지 끊김 없이 이어진다.
+function bubblePath(x, x0, y0, w, h, r, tailCx, tailW, tailH) {
+  const rr = Math.min(r, w / 2, h / 2);
+  const x1 = x0 + w, y1 = y0 + h;
+  x.beginPath();
+  x.moveTo(x0 + rr, y0);
+  x.lineTo(x1 - rr, y0);
+  x.quadraticCurveTo(x1, y0, x1, y0 + rr);
+  x.lineTo(x1, y1 - rr);
+  x.quadraticCurveTo(x1, y1, x1 - rr, y1);
+  if (tailH > 0) {
+    x.lineTo(tailCx + tailW / 2, y1);
+    x.lineTo(tailCx, y1 + tailH);
+    x.lineTo(tailCx - tailW / 2, y1);
+  }
+  x.lineTo(x0 + rr, y1);
+  x.quadraticCurveTo(x0, y1, x0, y1 - rr);
+  x.lineTo(x0, y0 + rr);
+  x.quadraticCurveTo(x0, y0, x0 + rr, y0);
+  x.closePath();
+}
+
+export function bubbleTex(text, gold = false) {
+  const B = BUBBLE;
+  if (!bubbleMeasureCtx) bubbleMeasureCtx = cv(8, 8).getContext('2d');
+  const mc = bubbleMeasureCtx;
+  const str = String(text == null ? '' : text);
+  const maxTextW = B.maxW - B.padX * 2;
+  // 2줄을 넘는 아주 긴 문구만 글자를 살짝 줄여 2줄 안에 넣는다(게임 문구는 전부 27px 2줄 이내).
+  let fs = B.font, lines;
+  for (;;) {
+    mc.font = `${B.weight} ${fs}px ${KFONT}`;
+    lines = bubbleWrap(mc, str, maxTextW);
+    if (lines.length <= 2 || fs <= 16) break;
+    fs -= 2;
+  }
+  if (lines.length > 2) lines = [lines[0], lines.slice(1).join(' ')];
+  const two = lines.length > 1;
+  let textW = 0;
+  for (const l of lines) textW = Math.max(textW, mc.measureText(l).width);
+  const boxW = Math.round(Math.min(B.maxW, Math.max(B.minW, textW + B.padX * 2)));
+  const boxH = two ? B.h2 : B.h1;
+  const W = boxW + B.margin * 2;
+  const H = boxH + B.tailH + B.margin * 2;
+  const c = cv(Math.round(W * B.ss), Math.round(H * B.ss)), x = c.getContext('2d');
+  x.scale(B.ss, B.ss);
   x.clearRect(0, 0, W, H);
-  x.save(); x.shadowColor = 'rgba(0,0,0,0.4)'; x.shadowBlur = 14; x.shadowOffsetY = 5;
-  x.fillStyle = 'rgba(252,248,238,0.97)'; roundRect(x, 12, 12, W - 24, 108, 22); x.fill();
-  x.restore();
-  x.fillStyle = 'rgba(252,248,238,0.97)';
-  x.beginPath(); x.moveTo(W / 2 - 16, 116); x.lineTo(W / 2 + 16, 116); x.lineTo(W / 2, 148); x.closePath(); x.fill();
-  x.fillStyle = '#2a2620'; x.font = `600 28px ${KFONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const lines = wrapText(x, text, W - 60, 28, '600');
-  lines.forEach((l, i) => x.fillText(l, W / 2, 66 + (i - (lines.length - 1) / 2) * 34));
-  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+  const bx = B.margin, by = B.margin;
+  const r = two ? Math.min(B.r2, boxH / 2) : boxH / 2;
+  bubblePath(x, bx, by, boxW, boxH, r, bx + boxW / 2, B.tailW, B.tailH);
+  // 필 — 위가 아주 살짝 밝은 수직 그라디언트로 깊이만 준다(무거운 shadowBlur 없음)
+  const fill = x.createLinearGradient(0, by, 0, by + boxH);
+  if (gold) {
+    fill.addColorStop(0, 'rgba(40, 32, 18, 0.95)');
+    fill.addColorStop(0.5, 'rgba(28, 23, 15, 0.94)');
+    fill.addColorStop(1, 'rgba(20, 16, 10, 0.94)');
+  } else {
+    fill.addColorStop(0, 'rgba(34, 34, 39, 0.92)');
+    fill.addColorStop(0.5, 'rgba(22, 22, 25, 0.90)');
+    fill.addColorStop(1, 'rgba(15, 15, 18, 0.90)');
+  }
+  x.fillStyle = fill;
+  x.fill();
+  // 얇은 금박 테두리
+  x.lineJoin = 'round';
+  x.lineWidth = gold ? 2 : 1.75;
+  if (gold) {
+    const stroke = x.createLinearGradient(bx, by, bx + boxW, by + boxH);
+    stroke.addColorStop(0, 'rgba(246, 223, 166, 0.95)');
+    stroke.addColorStop(0.5, 'rgba(228, 190, 115, 0.90)');
+    stroke.addColorStop(1, 'rgba(188, 146, 72, 0.88)');
+    x.strokeStyle = stroke;
+  } else {
+    x.strokeStyle = 'rgba(212, 175, 110, 0.45)';
+  }
+  x.stroke();
+  // 글자 — warm white / VIP 샴페인
+  x.fillStyle = gold ? '#FCE7B2' : '#F8F6F2';
+  x.font = `${B.weight} ${fs}px ${KFONT}`;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  const cy = by + boxH / 2;
+  lines.forEach((l, i) => x.fillText(l, bx + boxW / 2, cy + (i - (lines.length - 1) / 2) * B.lh));
+  const t = textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+  t.userData = { aspect: W / H, lines: lines.length, gold: !!gold };
+  return t;
 }
 
 export function blobShadowTex() {
