@@ -1459,6 +1459,13 @@ function pickHover() {
   }
   G.hover = first || null;
 }
+/* MGD-1F-RENEWAL-001 시안 A — 정문 옆 층별 안내도 키오스크: E/클릭 시 층 안내 토스트 */
+function openFloorGuide() {
+  const cur = currentFloorId();
+  const line = (arr) => arr.map((f) => (f.id === cur ? '▶ ' : '') + f.id + ' ' + f.kr).join(' · ');
+  toast(`<b>🏛 층별 안내 · 현재 ${cur}</b><br>${line(FLOORS.slice(0, 4))}<br>${line(FLOORS.slice(4))}`, 'ok');
+  return true;
+}
 function interact() {
   if (PF.active) { commitFreePlace(); return; }
   // 좀도둑 제지
@@ -1511,6 +1518,7 @@ function interact() {
   if (h.kind === 'cash') return payRegister(gameRegisterOf(h.reg), 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
+  if (h.kind === 'kiosk') return openFloorGuide();
   if (h.kind === 'lost') {
     const rec = G.lostItems.find((r) => r.target === h.object);
     if (rec) pickupLostItem(rec);
@@ -1785,6 +1793,7 @@ function updateHoverUI() {
   else if (h.kind === 'belt') { action = '바코드 스캔'; note = 'E / 클릭 · ' + BY_ID[h.item.productId].short + ' ' + fmt(h.item.price); }
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
   else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
+  else if (h.kind === 'kiosk') { action = '층별 안내도'; note = 'E / 클릭 · B2~5F 매장 안내'; }
   $('hoverAction').textContent = action;
   $('hoverNote').textContent = note;
   tag.classList.remove('hidden'); cross.classList.add('hot');
@@ -1822,6 +1831,7 @@ function updateHintText(h) {
     }
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
+    else if (h.kind === 'kiosk') hint = 'E 또는 클릭 — 층별 안내도 (B2~5F 매장 안내)';
   }
   setText('hintText', hint);
 }
