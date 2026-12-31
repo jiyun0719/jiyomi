@@ -771,6 +771,32 @@ function buildFoodHall(scene, W, def, g, M, T) {
   // P1: 12세트가 함께 쓰는 공유 재질(예전엔 테이블마다 새 재질) — 재질별 병합을 위해
   const trayMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 });
   const cupMat = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 });
+  /* ── B1 v5 부스 소파(b02/b03) + 영문 메뉴판 v4 (2026-12-31 경현팀 에셋) ─────────────────────────
+     · 기존 12세트(식탁 + 의자 2개)에서 의자 2개를 부스 소파로 교체한다 — 식탁·쟁반·음식·테이블 콜라이더는 그대로.
+     · 분배 근거: 가운데 열(x=0) 4세트 = b03 `b1-sofa-booth-long`(3.10×0.97×0.90 · 4좌석 슬롯) — 좌우 6.62m 간격 사이에 3.10m 롱 부스가 넉넉히 들어가고 4인을 수용한다.
+                  바깥 두 열(x=±4.9 설계) 8세트 = b02 `b1-sofa-booth`(2.26×0.97×0.90 · 2좌석 슬롯) — 기존 의자 2개의 2인 슬롯과 길이가 맞는다.
+     · 방향: 소파 정면(+Z)이 식탁을 향한다. 남쪽 3행은 식탁 북쪽에서 남(도착·바 홀 방향)을 향하고(yaw 0),
+             북쪽 첫 행(z 설계 −8.2)만 북측 감사 통로(z=−13.0)를 침범하지 않게 식탁 남쪽에서 북을 향한다(yaw π).
+     · GLB 는 월드 스케일(1unit=1m) 그대로 — 1.35배 cg 그룹 밖 층 그룹 직속(`b1-booths`)에 마운트. 로딩 전/실패 시엔 같은 자리의 코드 박스 소파(noMerge)가 폴백으로 남는다.
+     · 콜라이더는 GLB 로드 여부와 무관하게 소파 자리로 고정(의자 콜라이더 제거) — 내비가 로드 상태로 흔들리지 않는다. */
+  const b1Root = (W.floorGroups && W.floorGroups['B1']) || g;
+  const boothG = new THREE.Group(); boothG.name = 'b1-booths'; b1Root.add(boothG);
+  const SOFA_GAP = 0.30, SOFA_HW = 0.45, TABLE_HALF = 0.56 * EXP;      // 식탁 콜라이더 반폭 0.756 · 간격 0.30 · 소파 반깊이 0.45
+  const SOFA_OFF = TABLE_HALF + SOFA_GAP + SOFA_HW;                    // 1.506m — 식탁 중심 → 소파 중심
+  const makeBooth = (xw, zs, yaw, w) => {      // 코드 폴백 소파(모델 정면 +Z 기준: 등받이 −Z · 팔걸이 ±X)
+    const bh = new THREE.Group(); bh.position.set(xw / EXP, 0, zs / EXP); bh.rotation.y = yaw; bh.userData.noMerge = true; g.add(bh);
+    const wl = w / EXP, dl = 0.90 / EXP;
+    addBox(bh, wl - 0.10, 0.05, dl - 0.06, M.walnut, 0, 0.36, 0, { receive: false });
+    addBox(bh, wl - 0.26, 0.14, dl - 0.22, M.ivory, 0, 0.44, 0.04, { receive: false });         // 좌석 쿠션(상면 0.51)
+    addBox(bh, wl - 0.26, 0.46, 0.13, M.ivory, 0, 0.72, -dl / 2 + 0.13, { receive: false });   // 등받이 쿠션(상면 0.95)
+    for (const sx of [-1, 1]) {
+      addBox(bh, 0.15 / EXP, 0.50, dl - 0.04, M.ivory, sx * (wl / 2 - 0.055), 0.70, 0, { receive: false });   // 팔걸이
+      addBox(bh, 0.05, 0.39, 0.05, M.brass, sx * (wl / 2 - 0.09), 0.195, dl / 2 - 0.09, { cast: false, receive: false });
+      addBox(bh, 0.05, 0.39, 0.05, M.brass, sx * (wl / 2 - 0.09), 0.195, -dl / 2 + 0.09, { cast: false, receive: false });
+    }
+    return bh;
+  };
+  const boothShort = [], boothLong = [], hideShort = [], hideLong = [];
   for (const [x, z] of spots) {
     // ── 푸드코트 식탁 — 상판 1.1m, 다리 4개 (g9: 흰 스톤 상판 + 차콜 스틸 다리로 식품관 톤 통일)
     addBox(g, 1.1, 0.06, 1.1, M.ivory, x, 0.74, z);
@@ -790,25 +816,39 @@ function buildFoodHall(scene, W, def, g, M, T) {
     cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
     addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
     addBox(g, 0.14, 0.06, 0.14, M.ivory, x + 0.06, 0.79, z - 0.28, { receive: false });
-    // ── 의자 2개 — 테이블을 향해 마주 앉게 배치(등판이 바깥쪽) + 등록용 좌석 좌표
-    const seats = [];
-    for (const s of [-1, 1]) {
-      const cx = x + s * 0.92;
-      const yaw = s < 0 ? Math.PI / 2 : -Math.PI / 2;   // 왼쪽 의자 = +x(테이블) 쪽, 오른쪽 의자 = -x 쪽
-      const ch = new THREE.Group(); ch.position.set(cx, 0, z); ch.rotation.y = yaw; g.add(ch);
-      addBox(ch, 0.44, 0.05, 0.42, M.walnutLight, 0, 0.45, 0, { receive: false });
-      addBox(ch, 0.44, 0.46, 0.06, M.walnutLight, 0, 0.70, -0.2, { receive: false });
-      for (const [ox, oz] of [[-0.17, -0.16], [0.17, -0.16], [-0.17, 0.16], [0.17, 0.16]]) {
-        addBox(ch, 0.04, 0.45, 0.04, M.darkMetal, ox, 0.225, oz, { receive: false });
-      }
-      seats.push({ x: cx * EXP, z: z * EXP, yaw });
-      // P1: 의자 충돌 추가 — 예전엔 콜라이더가 없어 의자 위로 걸어 올라섰다(좌석 0.44×0.42 · 회전 후 x 0.42 × z 0.44)
-      W.addCollider(cx - 0.24, cx + 0.24, z - 0.26, z + 0.26, { floor: def.code, tag: 'chair' });
-    }
+    // ── B1 v5: 의자 2개 → 부스 소파 1개 (가운데 열 b03 롱 4인 / 바깥 열 b02 2인) + 등록용 좌석 좌표
+    const xw = x * EXP, zw = z * EXP, isLong = x === 0, w = isLong ? 3.10 : 2.26;
+    const northRow = z === -8.2;                     // 북쪽 첫 행 — 식탁 남쪽에 두고 북을 향한다(북측 통로 z −13.0 보존)
+    const yaw = northRow ? Math.PI : 0;
+    const zs = zw + (northRow ? SOFA_OFF : -SOFA_OFF);
+    const fb = makeBooth(xw, zs, yaw, w);
+    (isLong ? hideLong : hideShort).push(fb);
+    (isLong ? boothLong : boothShort).push({ position: [xw, 0, zs], yaw });
+    W._rawAddCollider(xw - w / 2, xw + w / 2, zs - SOFA_HW, zs + SOFA_HW, { floor: def.code, tag: isLong ? 'sofa-booth-long' : 'sofa-booth' });
+    const seats = (isLong ? [-1.13, -0.38, 0.38, 1.13] : [-0.55, 0.55]).map((dx) => ({ x: xw + dx, z: zs, yaw }));
     W.addCollider(x - 0.56, x + 0.56, z - 0.56, z + 0.56, { floor: def.code, tag: 'table' });
     // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
-    W.tables.push({ x: x * EXP, z: z * EXP, floor: def.code, seats, booth: 'b1' });
+    W.tables.push({ x: xw, z: zw, floor: def.code, seats, booth: 'b1' });
   }
+  // GLB 마운트(월드 스케일, primitive 별 InstancedMesh — draw call 고정) · 로드되면 코드 폴백 숨김(실패 시 폴백 유지)
+  mountGLBInstanced(boothG, 'b1-sofa-booth', boothShort, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of hideShort) o.visible = false; } });
+  mountGLBInstanced(boothG, 'b1-sofa-booth-long', boothLong, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of hideLong) o.visible = false; } });
+  /* 영문 메뉴판 v4 (`b1-menu-stand`, 1.02×1.81×0.42) — 바 북측 카운터와 식탁 남쪽 행 사이 개방 구역(z 5.09~8.45 · x ±3.3)에 2대 대칭 배치, 정면 +Z(남쪽 도착 방향).
+     감사 동선(중앙 z=12.6 띠 · 북측 z=−13.0 · 동/서 1.48/1.40m)과 겹치지 않는다. */
+  const menuSpots = [[3.3, 6.9], [-3.3, 6.9]];
+  const menuFallback = [], menuPlacements = [];
+  for (const [mx, mz] of menuSpots) {
+    const fb = new THREE.Group(); fb.position.set(mx / EXP, 0, mz / EXP); fb.userData.noMerge = true; g.add(fb); menuFallback.push(fb);
+    addBox(fb, 0.62 / EXP, 0.07, 0.42 / EXP, M.marblePlain, 0, 0.035, 0, { receive: false });
+    addBox(fb, 0.5 / EXP, 0.03, 0.32 / EXP, M.brass, 0, 0.08, 0, { receive: false });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 1.32, 10), M.brassDim); post.position.y = 0.74; post.castShadow = false; fb.add(post);
+    addBox(fb, 1.02 / EXP, 0.46, 0.05 / EXP, M.walnut, 0, 1.58, 0, { receive: false });
+    const pl = signPlane(0.88 / EXP, 0.33, 'B1 FOOD COURT', 'KOREAN · WESTERN & CAFE', { tone: 'light', glow: 0.3 });
+    pl.position.set(0, 1.58, 0.021); fb.add(pl);
+    menuPlacements.push({ position: [mx, 0, mz], yaw: 0 });
+    W._rawAddCollider(mx - 0.51, mx + 0.51, mz - 0.21, mz + 0.21, { floor: def.code, tag: 'menu-stand' });
+  }
+  mountGLBInstanced(boothG, 'b1-menu-stand', menuPlacements, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of menuFallback) o.visible = false; } });
   // 시장 진열 (중앙 아일랜드) — 나무 바구니·트레이 위에 꼭지·잎사귀가 달린 과일 / 베이커리·디저트 +
   //   캔버스 텍스처 메뉴 간판(FRESH FRUIT · PATISSERIE · BAKERY). 예전의 단색 구슬 + 빈 흰 팻말 교체.
   const mkFruitMats = (hex, rough = 0.62) => ({ m: new THREE.MeshStandardMaterial({ color: hex, roughness: rough }), hex });

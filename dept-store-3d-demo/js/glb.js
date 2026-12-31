@@ -122,6 +122,13 @@ export const GLB = {
   'bar-mirrored-bay': { file: 'bar-mirrored-bay.glb', src: [1.2, 2.2, 0.42], fixture: true },
   'bar-fridge-bay': { file: 'bar-fridge-bay.glb', src: [1.208, 2.2, 0.436], fixture: true },
   'espresso-machine': { file: 'espresso-machine.glb', src: [0.78, 0.64, 0.62], fixture: true },
+  // ── B1 식품관 부스 소파 · 영문 메뉴판 (B1 v5 · 2026-12-31 경현팀 납품 meshopt본, scale 1.0 · 바닥 중앙 피벗 · 정면 +Z)
+  //   b1-sofa-booth = sofa_booth v5 (b02 2인, 2.26×0.97×0.90) — NVIDIA SimReady sofa_soft_b02 베이스, CC BY 4.0 (credits.json)
+  //   b1-sofa-booth-long = sofa_booth_long v1 (b03 3~4인, 3.10×0.97×0.90) — NVIDIA SimReady sofa_soft_b03 베이스, CC BY 4.0
+  //   b1-menu-stand = menu_stand v4 (영문 B1 FOOD COURT 메뉴판, 1.02×1.81×0.42) — menu_print 1024×384 는 글자 판독용이라 축소하지 않는다(texMax 1024)
+  'b1-sofa-booth': { file: 'b1-sofa-booth.glb', src: [2.26, 0.97, 0.90], fixture: true },
+  'b1-sofa-booth-long': { file: 'b1-sofa-booth-long.glb', src: [3.10, 0.97, 0.90], fixture: true, reuseTexFrom: 'b1-sofa-booth' },
+  'b1-menu-stand': { file: 'b1-menu-stand.glb', src: [1.02, 1.81, 0.42], fixture: true, texMax: 1024 },
   // B1 주류·선물 상품 (실사형 GLB)
   'glass-whiskey-bottle': { file: 'glass-whiskey-bottle.glb', src: [1.017, 1.887, 0.803] },
   'brown-beer-bottle': { file: 'brown-beer-bottle.glb', src: [0.492, 1.897, 0.491] },
@@ -278,7 +285,7 @@ export function loadGLB(key) {
             };
             // 텍스처 메모리 절약 — GLB 텍스처를 진열대 512px · 상품 256px 로 한 번만 줄여 GPU 메모리·모바일 로딩을 가볍게
             //   축소한 원본 ImageBitmap 은 닫아서(close) 디코드 메모리를 바로 비운다(같은 이미지를 쓰는 텍스처는 캔버스를 공유).
-            const TEX_MAX = def.fixture ? 512 : 256;
+            const TEX_MAX = def.texMax || (def.fixture ? 512 : 256);
             const shrunk = new Map();     // tex -> 경량 텍스처
             const canvases = new Map();   // 원본 이미지 -> 축소 캔버스(공유)
             const releaseImgs = new Set();
@@ -321,6 +328,28 @@ export function loadGLB(key) {
             });
             for (const img of releaseImgs) { try { img.close(); } catch (e) { /* noop */ } }
             releaseImgs.clear(); canvases.clear();
+            /* def.reuseTexFrom: 먼저 올라온 템플릿과 재질·텍스처 이름이 같은 맵(예: b02↔b03 소파 — 바이트 동일 4장)은
+               새로 만든 텍스처를 버리고 기존 텍스처를 공유한다(VRAM 절감, 템플릿 1회). 이름이 다르면 손대지 않는다. */
+            if (def.reuseTexFrom) {
+              try {
+                const donor = templates.get(def.reuseTexFrom);
+                if (donor) {
+                  const dm = new Map();
+                  donor.scene.traverse((o) => {
+                    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+                    for (const k of TEX_KEYS) { const t = o.material[k]; if (t) dm.set((o.material.name || '') + '|' + k + '|' + (t.name || ''), t); }
+                  });
+                  scene.traverse((o) => {
+                    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+                    for (const k of TEX_KEYS) {
+                      const t = o.material[k]; if (!t) continue;
+                      const d = dm.get((o.material.name || '') + '|' + k + '|' + (t.name || ''));
+                      if (d && d !== t) { o.material[k] = d; try { t.dispose(); } catch (e) { /* noop */ } }
+                    }
+                  });
+                }
+              } catch (e) { /* 공유 실패 시 각자 텍스처 유지 */ }
+            }
           }
           /* def.mergeMat: 템플릿의 메시를 재질별로 하나로 병합한다(1회, 모든 인스턴스 공유).
              · Meshopt/quantized(KHR_mesh_quantization) 속성은 getX/getY/getZ 로 비정규화한 Float32 로 다시 적고,

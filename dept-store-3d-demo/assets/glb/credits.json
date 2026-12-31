@@ -1052,5 +1052,44 @@
    "EXT_texture_webp",
    "KHR_mesh_quantization"
   ]
+ },
+ {
+  "file": "b1-sofa-booth.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 FURN — sofa_booth v5 (b02 2인, meshopt)",
+  "url": "https://huggingface.co/datasets/codepawl/simready-glb",
+  "license": "sofa_booth v5 base model: NVIDIA SimReady sofa_soft_b02, via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), licensed CC BY 4.0. Modified: resized to 2.26x0.97x0.90m, decimated, retextured (ivory boucle / walnut / brushed gold).",
+  "mb": 0.29,
+  "tris": 9488,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-sofa-booth-long.glb",
+  "source": "nvidia-simready",
+  "title": "MGD B1 FURN — sofa_booth_long v1 (b03 3~4인, meshopt)",
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets",
+  "license": "Base sofa geometry from NVIDIA SimReady Assets (https://huggingface.co/datasets/nvidia/simready-assets) via codepawl/simready-glb (https://huggingface.co/datasets/codepawl/simready-glb), CC BY 4.0. Modified: resized to 3.10x0.97x0.90m, decimated, retextured (ivory boucle / walnut / brushed gold).",
+  "mb": 0.32,
+  "tris": 9548,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-menu-stand.glb",
+  "source": "self",
+  "title": "MGD B1 FURN — menu_stand v4 (영문 B1 FOOD COURT 메뉴판, meshopt)",
+  "url": "",
+  "license": "자체 제작물 (MGD B1 FURN, 외부 에셋·폰트 미사용 — menu_print 영문 메뉴 텍스처만 v4에서 교체)",
+  "mb": 0.13,
+  "tris": 2704,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
  }
 ]
