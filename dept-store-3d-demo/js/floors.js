@@ -771,14 +771,35 @@ function buildFoodHall(scene, W, def, g, M, T) {
   // P1: 12세트가 함께 쓰는 공유 재질(예전엔 테이블마다 새 재질) — 재질별 병합을 위해
   const trayMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 });
   const cupMat = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 });
-  for (const [x, z] of spots) {
-    // ── 푸드코트 식탁 — 상판 1.1m, 다리 4개 (g9: 흰 스톤 상판 + 차콜 스틸 다리로 식품관 톤 통일)
-    addBox(g, 1.1, 0.06, 1.1, M.ivory, x, 0.74, z);
-    addBox(g, 1.14, 0.025, 1.14, M.charcoal, x, 0.765, z, { receive: false });
-    for (const [dx, dz] of [[-0.46, -0.46], [0.46, -0.46], [-0.46, 0.46], [0.46, 0.46]]) {
-      addBox(g, 0.07, 0.72, 0.07, M.darkMetal, x + dx, 0.36, z + dz, { receive: false });
-      addBox(g, 0.11, 0.03, 0.11, M.darkMetal, x + dx, 0.015, z + dz, { receive: false });
+  /* ── B1 v5 부스 소파(b02/b03) + 영문 메뉴판 v4 (2026-12-31 경현팀 에셋) ─────────────────────────
+     · 기존 12세트(식탁 + 의자 2개)에서 의자 2개를 부스 소파로 교체한다 — 식탁·쟁반·음식·테이블 콜라이더는 그대로.
+     · 분배 근거: 가운데 열(x=0) 4세트 = b03 `b1-sofa-booth-long`(3.10×0.97×0.90 · 4좌석 슬롯) — 좌우 6.62m 간격 사이에 3.10m 롱 부스가 넉넉히 들어가고 4인을 수용한다.
+                  바깥 두 열(x=±4.9 설계) 8세트 = b02 `b1-sofa-booth`(2.26×0.97×0.90 · 2좌석 슬롯) — 기존 의자 2개의 2인 슬롯과 길이가 맞는다.
+     · 방향: 소파 정면(+Z)이 식탁을 향한다. 남쪽 3행은 식탁 북쪽에서 남(도착·바 홀 방향)을 향하고(yaw 0),
+             북쪽 첫 행(z 설계 −8.2)만 북측 감사 통로(z=−13.0)를 침범하지 않게 식탁 남쪽에서 북을 향한다(yaw π).
+     · GLB 는 월드 스케일(1unit=1m) 그대로 — 1.35배 cg 그룹 밖 층 그룹 직속(`b1-booths`)에 마운트. 로딩 전/실패 시엔 같은 자리의 코드 박스 소파(noMerge)가 폴백으로 남는다.
+     · 콜라이더는 GLB 로드 여부와 무관하게 소파 자리로 고정(의자 콜라이더 제거) — 내비가 로드 상태로 흔들리지 않는다. */
+  const b1Root = (W.floorGroups && W.floorGroups['B1']) || g;
+  const boothG = new THREE.Group(); boothG.name = 'b1-booths'; b1Root.add(boothG);
+  const SOFA_GAP = 0.30, SOFA_HW = 0.45, TABLE_HALF = 0.56 * EXP;      // 식탁 콜라이더 반폭 0.756 · 간격 0.30 · 소파 반깊이 0.45
+  const SOFA_OFF = TABLE_HALF + SOFA_GAP + SOFA_HW;                    // 1.506m — 식탁 중심 → 소파 중심
+  const makeBooth = (xw, zs, yaw, w) => {      // 코드 폴백 소파(모델 정면 +Z 기준: 등받이 −Z · 팔걸이 ±X)
+    const bh = new THREE.Group(); bh.position.set(xw / EXP, 0, zs / EXP); bh.rotation.y = yaw; bh.userData.noMerge = true; g.add(bh);
+    const wl = w / EXP, dl = 0.90 / EXP;
+    addBox(bh, wl - 0.10, 0.05, dl - 0.06, M.walnut, 0, 0.36, 0, { receive: false });
+    addBox(bh, wl - 0.26, 0.14, dl - 0.22, M.ivory, 0, 0.44, 0.04, { receive: false });         // 좌석 쿠션(상면 0.51)
+    addBox(bh, wl - 0.26, 0.46, 0.13, M.ivory, 0, 0.72, -dl / 2 + 0.13, { receive: false });   // 등받이 쿠션(상면 0.95)
+    for (const sx of [-1, 1]) {
+      addBox(bh, 0.15 / EXP, 0.50, dl - 0.04, M.ivory, sx * (wl / 2 - 0.055), 0.70, 0, { receive: false });   // 팔걸이
+      addBox(bh, 0.05, 0.39, 0.05, M.brass, sx * (wl / 2 - 0.09), 0.195, dl / 2 - 0.09, { cast: false, receive: false });
+      addBox(bh, 0.05, 0.39, 0.05, M.brass, sx * (wl / 2 - 0.09), 0.195, -dl / 2 + 0.09, { cast: false, receive: false });
     }
+    return bh;
+  };
+  const boothShort = [], boothLong = [], hideShort = [], hideLong = [], tableList = [];
+  for (const [x, z] of spots) {
+    // ── 푸드코트 식탁 외형 — 검정 각기둥 박스 식탁은 아래 표 인스턴스(웜 크림 대리석 상판 + 브러시드 황동 림 + 매트블랙 페데스탈)로 교체.
+    //    배치 좌표(design x·z → world ×EXP)·상판 높이(쟁반 바닥 y 0.770)·콜라이더(±0.56 design)·쟁반·접시·컵·냅킨 좌표는 그대로 둔다.
     // 쟁반 · 접시 · 음료컵 · 냅킨
     const trayX = x - 0.24, trayZ = z + 0.16;
     addBox(g, 0.46, 0.03, 0.34, M.steel, trayX, 0.785, trayZ, { receive: false });
@@ -790,25 +811,269 @@ function buildFoodHall(scene, W, def, g, M, T) {
     cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
     addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
     addBox(g, 0.14, 0.06, 0.14, M.ivory, x + 0.06, 0.79, z - 0.28, { receive: false });
-    // ── 의자 2개 — 테이블을 향해 마주 앉게 배치(등판이 바깥쪽) + 등록용 좌석 좌표
-    const seats = [];
-    for (const s of [-1, 1]) {
-      const cx = x + s * 0.92;
-      const yaw = s < 0 ? Math.PI / 2 : -Math.PI / 2;   // 왼쪽 의자 = +x(테이블) 쪽, 오른쪽 의자 = -x 쪽
-      const ch = new THREE.Group(); ch.position.set(cx, 0, z); ch.rotation.y = yaw; g.add(ch);
-      addBox(ch, 0.44, 0.05, 0.42, M.walnutLight, 0, 0.45, 0, { receive: false });
-      addBox(ch, 0.44, 0.46, 0.06, M.walnutLight, 0, 0.70, -0.2, { receive: false });
-      for (const [ox, oz] of [[-0.17, -0.16], [0.17, -0.16], [-0.17, 0.16], [0.17, 0.16]]) {
-        addBox(ch, 0.04, 0.45, 0.04, M.darkMetal, ox, 0.225, oz, { receive: false });
-      }
-      seats.push({ x: cx * EXP, z: z * EXP, yaw });
-      // P1: 의자 충돌 추가 — 예전엔 콜라이더가 없어 의자 위로 걸어 올라섰다(좌석 0.44×0.42 · 회전 후 x 0.42 × z 0.44)
-      W.addCollider(cx - 0.24, cx + 0.24, z - 0.26, z + 0.26, { floor: def.code, tag: 'chair' });
-    }
+    // ── B1 v5: 의자 2개 → 부스 소파 1개 (가운데 열 b03 롱 4인 / 바깥 열 b02 2인) + 등록용 좌석 좌표
+    const xw = x * EXP, zw = z * EXP, isLong = x === 0, w = isLong ? 3.10 : 2.26;
+    const northRow = z === -8.2;                     // 북쪽 첫 행 — 식탁 남쪽에 두고 북을 향한다(북측 통로 z −13.0 보존)
+    const yaw = northRow ? Math.PI : 0;
+    const zs = zw + (northRow ? SOFA_OFF : -SOFA_OFF);
+    const fb = makeBooth(xw, zs, yaw, w);
+    (isLong ? hideLong : hideShort).push(fb);
+    (isLong ? boothLong : boothShort).push({ position: [xw, 0, zs], yaw });
+    tableList.push({ position: [xw, 0, zw], yaw: 0 });
+    W._rawAddCollider(xw - w / 2, xw + w / 2, zs - SOFA_HW, zs + SOFA_HW, { floor: def.code, tag: isLong ? 'sofa-booth-long' : 'sofa-booth' });
+    const seats = (isLong ? [-1.13, -0.38, 0.38, 1.13] : [-0.55, 0.55]).map((dx) => ({ x: xw + dx, z: zs, yaw }));
     W.addCollider(x - 0.56, x + 0.56, z - 0.56, z + 0.56, { floor: def.code, tag: 'table' });
     // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
-    W.tables.push({ x: x * EXP, z: z * EXP, floor: def.code, seats, booth: 'b1' });
+    W.tables.push({ x: xw, z: zw, floor: def.code, seats, booth: 'b1' });
   }
+  // GLB 마운트(월드 스케일, primitive 별 InstancedMesh — draw call 고정) · 로드되면 코드 폴백 숨김(실패 시 폴백 유지)
+  /* 소파 다리 슬리브가 GLB 금색 핀 다리를 대체한다 — 금색 프리미티브에서 프레임 하단(y 0.3612) 아래 '핀 다리'만 클리핑 평면으로 잘라 아예 그리지 않는다(GLB 무수정).
+     핀 다리를 슬리브 안에 둔 채로 두면(여유 3~6mm) 소프트웨어 렌더러에서 금색이 슬리브 면에 산발적으로 비쳐 보여, 클리핑으로 겹침·비침을 0으로 만든다.
+     금색 프레임 띠(y 0.362~0.409)와 상단 트림(0.948)은 그대로 남는다. 평면은 월드 y 기준(game.js renderer.localClippingEnabled = true). */
+  const sofaPinClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(def.y + 0.3612));
+  const onSofaApplied = (hideList) => (holder, meshes) => {
+    for (const o of hideList) o.visible = false;
+    for (const mesh of meshes) {
+      const mat = mesh.material;
+      if (mat && mat.name === 'brushed_gold') { mat.clippingPlanes = [sofaPinClipPlane]; mat.clipShadows = false; mat.needsUpdate = true; }
+    }
+  };
+  mountGLBInstanced(boothG, 'b1-sofa-booth', boothShort, { castShadow: false, receiveShadow: false, onApplied: onSofaApplied(hideShort) });
+  mountGLBInstanced(boothG, 'b1-sofa-booth-long', boothLong, { castShadow: false, receiveShadow: false, onApplied: onSofaApplied(hideLong) });
+  /* 영문 메뉴판 v4 (`b1-menu-stand`, 1.02×1.81×0.42) — 바 북측 카운터와 식탁 남쪽 행 사이 개방 구역(z 5.09~8.45 · x ±3.3)에 2대 대칭 배치, 정면 +Z(남쪽 도착 방향).
+     감사 동선(중앙 z=12.6 띠 · 북측 z=−13.0 · 동/서 1.48/1.40m)과 겹치지 않는다. */
+  const menuSpots = [[3.3, 6.9], [-3.3, 6.9]];
+  const menuFallback = [], menuPlacements = [];
+  for (const [mx, mz] of menuSpots) {
+    const fb = new THREE.Group(); fb.position.set(mx / EXP, 0, mz / EXP); fb.userData.noMerge = true; g.add(fb); menuFallback.push(fb);
+    addBox(fb, 0.62 / EXP, 0.07, 0.42 / EXP, M.marblePlain, 0, 0.035, 0, { receive: false });
+    addBox(fb, 0.5 / EXP, 0.03, 0.32 / EXP, M.brass, 0, 0.08, 0, { receive: false });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 1.32, 10), M.brassDim); post.position.y = 0.74; post.castShadow = false; fb.add(post);
+    addBox(fb, 1.02 / EXP, 0.46, 0.05 / EXP, M.walnut, 0, 1.58, 0, { receive: false });
+    const pl = signPlane(0.88 / EXP, 0.33, 'B1 FOOD COURT', 'KOREAN · WESTERN & CAFE', { tone: 'light', glow: 0.3 });
+    pl.position.set(0, 1.58, 0.021); fb.add(pl);
+    menuPlacements.push({ position: [mx, 0, mz], yaw: 0 });
+    W._rawAddCollider(mx - 0.51, mx + 0.51, mz - 0.21, mz + 0.21, { floor: def.code, tag: 'menu-stand' });
+  }
+  mountGLBInstanced(boothG, 'b1-menu-stand', menuPlacements, { castShadow: false, receiveShadow: false, onApplied: () => { for (const o of menuFallback) o.visible = false; } });
+  /* ── 부스 소파 12대 바닥 접촉 그림자(fake soft contact shadow) — `castShadow:false` 성능 원칙은 그대로 ─────────────
+     소파 발자국(w × 0.90) 바로 아래 바닥(y 0.010)에 사각 페더 알파 텍스처를 깐 `InstancedMesh` 2개(b02 8대 · b03 4대).
+     · draw call = 2(종류별 1 call, 인스턴스 수와 무관) · 그림자 패스 비용 0(castShadow:false).
+     · 투명 알파(검정) + depthWrite:false + polygonOffset — 바닥 타일 위에 반투명 그림자만 얹는다.
+     · 텍스처는 캔버스 1장씩(종류별 실제 치수 비율 · 256px) — 발자국 안은 진한 코어, 밖은 0.30m 페더로 0까지. */
+  const contactShadowTex = (w, d, round = false) => {
+    const PAD = 0.30, tw = w + PAD * 2, td = d + PAD * 2;
+    const TW = 256, TH = Math.max(16, Math.round(TW * td / tw));
+    const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
+    const ctx = cv.getContext('2d'), im = ctx.createImageData(TW, TH);
+    const hx = w / 2, hz = d / 2, rr = 0.09;                 // 발자국 반폭·반깊이·모서리 반경(m)
+    for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+      const px = ((x + 0.5) / TW - 0.5) * tw, pz = ((y + 0.5) / TH - 0.5) * td;
+      const qx = Math.abs(px) - hx + rr, qz = Math.abs(pz) - hz + rr;
+      const sd = round ? Math.hypot(px, pz) - Math.min(w, d) / 2 : Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rr;   // <0 발자국 안(round = 원형 베이스)
+      const t = Math.min(1, Math.max(0, (sd + 0.04) / (PAD + 0.04)));
+      const a = 0.60 * Math.pow(1 - t, 1.7);
+      const i = (y * TW + x) * 4;
+      im.data[i] = 0; im.data[i + 1] = 0; im.data[i + 2] = 0; im.data[i + 3] = Math.round(a * 255);
+    }
+    ctx.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = round ? 'b1-table-contact-shadow' : 'b1-sofa-contact-shadow';
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return { tex, tw, td };
+  };
+  const addContactShadow = (name, list, w, d = 0.90, round = false, parent = null) => {
+    if (!list.length) return null;
+    const { tex, tw, td } = contactShadowTex(w, d, round);
+    const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false, fog: false });
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    im.name = name; im.castShadow = false; im.receiveShadow = false; im.renderOrder = 2; im.frustumCulled = false;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(tw, 1, td);
+    list.forEach((pl, i) => {
+      q.setFromEuler(e.set(0, pl.yaw || 0, 0));
+      m4.compose(v.set(pl.position[0], 0.010, pl.position[2]), q, s);
+      im.setMatrixAt(i, m4);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    if (im.computeBoundingSphere) im.computeBoundingSphere();
+    if (parent) parent.add(im); else boothG.add(im);
+    return im;
+  };
+  addContactShadow('b1-sofa-contact-shadow-short', boothShort, 2.26);
+  addContactShadow('b1-sofa-contact-shadow-long', boothLong, 3.10);
+  /* ── B1 v5 부스 소파 다리 — 매트블랙 테이퍼드 슬리브 + 브러시드 골드 풋캡 (2026-12-31) ──
+     ebf2f98 의 월넛 통박스 플린스(소파 발자국을 통째로 막던 상자)와 중복 골드 상단 띠를 전부 걷어내고,
+     소파 밑 금속 핀 다리(총 56개: b02 8대×4 + b03 4대×6)를 하나씩 감싸는 슬리브로 바꿔 바닥이 트인 모던 라운지 실루엣을 되살린다(GLB 무수정).
+     · 실측(qa/measure_legs.py · GLB 로컬 y=0 바닥 · 바닥 타일 윗면 y=0.010):
+         핀 다리 x 중심  b02 −1.0835 / +1.0772 (폭 0.0237) · b03 −1.5177 / +0.0126 / +1.5132 (폭 0.0165)
+         핀 다리 z 외곽  앞 +0.4474 · 뒤 −0.4232 (y 0.02→0.36 에서 안쪽으로 벌어지는 블레이드 형: 앞 0.402→0.346 · 뒤 −0.378→−0.332)
+         핀 다리 꼭대기(프레임 하단) y 0.3616(b02)·0.3617(b03) · 금속 프레임 띠 y 0.362~0.409 · 가죽 하단 y 0.3891(b02)·0.3894(b03)
+         몸통(가죽) x ±1.130(b02) / ±1.550(b03) · z ±0.450
+     · 슬리브: 바깥면을 몸통 앞·뒤 끝(앞 +0.451 / 뒤 −0.4268 = 핀 외곽 + 3.6mm)에 세로로 세우고, 안쪽 면만 아래로 기울인 사각 프러스텀.
+               위(y 0.364) 폭 0.060 × 깊이 0.126 → 바닥(y 0.010) 폭 0.040 × 깊이 0.054. 핀 외곽과 모든 높이에서 3mm 이상 여유(z-fighting 0, b03 중앙 다리 상단 플레어 z 0.3313 까지 덮는다).
+               위 0.364 는 프레임 하단 0.3616 을 2.4mm 물어 틈 0 · 바닥 0.010 은 타일 윗면에 닿는다 · b03 바깥 다리 x −1.5177−0.030 = −1.5477 로 몸통 −1.550 안쪽.
+     · 풋캡: y 0.010~0.025(높이 0.015) · 브러시드 황동 · 슬리브 바닥 단면보다 옆 +3.6mm·안쪽 +6.5mm·바깥 +3mm 크게 감싼다(동일 평면 0).
+     · InstancedMesh 2개(`b1-sofa-leg-sleeve` · `b1-sofa-leg-cap` 각 56 인스턴스) = draw call +2 · tris (12+12)×56 = +1,344 · castShadow:false(그림자 패스 비용 0).
+     · 슬리브 안에 남는 GLB 금색 핀 다리는 아래 mountGLBInstanced 의 onSofaApplied 클리핑 평면(y<0.3612)으로 아예 그리지 않는다 — 겹침·비침 0.
+     · 콜라이더(소파 AABB w×0.90)·좌석 32칸·메뉴판·접촉 그림자(y 0.010) 변경 없음 — 몸통 밖 돌출은 바닥 풋캡의 4.5mm 뿐. */
+  const LEG_OUT_F = 0.451, LEG_OUT_B = -0.4268;                           // 슬리브 바깥면 z (핀 외곽 +0.4474 / −0.4232 + 3.6mm 여유)
+  const LEG_Y0 = 0.010, LEG_Y1 = 0.364;                                   // 바닥 타일 윗면 → 프레임 하단(0.3616) 2.4mm 물림
+  const LEG_WTOP = 0.060, LEG_WBOT = 0.040, LEG_DTOP = 0.126, LEG_DBOT = 0.054;
+  const LEG_CAP_H = 0.015, LEG_CAP_W = 0.048, LEG_CAP_D = 0.066, LEG_CAP_PROUD = 0.003;
+  const LEG_KINDS = [
+    { tag: 'short', list: boothShort, xs: [-1.0835, 1.0772] },            // b02(b1-sofa-booth) 핀 다리 x 중심
+    { tag: 'long', list: boothLong, xs: [-1.5177, 0.0126, 1.5132] },       // b03(b1-sofa-booth-long) 핀 다리 x 중심
+  ];
+  const LEG_Z = [[LEG_OUT_F, 0], [LEG_OUT_B, Math.PI]];                    // 앞다리(바깥 +z) · 뒷다리(바깥 −z → yaw π 로 안쪽(+z) 미러)
+  // 실치수(m) 기준 UV 박스 — 면마다 uTile·vTile(m) 당 1타일 (BoxGeometry 면 순서 +x −x +y −y +z −z)
+  const uvBoxGeo = (w, h, d, cy, cz, uTile, vTile) => {
+    const geo = new THREE.BoxGeometry(w, h, d); geo.translate(0, cy, cz);
+    const uv = geo.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+    for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, uv.getX(i) * dims[f][0] / uTile, uv.getY(i) * dims[f][1] / vTile);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+  const foodHallBrassTex = () => {                // 브러시드 황동 헤어라인(256×64 · 가로 결) — 레그 풋캡·식탁 황동 림 공용
+    const W = 256, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#b89554'; c.fillRect(0, 0, W, H);
+    let sd = 3571; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 260; i++) {
+      c.strokeStyle = rnd() > 0.5 ? `rgba(255,240,206,${0.05 + rnd() * 0.14})` : `rgba(96,72,32,${0.05 + rnd() * 0.12})`;
+      c.lineWidth = 0.6 + rnd() * 0.9; const y = rnd() * H;
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y + (rnd() - 0.5) * 0.8); c.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = 'b1-foodhall-brass'; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    return tex;
+  };
+  const legBlackMat = new THREE.MeshStandardMaterial({ name: 'b1-sofa-leg-black', color: 0x1e1d1c, roughness: 0.50, metalness: 0.35, envMapIntensity: 0.80 });
+  const legBrassMat = new THREE.MeshStandardMaterial({ name: 'b1-foodhall-brass', map: foodHallBrassTex(), roughness: 0.34, metalness: 0.78, envMapIntensity: 1.15 });
+  const legSleeveGeo = () => {                    // 사각 프러스텀 — 바깥면 z=0 수직 · 안쪽 면 z=−d(y) 경사 · x 는 위 0.060 → 바닥 0.040
+    const y0 = LEG_Y0, y1 = LEG_Y1, wb = LEG_WBOT / 2, wt = LEG_WTOP / 2, db = LEG_DBOT, dt = LEG_DTOP;
+    const V = {
+      b0: [-wb, y0, 0], b1: [wb, y0, 0], b2: [wb, y0, -db], b3: [-wb, y0, -db],
+      t0: [-wt, y1, 0], t1: [wt, y1, 0], t2: [wt, y1, -dt], t3: [-wt, y1, -dt],
+    };
+    const faces = [['b0', 'b1', 't1', 't0'], ['b2', 'b3', 't3', 't2'], ['b3', 'b0', 't0', 't3'], ['b1', 'b2', 't2', 't1'], ['t0', 't1', 't2', 't3'], ['b3', 'b2', 'b1', 'b0']];   // 바깥(+z)·안쪽(−z)·왼(−x)·오른(+x)·위(+y)·아래(−y) — 바깥에서 본 CCW
+    const pos = [], nrm = [], uv = [];
+    const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const [ia, ib, ic, id] of faces) {
+      const a = V[ia], b = V[ib], c = V[ic], d = V[id];
+      e1.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); e2.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      n.crossVectors(e1, e2).normalize();
+      for (const p of [a, b, c, a, c, d]) { pos.push(p[0], p[1], p[2]); nrm.push(n.x, n.y, n.z); }
+      uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return geo;
+  };
+  const legCapGeo = () => {
+    const g0 = new THREE.BoxGeometry(LEG_CAP_W, LEG_CAP_H, LEG_CAP_D);
+    g0.translate(0, LEG_Y0 + LEG_CAP_H / 2, LEG_CAP_PROUD - LEG_CAP_D / 2);   // 바깥면 z=+0.003 · 안쪽 z=−0.063
+    return g0;
+  };
+  const LEG_COUNT = LEG_KINDS.reduce((s, k) => s + k.list.length * k.xs.length * LEG_Z.length, 0);
+  const legSleeveMesh = new THREE.InstancedMesh(legSleeveGeo(), legBlackMat, LEG_COUNT);
+  const legCapMesh = new THREE.InstancedMesh(legCapGeo(), legBrassMat, LEG_COUNT);
+  legSleeveMesh.name = 'b1-sofa-leg-sleeve'; legCapMesh.name = 'b1-sofa-leg-cap';
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    let k = 0;
+    for (const LK of LEG_KINDS) for (const bs of LK.list) {
+      const yaw = bs.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+      for (const lx of LK.xs) for (const [lz, legYaw] of LEG_Z) {
+        const wx = bs.position[0] + lx * cy + lz * sy, wz = bs.position[2] - lx * sy + lz * cy;
+        q.setFromEuler(e.set(0, yaw + legYaw, 0));
+        m4.compose(v.set(wx, 0, wz), q, one);
+        legSleeveMesh.setMatrixAt(k, m4); legCapMesh.setMatrixAt(k, m4); k++;
+      }
+    }
+  }
+  for (const mesh of [legSleeveMesh, legCapMesh]) {
+    mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.instanceMatrix.needsUpdate = true; if (mesh.computeBoundingSphere) mesh.computeBoundingSphere();
+    boothG.add(mesh);
+  }
+  /* ── B1 푸드홀 식탁 12세트 리뉴얼 — 웜 크림 대리석 상판 + 브러시드 황동 림 + 매트블랙 중앙 페데스탈 (2026-12-31) ──
+     기존 검정 각기둥 박스 식탁(ivory 상판 0.06 + charcoal 판 0.025 + 각기둥 다리 4개)은 외형만 교체한다.
+     · 불변: 배치 좌표 12세트(design x −4.9/0/+4.9 · z −8.2/−4.4/−0.6/3.2 → world ×EXP 1.35) · 테이블 콜라이더(±0.56 design = ±0.756 world) · 쟁반·접시·컵·냅킨·음식 좌표.
+     · 상판: 웜 크림 대리석(CanvasTexture 512² · 은은한 클라우드 + 사선 결) 1.485×0.040×1.485 · 윗면 y 0.7700 = 강철 쟁반 바닥(0.785−0.030/2 = 0.7700)과 정확 일치.
+             기존 charcoal 판 윗면 0.7775 아래로 쟁반이 7.5mm 파묻혀 있던 것을 쟁반 바닥에 나란히 맞춘다(컵 바닥 0.765·냅킨 0.760·접시 0.840 은 기존 좌표 그대로 — 컵·냅킨 파묻힘은 12.5→5mm · 17.5→10mm 로 오히려 줄고, 뜨는 물건 0).
+     · 황동 림: 1.469×0.016×1.469 (상판 끝에서 8mm 안쪽) · y 0.714~0.730 · 브러시드 황동 텍스처(레그 풋캡과 공유).
+     · 페데스탈: 매트블랙 #1E1D1C — 원형 베이스(반경 0.270 · y 0.010~0.030) + 테이퍼드 기둥(반경 0.064→0.050 · y 0.030~0.700) + 상판 마운트 플레이트(반경 0.165 · y 0.690~0.718) = mergeGeometries 1개.
+     · 접촉 그림자: 베이스 발자국(지름 0.54) 아래 부드러운 원형 페더(y 0.010 · 소파 접촉 그림자와 같은 기법 · renderOrder 2).
+     · InstancedMesh 4개(`b1-table-top` · `b1-table-brass-rim` · `b1-table-pedestal` · `b1-table-contact-shadow` 각 12) · castShadow:false · 그룹 `b1-tables`. */
+  const TABLE_TOP_Y = 0.770, TABLE_T = 0.040, TABLE_W = 1.485;             // 상판 윗면 = 쟁반 바닥 0.770 · 1.10×EXP = 1.485 · 두께 0.040
+  const TABLE_RIM_H = 0.016, TABLE_RIM_W = TABLE_W - 0.016;               // 황동 림 y 0.714~0.730 · 상판 끝에서 8mm 안쪽
+  const TABLE_PED_R = 0.270;                                               // 바닥 원형 베이스 반경(지름 0.54) — 콜라이더(±0.756) 안쪽
+  const tableMarbleTex = () => {                  // 웜 크림 대리석 — 클라우드 + 사선 주 결 3줄 + 잔결 11줄(512px)
+    const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#ece4d5'; c.fillRect(0, 0, S, S);
+    let sd = 4219; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 30; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 70 + rnd() * 150;
+      const gr = c.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, rnd() > 0.45 ? 'rgba(250,246,238,0.22)' : 'rgba(203,188,164,0.15)');
+      gr.addColorStop(1, 'rgba(236,228,213,0)');
+      c.fillStyle = gr; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const vein = (y0, slope, amp, w, col) => {
+      c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round';
+      c.beginPath();
+      for (let x = 0; x <= S; x += 6) {
+        const yy = y0 + x * slope + Math.sin((x / S) * 6.283 + y0) * amp + Math.sin((x / S) * 6.283 * 2.7 + y0 * 1.7) * amp * 0.35;
+        if (x === 0) c.moveTo(x, yy); else c.lineTo(x, yy);
+      }
+      c.stroke();
+    };
+    for (const [y0, sl, amp] of [[96, 0.36, 26], [292, 0.30, 30], [438, 0.42, 20]]) {   // 주 결 — 번짐(넓은 저알파) + 중심선
+      vein(y0 + 3, sl, amp, 10, 'rgba(196,180,155,0.07)');
+      vein(y0, sl, amp, 3.0, 'rgba(186,168,140,0.20)');
+      vein(y0 - 1.5, sl, amp, 1.0, 'rgba(158,138,108,0.26)');
+    }
+    for (let i = 0; i < 11; i++) vein(rnd() * S, 0.18 + rnd() * 0.34, 8 + rnd() * 22, 0.7 + rnd() * 0.9, i % 4 === 0 ? 'rgba(178,150,104,0.20)' : 'rgba(190,175,152,0.24)');
+    const tex = new THREE.CanvasTexture(cv);
+    tex.name = 'b1-table-marble'; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    return tex;
+  };
+  const tableMarbleMat = new THREE.MeshStandardMaterial({ name: 'b1-table-marble', map: tableMarbleTex(), roughness: 0.30, metalness: 0.02, envMapIntensity: 0.95 });
+  const tablePedMat = new THREE.MeshStandardMaterial({ name: 'b1-table-pedestal', color: 0x1e1d1c, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.80 });
+  const tableTopGeo = uvBoxGeo(TABLE_W, TABLE_T, TABLE_W, TABLE_TOP_Y - TABLE_T / 2, 0, TABLE_W, TABLE_W);
+  const tableRimGeo = uvBoxGeo(TABLE_RIM_W, TABLE_RIM_H, TABLE_RIM_W, TABLE_TOP_Y - TABLE_T - TABLE_RIM_H / 2, 0, 0.50, TABLE_RIM_H);
+  const tablePedGeo = (() => {
+    const a = new THREE.CylinderGeometry(TABLE_PED_R - 0.012, TABLE_PED_R, 0.020, 24); a.translate(0, 0.020, 0);     // 베이스 y 0.010~0.030
+    const b = new THREE.CylinderGeometry(0.050, 0.064, 0.670, 16); b.translate(0, 0.365, 0);                          // 기둥 y 0.030~0.700
+    const d = new THREE.CylinderGeometry(0.165, 0.165, 0.028, 20); d.translate(0, 0.704, 0);                          // 마운트 플레이트 y 0.690~0.718
+    const merged = mergeGeometries([a, b, d], false);
+    a.dispose(); b.dispose(); d.dispose();
+    return merged;
+  })();
+  const tableG = new THREE.Group(); tableG.name = 'b1-tables'; b1Root.add(tableG);
+  const addTableInstances = (geo, mat, name) => {
+    const im = new THREE.InstancedMesh(geo, mat, tableList.length);
+    im.name = name; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
+    const m4 = new THREE.Matrix4();
+    tableList.forEach((tl, i) => { m4.makeTranslation(tl.position[0], 0, tl.position[2]); im.setMatrixAt(i, m4); });
+    im.instanceMatrix.needsUpdate = true; if (im.computeBoundingSphere) im.computeBoundingSphere();
+    tableG.add(im);
+    return im;
+  };
+  addTableInstances(tableTopGeo, tableMarbleMat, 'b1-table-top');
+  addTableInstances(tableRimGeo, legBrassMat, 'b1-table-brass-rim');
+  addTableInstances(tablePedGeo, tablePedMat, 'b1-table-pedestal');
+  addContactShadow('b1-table-contact-shadow', tableList, TABLE_PED_R * 2, TABLE_PED_R * 2, true, tableG);
   // 시장 진열 (중앙 아일랜드) — 나무 바구니·트레이 위에 꼭지·잎사귀가 달린 과일 / 베이커리·디저트 +
   //   캔버스 텍스처 메뉴 간판(FRESH FRUIT · PATISSERIE · BAKERY). 예전의 단색 구슬 + 빈 흰 팻말 교체.
   const mkFruitMats = (hex, rough = 0.62) => ({ m: new THREE.MeshStandardMaterial({ color: hex, roughness: rough }), hex });

@@ -23,6 +23,8 @@ import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
 const AUTOMATED = navigator.webdriver === true;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+// B1 부스 소파 다리 슬리브(floors.js) — GLB 금색 핀 다리만 재질 클리핑 평면으로 잘라내는 데 필요(이 플래그를 켜야 material.clippingPlanes 가 동작한다)
+renderer.localClippingEnabled = true;
 const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
