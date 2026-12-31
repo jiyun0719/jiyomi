@@ -161,8 +161,10 @@ export function buildStore(scene, renderer) {
   buildPartitions(scene, W, M);
   buildBooths(scene, W, M);
   buildBoothCounters(scene, W, M);
-  content((g) => buildFoodCourt(g, W, M));
+  buildFoodCourt(scene, W, M);
   content((g) => buildFloor2(g, W, M));
+  buildFloorGuides(scene, W, M);
+  buildFloorKiosk(scene, W, M);
   W.staffRoom = staffRestSpot();
   buildDecorSlots(scene, W, M);
   buildPopup(scene, W, M);
@@ -656,6 +658,13 @@ function makeMaterials() {
   M.deepGreenMatte = new THREE.MeshStandardMaterial({ color: 0x22423a, roughness: 0.8, metalness: 0.05 });
   M.creamSmooth = new THREE.MeshStandardMaterial({ color: 0xf0e8d8, roughness: 0.88, side: THREE.DoubleSide });
   M.carpet = new THREE.MeshStandardMaterial({ map: TEX.carpetTex(), color: 0x9a9a9a, roughness: 0.98 });
+  // ── MGD-1F-RENEWAL-001 시안 A — 샴페인·아이보리-골드 완충 톤 (좌측 LUMIÈRE 아이보리 ↔ 중앙 다크월넛 단절 완화)
+  M.champagne = new THREE.MeshStandardMaterial({ color: 0xd9c29b, roughness: 0.46, metalness: 0.42, envMapIntensity: 0.9 });
+  M.champagneLight = new THREE.MeshStandardMaterial({ color: 0xf0e4cf, roughness: 0.78, metalness: 0.02 });
+  M.champagneStone = new THREE.MeshStandardMaterial({ map: fluted, color: 0xe7d4b0, roughness: 0.56, metalness: 0.04, envMapIntensity: 0.55 });
+  M.champagneMarble = new THREE.MeshPhysicalMaterial({ map: fm.map, color: 0xefdfc2, roughness: 0.42, metalness: 0.02, clearcoat: 0.32, clearcoatRoughness: 0.22, envMapIntensity: 0.85 });
+  M.champagneOak = new THREE.MeshStandardMaterial({ map: oak, color: 0xa9885c, roughness: 0.52, metalness: 0.02, envMapIntensity: 0.6 });
+  M.champagnePanel = new THREE.MeshStandardMaterial({ map: fluted, color: 0xecd9b6, roughness: 0.64, metalness: 0.04, envMapIntensity: 0.6 });
   M.cardboard = new THREE.MeshStandardMaterial({ map: TEX.cardboardTex ? TEX.cardboardTex() : null, color: 0xcba879, roughness: 0.9 });
   M.hoarding = new THREE.MeshStandardMaterial({ map: TEX.hoardingTex(), color: 0xffffff, roughness: 0.55, metalness: 0.2, envMapIntensity: 0.9, emissive: 0x120f0c, emissiveIntensity: 0.5 });
   M.invisible = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
@@ -1283,30 +1292,83 @@ function buildAtrium(scene, W, M, A) {
   const star = new THREE.Mesh(new THREE.CircleGeometry(0.85, 8), new THREE.MeshPhysicalMaterial({ color: 0x2b2b30, roughness: 0.2, metalness: 0.3, clearcoat: 0.7 }));
   star.rotation.x = -Math.PI / 2; star.position.set(cx, 0.031, cz);
   scene.add(star);
-  // 매달린 은빛 모빌 (시즌 오브제)
-  const mob = new THREE.Group();
-  mob.position.set(cx, 6.05, cz);
-  scene.add(mob);
-  const silver = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 0.9, envMapIntensity: 1.4 });
-  for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5 - i * 0.42, 0.035, 8, 48), silver);
-    ring.rotation.x = Math.PI / 2; ring.rotation.y = i * 0.5;
-    ring.position.y = i * 0.34 - 0.34;
-    mob.add(ring);
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2 + i * 0.4;
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.085 - i * 0.014, 12, 10), silver);
-      ball.position.set(Math.cos(a) * (1.5 - i * 0.42), i * 0.34 - 0.3 - 0.1, Math.sin(a) * (1.5 - i * 0.42));
-      mob.add(ball);
+  // MGD-1F-RENEWAL-001 시안 A — 기존 '매달린 은빛 모빌(시즌 오브제)' 자리에 상시 천장형 골드 샹들리에 1개
+  buildAtriumChandelier(scene, W, M, A);
+  const glow = new THREE.PointLight(0xfff3dd, 12, 14, 2);
+  glow.position.set(cx, 6.0, cz);
+  scene.add(glow);
+  W.atrium = { x1: A.x1, x2: A.x2, z1: A.z1, z2: A.z2, cx, cz };
+}
+
+/* ================= 중앙 아트리움 천장형 골드 샹들리에 (시안 A) =================
+   · 5F 천장(y 18.78) 캐노피 → 아트리움 상단(y 7.6)까지 긴 골드 스템으로 내려와, 로비에서 올려다보이는
+     아트리움 개구부(y 5.6~7.6)에 3단 황동 링·촛불 전구·드롭을 매단다.
+   · 황동 링 3개(Torus)·스템(Cylinder)·은은한 발광(halo) 외의 암·촛대·전구·드롭은 addBox 조각으로 쌓고
+     mergeStaticGroup 으로 재질별 1메시로 병합 → draw call 4(gold·goldDim·bulb·halo). 콜라이더 없음(공중). */
+function buildAtriumChandelier(scene, W, M, A) {
+  const cx = (A.x1 + A.x2) / 2, cz = (A.z1 + A.z2) / 2;
+  const g = new THREE.Group(); g.name = 'atrium-chandelier-gold'; g.position.set(cx, 0, cz); scene.add(g);
+  const gold = new THREE.MeshStandardMaterial({ name: 'f1-chandelier-gold', color: 0xd8b055, roughness: 0.32, metalness: 0.92, envMapIntensity: 1.15 });
+  const goldDim = new THREE.MeshStandardMaterial({ name: 'f1-chandelier-gold-dim', color: 0xb8933f, roughness: 0.44, metalness: 0.85, envMapIntensity: 0.95 });
+  const bulb = new THREE.MeshBasicMaterial({ color: 0xffedc2 });
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xffe6b0, transparent: true, opacity: 0.22, depthWrite: false });
+  const opt = { cast: false, receive: false };
+  const CEIL_Y = 18.78, CROWN_Y = 7.62;
+  // 3단 황동 링 (위 0.74 → 아래 1.68)
+  for (const [r, tube, y] of [[0.74, 0.05, 7.40], [1.20, 0.06, 6.84], [1.68, 0.075, 6.20]]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 48), gold);
+    ring.rotation.x = Math.PI / 2; ring.position.y = y; ring.castShadow = false; ring.receiveShadow = false;
+    g.add(ring);
+  }
+  // 5F 천장 캐노피 → 아트리움 상단까지 내려오는 긴 골드 스템(케이블)
+  const stemLen = CEIL_Y - CROWN_Y;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, stemLen, 8), goldDim);
+  stem.position.y = CROWN_Y + stemLen / 2; stem.castShadow = false; stem.receiveShadow = false; g.add(stem);
+  addBox(g, 0.62, 0.06, 0.62, gold, 0, CEIL_Y, 0, opt);
+  addBox(g, 0.28, 0.12, 0.28, goldDim, 0, CEIL_Y - 0.08, 0, opt);
+  // 상단 크라운 + 링 연결 스트럿
+  addBox(g, 0.46, 0.14, 0.46, goldDim, 0, CROWN_Y - 0.04, 0, opt);
+  addBox(g, 0.30, 0.10, 0.30, gold, 0, CROWN_Y - 0.16, 0, opt);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+    addBox(g, 0.034, 7.40 - 6.84, 0.034, goldDim, cs * 0.96, (7.40 + 6.84) / 2, sn * 0.96, opt);
+    addBox(g, 0.04, 6.84 - 6.20, 0.04, goldDim, cs * 1.44, (6.84 + 6.20) / 2, sn * 1.44, opt);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+    addBox(g, 0.04, CROWN_Y - 0.14 - 7.40, 0.04, goldDim, cs * 0.74, (CROWN_Y - 0.14 + 7.40) / 2, sn * 0.74, opt);
+  }
+  // 방사형 암 12개 + 촛불 전구(하단 링 위) — 가는 박스 조각
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+    addBox(g, 1.30, 0.032, 0.038, goldDim, cs * 0.86, 6.30, sn * 0.86, { ...opt, ry: -a });
+    addBox(g, 0.07, 0.05, 0.07, gold, cs * 1.68, 6.28, sn * 1.68, opt);
+    addBox(g, 0.045, 0.13, 0.045, goldDim, cs * 1.68, 6.38, sn * 1.68, opt);
+    addBox(g, 0.065, 0.09, 0.065, bulb, cs * 1.68, 6.50, sn * 1.68, opt);
+    if (i % 3 === 0) {
+      addBox(g, 0.06, 0.05, 0.06, gold, cs * 1.20, 6.92, sn * 1.20, opt);
+      addBox(g, 0.04, 0.11, 0.04, goldDim, cs * 1.20, 7.00, sn * 1.20, opt);
+      addBox(g, 0.055, 0.08, 0.055, bulb, cs * 1.20, 7.09, sn * 1.20, opt);
     }
   }
-  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.7, 6), M.steel);
-  cable.position.y = 0.9; mob.add(cable);
-  const glow = new THREE.PointLight(0xfff3dd, 12, 14, 2);
-  glow.position.set(cx, 5.2, cz);
-  scene.add(glow);
-  W.atriumMobile = mob;
-  W.atrium = { x1: A.x1, x2: A.x2, z1: A.z1, z2: A.z2, cx, cz };
+  // 드롭 (하단 링 아래) — 밝은 발광 화이트박스
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+    const len = 0.14 + (i % 3) * 0.08;
+    addBox(g, 0.034, len, 0.034, bulb, cs * 1.58, 6.03 - len / 2, sn * 1.58, opt);
+  }
+  // 중앙 피니얼 + 바닥 드롭
+  addBox(g, 0.16, 0.30, 0.16, gold, 0, 6.00, 0, opt);
+  addBox(g, 0.08, 0.44, 0.08, goldDim, 0, 5.64, 0, opt);
+  addBox(g, 0.11, 0.14, 0.11, bulb, 0, 5.80, 0, opt);
+  // 은은한 중심 발광 (투명 → 병합 제외, draw call 1)
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10), haloMat);
+  halo.position.y = 6.3; g.add(halo);
+  // 나머지 조각은 재질별 1메시로 병합 → draw call 4 (gold·goldDim·bulb·halo)
+  mergeStaticGroup(g, { skip: new Set([halo]) });
+  for (const m of g.children) if (m.isMesh) m.name = 'atrium-chandelier-merged';
+  W.atriumChandelier = g;
+  return g;
 }
 
 function buildStairs(scene, W, M) {
@@ -1759,6 +1821,8 @@ function buildF1Stage(scene, W, M) {
       });
       glbMountInfo = { key: glbDef.key, yaw: +yaw.toFixed(4), holder };
     }
+    // MGD-1F-RENEWAL-001 시안 A — 다크월넛 매대 밑에 샴페인-골드 0.045m 플린스(완충 톤 · 코드 폴백과 무관하게 유지)
+    addBox(g, w + 0.10, 0.045, d + 0.10, M.champagne, 0, 0.0225, 0, { receive: false, cast: false });
     const col = W.addCollider(x1, x2, z1, z2, { floor: 0, tag: 'f1stage-furn-' + f.id, active: false, kind: 'f1stage-furn' });
     S.furniture.push({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: [x1, x2, z1, z2], group: g, colliders: [col], glb: glbMountInfo });
   }
@@ -1820,8 +1884,11 @@ function buildBoothCounters(scene, W, M) {
     g.visible = false;
     scene.add(g);
     const CW = L.module.counter.w, CD = L.module.counter.d;
+    // MGD-1F-RENEWAL-001 시안 A — 1F 뷰티(스타터) 카운터는 샴페인-오크 톤으로 (아이보리 부스↔다크월넛 완충)
+    const beauty1F = b.floorId === '1F' && b.zone === 'starter';
+    const bodyMat = beauty1F ? M.champagneOak : M.walnut;
     // 카운터 본체
-    addBox(g, CW, 0.86, CD, M.walnut, 0, 0.43, 0);
+    addBox(g, CW, 0.86, CD, bodyMat, 0, 0.43, 0);
     addBox(g, CW + 0.05, 0.09, CD + 0.05, M.charcoal, 0, 0.06, 0);
     addBox(g, CW + 0.1, 0.05, CD + 0.1, M.brass, 0, 0.89, 0, { receive: false });
     addBox(g, CW - 0.06, 0.44, 0.03, M.walnutLight, 0, 0.5, CD / 2 + 0.015);
@@ -1836,8 +1903,8 @@ function buildBoothCounters(scene, W, M) {
     //   카운터 오른쪽 끝으로 비켜 썬 덕에 손님 쪽에서 캐셔 NPC 얼굴도 가리지 않는다.
     // 상단 간판 판자(2.13m) 아래에 짧은 행잉 암으로 매다는 방식 — 카운터 위 세로 기둥이 없어야
     //   벨트 왼쪽 칸(+0.30) 시선을 가리지 않는다.
-    addBox(g, 0.04, 0.38, 0.04, M.darkMetal, 0.25, 1.94, -0.17);
-    addBox(g, 0.16, 0.04, 0.04, M.darkMetal, 0.19, 2.10, -0.17, { receive: false });
+    const posArm = addBox(g, 0.04, 0.38, 0.04, M.darkMetal, 0.25, 1.94, -0.17);
+    const posArm2 = addBox(g, 0.16, 0.04, 0.04, M.darkMetal, 0.19, 2.10, -0.17, { receive: false });
     // POS 모니터 하우징 — 얇게(0.03) 두고 화면판을 계산원 쪽(−z)과 손님 쪽(+z) 양면에 따로 붙인다.
     //   검은 박스 현상 근본 원인: 예전엔 화면판이 계산원 쪽(−z) 한 면뿐이라 손님 쪽·옆 각도에서
     //   앞면 컬링(FrontSide)으로 화면이 사라지고 검은 하우징 박스만 보였다. 양면 모두 같은 캔버스 텍스처를 공유한다.
@@ -1885,10 +1952,11 @@ function buildBoothCounters(scene, W, M) {
     //   카운터 위 판자에 레터링을 앉히고 황동 지지대로 받친다.
     //   Y(지윤 님 제보): 판자가 낮아(1.56~1.92m) 뒤에 선 캐셔 NPC 의 얼굴을 통째로 가렸다 →
     //   지지대를 길게 올려 판자를 2.15m 위로 올렸다(캐셔 얼굴·상반신이 정면에서 또렷이 보임).
-    for (const sx of [-1, 1]) addBox(g, 0.03, 1.34, 0.03, M.brassDim, sx * (CW / 2 - 0.022), 1.58, -0.20, { receive: false });
-    addBox(g, CW * 1.02, 0.34, 0.05, M.walnut, 0, 2.32, -0.20, { receive: false });
-    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.51, -0.20, { receive: false });
-    addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.13, -0.20, { receive: false });
+    const hangRods = [];
+    for (const sx of [-1, 1]) hangRods.push(addBox(g, 0.03, 1.34, 0.03, M.brassDim, sx * (CW / 2 - 0.022), 1.58, -0.20, { receive: false }));
+    const hangBoard = addBox(g, CW * 1.02, 0.34, 0.05, M.walnut, 0, 2.32, -0.20, { receive: false });
+    const hangTrimT = addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.51, -0.20, { receive: false });
+    const hangTrimB = addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.13, -0.20, { receive: false });
     const sgn = signPlane(CW * 0.88, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.4 });
     sgn.position.set(0, 2.32, -0.172);
     g.add(sgn);
@@ -1898,6 +1966,14 @@ function buildBoothCounters(scene, W, M) {
     sgnBack.position.set(0, 2.32, -0.228);
     sgnBack.rotation.y = Math.PI;
     g.add(sgnBack);
+    /* MGD-1F-RENEWAL-001 시안 A — CHECKOUT(F) 바로 옆 DIORR(bo_atelier) 카운터의 2m 높이 행잉 간판·지지 기둥이
+       로비 정면 시야를 가로막았다. 이 카운터만 행잉 보드·기둥·암을 숨기고(브랜드 명판은 카운터 앞 plate 가 유지)
+       POS 모니터를 카운터 위 짧은 황동 스탠드로 받친다. 계산대 좌표·대기열·상호작용 판정은 그대로. */
+    if (b.id === 'bo_atelier') {
+      for (const o of [posArm, posArm2, hangBoard, hangTrimT, hangTrimB, sgn, sgnBack, ...hangRods]) o.visible = false;
+      addBox(g, 0.05, 0.56, 0.05, M.brassDim, 0.25, 1.21, -0.14, { receive: false });
+      addBox(g, 0.16, 0.04, 0.16, M.brassDim, 0.25, 0.94, -0.14, { receive: false });
+    }
     // 벨트(카운터 위 스캔 자리) — 상품을 키워 간격을 0.30m 로 넓혔다
     const belt = [];
     for (const dx of [-0.30, 0, 0.30]) {
@@ -2478,14 +2554,14 @@ function buildBoutique(scene, W, M, cfg) {
   const shelfZ = zF + 0.05;
 
   // ── 바닥 인서트 (브랜드 구역)
-  const inset = plane(w - 0.12, d - 0.12, lux ? M.floor2 : M.marblePlain, { rx: -Math.PI / 2, receive: true });
+  const inset = plane(w - 0.12, d - 0.12, lux ? M.floor2 : M.champagneMarble, { rx: -Math.PI / 2, receive: true });
   inset.position.set(0, 0.016, 0);
   group.add(inset);
   // 입구 황동 문턱
   addBox(group, w - 1.1, 0.026, 0.10, M.brass, 0, 0.02, d / 2 - 0.05, flat);
 
   // ── 벽면 진열장: 백패널 + 백라이트 니치 + 상단 크라운
-  addBox(group, w, H, 0.07, M.cream, 0, H / 2, zB + 0.035);
+  addBox(group, w, H, 0.07, lux ? M.cream : M.champagneLight, 0, H / 2, zB + 0.035);
   const nicheMat = new THREE.MeshStandardMaterial({ color: 0xfdf8ee, emissive: 0xffe7c2, emissiveIntensity: 0.42, roughness: 0.75 });
   const nicheH = H - 1.26;
   const niche = plane(wDisp - 0.26, nicheH, nicheMat, { receive: false });
@@ -2493,14 +2569,14 @@ function buildBoutique(scene, W, M, cfg) {
   group.add(niche);
   // 진열장 몸통 좌우 + 양옆 대리석 아트 패널
   for (const sx of [-1, 1]) {
-    addBox(group, 0.09, H, D, lux ? M.walnut : M.marble, sx * (wDisp / 2 - 0.045), H / 2, zB + D / 2);
-    addBox(group, (w - wDisp) / 2 - 0.05, H - 0.1, D - 0.04, lux ? M.wallPanel : M.wallPanel, sx * (wDisp / 2 + (w - wDisp) / 4), (H - 0.1) / 2, zB + D / 2 - 0.02, { cast: true, receive: true });
+    addBox(group, 0.09, H, D, lux ? M.walnut : M.champagneStone, sx * (wDisp / 2 - 0.045), H / 2, zB + D / 2);
+    addBox(group, (w - wDisp) / 2 - 0.05, H - 0.1, D - 0.04, lux ? M.wallPanel : M.champagnePanel, sx * (wDisp / 2 + (w - wDisp) / 4), (H - 0.1) / 2, zB + D / 2 - 0.02, { cast: true, receive: true });
     addBox(group, (w - wDisp) / 2 - 0.02, 0.03, D, M.brassDim, sx * (wDisp / 2 + (w - wDisp) / 4), H - 0.03, zB + D / 2, flat);
   }
-  addBox(group, w, 0.20, D + 0.05, M.cream, 0, H - 0.10, zB + D / 2);
+  addBox(group, w, 0.20, D + 0.05, lux ? M.cream : M.champagneLight, 0, H - 0.10, zB + D / 2);
   addBox(group, w + 0.03, 0.035, D + 0.07, M.brass, 0, H + 0.015, zB + D / 2, flat);
   // 하부 스톡 캐비닛 (앞면 열림)
-  addBox(group, wDisp, 0.10, D, M.walnut, 0, 0.05, zB + D / 2);
+  addBox(group, wDisp, 0.10, D, lux ? M.walnut : M.champagneOak, 0, 0.05, zB + D / 2);
   addBox(group, wDisp, 0.06, D - 0.02, M.brassDim, 0, 0.95, zB + D / 2);
   // S1: 캐비닛 안이 너무 어두워 상자가 안 보이던 문제 — 밝은 우드 백판(약한 자체발광) + 중간 조명 스트립 추가
   const cabBackMat = M.walnutLight.clone();
@@ -2543,7 +2619,7 @@ function buildBoutique(scene, W, M, cfg) {
 
   // ── 백월 스카시 로고 (발광 패널 + 금속 레터링)
   const logoY = H + 0.46;
-  addBox(group, w * 0.82, 0.76, 0.05, M.ivory, 0, logoY, zB + 0.10, flat);
+  addBox(group, w * 0.82, 0.76, 0.05, lux ? M.ivory : M.champagneLight, 0, logoY, zB + 0.10, flat);
   addBox(group, w * 0.82 + 0.04, 0.028, 0.065, M.brass, 0, logoY + 0.39, zB + 0.10, flat);
   addBox(group, w * 0.82 + 0.04, 0.028, 0.065, M.brass, 0, logoY - 0.39, zB + 0.10, flat);
   const logo = signPlane(w * 0.76, 0.54, brand.brandName, `${brand.deptName} · ${fdef.id}`, { tone: 'dark', glow: 0.3 });
@@ -2552,11 +2628,13 @@ function buildBoutique(scene, W, M, cfg) {
 
   // ── 옆 파티션 (부티크 경계) + 상단 캐노피
   for (const sx of [-1, 1]) {
-    addBox(group, 0.10, 2.46, BQ.sideZ, lux ? M.walnut : M.marble, sx * (w / 2 - 0.05), 1.23, zB + BQ.sideZ / 2);
+    // MGD-1F-RENEWAL-001 시안 A — bo_atelier 의 좌·우 월넛 옆 파티션(로비에서 '빈 검정 판'처럼 보이던 판)을 통째 제거(메시·콜라이더)
+    if (cfg.id === 'bo_atelier') continue;
+    addBox(group, 0.10, 2.46, BQ.sideZ, lux ? M.walnut : M.champagneStone, sx * (w / 2 - 0.05), 1.23, zB + BQ.sideZ / 2);
     addBox(group, 0.14, 0.05, BQ.sideZ + 0.02, M.brass, sx * (w / 2 - 0.05), 2.48, zB + BQ.sideZ / 2, flat);
     addBox(group, 0.16, 0.08, BQ.sideZ + 0.02, M.brassDim, sx * (w / 2 - 0.05), 0.04, zB + BQ.sideZ / 2, flat);
   }
-  addBox(group, w + 0.16, 0.14, d + 0.16, M.cream, 0, yCanopy, 0, { cast: false, receive: true });
+  addBox(group, w + 0.16, 0.14, d + 0.16, lux ? M.cream : M.champagneLight, 0, yCanopy, 0, { cast: false, receive: true });
   // 2026-12-19: 캐노피 윗면 마감 — 2F(에스컬레이터 상단)에서 내려다보면 맨 크림 판 윗면이 '떠 있는 회색 슬래브'처럼 보였다.
   //   딥그린 지붕 + 황동 테두리로 마감해 2F에서도 부티크 지붕으로 읽히게 한다(1F 아래에서는 안 보임).
   addBox(group, w - 0.12, 0.05, d - 0.12, M.deepGreen, 0, yCanopy + 0.095, 0, { cast: false, receive: false });
@@ -2687,7 +2765,10 @@ function buildBoutique(scene, W, M, cfg) {
   // Phase A: 선반 판 깊이(0.42m)까지 콜라이더를 늘려 플레이어가 진열장 안으로 파고들지 못하게 한다
   addRect(-w / 2, w / 2, zB - 0.05, zF + 0.46, 'booth-display-' + cfg.id);
   addRect(-islW / 2 - 0.12, islW / 2 + 0.12, islZ - islD / 2 - 0.12, islZ + islD / 2 + 0.12, 'booth-island-' + cfg.id);
-  for (const sx of [-1, 1]) addRect(sx * (w / 2 - 0.10), sx * (w / 2), zB, zB + BQ.sideZ, 'booth-side-' + cfg.id);
+  for (const sx of [-1, 1]) {
+    if (cfg.id === 'bo_atelier') continue;   // bo_atelier 옆 파티션 제거에 맞춰 콜라이더도 뺴다
+    addRect(sx * (w / 2 - 0.10), sx * (w / 2), zB, zB + BQ.sideZ, 'booth-side-' + cfg.id);
+  }
 
   W.booths.push({
     ...cfg, group, shelves, colliders: bo.colliders, mod, rack,
@@ -3239,36 +3320,40 @@ function makeMannequin(M, variant = 'tailored') {
   return g;
 }
 
-/* ================= 푸드코트 ================= */
+/* ================= 아트리움 옆 휴게 라운지 (MGD-1F-RENEWAL-001 시안 A) =================
+   1F 뒤쪽(z<0)은 오픈 아트리움 라운지로 쓴다.
+   · 예전엔 content() 확장 배율(spreadGroup/spreadRect)을 타서 화면의 소파·테이블·스탠드와
+     충돌 박스가 서로 다른 자리에 있했다 → 아트리움 동측 가장자리(x=3.78)에 밀착한 월드 좌표로 다시 세운다.
+   · 러그(3.4×3.6)로 공간을 구분하고 소파·테이블·화분·LOUNGE 안내 스탠드를 러그 안에만 둔다(통로 침범 0).
+     러그 서측 가장자리 x=4.18 — 아트리움 바닥 유도선(4.03~4.10) 바로 밖에 붙는다. */
 function buildFoodCourt(scene, W, M) {
-  // 1F 뒤쪽(z<0)은 푸드코트를 걷어내고 오픈 아트리움 라운지로 쓴다 (푸드홀은 B1 전용)
-  // 1F 뒤쪽은 명품관 북 갤러리가 들어가므로 라운지는 아트리움 동측 한 곳만 남긴다
-  const groups = [[5.4, -4.2]];
-  for (const [x, z] of groups) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-    const rug = plane(3.6, 2.4, M.carpet, { rx: -Math.PI / 2, receive: true });
-    rug.position.y = 0.018; g.add(rug);
-    // 라운지 소파 + 사이드 테이블 + 화분
-    // 소파 — 좌석 몸통(2.2) 안쪽으로 팔걸이를 5cm 물려 붙이고(분리돼 보이던 문제) 하부 프레임으로 하나로 묶는다
-    addBox(g, 2.26, 0.1, 0.9, M.walnut, 0, 0.06, -0.55);
-    addBox(g, 2.2, 0.42, 0.85, M.cloth, 0, 0.3, -0.55);
-    addBox(g, 2.2, 0.5, 0.22, M.cloth, 0, 0.72, -0.95);
-    for (const sx of [-1, 1]) {
-      addBox(g, 0.22, 0.58, 0.9, M.cloth, sx * 1.03, 0.42, -0.55);
-      addBox(g, 0.4, 0.1, 0.88, M.cloth, sx * 0.82, 0.66, -0.55, { receive: false });   // 좌석 쿠션(팔걸이에 맞닿게)
-    }
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 20), M.marble);
-    top.position.set(0, 0.46, 0.55); top.castShadow = true; g.add(top);
-    addBox(g, 0.09, 0.44, 0.09, M.brassDim, 0, 0.22, 0.55, { receive: false });
-    const pl = makePlant(M, 1.45); pl.position.set(1.55, 0, 0.5); g.add(pl);
-    W.addCollider(x - 1.15, x + 1.15, z - 1.0, z - 0.1, { floor: 0, tag: 'bench' });
-    W.addCollider(x + 1.25, x + 1.85, z + 0.2, z + 0.8, { floor: 0, tag: 'planter' });
-    W.addCollider(x - 0.48, x + 0.48, z + 0.07, z + 1.03, { floor: 0, tag: 'table' });
-    contactShadow(scene, 2.6, 2.0, x, z - 0.6, 0.28);
+  const LX = 5.88, LZ = -6.90;          // 러그 중심
+  const g = new THREE.Group(); g.position.set(LX, 0, LZ); scene.add(g);
+  const rug = plane(3.4, 3.6, M.carpet, { rx: -Math.PI / 2, receive: true });
+  rug.position.y = 0.02; g.add(rug);
+  // 소파 — 등받이 북쪽(-z), 좌석은 남쪽(+z)을 바라본다. 뒷면 z=-8.17 · 앞면 z=-7.21 (모두 러그 안)
+  const sofaZ = -0.76;
+  addBox(g, 2.26, 0.1, 0.9, M.walnut, 0, 0.06, sofaZ);
+  addBox(g, 2.2, 0.42, 0.85, M.cloth, 0, 0.3, sofaZ);
+  addBox(g, 2.2, 0.5, 0.22, M.cloth, 0, 0.72, sofaZ - 0.40);
+  for (const sx of [-1, 1]) {
+    addBox(g, 0.22, 0.58, 0.9, M.cloth, sx * 1.03, 0.42, sofaZ);
+    addBox(g, 0.4, 0.1, 0.88, M.cloth, sx * 0.82, 0.66, sofaZ, { receive: false });   // 좌석 쿠션(팔걸이에 맞닿게)
   }
-  // 아트리움 라운지 — 소파 앞에 두는 안내 스탠드(대리석 받침 + 황동 기둥 + 불투명 명판)
+  // 원형 대리석 테이블 (소파 앞·라운지 중앙)
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 20), M.marble);
+  top.position.set(0, 0.46, 0.62); top.castShadow = true; g.add(top);
+  addBox(g, 0.09, 0.44, 0.09, M.brassDim, 0, 0.22, 0.62, { receive: false });
+  // 화분 (남동쪽 모서리 — 러그 안)
+  const pl = makePlant(M, 1.25); pl.position.set(1.18, 0, 1.34); g.add(pl);
+  // 충돌 박스 — 시각 위치와 동일한 월드 좌표 (그룹 원점 LX/LZ 기준)
+  W.addCollider(LX - 1.15, LX + 1.15, LZ + sofaZ - 0.51, LZ + sofaZ + 0.45, { floor: 0, tag: 'bench' });
+  W.addCollider(LX + 1.18 - 0.36, LX + 1.18 + 0.36, LZ + 1.34 - 0.36, LZ + 1.34 + 0.36, { floor: 0, tag: 'planter' });
+  W.addCollider(LX - 0.48, LX + 0.48, LZ + 0.62 - 0.48, LZ + 0.62 + 0.48, { floor: 0, tag: 'table' });
+  // LOUNGE 안내 스탠드 (러그 남서쪽 모서리 · 아트리움을 향해 서쪽으로)
+  const SX = LX - 1.22, SZ = LZ + 1.34;
   const stand = new THREE.Group();
-  stand.position.set(3.95, 0, -4.25);
+  stand.position.set(SX, 0, SZ);
   stand.rotation.y = -Math.PI / 2;
   scene.add(stand);
   addBox(stand, 0.62, 0.07, 0.42, M.marblePlain, 0, 0.035, 0, { receive: true });
@@ -3281,7 +3366,86 @@ function buildFoodCourt(scene, W, M) {
   const st = signPlane(0.96, 0.4, 'LOUNGE', 'REST AREA', { tone: 'light', px: 512, glow: 0.45 });
   st.position.set(0, 1.54, 0.061);
   stand.add(st);
-  W.addCollider(3.68, 4.22, -4.48, -4.02, { floor: 0, tag: 'sign-stand' });
+  W.addCollider(SX - 0.21, SX + 0.21, SZ - 0.31, SZ + 0.31, { floor: 0, tag: 'sign-stand' });
+  W.lounge = { x: LX, z: LZ, rug: [LX - 1.7, LX + 1.7, LZ - 1.8, LZ + 1.8] };
+}
+
+/* ================= 1F 무광 황동 바닥 유도선 (MGD-1F-RENEWAL-001 시안 A) =================
+   바닥 전체가 아니라 중앙 홀(아트리움 둘레 + 정문→아트리움 축)과 에스컬레이터 주변에만 얇게(0.07m) 깐다.
+   · 무광 황동 재질 — roughness 0.62 · metalness 0.52 · envMapIntensity 0.45 (번들거리지 않는 라인).
+   · y = 0.027 — 바닥(0)·현관 매트(0.014)·아트리움 인레이(0.022) 위로 오프셋해 z-fighting 없음.
+     러그 테두리만 러그 윗면(0.02) 위 0.024. 조각끼리 겹치는 모서리 없이 배치.
+   · PlaneGeometry 조각을 mergeStaticGroup 으로 1메시로 병합 → draw call 1. 콜라이더 없음(평면 장식). */
+function buildFloorGuides(scene, W, M) {
+  const g = new THREE.Group(); g.name = 'f1-floor-guides'; scene.add(g);
+  const mat = new THREE.MeshStandardMaterial({ name: 'f1-matte-brass-guide', color: 0xb79a62, roughness: 0.62, metalness: 0.52, envMapIntensity: 0.45 });
+  const WID = 0.07;
+  const strip = (x1, x2, z1, z2, y = 0.027) => {
+    const p = plane(x2 - x1, z2 - z1, mat, { rx: -Math.PI / 2, receive: true });
+    p.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+    p.castShadow = false; p.receiveShadow = true;
+    g.add(p);
+  };
+  const box4 = (x1, x2, z1, z2, y) => {           // 사각 테두리 4줄 — 세로줄은 가로줄 안쪽에만 두어 모서리 겹침 0
+    strip(x1, x1 + WID, z1 + WID, z2 - WID, y); strip(x2 - WID, x2, z1 + WID, z2 - WID, y);
+    strip(x1, x2, z1, z1 + WID, y); strip(x1, x2, z2 - WID, z2, y);
+  };
+  // 1) 아트리움 둘레 프레임 (인레이 원 r=4.3 바깥 · 아트리움 x -5.67~3.78 / z -11.88~-2.70 바깥 0.25m)
+  box4(-5.96, 4.10, -12.22, -2.26, 0.027);
+  // 2) 정문 → 아트리움 중앙 홀 축 2줄 (현관 매트 북단 z=16.55 → 아트리움 프레임 · 횡선 앞뒤로 분할)
+  strip(-2.19, -2.12, -2.26, 13.95);
+  strip(-2.19, -2.12, 14.02, 16.55);
+  strip(0.26, 0.33, -2.26, 13.95);
+  strip(0.26, 0.33, 14.02, 16.55);
+  // 3) 에스컬레이터 좌·우 웰 주변 프레임 (웰 x ±13~15 · z 2.03~13.5 바깥 0.42m) + 남측 연결 횡선
+  for (const [a, b] of [[-15.42, -12.58], [12.58, 15.42]]) {
+    strip(a, a + WID, 1.68, 13.95);
+    strip(b - WID, b, 1.68, 13.95);
+    strip(a, b, 1.61, 1.68);
+  }
+  strip(-15.42, 15.42, 13.95, 14.02);            // 좌·우 프레임 남단 + 중앙 홀 축을 잇는 횡선
+  // 4) 휴게 라운지 러그 테두리 (러그 윗면 0.02 위 0.024 — 공간 구분을 황동 라인으로 마감)
+  box4(5.88 - 1.72, 5.88 + 1.72, -6.90 - 1.82, -6.90 + 1.82, 0.024);
+  // 재질별 1메시로 병합 (draw call 1)
+  mergeStaticGroup(g, { skip: new Set() });
+  for (const m of g.children) if (m.isMesh) m.name = 'f1-matte-brass-guides-merged';
+  W.floorGuides = g;
+  return g;
+}
+
+/* ================= 정문 옆 층별 안내도 키오스크 (MGD-1F-RENEWAL-001 시안 A) =================
+   · 위치 (4.95, 14.9) — 정문(x -5.94~5.94)으로 들어와 오른쪽 로비, 중앙 통로(x -3.2~1.3) 밖.
+     정면은 입구 쪽(남서)을 향해 살짝 틀어 세운다(yaw -0.82 rad).
+   · 화면은 signPlane(plate) 디스플레이, 상호작용 히트박스(userData.kind='kiosk') — E/클릭 시 층 안내 토스트.
+   · 콜라이더는 받침(월드 AABB ±0.46×0.46) 하나 — 계산대 7곳·대기열·단계 구역과 겹침 0. */
+function buildFloorKiosk(scene, W, M) {
+  const KX = 4.95, KZ = 14.90;
+  const g = new THREE.Group(); g.name = 'floor-guide-kiosk'; g.position.set(KX, 0, KZ); g.rotation.y = -0.82; scene.add(g);
+  // 받침 플린스 + 황동 띠
+  addBox(g, 0.74, 0.07, 0.5, M.stoneTop, 0, 0.035, 0);
+  addBox(g, 0.78, 0.025, 0.54, M.brass, 0, 0.078, 0, { receive: false });
+  // 두 기둥(황동) — 화면판 지지
+  for (const sx of [-0.27, 0.27]) addBox(g, 0.055, 0.92, 0.055, M.brass, sx, 0.54, -0.01);
+  addBox(g, 0.64, 0.035, 0.06, M.brass, 0, 0.94, -0.01, { receive: false });
+  // 화면 패널 — 위를 향해 12° 젖힘
+  const panel = new THREE.Group(); panel.position.set(0, 1.22, 0.02); panel.rotation.x = -0.21; g.add(panel);
+  addBox(panel, 0.74, 0.52, 0.07, M.walnut, 0, 0, 0);
+  addBox(panel, 0.78, 0.035, 0.09, M.brass, 0, 0.277, 0, { receive: false });
+  addBox(panel, 0.78, 0.035, 0.09, M.brass, 0, -0.277, 0, { receive: false });
+  addBox(panel, 0.035, 0.52, 0.09, M.brass, 0.39, 0, 0, { receive: false });
+  addBox(panel, 0.035, 0.52, 0.09, M.brass, -0.39, 0, 0, { receive: false });
+  // 디스플레이 — 짙은 패널 위 골드 레터링 (plate)
+  const scr = signPlane(0.68, 0.44, 'FLOOR GUIDE', 'B2 PARKING · B1 FOOD HALL · 1F BEAUTY & LUXURY\n2F FASHION · 3F LIVING · 4F CULTURE · 5F CINEMA', { tone: 'light', plate: true, px: 1024, glow: 0.5 });
+  scr.position.set(0, 0, 0.037);
+  panel.add(scr);
+  // 상호작용 히트박스 (투명 — addBox 로 생성해 메시 생성 수 불변) userData.kind = 'kiosk'
+  const hit = addBox(panel, 0.90, 0.64, 0.18, M.invisible, 0, 0, 0.02, { cast: false, receive: false });
+  hit.userData = { kind: 'kiosk' };
+  W.interactables.push(hit);
+  // 콜라이더 — 받침 회전(-0.82 rad) AABB 근사
+  W.addCollider(KX - 0.46, KX + 0.46, KZ - 0.46, KZ + 0.46, { floor: 0, tag: 'kiosk' });
+  W.kiosk = { group: g, hit, x: KX, z: KZ };
+  return g;
 }
 
 /* ================= 샹들리에 · CCTV 모델 ================= */
