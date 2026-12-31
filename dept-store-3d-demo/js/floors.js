@@ -775,7 +775,9 @@ function buildFoodHall(scene, W, def, g, M, T) {
   const spots = [];
   for (const x of [-4.9, 0, 4.9]) for (const z of [-8.2, -4.4, -0.6, 3.2]) spots.push([x, z]);
   // P1: 12세트가 함께 쓰는 공유 재질(예전엔 테이블마다 새 재질) — 재질별 병합을 위해
-  const trayMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.5 });
+  // 쟁반 내부 판 — 실사 음식 4종의 아이보리 세라믹 접시(ceramic_ivory_matte)와 같은 흰 톤이라 원판 경계가 흐릿했다.
+  //   2026-12-31 Mega-Batch: 차분한 웜 그레이/토프(#c9c2b8)로 한 단계 낮춰 흰 접시 테두리가 또렷하게 보이게 한다.
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b8, roughness: 0.6 });
   const cupMat = new THREE.MeshStandardMaterial({ color: 0xe8dfcc, roughness: 0.55 });
   /* ── B1 v5 부스 소파(b02/b03) + 영문 메뉴판 v4 (2026-12-31 경현팀 에셋) ─────────────────────────
      · 기존 12세트(식탁 + 의자 2개)에서 의자 2개를 부스 소파로 교체한다 — 식탁·쟁반·음식·테이블 콜라이더는 그대로.

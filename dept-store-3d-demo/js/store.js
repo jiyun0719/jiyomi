@@ -1665,6 +1665,16 @@ function buildF1Stage(scene, W, M) {
     f4_desk2: { key: 'f1-consultation-desk', front: '+z' },
   };
   const dirAngle = { '+z': 0, '+x': Math.PI / 2, '-z': Math.PI, '-x': -Math.PI / 2 };
+  /* 2026-12-31 Mega-Batch — 1F 갤러리아 명품관 무드 통일:
+     중앙 아일랜드 매대(향수·진열·테스터·쇼케이스·상담)와 계산대 F(GLBs)의 평면 블랙 락커 몸통(black_lacquer)을
+     왼쪽 LEATHER 카운터와 같은 리치 다크월넛(#3d281a 계열 · 세미매트 roughness 0.72)으로 바꾼다.
+     · f1-leather-counter 는 몸통이 이미 walnut 재질 — 그 안의 black_lacquer 는 가방 소품이라 건드리지 않는다.
+     · mergeMat 로 재질별 1메시가 된 버킷의 재질 참조만 바꾼다 — 지오메트리·UV·충돌·상품 좌표 불변. */
+  const F1_WALNUT_KEYS = new Set(['f1-perfume-counter', 'f1-display-counter', 'f1-tester-stand', 'f1-glass-showcase', 'f1-consultation-desk', 'f1-checkout-f']);
+  const f1WalnutMat = new THREE.MeshStandardMaterial({
+    name: 'f1_dark_walnut', map: TEX.woodTex('#3d281a', [1.4, 1.4], 33), color: 0xffffff, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.6,
+  });
+  W.f1WalnutMat = f1WalnutMat;
   for (const f of F1_STAGE_FURNITURE) {
     const [x1, x2, z1, z2] = f.body;
     const w = x2 - x1, d = z2 - z1, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
@@ -1735,8 +1745,14 @@ function buildF1Stage(scene, W, M) {
         position: [0, 0, 0], yaw, castShadow: true, receiveShadow: true,
         onApplied: (inst) => {
           for (const c of codeMeshes) c.visible = false;
+          const reskin = F1_WALNUT_KEYS.has(glbDef.key);
           // 유리(투명) 재질은 그림자 캐스터에서 제외 — 코드 폴백의 glassCase(cast:false)와 같은 규칙
-          inst.traverse((o) => { if (o.isMesh && o.material && (o.material.transparent || o.material.opacity < 1)) o.castShadow = false; });
+          // 다크월넛 리스킨(2026-12-31): black_lacquer 버킷만 공용 월넛 재질로 교체
+          inst.traverse((o) => {
+            if (!o.isMesh || !o.material) return;
+            if (reskin && o.material.name === 'black_lacquer') o.material = f1WalnutMat;
+            if (o.material.transparent || o.material.opacity < 1) o.castShadow = false;
+          });
         },
       });
       glbMountInfo = { key: glbDef.key, yaw: +yaw.toFixed(4), holder };
@@ -1874,6 +1890,12 @@ function buildBoothCounters(scene, W, M) {
     const sgn = signPlane(CW * 0.88, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.4 });
     sgn.position.set(0, 2.32, -0.172);
     g.add(sgn);
+    // 2026-12-31 Mega-Batch: 보드 뒷면(직원·사장님 쪽 — 1F CHECKOUT 계산대 직원 시점에서 바로 보임)이
+    //   빈 검정 판으로 보이던 문제 → 뒷면에도 같은 브랜드 레터링을 붙여 양면 간판으로 만든다(보드 z -0.225~-0.175).
+    const sgnBack = signPlane(CW * 0.88, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.4 });
+    sgnBack.position.set(0, 2.32, -0.228);
+    sgnBack.rotation.y = Math.PI;
+    g.add(sgnBack);
     // 벨트(카운터 위 스캔 자리) — 상품을 키워 간격을 0.30m 로 넓혔다
     const belt = [];
     for (const dx of [-0.30, 0, 0.30]) {
