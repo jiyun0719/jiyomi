@@ -490,21 +490,47 @@ export function buildStore(scene, renderer) {
     if (W.loungeLv3) W.loungeLv3.visible = lvl >= 3;
   };
 
+  /* P1 최적화(2026-12-31): three.js WebGLRenderer 는 intensity=0 인 조명도 셰이더의 NUM_POINT_LIGHTS 에
+     그대로 넣고 프래그먼트마다 순회한다. 꺼진 조명은 visible=false 로 내려 셰이더 조명 루프에서 완전히 뺀다.
+     (켤 때는 visible=true + intensity 복원 — 화면 밝기는 종전과 같다) */
+  const setLightOn = (l, on, mx) => {
+    l.userData.max = mx;
+    l.visible = !!on;
+    l.intensity = on ? mx : 0;
+  };
   W.setFloor2Lights = (on) => {
     if (!W.lights.floor2) return;
-    for (const l of W.lights.floor2) l.intensity = on ? l.userData.max : 0;
+    for (const l of W.lights.floor2) setLightOn(l, on, l.userData.max || 10);
     if (W.lights.floor2Cove) W.lights.floor2Cove.emissiveIntensity = on ? 1.5 : 0.0;
   };
 
-  W.setZoneLights = (zone, on) => {
+  // 존 조명은 해금 상태(G.zones)뿐 아니라 '현재 층 뷰'에도 묶는다 — B1·B2 를 볼 때 1F/2F 존 조명(3.35m·7.0m)은
+  //   빛이 거의 닿지 않는 지하인데도 셰이더 조명 루프만 차지하므로 visible=false 로 내린다(C·P1 최적화).
+  W.zoneWanted = W.zoneWanted || {};
+  W.zoneLightsAllowed = true;
+  W.applyZoneLight = (zone) => {
     const arr = W.lights[zone];
-    if (!arr) return;
+    if (!arr || !Array.isArray(arr)) return;
+    if (arr === W.lights.floor2) return;   // 2F 조명은 setFloor2Lights 가 따로 관리
+    // 명시적으로 존 on/off 를 건드린 적 없는 존(lobby·starter 등)은 기본 켜짐으로 본다
+    const want = W.zoneWanted[zone] !== undefined ? !!W.zoneWanted[zone] : true;
+    const on = want && W.zoneLightsAllowed !== false;
     for (const l of arr) {
       const mx = l.userData.max || 6;
-      l.userData.max = mx;
-      l.intensity = on ? mx : 0;
+      setLightOn(l, on, mx);
     }
-    if (W.zoneCove && W.zoneCove[zone]) W.zoneCove[zone].emissiveIntensity = on ? 1.5 : 0.08;
+    if (W.zoneCove && W.zoneCove[zone]) W.zoneCove[zone].emissiveIntensity = want ? 1.5 : 0.08;
+  };
+  W.setZoneLights = (zone, on) => {
+    if (!W.lights[zone]) return;
+    W.zoneWanted[zone] = !!on;
+    W.applyZoneLight(zone);
+  };
+  W.setZoneLightsEnabled = (allow) => {
+    allow = allow !== false;
+    if (W.zoneLightsAllowed === allow) return;
+    W.zoneLightsAllowed = allow;
+    for (const z of Object.keys(W.lights || {})) W.applyZoneLight(z);
   };
 
   W.setFloor2Lights(false);
@@ -1049,9 +1075,10 @@ function buildLighting(scene, W, M) {
   sun.position.set(9, 16, 24);
   sun.target.position.set(0, 0, 2);
   sun.castShadow = true;
-  // Phase A(성능·떨림 방지): 2048 → 1024 로 줄이고 그림자 범위도 건물+광장에 맞게 조여 texel 밀도를 유지.
+  // P1 최적화(2026-12-31): 1024 → 512 — 그림자 맵 텍셀을 키워(≈10cm) 그림자 패스 필레이트·메모리를 절감.
+  //   Phase A(성능·떨림 방지): 2048 → 1024 로 줄이고 그림자 범위도 건물+광장에 맞게 조여 texel 밀도를 유지.
   //   광원·타겟은 고정 좌표(카메라 추적 없음) — 그림자 경계가 매 프레임 흔들리지 않는다.
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(512, 512);
   sun.position.set(24, 46, 62);
   sun.target.position.set(0, 0, 2);
   sun.shadow.camera.left = -27; sun.shadow.camera.right = 27;

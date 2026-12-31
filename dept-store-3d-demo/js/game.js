@@ -27,19 +27,22 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false
 renderer.localClippingEnabled = true;
 const HI_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
 // 모바일·터치 기기는 기본 '중' 화질 (블룸·그림자 부하를 줄여 60fps 확보)
+// P1 최적화로 데스크톱도 기본 '중' 화질 — 아래 settings.quality 참고
 const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Math.min(window.innerWidth, window.innerHeight) < 820;
 const SETTINGS_KEY = 'grand-dept-settings-v1';
-const settings = { quality: AUTOMATED ? 'low' : (IS_MOBILE ? 'mid' : 'high'), sens: 1, volume: 0.75, muted: false, hudFold: false, lowSpec: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
+// P1 최적화(2026-12-31): 데스크톱 기본 화질 high → mid — 기본 high 는 EffectComposer(4× MSAA RT) + UnrealBloom 전면 후처리라
+//   저사양·일반 노트북 첫 프레임이 무거웠다. mid(후처리 OFF·픽셀비 0.85·그림자 ON)를 기본으로 두고, 원하는 사용자는 설정에서 high 선택.
+const settings = { quality: AUTOMATED ? 'low' : 'mid', sens: 1, volume: 0.75, muted: false, hudFold: false, lowSpec: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
 } catch (e) {}
-let quality = AUTOMATED ? 'low' : 'high';
+let quality = AUTOMATED ? 'low' : 'mid';
 /* d19: 저사양 최적화 모드 — 화질 설정과 별개로 그림자 해상도·픽셀 비율(devicePixelRatio 1.0 제한)·
    반사(환경맵)·후처리 블룸·날씨 파티클·NPC 밀도를 낮춰 모바일/저사양 기기 프레임을 안정시킨다. */
 let lowSpec = !!settings.lowSpec;
 const LOWSPEC_RATIO = 1.0;                 // 저사양: devicePixelRatio 를 1.0 으로 제한
-const SHADOW_FULL = 1024, SHADOW_LOWSPEC = 512;   // 그림자 맵 해상도 (store.js 기본 1024)
+const SHADOW_FULL = 512, SHADOW_LOWSPEC = 512;   // 그림자 맵 해상도 (P1 최적화: 1024 → 512, store.js 기본 512)
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 function basePixelRatio(q = quality) { return q === 'low' ? 0.62 : q === 'mid' ? 0.85 : HI_RATIO; }
 function effectivePixelRatio(q = quality) { const r = basePixelRatio(q); return lowSpec ? Math.min(r, LOWSPEC_RATIO) : r; }
@@ -107,17 +110,20 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 
 /* ================= 후처리 (은은한 블룸) ================= */
 const composer = new EffectComposer(renderer);
-// Phase A: 후처리 렌더타깃에 4x MSAA — high 품질에서 계단·먼 라인이 자글자글 떨리던 문제 완화
-try { composer.renderTarget1.samples = 4; composer.renderTarget2.samples = 4; } catch (e) {}
+// Phase A: 후처리 렌더타깃에 MSAA — high 품질에서 계단·먼 라인이 자글자글 떨리던 문제 완화
+// P1 최적화(2026-12-31): 4× → 2× (MSAA 렌더버퍼 메모리·리졸브 비용 절감, 계단 완화는 유지)
+try { composer.renderTarget1.samples = 2; composer.renderTarget2.samples = 2; } catch (e) {}
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * 0.55), Math.round(window.innerHeight * 0.55)), 0.18, 0.55, 0.94);
+// P1 최적화: 블룸 해상도 55% → 35% (블룸은 본래 블러된 빛무리 — 보기엔 거의 같고 필레이트가 줄어든다)
+const BLOOM_RES = 0.35;
+const bloom = new UnrealBloomPass(new THREE.Vector2(Math.round(window.innerWidth * BLOOM_RES), Math.round(window.innerHeight * BLOOM_RES)), 0.18, 0.55, 0.94);
 composer.addPass(bloom);
 let usePost = postWanted(settings.quality);
 function sizePost() {
   const w = window.innerWidth, h = window.innerHeight;
   composer.setSize(w, h);
-  // 블룸은 뷰포트의 55% 해상도로만 계산 — 보기엔 거의 같고 GPU 부하는 절반 이하
-  try { bloom.setSize(Math.round(w * 0.55), Math.round(h * 0.55)); } catch (e) {}
+  // 블룸은 뷰포트의 35% 해상도로만 계산 — 보기엔 거의 같고 GPU 부하는 절반 이하
+  try { bloom.setSize(Math.round(w * BLOOM_RES), Math.round(h * BLOOM_RES)); } catch (e) {}
 }
 sizePost();
 camera.rotation.order = 'YXZ';
@@ -208,7 +214,8 @@ const _glbBootTimer = setInterval(() => {
 
 /* 그림자 캐스터 정리 — addBox 기본값이 castShadow=true 라서 손톱만한 장식·트림·진열 소품까지
    수천 개가 그림자 맵에 매번 다시 그려졌다(실측 3,984개). 화면에 보이는 그림자에 영향이 없는
-   작은 메시(월드 바운딩 반경 < 0.5m)는 캐스터에서 뺀다. 사람·스킨드 메시는 유지. */
+   작은 메시(월드 바운딩 반경 < 0.65m — P1 최적화로 0.5 → 0.65 상향, 512 그림자 맵 텍셀 ≈10cm 기준 소품 그림자)는
+   캐스터에서 뺀다. 사람·스킨드 메시는 유지. */
 function pruneShadowCasters(root) {
   let cut = 0;
   const s = new THREE.Vector3();
@@ -220,7 +227,7 @@ function pruneShadowCasters(root) {
     if (!g.boundingSphere) return;
     o.getWorldScale(s);
     const r = g.boundingSphere.radius * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-    if (r < 0.5) { o.castShadow = false; cut++; }
+    if (r < 0.65) { o.castShadow = false; cut++; }
   });
   return cut;
 }
@@ -9089,10 +9096,11 @@ function animate() {
   if (hudTick > 0.2) { hudTick = 0; if (G.phase !== 'title') { updateHUD(); applySkyTime(); } }
   if (G.phase === 'play' && !WARMUP.done && frameNo % 30 === 0) warmupShadersStep();
   updatePlayerAvatar(dt);
-  if (renderer.shadowMap.enabled && frameNo % (lowSpec ? 12 : 6) === 0) {
+  // P1 최적화(2026-12-31): 그림자 갱신 주기 6 → 12프레임(이동 중 약 0.2초 간격)·정지 시 18 → 36프레임
+  if (renderer.shadowMap.enabled && frameNo % (lowSpec ? 24 : 12) === 0) {
     // 움직이는 것이 없으면 그림자 맵을 3배 간격으로만 갱신 (정지 상태 스터터 제거)
     const busy = (G.phase === 'play' && player.moving) || (G.customers && G.customers.some((c) => c.moving));
-    if (busy || frameNo % (lowSpec ? 36 : 18) === 0) renderer.shadowMap.needsUpdate = true;
+    if (busy || frameNo % (lowSpec ? 72 : 36) === 0) renderer.shadowMap.needsUpdate = true;
   }
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
