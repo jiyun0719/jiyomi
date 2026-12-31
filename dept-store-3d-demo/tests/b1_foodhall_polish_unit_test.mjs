@@ -153,8 +153,9 @@ test('P3. 식탁 정합 — 대리석 상판 윗면 0.770 = 강철 쟁반 바닥
   assert.ok(Math.abs(trayBottom - TAB.topY) < 1e-9, `쟁반 바닥 ${trayBottom} = 대리석 상판 윗면 ${TAB.topY}`);
   assert.match(fh, /addBox\(g, 0\.34, 0\.024, 0\.26, trayMat, trayX, 0\.805, trayZ, \{ receive: false \}\);/);
   assert.match(fh, /const dish = makeDishMesh\(\(Math\.round\(x \+ 10\) \+ Math\.round\(z \+ 10\)\) % 3, g, trayX - 0\.06, 0\.84, trayZ\);/);
-  assert.match(fh, /cup\.position\.set\(x \+ 0\.2, 0\.83, z - 0\.2\); g\.add\(cup\);/);
-  assert.match(fh, /addBox\(g, 0\.02, 0\.12, 0\.02, M\.ivory, x \+ 0\.2, 0\.95, z - 0\.2, \{ receive: false \}\);/);
+  // 2026-12-31 v5: 커피컵 2세트만 코드 음료컵·빨대를 그 종류의 폴백 그룹으로 옮긴다(좌표·치수는 그대로, GLB 가 붙으면 함께 숨김 — 나머지 10세트는 g 그대로)
+  assert.match(fh, /cup\.position\.set\(x \+ 0\.2, 0\.83, z - 0\.2\); \(foodCupTable \? foodFallbackG\[foodType\.key\] : g\)\.add\(cup\);/);
+  assert.match(fh, /addBox\(foodCupTable \? foodFallbackG\[foodType\.key\] : g, 0\.02, 0\.12, 0\.02, M\.ivory, x \+ 0\.2, 0\.95, z - 0\.2, \{ receive: false \}\);/);
   assert.match(fh, /addBox\(g, 0\.14, 0\.06, 0\.14, M\.ivory, x \+ 0\.06, 0\.79, z - 0\.28, \{ receive: false \}\);/);
   // 컵 바닥 0.765 · 냅킨 바닥 0.760 은 상판(0.770) 아래로 5mm·10mm(파묻힘, 뜸 0) — 기존보다 줄었다(12.5→5 · 17.5→10)
   assert.ok(0.83 - 0.13 / 2 < TAB.topY && TAB.topY - (0.83 - 0.065) <= 0.006, '컵 바닥이 상판에 5mm 파묻힘(뜸 0)');

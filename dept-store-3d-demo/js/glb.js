@@ -136,15 +136,19 @@ export const GLB = {
   'b1-sofa-booth': { file: 'b1-sofa-booth.glb', src: [2.26, 0.97, 0.90], fixture: true },
   'b1-sofa-booth-long': { file: 'b1-sofa-booth-long.glb', src: [3.10, 0.97, 0.90], fixture: true, reuseTexFrom: 'b1-sofa-booth' },
   'b1-menu-stand': { file: 'b1-menu-stand.glb', src: [1.02, 1.81, 0.42], fixture: true, texMax: 1024 },
-  // ── B1 식품관 실사 음식 4종 (2026-12-31 경현팀 v2 meshopt본, scale 1.0 · 바닥 중앙 피벗(minY 0) · 정면 +Z · 자체 제작 세라믹 접시 포함)
-  //   NVIDIA SimReady 베이스 CC BY 4.0 — chocolate_cake(food_prepared_cake_a01) · croissant(food_prepared_croissant_b01) ·
+  // ── B1 식품관 실사 음식 6종 (2026-12-31 경현팀 v2/v5 meshopt본, scale 1.0 · 바닥 중앙 피벗(minY 0) · 정면 +Z · 접시 5종은 자체 제작 세라믹 접시 포함)
+  //   기존 4종 = NVIDIA SimReady 베이스 CC BY 4.0 — chocolate_cake(food_prepared_cake_a01) · croissant(food_prepared_croissant_b01) ·
   //   hotdog(food_prepared_hotDog_a01) · waffle(food_prepared_waffle_a01) (크레딧·내부 메시 ID: credits.json)
-  //   fixture: true → 알베도 512² + 노멀 256² 유지(테이블 근접 열람용) · castShadow:false · 종류별 InstancedMesh 로 12세트 쟁반 위에 배치
-  //   (같은 패키지의 LOD1 변형 932~964 tris · 256²/128² 는 미사용, strawberry_cake·coffee_cup 2종은 이번 범위에서 제외)
+  //   2026-12-31 v5 추가 2종 = mint.gg CC0 1.0 — strawberry_cake("Strawberry Layer Cake" · 0.24×0.133×0.24 · 4,717 tris · 접시 포함) ·
+  //   coffee_cup("Paper Takeaway Coffee Cup" · 0.10×0.14×0.10 · 4,708 tris · 접시 없음 · 뚜껑 있는 테이크아웃 컵)
+  //   fixture: true → 알베도 512² + 노멀 512² + ORM 256² 유지(테이블 근접 열람용) · castShadow:false · 종류별 InstancedMesh 로 12세트 쟁반 위에 배치
+  //   (같은 패키지의 LOD1 변형은 미사용 — 케이크 1,953 · 커피 1,628 tris)
   'b1-food-chocolate-cake': { file: 'b1-food-chocolate-cake.glb', src: [0.19, 0.088, 0.19], fixture: true },
   'b1-food-croissant': { file: 'b1-food-croissant.glb', src: [0.23, 0.074, 0.23], fixture: true },
   'b1-food-hotdog': { file: 'b1-food-hotdog.glb', src: [0.27, 0.070, 0.27], fixture: true },
   'b1-food-waffle': { file: 'b1-food-waffle.glb', src: [0.27, 0.033, 0.27], fixture: true },
+  'b1-food-strawberry-cake': { file: 'b1-food-strawberry-cake.glb', src: [0.24, 0.133, 0.24], fixture: true },
+  'b1-food-coffee-cup': { file: 'b1-food-coffee-cup.glb', src: [0.0995, 0.14, 0.10], fixture: true },
   // B1 주류·선물 상품 (실사형 GLB)
   'glass-whiskey-bottle': { file: 'glass-whiskey-bottle.glb', src: [1.017, 1.887, 0.803] },
   'brown-beer-bottle': { file: 'brown-beer-bottle.glb', src: [0.492, 1.897, 0.491] },

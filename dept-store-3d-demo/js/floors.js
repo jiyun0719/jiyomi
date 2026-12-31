@@ -805,22 +805,28 @@ function buildFoodHall(scene, W, def, g, M, T) {
     return bh;
   };
   const boothShort = [], boothLong = [], hideShort = [], hideLong = [], tableList = [];
-  /* ── 🍽️ B1 실사 음식 4종 — `b1-food-chocolate-cake` · `b1-food-croissant` · `b1-food-hotdog` · `b1-food-waffle` (2026-12-31 경현팀 v2 meshopt본) ──
-     · 실측 스케일(접시 포함 0.19~0.27m) · 바닥 피벗(minY 0) · 정면 +Z · 자체 제작 세라믹 접시 포함(NVIDIA SimReady 베이스 CC BY 4.0 · credits.json).
-     · 자리: 12세트 쟁반 내부 흰 판 윗면(y 0.817 = 0.805 + 0.024/2) 위에 한 접시씩 — 월드 x = trayX × EXP · z = trayZ × EXP (쟁반 중심과 같은 자리,
-       접시 반지름 최대 0.135m 가 쟁반 내부(0.34×0.26 design = 0.459×0.351m world) 안에 4cm 이상 여유로 든다).
-     · 종류: (열+행) mod 4 — 4종이 3세트씩(12세트), 가로·세로로 이웃한 식탁끼리 다른 종류. 방향: yaw −0.48~+0.48rad 로 식탁마다 조금씩 다르게.
-     · 종류별 InstancedMesh(mountGLBInstanced) = draw call 9(2+2+3+2 프리미티브) · castShadow:false(그림자 패스 비용 0) · 층 그룹 직속 `b1-food-4types`.
+  /* ── 🍽️ B1 실사 음식 6종 — 기존 4종(`b1-food-chocolate-cake` · `b1-food-croissant` · `b1-food-hotdog` · `b1-food-waffle` · 2026-12-31 경현팀 v2 meshopt본) +
+       2026-12-31 v5 추가 2종(`b1-food-strawberry-cake` · `b1-food-coffee-cup` · 경현팀 v5 meshopt본) ──
+     · 실측 스케일(접시 포함 0.19~0.27m · 커피컵 0.10m) · 바닥 피벗(minY 0) · 정면 +Z · 접시 5종은 자체 제작 세라믹 접시 포함
+       (기존 4종 NVIDIA SimReady CC BY 4.0 · 추가 2종 mint.gg CC0 1.0 · credits.json).
+     · 자리: 12세트 쟁반 내부 판 윗면(y 0.817 = 0.805 + 0.024/2) 위에 한 가지씩 — 월드 x = trayX × EXP · z = trayZ × EXP (쟁반 중심과 같은 자리,
+       접시 반지름 최대 0.135m · 커피컵 반지름 0.050m 가 쟁반 내부(0.34×0.26 design = 0.459×0.351m world) 안에 여유로 든다).
+     · 종류: (열×2+행) mod 6 — 6종이 2세트씩(12세트), 가로·세로로 이웃한 식탁끼리 다른 종류. 방향: yaw −0.48~+0.48rad 로 식탁마다 조금씩 다르게.
+       가운데 열 남쪽 2세트(r2 딸기케이크 → r3 커피컵)·동쪽 열 북쪽 2세트(r0 딸기케이크 → r1 커피컵)가 새 2종.
+     · 종류별 InstancedMesh(mountGLBInstanced) = draw call 11(2+2+3+2+2+1 프리미티브) · castShadow:false(그림자 패스 비용 0) · 층 그룹 직속 `b1-food-6types`.
      · 기존 코드 음식(makeDishMesh 3종)은 종류별 폴백 그룹(noMerge → 재질별 1메시로 병합)에 그대로 남겨 두고, 그 종류 GLB 가 실제로 붙은 순간에만 숨긴다
-       — 로드 전엔 예전과 같은 코드 접시, 실패한 종류는 코드 접시가 그대로 남는다(빈 쟁반 0 · 겹침 0). 상판·쟁반·컵·냅킨·콜라이더·좌석 좌표는 불변. */
+       — 로드 전엔 예전과 같은 코드 접시, 실패한 종류는 코드 접시가 그대로 남는다(빈 쟁반 0 · 겹침 0). 상판·쟁반·컵·냅킨·콜라이더·좌석 좌표는 불변.
+       커피컵 2세트는 접시가 없는 테이크아웃 컵이라 쟁반 위에 단독으로 서고, 테이블 위 코드 음료컵·빨대도 그 종류의 폴백 그룹에 넣어 GLB 가 붙으면 함께 숨긴다(컵 2개 방지). */
   const FOOD_TYPES = [
     { key: 'b1-food-chocolate-cake', size: 0.19 },
     { key: 'b1-food-croissant', size: 0.23 },
     { key: 'b1-food-hotdog', size: 0.27 },
     { key: 'b1-food-waffle', size: 0.27 },
+    { key: 'b1-food-strawberry-cake', size: 0.24 },
+    { key: 'b1-food-coffee-cup', size: 0.10 },
   ];
-  const FOOD_TOP_Y = 0.817;                 // 쟁반 내부 흰 판 윗면(0.805 + 0.024/2) = 접시 바닥 y
-  const foodG = new THREE.Group(); foodG.name = 'b1-food-4types'; b1Root.add(foodG);
+  const FOOD_TOP_Y = 0.817;                 // 쟁반 내부 흰 판 윗면(0.805 + 0.024/2) = 접시·컵 바닥 y
+  const foodG = new THREE.Group(); foodG.name = 'b1-food-6types'; b1Root.add(foodG);
   const foodFallbackG = {}, foodPlaces = {};
   for (const ft of FOOD_TYPES) {
     const foodFb = new THREE.Group(); foodFb.name = 'b1-food-fallback:' + ft.key; foodFb.userData.noMerge = true; g.add(foodFb);
@@ -836,15 +842,17 @@ function buildFoodHall(scene, W, def, g, M, T) {
     // 🍽️ 접시 위 실제 음식 모델 — 리조또 / 파스타 / 스테이크 샐러드 (테이블마다 번갈아)
     const dish = makeDishMesh((Math.round(x + 10) + Math.round(z + 10)) % 3, g, trayX - 0.06, 0.84, trayZ);
     dish.rotation.y = ((Math.round(x * 3 + z * 7) % 7) - 3) * 0.3;
-    // 실사 음식 4종 — (열+행) mod 4 로 종류 결정, 코드 디시는 그 종류의 GLB 폴백 그룹으로 옮긴다(좌표 그대로)
+    // 실사 음식 6종 — (열×2+행) mod 6 으로 종류 결정(6종 각 2세트), 코드 디시는 그 종류의 GLB 폴백 그룹으로 옮긴다(좌표 그대로)
     const foodCol = [-4.9, 0, 4.9].indexOf(x), foodRow = [-8.2, -4.4, -0.6, 3.2].indexOf(z);
-    const foodType = FOOD_TYPES[(foodCol + foodRow) % 4];
+    const foodType = FOOD_TYPES[(foodCol * 2 + foodRow) % 6];
     const foodYaw = ((((foodCol * 4 + foodRow) * 5) % 9) - 4) * 0.12;   // 12세트 각기 다른 방향(−0.48~+0.48 rad)
     foodFallbackG[foodType.key].add(dish);
     foodPlaces[foodType.key].push({ position: [trayX * EXP, FOOD_TOP_Y, trayZ * EXP], yaw: foodYaw });
+    // 커피컵 2세트 — 테이블 위 코드 음료컵·빨대는 이 종류의 폴백 그룹으로(로드 전엔 종전 그대로, GLB 가 붙으면 함께 숨김)
+    const foodCupTable = foodType.key === 'b1-food-coffee-cup';
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.13, 12), cupMat);
-    cup.position.set(x + 0.2, 0.83, z - 0.2); g.add(cup);
-    addBox(g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
+    cup.position.set(x + 0.2, 0.83, z - 0.2); (foodCupTable ? foodFallbackG[foodType.key] : g).add(cup);
+    addBox(foodCupTable ? foodFallbackG[foodType.key] : g, 0.02, 0.12, 0.02, M.ivory, x + 0.2, 0.95, z - 0.2, { receive: false });
     addBox(g, 0.14, 0.06, 0.14, M.ivory, x + 0.06, 0.79, z - 0.28, { receive: false });
     // ── B1 v5: 의자 2개 → 부스 소파 1개 (가운데 열 b03 롱 4인 / 바깥 열 b02 2인) + 등록용 좌석 좌표
     const xw = x * EXP, zw = z * EXP, isLong = x === 0, w = isLong ? 3.10 : 2.26;
@@ -861,7 +869,7 @@ function buildFoodHall(scene, W, def, g, M, T) {
     // 손님 착석용 테이블 등록(월드 좌표 · B1 레이어 -1)
     W.tables.push({ x: xw, z: zw, floor: def.code, seats, booth: 'b1' });
   }
-  // 실사 음식 4종 마운트 — 종류별 InstancedMesh(쟁반 위) · 그 종류 GLB 가 실제로 붙은 순간에만 그 3세트의 코드 디시 폴백을 숨긴다
+  // 실사 음식 6종 마운트 — 종류별 InstancedMesh(쟁반 위) · 그 종류 GLB 가 실제로 붙은 순간에만 그 종류(2세트)의 코드 폴백을 숨긴다
   for (const ft of FOOD_TYPES) {
     const foodFb = foodFallbackG[ft.key];
     mergeStaticGroup(foodFb);                 // 코드 디시 폴백도 재질별 1메시로(숨기면 draw call 0)
