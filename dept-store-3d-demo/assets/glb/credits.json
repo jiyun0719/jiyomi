@@ -1180,5 +1180,31 @@
    "EXT_meshopt_compression",
    "EXT_texture_webp"
   ]
+ },
+ {
+  "file": "b1-food-strawberry-cake.glb",
+  "source": "mint-gg",
+  "title": "MGD B1 PROP — strawberry_cake v5 (0.24×0.133×0.24, meshopt)",
+  "url": "https://mint.gg/free-3d-models/strawberry-layer-cake",
+  "license": "\"Strawberry Layer Cake\" via mint.gg, CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Modified: rescaled, decimated, albedo/ORM tone-adjusted (v5), ORM retained, vertex AO added, self-made ceramic plate added.",
+  "mb": 0.24,
+  "tris": 4717,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
+ },
+ {
+  "file": "b1-food-coffee-cup.glb",
+  "source": "mint-gg",
+  "title": "MGD B1 PROP — coffee_cup v5 (0.10×0.14×0.10, meshopt)",
+  "url": "https://mint.gg/free-3d-models/paper-takeaway-coffee-cup",
+  "license": "\"Paper Takeaway Coffee Cup\" via mint.gg, CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Modified: rescaled, decimated, albedo/ORM tone-adjusted (v5), ORM retained, vertex AO added.",
+  "mb": 0.24,
+  "tris": 4708,
+  "extensions": [
+   "EXT_meshopt_compression",
+   "EXT_texture_webp"
+  ]
  }
 ]
