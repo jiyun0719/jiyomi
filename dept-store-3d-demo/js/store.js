@@ -545,6 +545,7 @@ export function buildStore(scene, renderer) {
 
   // ── B2~5F 7개 층 + 화장실 시스템
   buildFloors(scene, W);
+  buildB1GourmetArch(scene, W, M);   // MGD-B1-RENEWAL-001 — B1 식품관 진입 구역 다크차콜 아치 게이트(콜라이더 없음)
   if (W.ceil1F && W.floorCeils) W.floorCeils['1F'] = (W.floorCeils['1F'] || []).concat(W.ceil1F);
   W.applyRestroom = applyRestroomState;
 
@@ -2071,16 +2072,16 @@ function buildFoodBooth(group, cfg, M, w, d, h) {
   // 스타일별 백패널 톤
   if (backPanel) {
     if (STYLE === 'wine') { backPanel.color.setHex(0x2f2a24); backPanel.emissive.setHex(0x6a4a26); backPanel.emissiveIntensity = 0.32; }
-    else if (STYLE === 'dairy') { backPanel.color.setHex(0xeef2f4); backPanel.emissive.setHex(0xd8ecff); backPanel.emissiveIntensity = 0.4; }
+    else if (STYLE === 'dairy') { backPanel.color.setHex(0x2b2620); backPanel.emissive.setHex(0x4a3826); backPanel.emissiveIntensity = 0.22; }   // 고메이494 다크차콜 백패널(웜 틴트)
     else if (STYLE === 'trattoria' || STYLE === 'sushi') { backPanel.color.setHex(0xeae2d2); backPanel.emissive.setHex(0xffe6c2); backPanel.emissiveIntensity = 0.3; }
     else { backPanel.color.setHex(0xf0e3c8); backPanel.emissive.setHex(0xffe4b8); backPanel.emissiveIntensity = 0.36; }
   }
   const baseMatx = {
-    bakery: F.oak, cafe: F.marble, trattoria: F.steel, produce: F.black, wine: F.black, deli: F.steel, dairy: F.white, sushi: F.oak, generic: F.oak,
+    bakery: F.oak, cafe: F.marble, trattoria: F.steel, produce: F.black, wine: F.black, deli: F.steel, dairy: F.black, sushi: F.oak, generic: F.oak,
   }[STYLE];
-  const topMatx = (STYLE === 'trattoria' || STYLE === 'deli') ? F.steel : (STYLE === 'wine' || STYLE === 'produce') ? F.darkWood : F.white;
+  const topMatx = (STYLE === 'trattoria' || STYLE === 'deli') ? F.steel : (STYLE === 'wine' || STYLE === 'produce' || STYLE === 'dairy') ? F.darkWood : F.white;
   const shelfMatx = (STYLE === 'trattoria' || STYLE === 'deli' || STYLE === 'dairy') ? F.steel : (STYLE === 'wine') ? F.oak : (STYLE === 'bakery' || STYLE === 'cafe' || STYLE === 'sushi') ? F.oak : F.oakLight;
-  const ledStrip = (STYLE === 'dairy') ? F.ledCool : F.led;
+  const ledStrip = F.led;   // 고메이494 — dairy 포함 전 식품 부스 웜 LED(2,700K 톤) 통일
 
   // ── 하부 캐비닛 (블랙 스틸 킥 + 음식별 하부장 + 상판 + 하단 웜 LED)
   addBox(group, w - 0.06, 0.08, d - 0.04, F.black, 0, 0.04, 0, flat);
@@ -2098,7 +2099,7 @@ function buildFoodBooth(group, cfg, M, w, d, h) {
   } else if (STYLE === 'trattoria' || STYLE === 'deli' || STYLE === 'dairy') {
     for (let i = 0; i < 4; i++) {
       const dx = -w / 2 + 0.5 + i * ((w - 0.7) / 3);
-      addBox(group, (w - 0.7) / 3 - 0.1, 0.6, 0.025, STYLE === 'dairy' ? F.white : F.tile, dx, 0.54, d / 2 - 0.035, flat);
+      addBox(group, (w - 0.7) / 3 - 0.1, 0.6, 0.025, STYLE === 'dairy' ? F.black : F.tile, dx, 0.54, d / 2 - 0.035, flat);
       addBox(group, (w - 0.7) / 3 - 0.3, 0.025, 0.04, F.steel, dx, 0.76, d / 2 - 0.015, flat);
     }
   }
@@ -2107,7 +2108,7 @@ function buildFoodBooth(group, cfg, M, w, d, h) {
   for (const lv of cfg.levels) {
     const topY = lv.y + 0.026;
     addBox(group, w - 0.22, 0.05, d * 0.84, shelfMatx, 0, topY - 0.025, 0.08);
-    addBox(group, w - 0.22, 0.045, 0.03, STYLE === 'dairy' ? F.white : (STYLE === 'wine' ? F.black : F.oakLight), 0, topY + 0.012, 0.50, flat);   // 앞 턱
+    addBox(group, w - 0.22, 0.045, 0.03, STYLE === 'dairy' ? M.brassDim : (STYLE === 'wine' ? F.black : F.oakLight), 0, topY + 0.012, 0.50, flat);   // 앞 턱
     addBox(group, w - 0.30, 0.025, 0.03, ledStrip, 0, topY - 0.062, 0.44, flat);    // 단별 조명 스트립
   }
 
@@ -2144,13 +2145,13 @@ function buildFoodBooth(group, cfg, M, w, d, h) {
       const bowl = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.13, 10), F.glass); bowl.position.set(gx, 2.30, 0.16); bowl.castShadow = false; group.add(bowl);
     }
   } else if (STYLE === 'dairy') {
-    // 세로형 유리 도어 냉장 진열장 (화이트 프레임 + 유리 도어 + 쿨 LED 내부 조명)
+    // 고메이494 업소용 냉장 진열장 — 다크차콜 무광 프레임 + 유리 도어 + 웜 LED 내부 조명 (공용 F.white 속성은 불변)
     const y0 = 1.03, gh = 1.75, yc = y0 + gh / 2;
-    addBox(group, w - 0.2, 0.07, d - 0.1, F.white, 0, y0 + 0.02, 0.02);
-    addBox(group, w - 0.2, 0.07, d - 0.1, F.white, 0, y0 + gh, 0.02);
+    addBox(group, w - 0.2, 0.07, d - 0.1, F.black, 0, y0 + 0.02, 0.02);
+    addBox(group, w - 0.2, 0.07, d - 0.1, F.black, 0, y0 + gh, 0.02);
     for (const sx of [-1, 1]) {
-      addBox(group, 0.07, gh, d - 0.1, F.white, sx * (w / 2 - 0.14), yc, 0.02);
-      addBox(group, 0.025, gh - 0.14, 0.025, F.ledCool, sx * (w - 0.2) / 2 * 0.9, yc, -0.30, flat);   // 내부 LED 바
+      addBox(group, 0.07, gh, d - 0.1, F.black, sx * (w / 2 - 0.14), yc, 0.02);
+      addBox(group, 0.025, gh - 0.14, 0.025, F.led, sx * (w - 0.2) / 2 * 0.9, yc, -0.30, flat);   // 내부 웜 LED 바
     }
     for (const sx of [-1, 1]) {
       const door = plane((w - 0.3) / 2 - 0.02, gh - 0.12, F.glass, { receive: false });
@@ -2158,8 +2159,8 @@ function buildFoodBooth(group, cfg, M, w, d, h) {
       addBox(group, 0.04, gh - 0.1, 0.04, F.steel, sx * 0.06, yc, d / 2 - 0.01, flat);   // 도어 손잡이/중앙 기둥
       addBox(group, 0.035, 0.55, 0.035, F.steel, sx * 0.16, yc + 0.1, d / 2 + 0.02, flat);
     }
-    addBox(group, w - 0.26, 0.05, 0.05, F.white, 0, y0 + gh + 0.03, d / 2 - 0.04, flat);
-    addBox(group, w - 0.36, 0.03, 0.05, F.ledCool, 0, y0 + gh - 0.06, 0.06, flat);
+    addBox(group, w - 0.26, 0.05, 0.05, F.black, 0, y0 + gh + 0.03, d / 2 - 0.04, flat);
+    addBox(group, w - 0.36, 0.03, 0.05, F.led, 0, y0 + gh - 0.06, 0.06, flat);
   } else if (STYLE === 'produce') {
     // 원목 경사형 농산물 진열대: 블랙 스틸 하부 + 단별 경사 원목 크레이트 + 하단 LED
     for (const lv of cfg.levels) {
@@ -2912,66 +2913,125 @@ function buildGrocerGondola(W, group, cfg, M) {
   const W2 = GD.width;
   const frontZ = lzOf(GD.rowZ[0]);            // 4.68 (가장 앞줄)
   const backZ = lzOf(GD.rowZ[2]);             // 4.16 (가장 뒷줄)
-  const amber = new THREE.MeshStandardMaterial({ color: 0xf2a51c, roughness: 0.5, metalness: 0.1 });   // 가격표 레일 바탕(발광 없음 — 정적 병합 대상)
+  // 고메이494 업소용 다크차콜 무광 쇼케이스 — 공용 foodBoothMats 의 흰색 재질 정의는 그대로 두고(절대 수정 금지) 곤돌라 전용 재질만 새로 만든다.
+  const charcoal = new THREE.MeshStandardMaterial({ color: 0x26252a, roughness: 0.68, metalness: 0.28, envMapIntensity: 0.72 });   // 다크차콜 무광 외장
+  const charcoalDeep = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.82, metalness: 0.14, envMapIntensity: 0.5 }); // 플린스·루버(검정)
+  const warmLed = new THREE.MeshStandardMaterial({ color: 0xffe6c4, emissive: 0xffb469, emissiveIntensity: 1.2, roughness: 0.55 }); // 2,700K 은은한 웜 LED 띠(과노출 없음)
+  const brass = M.brassDim;                   // 브러시드 황동 슬림 레일·기둥
+  const wood = F.darkWood;                    // 웜우드 수납 도어
+  const GONDOLA_TINT = { milk: 0.78, yogurt: 0.74, butter: 0.78 };   // 곤돌라 전용 재질 복제 후 color 곱 — 유제품 과노출 톤다운
 
-  // ── 1) 정적 프레임(불투명 → 부스 정적 병합에 함께 들어감)
-  addBox(group, W2, 0.10, 0.90, F.black, CX, 0.05, CZ, flat);                                       // 하부 킥 플린스
-  addBox(group, W2 - 0.12, 0.30, 0.84, F.white, CX, 0.21, CZ, flat);                                // 하부 캐비닛
-  addBox(group, W2 - 0.10, 1.80, 0.06, F.white, CX, 1.02, backZ - 0.14, flat);                      // 뒤판
-  for (const sx of [-1, 1]) addBox(group, 0.06, 1.86, 0.88, F.white, CX + sx * (W2 / 2 - 0.03), 1.03, CZ, flat);   // 옆판
-  addBox(group, W2, 0.10, 0.90, F.white, CX, 1.95, CZ, flat);                                       // 상단 캡
-  for (let t = 0; t < GD.tiers; t++) {
-    addBox(group, W2 - 0.16, 0.045, 0.84, F.white, CX, GD.tierY[t] - 0.0225, CZ, flat);             // 선반 판
-    addBox(group, W2 - 0.14, 0.06, 0.04, amber, CX, GD.tierY[t] - 0.06, frontZ + 0.15, flat);       // 앞 가격표 레일(주황)
+  // ── 1) 정적 프레임(다크차콜 무광 + 웜우드 + 황동 → 부스 정적 병합에 함께 들어감)
+  //    하부 0~0.40m(보존 계약 tierY[0]=0.40 아래): 닫힌 다크차콜/웜우드 수납 패널 + 하단 검은 루버 통풍구
+  addBox(group, W2, 0.10, 0.90, charcoalDeep, CX, 0.05, CZ, flat);                                  // 하부 킥 플린스(검정)
+  for (let i = 0; i < 4; i++) addBox(group, W2 - 0.56, 0.011, 0.014, charcoal, CX, 0.022 + i * 0.019, CZ + 0.452, flat);   // 하단 검은 루버 통풍구 4줄
+  addBox(group, W2 - 0.10, 0.28, 0.86, charcoal, CX, 0.22, CZ, flat);                               // 하부 캐비닛(닫힌 다크차콜)
+  for (let i = 0; i < 3; i++) {
+    const dw = (W2 - 0.34) / 3 - 0.05, dx = CX + (i - 1) * ((W2 - 0.34) / 3);
+    addBox(group, dw, 0.21, 0.02, wood, dx, 0.215, CZ + 0.44, flat);                                // 웜우드 수납 도어 3장
+    addBox(group, 0.016, 0.10, 0.016, brass, dx + dw / 2 - 0.06, 0.20, CZ + 0.447, flat);            // 도어 황동 손잡이
   }
-  // 상단 유리 프레임 스트립(남향 1면 오픈 · 유리 프레임)
-  const glassStrip = new THREE.Mesh(new THREE.PlaneGeometry(W2 - 0.16, 0.20), F.glass);
-  glassStrip.position.set(CX, 1.80, frontZ + 0.165); glassStrip.castShadow = false; glassStrip.receiveShadow = false;
+  addBox(group, W2 - 0.10, 1.80, 0.06, charcoal, CX, 1.02, backZ - 0.14, flat);                     // 뒤판(다크차콜)
+  addBox(group, W2, 0.10, 0.90, charcoal, CX, 1.95, CZ, flat);                                      // 상단 캡(다크차콜)
+  addBox(group, W2 + 0.02, 0.02, 0.92, brass, CX, 1.895, CZ, flat);                                 // 상단 캡 아래 황동 헤어라인
+  for (let t = 0; t < GD.tiers; t++) {
+    addBox(group, W2 - 0.16, 0.045, 0.84, charcoal, CX, GD.tierY[t] - 0.0225, CZ, flat);            // 선반 판(다크차콜)
+    addBox(group, W2 - 0.14, 0.06, 0.04, brass, CX, GD.tierY[t] - 0.06, frontZ + 0.15, flat);        // 앞 가격표 레일(브러시드 황동 슬림)
+  }
+  // 옆판 — 황동 기둥 4개 + 유리 사이드(상단 유리 프레임 스트립과 함께 1메시로 병합)
+  const glassGeos = [];
+  {
+    const gTop = new THREE.PlaneGeometry(W2 - 0.16, 0.20);
+    gTop.translate(CX, 1.80, frontZ + 0.165);
+    glassGeos.push(gTop);
+    for (const sx of [-1, 1]) {
+      for (const zz of [CZ - 0.39, CZ + 0.39]) addBox(group, 0.05, 1.82, 0.05, brass, CX + sx * (W2 / 2 - 0.04), 1.01, zz, flat);   // 황동 기둥 4개
+      const gSide = new THREE.PlaneGeometry(0.72, 1.50);
+      gSide.rotateY(sx * Math.PI / 2);
+      gSide.translate(CX + sx * (W2 / 2 - 0.04), 1.13, CZ);
+      glassGeos.push(gSide);
+    }
+  }
+  const glassStrip = new THREE.Mesh(mergeGeometries(glassGeos, false), F.glass);
+  glassStrip.castShadow = false; glassStrip.receiveShadow = false;
   group.add(glassStrip);
-  // 냉장 LED 스트립 4개 → 1개 메시로 병합(발광은 정적 병합 대상이 아니므로 직접 합친다)
+  // 선반 하단 간접 2,700K 웜 LED 띠(각 단 아래 얇게 + 상단 캡 하단) → 1개 메시로 병합(발광은 정적 병합 대상이 아니므로 직접 합친다)
   {
     const ledGeos = [];
     const pushLed = (w, h, d, x, y, z) => { const gg = new THREE.BoxGeometry(w, h, d); gg.translate(x, y, z); ledGeos.push(gg); };
-    for (let t = 0; t < GD.tiers; t++) pushLed(W2 - 0.36, 0.02, 0.03, CX, GD.tierY[t] - 0.10, backZ - 0.10);
-    pushLed(W2 - 0.36, 0.025, 0.035, CX, 1.90, frontZ + 0.12);
-    const ledMesh = new THREE.Mesh(mergeGeometries(ledGeos, false), F.ledCool);
+    for (let t = 0; t < GD.tiers; t++) pushLed(W2 - 0.44, 0.012, 0.012, CX, GD.tierY[t] - 0.112, frontZ + 0.185);   // 각 단 ESL 카드 바로 아래 얇은 웜 LED 스트립
+    pushLed(W2 - 0.40, 0.014, 0.02, CX, 1.877, frontZ + 0.16);                                                    // 상단 캡 하단 웜 라인
+    const ledMesh = new THREE.Mesh(mergeGeometries(ledGeos, false), warmLed);
     ledMesh.castShadow = false; ledMesh.receiveShadow = false; ledMesh.userData.noMerge = true;
+    ledMesh.name = 'gondola-warm-led';
     group.add(ledMesh);
   }
 
-  // ── 2) 가격표 레일(빈 칸에도 항상 보임) — 3단×8면 알약형 주황/노랑 라벨 1장 텍스처 · 1 draw call
+  // ── 2) 개별 슬림 ESL 전자라벨(빈 칸에도 항상 보임) — 2× 고해상도 3072×576 · anisotropy 8 · 1 draw call
+  //    · 통짜 시꺼먼/주황 띠 폐기: 아주 얇은 브러시드 다크 브론즈/차콜 슬림 프레임 위에,
+  //      상품 칸마다 좌우 여백이 확실히 보이는 작고 얇은 개별 ESL 카드(매트 웜 아이보리 #f0ebe1)를 따로 붙인다.
+  //    · 품목명은 얇고 정갈한 Pretendard 600, 가격 숫자는 또렷한 700. 빈 슬롯은 흐린 `품절` 폴백.
   const railTex = (() => {
-    const cw = 1536, ch = 288;
+    const cw = 3072, ch = 576;
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
     const x = cv.getContext('2d');
     x.clearRect(0, 0, cw, ch);
     const faceW = cw / GD.faces, rowH = ch / GD.tiers;
-    const pill = (px, py, pw, ph, r) => {
+    const FONT = '"Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    const rr = (px, py, pw, ph, r) => {
       x.beginPath(); x.moveTo(px + r, py); x.lineTo(px + pw - r, py); x.quadraticCurveTo(px + pw, py, px + pw, py + r);
       x.lineTo(px + pw, py + ph - r); x.quadraticCurveTo(px + pw, py + ph, px + pw - r, py + ph);
       x.lineTo(px + r, py + ph); x.quadraticCurveTo(px, py + ph, px, py + ph - r);
       x.lineTo(px, py + r); x.quadraticCurveTo(px, py, px + r, py); x.closePath();
     };
     for (let t = 0; t < GD.tiers; t++) {
-      const cy = (GD.tiers - 1 - t) * rowH + rowH / 2;   // 캔버스 위쪽 = 위 단(2단)
+      const rowTop = (GD.tiers - 1 - t) * rowH, cy = rowTop + rowH / 2;   // 캔버스 위쪽 = 위 단(2단)
+      // ① 아주 얇은 브러시드 다크 브론즈/차콜 슬림 레일 프레임(전 폭)
+      const railH = 54, railW = cw - 36, railX = 18, railY = cy - railH / 2;
+      const railG = x.createLinearGradient(0, railY, 0, railY + railH);
+      railG.addColorStop(0, '#302b25'); railG.addColorStop(0.5, '#1e1b18'); railG.addColorStop(1, '#151311');
+      x.fillStyle = railG; rr(railX, railY, railW, railH, 6); x.fill();
+      x.lineWidth = 2; x.strokeStyle = 'rgba(190,158,106,0.42)'; x.stroke();
+      // ② 각 단 아래 간접 2,700K 웜 LED 띠 — 카드 아래 얇은 발광선 + 부드러운 아래 확산(과노출 없음)
+      {
+        const ly = rowTop + 168, lh = 6, lx = 30, lw = cw - 60;
+        const lg = x.createLinearGradient(0, ly, 0, ly + lh + 10);
+        lg.addColorStop(0, 'rgba(255,190,130,0)'); lg.addColorStop(0.32, 'rgba(255,206,152,0.92)');
+        lg.addColorStop(0.42, 'rgba(255,186,118,0.55)'); lg.addColorStop(1, 'rgba(255,170,95,0)');
+        x.fillStyle = lg; x.fillRect(lx, ly, lw, lh + 10);
+      }
+      // ③ 상품 칸마다 좌우 여백(22px+22px=44px)이 확실한 작고 얇은 개별 ESL 카드
       for (let f = 0; f < GD.faces; f++) {
         const pid = GD.plan[t * GD.faces + f];
         const p = BY_ID[pid];
-        const cx = f * faceW + faceW / 2;
-        const pw = faceW - 14, ph = rowH - 24, r = ph / 2;
-        const g = x.createLinearGradient(0, cy - ph / 2, 0, cy + ph / 2);
-        g.addColorStop(0, '#ffc233'); g.addColorStop(1, '#f08c0a');
-        x.fillStyle = g; pill(cx - pw / 2, cy - ph / 2, pw, ph, r); x.fill();
-        x.lineWidth = 3; x.strokeStyle = 'rgba(255,244,200,0.92)'; x.stroke();
-        x.fillStyle = '#2a1a02'; x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.font = '700 26px "Pretendard", "Apple SD Gothic Neo", sans-serif';
-        x.fillText(p ? p.short : String(pid), cx, cy - 10);
-        x.font = '700 20px "Pretendard", "Apple SD Gothic Neo", sans-serif';
-        x.fillText('₩' + (p ? p.price.toLocaleString() : ''), cx, cy + 16);
+        const cellX = f * faceW;
+        const cardX = cellX + 22, cardW = faceW - 44, cardH = 112, cardY = cy - cardH / 2;
+        if (!p) {
+          // 빈 슬롯 — 흐린 `품절` 폴백 카드
+          x.fillStyle = 'rgba(240,235,225,0.38)'; rr(cardX, cardY, cardW, cardH, 10); x.fill();
+          x.lineWidth = 2; x.strokeStyle = 'rgba(120,110,96,0.45)'; x.stroke();
+          x.fillStyle = 'rgba(70,62,52,0.55)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+          x.font = '600 44px ' + FONT;
+          x.fillText('품절', cellX + faceW / 2, cy + 2);
+          continue;
+        }
+        // 매트 웜 아이보리 카드 + 얇은 브론즈 헤어라인
+        const cg = x.createLinearGradient(0, cardY, 0, cardY + cardH);
+        cg.addColorStop(0, '#f6f2e9'); cg.addColorStop(0.55, '#f0ebe1'); cg.addColorStop(1, '#e8e1d4');
+        x.fillStyle = cg; rr(cardX, cardY, cardW, cardH, 10); x.fill();
+        x.lineWidth = 2; x.strokeStyle = 'rgba(60,50,38,0.40)'; x.stroke();
+        // 왼쪽 얇은 브론즈 액센트 틱
+        x.fillStyle = 'rgba(168,135,74,0.92)'; rr(cardX + 12, cardY + 16, 4, cardH - 32, 2); x.fill();
+        // 품목명(얇고 정갈) + 가격 숫자(또렷) — 좌측 정렬
+        x.textAlign = 'left'; x.textBaseline = 'middle';
+        x.fillStyle = '#443d33'; x.font = '600 40px ' + FONT;
+        x.fillText(p.short, cardX + 30, cardY + 35);
+        x.fillStyle = '#14120e'; x.font = '700 52px ' + FONT;
+        x.fillText('₩' + p.price.toLocaleString(), cardX + 30, cardY + 84);
       }
     }
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     return tex;
   })();
   {
@@ -3011,12 +3071,25 @@ function buildGrocerGondola(W, group, cfg, M) {
     const cap = cols.length * GD.depth;
     const tpl = buildItemMeshSafe(prod);
     tpl.updateMatrixWorld(true);
+    // 유제품 과노출 톤다운 — 곤돌라용 재질만 복제해 color 를 곱한다(공용 matCache 원본 불변 · 텍스처는 공유 → VRAM 추가 0)
+    const tint = GONDOLA_TINT[pid] || 0;
+    const tintedMats = new Map();
     const byMat = new Map();
     tpl.traverse((o) => {
       if (!o.isMesh || !o.geometry || !o.material) return;
-      const key = o.material.uuid;
+      let om = o.material;
+      if (tint > 0 && tint < 1) {
+        let cm = tintedMats.get(om.uuid);
+        if (!cm) {
+          cm = om.clone();
+          cm.color = cm.color.clone().multiplyScalar(tint);
+          tintedMats.set(om.uuid, cm);
+        }
+        om = cm;
+      }
+      const key = om.uuid;
       let b = byMat.get(key);
-      if (!b) { b = { mat: o.material, geoms: [] }; byMat.set(key, b); }
+      if (!b) { b = { mat: om, geoms: [] }; byMat.set(key, b); }
       let gg = o.geometry.clone();
       gg.applyMatrix4(o.matrixWorld);
       if (gg.index) { const ng = gg.toNonIndexed(); gg.dispose(); gg = ng; }
@@ -3411,6 +3484,56 @@ function buildFloorGuides(scene, W, M) {
   mergeStaticGroup(g, { skip: new Set() });
   for (const m of g.children) if (m.isMesh) m.name = 'f1-matte-brass-guides-merged';
   W.floorGuides = g;
+  return g;
+}
+
+/* ================= B1 고메이494 — 다크차콜 아치형 철제 프레임 게이트 (MGD-B1-RENEWAL-001) =================
+   · B1 식품관 진입 구역 — 1F→B1 에스컬레이터 착지부(z 13.5~14.4) 바로 남쪽 z 14.75, 중앙 x -13.9.
+   · 콜라이더 없는 순수 장식(통행·대기열·계산대·에스컬레이터 판정·시야 어떤 것도 바꾸지 않는다).
+   · 슬림 다크차콜 철제 기둥 2개 + 낮은 아치 보우(상승 0.42m) + 수직 살대 5개 + 얇은 상단 사인 바(GOURMET 양면).
+   · 부스 8곳·72칸·대기열 89칸·SAVE_VERSION 변경 0. */
+function buildB1GourmetArch(scene, W, M) {
+  const fg = (W.floorGroups && W.floorGroups['B1']) || null;
+  if (!fg) return null;
+  const g = new THREE.Group(); g.name = 'b1-gourmet-arch'; fg.add(g);   // B1 층 그룹 로컬 좌표(y 0 = B1 바닥)
+  const AX = -13.9, AZ = 14.75;
+  const HALF = 2.0, POST_H = 2.26, FASCIA_H = 0.28, ARCH_RISE = 0.42, TUBE = 0.036;
+  const steel = new THREE.MeshStandardMaterial({ name: 'b1-arch-charcoal', color: 0x26262b, roughness: 0.62, metalness: 0.42, envMapIntensity: 0.8 });
+  const flat = { cast: false, receive: false };
+  // 기둥 2개 + 베이스 플린스
+  for (const sx of [-1, 1]) {
+    addBox(g, 0.07, POST_H, 0.07, steel, AX + sx * HALF, POST_H / 2, AZ, flat);
+    addBox(g, 0.16, 0.05, 0.16, steel, AX + sx * HALF, 0.025, AZ, flat);
+  }
+  // 얇은 상단 사인 바(파시아) + 하단 황동 헤어라인
+  addBox(g, HALF * 2 + 0.07, FASCIA_H, 0.075, steel, AX, POST_H + FASCIA_H / 2, AZ, flat);
+  addBox(g, HALF * 2 + 0.07, 0.012, 0.085, M.brassDim, AX, POST_H + 0.006, AZ, flat);
+  // 낮은 아치 보우(원호 — 반지름 R, 상승 0.42m) + 수직 살대 5개
+  {
+    const R = (HALF * HALF + ARCH_RISE * ARCH_RISE) / (2 * ARCH_RISE);   // 5.2
+    const th = Math.asin(HALF / R);                                      // 0.3948 rad
+    const yc = POST_H + FASCIA_H + ARCH_RISE - R;                        // 원 중심 y (호 끝 = 파시아 상단)
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(R, TUBE, 8, 40, th * 2), steel);
+    bow.rotation.z = Math.PI / 2 - th;
+    bow.position.set(AX, yc, AZ);
+    bow.castShadow = false; bow.receiveShadow = false;
+    g.add(bow);
+    for (const dx of [-1.5, -0.75, 0, 0.75, 1.5]) {
+      const yArc = yc + Math.sqrt(R * R - dx * dx);
+      const hh = Math.max(0.04, yArc - (POST_H + FASCIA_H));
+      addBox(g, 0.028, hh, 0.028, steel, AX + dx, POST_H + FASCIA_H + hh / 2, AZ, flat);
+    }
+  }
+  // 중앙 사인 플레이트 — 양면(GOURMET) · 검정 판 + 세리프 화이트
+  for (const [ry, dz] of [[0, 0.044], [Math.PI, -0.044]]) {
+    const sg = signPlane(1.34, 0.24, 'GOURMET', '', { tone: 'light', plate: true, px: 768, glow: 0.5 });
+    sg.position.set(AX, POST_H + FASCIA_H / 2, AZ + dz); sg.rotation.y = ry;
+    sg.material.side = THREE.FrontSide;
+    g.add(sg);
+  }
+  // 철제 프레임·황동 라인만 재질별 1메시로 병합(사인 투명 평면은 분리 유지)
+  mergeStaticGroup(g, { skip: new Set() });
+  W.b1GourmetArch = { x: AX, z: AZ, half: HALF, height: +(POST_H + FASCIA_H + ARCH_RISE).toFixed(2), collider: false };
   return g;
 }
 

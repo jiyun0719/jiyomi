@@ -85,8 +85,8 @@ test('C1. buildAtriumChandelier — 아트리움 중심·5F 천장(18.78) 스템
   assert.match(at, /const glow = new THREE\.PointLight\(0xfff3dd, 12, 14, 2\);/);
   assert.ok(!/W\.atriumMobile = mob/.test(storeSrc), '은빛 모빌 제거');
   assert.ok(!/const silver = new THREE\.MeshStandardMaterial/.test(storeSrc), '은빛 모빌 재질 제거');
-  // 씬 생성 수 불변 (lighting_tone T7 정합)
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 163, 'store.js Mesh 생성 수 163 유지');
+  // 씬 생성 수 — 163 + MGD-B1-RENEWAL-001 아치 게이트 보우(TorusGeometry) 1개 = 164 (lighting_tone T7 정합)
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 164, 'store.js Mesh 생성 수 164 유지');
   assert.equal(cnt(storeSrc, /new THREE\.PointLight\(/g), 12, 'store.js PointLight 생성 수 12 유지');
 });
 

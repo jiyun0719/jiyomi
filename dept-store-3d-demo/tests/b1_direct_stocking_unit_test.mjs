@@ -479,17 +479,34 @@ test('D1. floors.js — 장식용 refrigerated-display 2대 제거 · chillerIsl
   assert.match(floorsSrc, /store\.js buildGrocerGondola 가 bo_grocer 부스 진열대로 세운다/);
 });
 
-test('D2. store.js — 남향 1면 오픈 곤돌라 · 상품·재질별 InstancedMesh · 주황/노랑 가격표 레일 · 72칸', () => {
+test('D2. store.js — 고메이494 다크차콜 업소용 쇼케이스 · 개별 슬림 ESL(3072×576 · anisotropy 8) · InstancedMesh 72칸', () => {
   const i = storeSrc.indexOf('function buildGrocerGondola(');
   assert.ok(i > 0, 'buildGrocerGondola 정의');
   const j = storeSrc.indexOf('\nlet _invMat', i);
   const seg = storeSrc.slice(i, j > i ? j : i + 20000);
   assert.match(seg, /new THREE\.InstancedMesh\(geo, b\.mat, cap\)/, '상품·재질별 InstancedMesh');
   assert.match(seg, /byMat\.get\(key\)/, '같은 재질 부품은 mergeGeometries 로 묶어 재질당 1 InstancedMesh');
-  assert.match(seg, /new THREE\.CanvasTexture\(cv\)/, '가격표 레일 캔버스 텍스처');
-  assert.match(seg, /#ffc233'\); g\.addColorStop\(1, '#f08c0a/, '주황/노랑 알약형 가격표');
-  assert.match(seg, /gondola-price-rail/, '가격표 레일 메시');
+  // 고메이494 다크차콜 무광 쇼케이스 — 공용 F.white 정의는 그대로 두고 곤돌라 전용 재질만 만든다
+  assert.match(seg, /const charcoal = new THREE\.MeshStandardMaterial\(\{ color: 0x26252a/, '다크차콜 무광 전용 재질');
+  assert.doesNotMatch(seg, /F\.white/, '곤돌라 F.white 사용 제거');
+  assert.doesNotMatch(seg, /0xf2a51c|#ffc233|#f08c0a/, '옛 주황/노랑 알약형 가격표 폐기');
+  assert.match(seg, /M\.brassDim/, '브러시드 황동 슬림 레일·기둥');
+  assert.match(seg, /하단 검은 루버 통풍구/, '하단 검은 루버 통풍구');
+  assert.match(seg, /const warmLed = new THREE\.MeshStandardMaterial\(\{ color: 0xffe6c4, emissive: 0xffb469/, '2,700K 웜 LED 띠');
+  assert.match(seg, /황동 기둥 4개 \+ 유리 사이드/, '황동 기둥 4개 + 유리 사이드(glassStrip 병합)');
+  // 개별 슬림 ESL — 3072×576 · anisotropy 8 · 매트 웜 아이보리 #f0ebe1 · Pretendard 폰트 스택 · 품절 폴백
+  assert.match(seg, /const cw = 3072, ch = 576;/, '2× 고해상도 ESL 캔버스 3072×576');
+  assert.match(seg, /new THREE\.CanvasTexture\(cv\)/, 'ESL 캔버스 텍스처');
+  assert.match(seg, /tex\.anisotropy = 8;/, 'anisotropy 8');
+  assert.match(seg, /#f0ebe1/, '매트 웜 아이보리 개별 ESL 카드');
+  assert.match(seg, /"Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif/, 'Pretendard 폰트 스택');
+  assert.match(seg, /품절/, '빈 슬롯 흐린 품절 폴백');
+  assert.match(seg, /const cardX = cellX \+ 22, cardW = faceW - 44/, '칸마다 좌우 여백이 확실한 개별 카드');
+  assert.match(seg, /gondola-price-rail/, 'ESL 레일 메시');
   assert.match(seg, /GD\.plan\[t \* GD\.faces \+ f\]/, '빈 칸에도 plan 상품명·가격 라벨 유지');
+  // 유제품 곤돌라 전용 톤다운 — 재질 복제 후 color 곱(공용 재질 불변)
+  assert.match(seg, /const GONDOLA_TINT = \{ milk: 0\.78, yogurt: 0\.74, butter: 0\.78 \};/);
+  assert.match(seg, /cm = om\.clone\(\);\s*\n\s*cm\.color = cm\.color\.clone\(\)\.multiplyScalar\(tint\);/);
   assert.match(seg, /isGondola: true, plan: GD\.plan\.slice\(\), depth: GD\.depth/);
   assert.match(seg, /s\.colAt = \(p\) => gondolaColFromPoint\(p\.x, p\.y - floorY\(GD\.floor\)\);/);
   // 기존 인터페이스 유지
@@ -544,4 +561,65 @@ test('D5. 입력 배선 — mousedown 길게 누르기 시작 · mousemove 드�
   assert.match(gameSrc, /if \(dragDist < \(pointerLocked\(\) \? 18 : 10\) && !wasRepeat\) clickInteract\(e\);/);
   assert.match(gameSrc, /updateHoverUI\(\); updateStockHold\(performance\.now\(\)\); \}   \/\/ 길게 누르면 연속 채우기/);
   assert.match(gameSrc, /fillShelf\(h\.shelf, h\.point, \{ repeat: true \}\);/);
+});
+
+/* ================= E. MGD-B1-RENEWAL-001 (고메이494) — 상품 리스킨 · 부스 · 아치 게이트 ================= */
+test('E1. stocking_rules.js — 유제품 itemScale 톤다운(milk 1.35 · yogurt 1.7 · butter 1.9 · 달걀/치즈 유지) · 72칸 좌표 불변', () => {
+  assert.equal(GONDOLA.itemScale.milk, 1.35);
+  assert.equal(GONDOLA.itemScale.yogurt, 1.7);
+  assert.equal(GONDOLA.itemScale.butter, 1.9);
+  assert.equal(GONDOLA.itemScale.eggs, 1.25);
+  assert.equal(GONDOLA.itemScale.cheese, 1.2);
+  // 보존 계약 — tierY·rowZ·colX·plan(24면) 불변
+  assert.deepEqual([...GONDOLA.tierY], [0.40, 0.86, 1.32]);
+  assert.deepEqual([...GONDOLA.rowZ], [-14.72, -14.98, -15.24]);
+  assert.equal(GONDOLA.colX.length, 8);
+  assert.equal(GONDOLA.plan.length, 24);
+});
+
+test('E2. products.js — crate 안 달걀(받침 #8c8172 + 10구 계란판 #c99f74) · 치즈(도마 #5a4030 + 웨지 #d3a852), 과일·채소 기존 유지', () => {
+  const productsSrc = fs.readFileSync(path.join(jsDir, 'products.js'), 'utf8');
+  const i = productsSrc.indexOf("case 'crate': {");
+  assert.ok(i > 0);
+  const seg = productsSrc.slice(i, productsSrc.indexOf("case 'meat': {", i));
+  assert.match(seg, /if \(p\.id === 'eggs'\) \{/, '달걀 p.id 분기');
+  assert.match(seg, /plain\('#8c8172', 0\.82\)/, '달걀 받침 #8c8172');
+  assert.match(seg, /plain\('#c99f74', 0\.52\)/, '자연 갈색란 #c99f74');
+  assert.match(seg, /for \(let row = 0; row < 2; row\+\+\) \{\s*\n\s*for \(let col = 0; col < 5; col\+\+\)/, '10구(2줄×5구) 계란판');
+  assert.match(seg, /if \(p\.id === 'cheese'\) \{/, '치즈 p.id 분기');
+  assert.match(seg, /plain\('#5a4030', 0\.72\)/, '치즈 도마 #5a4030');
+  assert.match(seg, /plain\('#d3a852', 0\.46\)/, '치즈 웨지 #d3a852');
+  // 과일·채소 크레이트는 기존 그대로(빨강·초록·노랑 공)
+  assert.match(seg, /const cols = \['#d94b3a', '#7fb24a', '#e8c25a'\];/, '과일·채소 크레이트 유지');
+  assert.match(seg, /new THREE\.BoxGeometry\(w0, h0 \* 0\.7, d0\), plain\('#b08a5a', 0\.85\)/, '기존 크레이트 폴백 유지');
+});
+
+test('E3. store.js buildFoodBooth dairy — 다크차콜 프레임/하부장 · 웜우드 상판 · 황동 앞 턱 · 백패널 0x2b2620 (공용 F.white 속성 불변)', () => {
+  const i = storeSrc.indexOf("} else if (STYLE === 'dairy') {\n    // 고메이494 업소용 냉장 진열장");
+  assert.ok(i > 0, 'dairy 리스킨 분기');
+  const seg = storeSrc.slice(i, i + 2200);
+  assert.match(seg, /F\.black/, '프레임/하부장 F.black');
+  assert.match(seg, /F\.led/, '내부 웜 LED');
+  assert.match(storeSrc, /backPanel\.color\.setHex\(0x2b2620\)/, '백패널 0x2b2620');
+  assert.match(storeSrc, /dairy: F\.black, sushi: F\.oak/, 'dairy 하부장 F.black');
+  assert.match(storeSrc, /\(STYLE === 'wine' \|\| STYLE === 'produce' \|\| STYLE === 'dairy'\) \? F\.darkWood : F\.white/, 'dairy 상판 F.darkWood');
+  assert.match(storeSrc, /STYLE === 'dairy' \? M\.brassDim : \(STYLE === 'wine' \? F\.black : F\.oakLight\)/, 'dairy 앞 턱 M.brassDim');
+  assert.match(storeSrc, /STYLE === 'dairy' \? F\.black : F\.tile/, 'dairy 하부장 패널 F.black');
+  // 공용 foodBoothMats 의 white 재질 정의 자체는 바뀌지 않는다
+  assert.match(storeSrc, /white: new THREE\.MeshPhysicalMaterial\(\{ color: 0xf3e5cf, roughness: 0\.25/, '공용 F.white 정의 불변');
+});
+
+test('E4. store.js buildB1GourmetArch — 다크차콜 아치 게이트 · GOURMET 양면 사인 · 콜라이더 0', () => {
+  const i = storeSrc.indexOf('function buildB1GourmetArch(');
+  assert.ok(i > 0, 'buildB1GourmetArch 정의');
+  const j = storeSrc.indexOf('\n/* ================= 정문 옆 층별 안내도', i);
+  const seg = storeSrc.slice(i, j > i ? j : i + 5000);
+  assert.match(storeSrc, /buildFloors\(scene, W\);\s*\n\s*buildB1GourmetArch\(scene, W, M\);/, 'buildStore 배선');
+  assert.match(seg, /const AX = -13\.9, AZ = 14\.75;/, '에스컬레이터 착지부 바로 남쪽');
+  assert.match(seg, /color: 0x26262b/, '다크차콜 철제');
+  assert.match(seg, /new THREE\.TorusGeometry\(R, TUBE, 8, 40, th \* 2\)/, '아치 보우');
+  assert.match(seg, /'GOURMET', '', \{ tone: 'light', plate: true/, 'GOURMET 사인');
+  assert.match(seg, /for \(const \[ry, dz\] of \[\[0, 0\.044\], \[Math\.PI, -0\.044\]\]\)/, '양면 사인');
+  assert.match(seg, /collider: false/, '콜라이더 없음');
+  assert.doesNotMatch(seg, /addCollider/, '콜라이더 등록 0');
 });
