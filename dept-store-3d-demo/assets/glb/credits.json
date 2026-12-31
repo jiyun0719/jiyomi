@@ -986,12 +986,14 @@
  {
   "file": "f1-checkout-f.glb",
   "source": "self",
-  "title": "MGD 1F FURN — CHECKOUT v2.1 (쇼핑백 오픈 탑·하얀 속지 · POS 기둥 관통 수정 · 쇼핑백/영수증 프린터/카드 단말기 디테일)",
+  "title": "MGD 1F FURN — CHECKOUT v2.2 (쇼핑백 2개 → Mint CC0 1.0 실사 종이 쇼핑백 교체 · POS 기둥 관통 수정 · 영수증 프린터/카드 단말기 디테일)",
   "url": "",
-  "license": "자체 제작물 (MGD FURN 2026-12-31 v2.1, Blender 4.2 절차적 · 외부 에셋·폰트 미사용 · POS 화면 텍스처 자체 생성)",
-  "mb": 0.34,
-  "tris": 5822,
-  "extensions": []
+  "license": "본체·소품 자체 제작물 (MGD FURN 2026-12-31 v2.2, Blender 4.2 절차적 · 외부 폰트 미사용 · POS 화면 텍스처 자체 생성) · 쇼핑백: Paper Shopping Bag — Mint (https://mint.gg/free-3d-models/paper-shopping-bag), CC0 1.0 Universal (no attribution required)",
+  "mb": 0.41,
+  "tris": 7518,
+  "extensions": [
+   "EXT_texture_webp"
+  ]
  },
  {
   "file": "f1-tester-stand.glb",
