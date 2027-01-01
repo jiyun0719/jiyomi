@@ -5353,7 +5353,7 @@ function gotoFloor(id, opts = {}) {
   const flash = $('flash');
   flash.classList.add('on');
   setTimeout(() => flash.classList.remove('on'), 360);
-  audio.door();
+  audio.elevator();                        // CC0 엘리베이터 도착 '딩' (미로드 시 door 합성음 폴백)
   const info = seasonInfoNow();
   toast(`<b>${def.id} ${def.kr}</b> · ${info.icon} ${info.kr} ${WEATHER[G.weather] ? WEATHER[G.weather].kr : ''}`);
   if (id !== '1F' && !restState(id).open) toast('이 층 화장실은 아직 휴무입니다 — 태블릿 > 화장실에서 유료 개방', 'info');
@@ -7214,7 +7214,7 @@ function openStore() {
   if (G.sale.active) setSale(false, true);
   G.sale.until = 0;
   G.nextCarAt = G.time + 1.4;
-  audio.door();
+  audio.bell();                            // CC0 영업 오픈 벨 point_bell (미로드 시 door 합성음 폴백)
   // 🏃 오픈런 대기줄이 있으면 영업 오픈 순간 한꺼번에 매장으로 돌진시킨다
   if (G.openRun && G.openRun.state === 'standby') startOpenRunRush();
   else toast('영업 오픈 — 손님이 입장합니다');
@@ -10806,6 +10806,15 @@ window.__DEPT__ = {
       soundLabel: $('soundLabel') ? $('soundLabel').textContent : '',
       pops: [...$('popups').children].map((el) => ({ cls: el.className, text: el.textContent })),
     };
+  },
+  /* CC0 효과음 로드 상태 — QA 훅 */
+  sfx() {
+    const samples = {};
+    for (const [k, slots] of Object.entries(audio.samples)) {
+      const ready = (slots || []).filter(Boolean);
+      samples[k] = { loaded: ready.length, total: (slots || []).length, gains: ready.map((s) => s.gain) };
+    }
+    return { ...audio.sfxLoadState, enabled: audio.enabled, state: audio.ctx ? audio.ctx.state : 'none', volume: audio.volume, samples };
   },
   carHit(x, z) { return carBlocks(x, z); },
   models() { return peopleLibInfo ? peopleLibInfo() : null; },
