@@ -1,0 +1,65 @@
+마이 그랜드 디파트먼트 (My Grand Department) — 효과음 라이선스 고지
+======================================================================
+
+이 폴더(dept-store-3d-demo/assets/sfx/)의 OGG 효과음 9개는 모두
+**CC0 1.0 Universal (Public Domain Dedication)** 로 공개된 소리입니다.
+- 라이선스 원문: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+- 상업 이용·수정·재배포 허용 · 저작자 표기(크레딧) 의무 없음.
+  (아래 출처는 확인 기록용이며, HaelDB 2건은 원본 페이지에 OGA-BY 3.0 / CC0 병기 → CC0 조건을 선택해 사용)
+
+파일별 출처
+-----------
+1. footstep_01.ogg · footstep_02.ogg · footstep_03.ogg
+   - 제작자: GboxMikeFozzy — "Footsteps" (OpenGameArt, 2022-04-14)
+   - 원본 페이지: https://opengameart.org/content/footsteps-0
+   - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: 01-footstep.ogg / 02-footstep.ogg / 03-footstep.ogg (무수정 복사 · vorbis 48kHz 모노)
+
+2. scanner_beep.ogg
+   - 제작자: kalisemorrison — "scanner beep.wav" (Freesound #202530)
+   - 원본 페이지: https://freesound.org/people/kalisemorrison/sounds/202530/
+   - 라이선스 표기: Creative Commons 0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 받은 파일: Freesound HQ 미리듣기 https://cdn.freesound.org/previews/202/202530_3770352-hq.ogg (vorbis 44.1kHz 모노)
+
+3. cash_register_fake.ogg
+   - 제작자: CapsLok — "Cash Register Fake.wav" (Freesound #184438)
+   - 원본 페이지: https://freesound.org/people/CapsLok/sounds/184438/
+   - 라이선스 표기: Creative Commons 0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 받은 파일: Freesound HQ 미리듣기 https://cdn.freesound.org/previews/184/184438_850742-hq.ogg (vorbis 44.1kHz 스테레오)
+
+4. elevator_ding.ogg
+   - 제작자: fvcalderan — "Elevator ding" (OpenGameArt, 2025-01-28)
+   - 원본 페이지: https://opengameart.org/content/elevator-ding
+   - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: elevatording_0.ogg → elevator_ding.ogg 로 이름만 변경 (무수정 · vorbis 44.1kHz 스테레오)
+
+5. impact_02.ogg
+   - 제작자: StarNinjas — "10 Impact/Shield Blocks" (OpenGameArt, 2021-03-08)
+   - 원본 페이지: https://opengameart.org/content/10-impactshield-blocks
+   - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: impact.2.ogg → impact_02.ogg (무수정 복사 · vorbis 44.1kHz 스테레오)
+
+6. click_001.ogg
+   - 제작자: Kenney — "Interface Sounds" (OpenGameArt, 2020-02-26)
+   - 원본 페이지: https://opengameart.org/content/interface-sounds
+   - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: click_001.ogg (무수정 복사 · vorbis 44.1kHz 모노)
+
+7. point_bell.ogg
+   - 제작자: HaelDB — "Point Bell" (OpenGameArt, 2011-01-26)
+   - 원본 페이지: https://opengameart.org/content/point-bell
+   - 라이선스 표기: License(s): OGA-BY 3.0, CC0 → CC0 선택 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: sd_0.wav (point_bell.wav, pcm_s16le 44.1kHz 모노) → OGG Vorbis(libvorbis -q:a 5 · 모노 44.1kHz)로 인코딩 변환 (길이 1.164s · 피크 −21.7 dBFS 유지)
+
+게임 내 사용 · 음량(gain, master 0.75 앞단)
+-------------------------------------------
+- 발소리(랜덤 3종)  : footstep_01/02/03.ogg · gain 4.2 / 3.9 / 4.2   (원본 피크 −22.0 / −21.2 / −22.0 dBFS)
+- 바코드 스캔 '띠링': scanner_beep.ogg     · gain 3.5                (원본 피크 −18.8 dBFS)
+- 계산대 결제 '찰칵': cash_register_fake.ogg · gain 0.75              (원본 피크 −4.2 dBFS)
+- 엘리베이터 '딩'   : elevator_ding.ogg     · gain 0.45              (원본 피크 −4.3 dBFS · −13.6 LUFS)
+- 상자 집기/내려놓기: impact_02.ogg         · gain 0.70              (원본 피크 0.0 dBFS → −3 dB 조절)
+- UI 클릭           : click_001.ogg         · gain 0.35              (원본 피크 −1.4 dBFS)
+- 영업 오픈 벨      : point_bell.ogg        · gain 4.5               (원본 피크 −21.7 dBFS)
+
+원본 후보 수집 기록: /workspace/downloads/sfx-cc0-candidates/CATALOG.md · SOURCES_LICENSES/
+합계: OGG 9개 · 109,025 bytes (약 106.5 KB)
