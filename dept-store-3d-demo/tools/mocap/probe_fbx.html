@@ -1,0 +1,114 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>MGD mocap FBX probe</title>
+<style>html,body{margin:0;background:#111;color:#ccc;font:12px monospace}</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.js" } }</script>
+</head><body>
+<pre id="log">loading...</pre>
+<script type="module">
+/* MGD-PLAYER-3P-MIXAMO — Mixamo FBX 구조·동작 확인용 프로브(개발 도구). 서버가 /__src__/<name> 으로 FBX 를 준다. */
+import * as THREE from 'three';
+import { FBXLoader } from '../../vendor/FBXLoader.js';
+const out = window.__PROBE__ = { ok: false, files: {} };
+const params = new URLSearchParams(location.search);
+const FILES = (params.get('files') || '').split(',').filter(Boolean);
+const ANALYZE = params.get('analyze') !== '0';
+const loader = new FBXLoader();
+const FPS = 30;
+const r4 = (x) => +x.toFixed(4);
+function describe(root) {
+  root.updateMatrixWorld(true);
+  const bones = [], nodes = [];
+  root.traverse((o) => {
+    nodes.push({ name: o.name, type: o.type, isBone: !!o.isBone, isMesh: !!o.isMesh, children: (o.children || []).map((c) => c.name).slice(0, 16) });
+    if (o.isBone) {
+      const p = o.getWorldPosition(new THREE.Vector3());
+      const q = o.getWorldQuaternion(new THREE.Quaternion());
+      bones.push({ name: o.name, parent: o.parent && o.parent.isBone ? o.parent.name : (o.parent ? o.parent.name + ':' + o.parent.type : null), pos: p.toArray().map(r4), quat: q.toArray().map(r4), scale: o.getWorldScale(new THREE.Vector3()).toArray().map(r4) });
+    }
+  });
+  return { bones, nodes, rootScale: root.scale.toArray().map(r4) };
+}
+function analyze(scene, clip) {
+  // 원본 스켈레톤(=Mixamo, cm)에서 30fps 로 샘플링해 클립 특성을 잰다.
+  const B = {}; scene.traverse((o) => { if (o.isBone) B[o.name] = o; });
+  const g = (k) => B['mixamorig' + k];
+  const mm = g('Hips'), toeL = g('LeftToeBase'), toeR = g('RightToeBase'), footL = g('LeftFoot'), footR = g('RightFoot'), head = g('Head'), handL = g('LeftHand'), handR = g('RightHand'), kneeL = g('LeftLeg'), kneeR = g('RightLeg');
+  const n = Math.max(2, Math.round(clip.duration * FPS) + 1);
+  const dt = clip.duration / (n - 1);
+  const mixer = new THREE.AnimationMixer(scene);
+  const act = mixer.clipAction(clip); act.play();
+  const v = new THREE.Vector3(), q = new THREE.Quaternion(), fwd = new THREE.Vector3();
+  const fr = [];
+  for (let f = 0; f < n; f++) {
+    const t = f * dt;
+    mixer.setTime(t); scene.updateMatrixWorld(true);
+    const hp = mm.getWorldPosition(new THREE.Vector3());
+    mm.getWorldQuaternion(q); fwd.set(0, 0, 1).applyQuaternion(q);
+    const yaw = Math.atan2(fwd.x, fwd.z) * 180 / Math.PI;
+    const tl = toeL.getWorldPosition(new THREE.Vector3()), tr = toeR.getWorldPosition(new THREE.Vector3());
+    const fl = footL.getWorldPosition(new THREE.Vector3()), frr = footR.getWorldPosition(new THREE.Vector3());
+    const hd = head.getWorldPosition(new THREE.Vector3());
+    const hl = handL.getWorldPosition(new THREE.Vector3()), hr = handR.getWorldPosition(new THREE.Vector3());
+    const kl = kneeL.getWorldPosition(new THREE.Vector3()), kr = kneeR.getWorldPosition(new THREE.Vector3());
+    fr.push({
+      t: r4(t), hy: r4(hp.y), hx: r4(hp.x), hz: r4(hp.z), yaw: r4(yaw),
+      tly: r4(tl.y), try: r4(tr.y), tlz: r4(tl.z - hp.z), trz: r4(tr.z - hp.z), kly: r4(kl.y), kry: r4(kr.y),
+      fly: r4(fl.y), fry: r4(frr.y), flz: r4(fl.z - hp.z), frz: r4(frr.z - hp.z),
+      hdy: r4(hd.y), hdx: r4(hd.x - hp.x), hdz: r4(hd.z - hp.z),
+      hly: r4(hl.y), hlz: r4(hl.z - hp.z), hlx: r4(hl.x), hry: r4(hr.y), hrz: r4(hr.z - hp.z), hrx: r4(hr.x),
+    });
+  }
+  mixer.stopAllAction(); mixer.uncacheAction(clip);
+  const col = (k) => fr.map((x) => x[k]);
+  const minOf = (a) => Math.min(...a), maxOf = (a) => Math.max(...a);
+  const minToeY = Math.min(minOf(col('tly')), minOf(col('try')));
+  // 접지(스탠스) 프레임에서 발이 몸통 뒤로 미끄러지는 속도 = 몸의 전진 속도
+  const speeds = [];
+  const stanceOf = (zKey, yKey) => {
+    for (let f = 1; f < n; f++) {
+      const y = fr[f][yKey];
+      if (y < minToeY + 2.5) { const vz = (fr[f][zKey] - fr[f - 1][zKey]) / dt; speeds.push(-vz); }
+    }
+  };
+  stanceOf('tlz', 'tly'); stanceOf('trz', 'try');
+  speeds.sort((a, b) => a - b);
+  const med = speeds.length ? speeds[Math.floor(speeds.length / 2)] : 0;
+  // 주기(자기상관) — 왼 발 toe z 상대값
+  const zs = col('tlz'); const mz = zs.reduce((a, b) => a + b, 0) / n;
+  let best = { lag: 0, c: -1 }; const ac = [];
+  for (let lag = Math.round(0.25 * FPS); lag < Math.floor(n * 0.75); lag++) {
+    let c = 0, a = 0, b = 0;
+    for (let i = 0; i + lag < n; i++) { c += (zs[i] - mz) * (zs[i + lag] - mz); a += (zs[i] - mz) ** 2; b += (zs[i + lag] - mz) ** 2; }
+    const r = c / Math.sqrt(a * b + 1e-9); ac.push([lag, r4(r)]);
+    if (r > best.c && lag > FPS * 0.45) best = { lag, c: r };
+  }
+  return {
+    duration: r4(clip.duration), nFrames: n, dt: r4(dt),
+    hipsY: [minOf(col('hy')), maxOf(col('hy'))], hipsX: [minOf(col('hx')), maxOf(col('hx'))], hipsZ: [minOf(col('hz')), maxOf(col('hz'))],
+    toeY: [minToeY, Math.max(minOf(col('tly')), minOf(col('try')))], footY: [Math.min(minOf(col('fly')), minOf(col('fry'))), Math.max(maxOf(col('fly')), maxOf(col('fry')))],
+    headY: [minOf(col('hdy')), maxOf(col('hdy'))],
+    yaw: [col('yaw')[0], col('yaw')[n - 1]], yawRange: [minOf(col('yaw')), maxOf(col('yaw'))],
+    relZ: { l: [minOf(zs), maxOf(zs)], r: [minOf(col('trz')), maxOf(col('trz'))] },
+    handRelZ: [minOf(col('hlz')), maxOf(col('hlz')), minOf(col('hrz')), maxOf(col('hrz'))],
+    handY: [minOf(col('hly')), maxOf(col('hly')), minOf(col('hry')), maxOf(col('hry'))],
+    handX: [minOf(col('hlx')), maxOf(col('hlx')), minOf(col('hrx')), maxOf(col('hrx'))],
+    stanceSpeedCmS: r4(med), stanceSamples: speeds.length, cycleLagFrames: best.lag, cycleCorr: r4(best.c), cycleSec: r4(best.lag * dt),
+    frames: fr,
+  };
+}
+async function main() {
+  for (const f of FILES) {
+    const g = await loader.loadAsync('/__src__/' + encodeURIComponent(f));
+    const scene = g.scene || g;
+    scene.updateMatrixWorld(true);
+    const d = describe(scene);
+    const clips = (g.animations || []).map((c) => ({ name: c.name, duration: r4(c.duration), trackCount: c.tracks.length, tracks: c.tracks.map((t) => ({ name: t.name, times: t.times.length, t0: r4(t.times[0]), t1: r4(t.times[t.times.length - 1]), type: t.ValueTypeName })) }));
+    let dyn = null;
+    if (ANALYZE && g.animations && g.animations.length) dyn = analyze(scene, g.animations[0]);
+    out.files[f] = { ...d, clips, dyn };
+  }
+  out.ok = true;
+  window.__PROBE_READY__ = true;
+}
+main().catch((e) => { out.error = String(e && e.stack || e); window.__PROBE_READY__ = true; });
+</script></body></html>

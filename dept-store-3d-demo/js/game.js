@@ -9823,7 +9823,7 @@ function updatePlayerAvatar(dt) {
     moving: player.moving, sprint: player.sprint, crouch: !!player.crouch,
     grounded: player.grounded, jumpY: player.jumpY, vy: player.vy, carry: carryAvatar.visible,
   });
-  // 들고 있는 상자 위치 — Walk_Carry_Loop 두 손 위치 실측(양손 x ±0.22 · y 1.03~1.12 · z 0.20~0.24)에 맞춘다
+  // 들고 있는 상자 위치 — Mixamo Box Idle/Box Walk 두 손 실측에 맞춘 상자 중심·크기(CARRY_BOX · carryAvatar 0.58×0.36×0.20)
   if (carryAvatar.visible) {
     const bob = pose.key === 'carry' ? Math.sin(player.walkPhase * 2) * 0.008 : 0;
     carryAvatar.position.set(CARRY_BOX.x, CARRY_BOX.y + bob, CARRY_BOX.z);
@@ -9835,15 +9835,16 @@ function updatePlayerAvatar(dt) {
 }
 
 /* ================= 뷰모델 ================= */
-/* 3인칭에서 아바타가 드는 상자 (가슴 앞 양손 위치) */
+/* 3인칭에서 아바타가 드는 상자 — MGD-PLAYER-3P-MIXAMO: Mixamo 상자 들기(Box Idle/Box Walk) 자세 실측에 맞춘 크기·위치.
+   왼손(손끝)이 앞-위-왼 모서리(0.34,1.24,0.36), 오른손이 뒤-아래-오른 모서리(-0.27,0.86,0.14)를 받친다 → 0.58 × 0.36 × 0.20 m, 중심 (0.03,1.04,0.26) */
 const carryAvatar = new THREE.Group();
 {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.26, 0.3), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.36, 0.20), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
   m.castShadow = false; m.receiveShadow = false;
   carryAvatar.add(m);
-  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.05, 0.02), new THREE.MeshStandardMaterial({ color: 0xb08f5e, roughness: 0.8 }));
-  tape.position.set(0, 0.03, 0.152); carryAvatar.add(tape);
-  carryAvatar.position.set(0, 1.01, 0.36);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.05, 0.02), new THREE.MeshStandardMaterial({ color: 0xb08f5e, roughness: 0.8 }));
+  tape.position.set(0, 0.06, 0.101); carryAvatar.add(tape);
+  carryAvatar.position.set(0.03, 1.04, 0.26);
   carryAvatar.visible = false;
 }
 const vm = new THREE.Group();

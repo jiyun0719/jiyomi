@@ -3,18 +3,29 @@ rocketbox-mocap.glb — 3인칭 사장 캐릭터 모션(모캡) 클립 모음
 이 파일에는 메시·스킨·텍스처가 없다. Rocketbox 사장 모델(Bip01 스켈레톤)에 이름으로 바인딩되는
 애니메이션 클립(뼈 회전 + 골반 위치 트랙)만 들어 있다.
 
-애니메이션 원본 (CC0 1.0 · 퍼블릭 도메인 · 출처 표기 불필요 · 상업/Steam 판매 가능):
-  - Quaternius — Universal Animation Library 1 (Standard)   https://quaternius.itch.io/universal-animation-library
-      UAL1_Standard.glb  sha256 69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997
-  - Quaternius — Universal Animation Library 2 (Standard)   https://quaternius.com/packs/universalanimationlibrary.html
-      UAL2_Standard.glb  sha256 8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8
-  License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/) · Models by @Quaternius
+애니메이션 원본 — Adobe Mixamo (https://www.mixamo.com · 지윤 계정 로그인 세션에서 2027-01-02 다운로드):
+  Without Skin · FBX Binary(.fbx) · 30 fps · Keyframe Reduction none · In Place
+  - Breathing_Idle.fbx   (Breathing Idle)                    sha256 ea713077ff03490793ecd37e85f67069313dc1890e780efb5a88bcd0fcb3ac39
+  - Walking.fbx          (Walking — Male Standard Walk)      sha256 fc62e0bac5a1e67b7029578b799b04d4a822f4d5121e6bf87ae327c65d30f72f
+  - Jogging.fbx          (Jogging)                           sha256 b0716686472dcab7ea9e6493c6a56ff5666bd46b200bf63e49fa60c26c7a5064
+  - Slow_Run.fbx         (Slow Run Forward)                  sha256 f4004be35cb7d428b374ad206188a3e594d3e15fc06f988654b9cd0fac37b3a6
+  - Running.fbx          (Running Forward Quickly)           sha256 54f01a5558d11df9ec20c089066683d2ec24b18bcddd7c944c18649642b67f9a
+  - Kneeling_Idle.fbx    (Kneeling Idle)                     sha256 b1cca5dfad20f629d68f0cbadb7dedfe1c48839fa2602314a48152accf1afe7a
+  - Crouched_Walking.fbx (Crouched Walking — Crouched Walk)  sha256 7a4a7d99da12b6186f80c359409c043866c5670b6ffe4ffcb46f63ea3e081e8d
+  - Box_Walk_Arc.fbx     (Walking In A Left Arc Carrying A Box) sha256 56be7f5d3ad2eb3e856de4bff1b68750aab0a2d2f3c6a193a86a5ba1cb0b9893
+  - Box_Idle.fbx         (Carrying A Box)                    sha256 ef32fee8735bfa1e79cf1afb98b1e8f2bffa13e3ef771688548843de9b2d962f
+  - Unarmed_Jump.fbx     (Unarmed Jump — Jumping And Landing In Place)  sha256 2b56ab5b7bf60df84eff93221e36cb79a3adffe3b61cc9bd950c8a9a09d1069d
+  라이선스: Adobe Mixamo 이용 약관(https://www.mixamo.com · Adobe General Terms of Use / Mixamo FAQ) —
+    Mixamo 계정으로 내려받은 캐릭터·애니메이션은 로열티 없이 상업·비상업 프로젝트(게임·애니메이션·영상 등)에 사용할 수 있고
+    수정·재배포(임베드)도 허용된다. 단 Mixamo 자산 자체를 독립 애니메이션 팩으로 재판매하는 것은 금지된다.
+    원본 FBX 는 저장소에 포함하지 않으며, 이 GLB 에는 위 클립을 Rocketbox 리그로 리타깃한 뼈 회전·골반 위치 트랙만 들어 있다.
 
 리타깃 대상 리그:
   - Microsoft Rocketbox 아바타 16종 공용 스켈레톤 `Bip01` (MIT License — LICENSE-ROCKETBOX.md)
-  - T-포즈(UAL) → A-포즈(Rocketbox) rest 정렬 보정 포함. 굽는 방법은 tools/mocap/README.md 참고.
+  - T-포즈(Mixamo) → A-포즈(Rocketbox) rest 정렬 보정 · 요우 정면 보정 · 공중 골반 평탄화 · 접지 보정 포함.
+    굽는 방법은 tools/mocap/README.md 참고.
 
 들어 있는 클립 (12):
-  Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Crouch_Idle_Loop, Crouch_Fwd_Loop,
-  Fixing_Kneeling, Kneel_Fix_Loop(파생 — Fixing_Kneeling 의 꿇고 정리하는 구간 1.08~3.74s 루프),
-  Jump_Start, Jump_Loop, Jump_Land, Walk_Carry_Loop
+  Idle_Loop, Walk_Loop, Jog_Loop, SlowRun_Loop, Run_Loop, Kneel_Idle_Loop, Crouch_Walk_Loop,
+  Carry_Walk_Loop, Carry_Idle_Loop,
+  Jump_Start, Jump_Loop(파생 루프 — Unarmed_Jump.fbx f31~37), Jump_Land  (Jump 3종은 Unarmed_Jump.fbx f23~66 구간 파생)
