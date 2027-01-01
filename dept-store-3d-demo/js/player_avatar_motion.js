@@ -1,4 +1,4 @@
-// MGD-PLAYER-3P-JOINTS-001 — 3인칭 사장 캐릭터 관절 모션(걷기·달리기 스윙 · 앉기 · 점프 · 착지) 순수 계산 모듈
+// MGD-PLAYER-3P-JOINTS-001 — 3인칭 사장 캐릭터 관절 모션(걷기·달리기 스윙 · 앉기(한쪽 무릎 꿇기) · 점프 · 착지) 순수 계산 모듈
 // 렌더러·THREE·DOM 비의존. game.js 가 매 프레임 stepAvatarMotion() 을 호출하고,
 // people.js applyAvatarJoints() 가 기존 스키닝 본(Bip01 어깨·팔꿈치·고관절·무릎·발목·척추)에 회전 오프셋만 더한다.
 // → 새 메시·재질·지오메트리·조명 없음 = 추가 draw call 0 (스키닝 본 행렬만 갱신된다).
@@ -46,16 +46,31 @@ export const AVATAR = Object.freeze({
   BREATH_SHOULDER: 0.8,    // deg (쇄골 거상 → 어깨 ±0.3cm)
   BREATH_ARM: 1.5,         // deg (팔 미세 각도)
 
-  // ── 앉기(C) — eyeCur 연동 ──
-  CROUCH_HIP: 62,          // deg 고관절 굴곡
-  CROUCH_KNEE: 90,         // deg 무릎 굽힘 (정강이 −28° → 발목 배굴 22°)
-  CROUCH_LEAN: 26,         // deg 상체 숙임 (Spine1·Spine2 분배)
+  // ── 앉기(C) — 한쪽 무릎 꿇기(왼 무릎 세움 + 오른 무릎 바닥) · eyeCur 연동 ──
+  //    기본(정지)은 한쪽 무릎 꿇기, 앉은 채 걸으면(sw→1) 좌우 대칭 스쿼트(CROUCH_HIP·CROUCH_KNEE)로 블렌드한다.
+  CROUCH_HIP: 62,          // deg 앉아 걷기(대칭 스쿼트) 기준 고관절 굴곡
+  CROUCH_KNEE: 90,         // deg 앉아 걷기(대칭 스쿼트) 기준 무릎 굽힘 (정강이 −28° → 발목 배굴 22°)
+  CROUCH_LEAN: 14,         // deg 한쪽 무릎 꿇기 상체 전경 — 기존 26° 보다 살짝 세운 우아한 자세 (12~16)
+  CROUCH_WALK_LEAN: 26,    // deg 앉아 걷기 상체 숙임 — 걷기 비율(sw)로 블렌드
   CROUCH_ARM: 18,          // deg 팔 앞으로
   CROUCH_ELBOW: 34,        // deg 팔꿈치 굽힘
-  CROUCH_SPREAD: -4,       // deg 팔 살짝 안쪽(내전) — 상체 숙임·팔꿈치 굽힘만으로 손이 바깥으로 벌어지므로 안쪽으로 모아 몸통 옆에 붙인다
-  CROUCH_HIP_TURN: 8,      // deg 앉을 때 허벅지 안쪽 회전(수직축) — idle 클립의 팔자 고관절 때문에 무릎 굽힘 시 정강이·발이 바깥으로 벌어지므로 무릎·발끝을 정면으로 모은다
+  CROUCH_SPREAD: -4,       // deg 팔 살짝 안쪽(내전) — 몸통 옆으로 모음
+  CROUCH_HIP_TURN: 8,      // deg 앉을 때 허벅지 안쪽 회전(수직축) — idle 클립의 팔자 고관절을 상쇄해 무릎·발끝을 정면으로 모은다
   CROUCH_WALK_HIP: 10,     // deg 앉아 걷기 다리 스윙
   CROUCH_WALK_KNEE: 20,    // deg 앉아 걷기 뒤쪽 다리 무릎 굽힘
+  // 한쪽 무릎 꿇기(c=1 · 정지) — 왼(앞)다리 세우고 오른(뒤)무릎을 바닥에
+  KNEEL_HIP_F: 96,         // deg 왼(앞) 고관절 굴곡 — 허벅지 수평보다 살짝 위
+  KNEEL_KNEE_F: 96,        // deg 왼 무릎 굽힘 — 정강이 수직(발바닥 평평하게 접지, 정면)
+  KNEEL_HIP_B: 8,          // deg 오른(뒤) 고관절 — 거의 수직 (0~15)
+  KNEEL_KNEE_B: 95,        // deg 오른 무릎 굽힘 — 종아리가 뒤로 수평(−87°), 무릎 관절이 지면에 닿는다
+  KNEEL_FOOT_F: -10.5,     // deg 왼 발목 오프셋 — 정강이 수직에서 발바닥이 지면과 나란하도록(허벅지 안쪽 회전·idle 클립 기울기 보정분 포함)
+  KNEEL_FOOT_B: -44,       // deg 오른 발목 오프셋 — 종아리를 따라 뒤로 젖혀 발끝이 지면을 짚는다(배굴 − = 발등 쪽)
+  KNEEL_HIP_TURN_B: 0,     // deg 오른 허벅지 회전 없음 — 종아리·발끝은 정면 뒤쪽
+  KNEEL_KNEE_Y: 0.057,     // m 꿇은 오른 무릎 관절 중심 높이(지면 위) — 무릎 살이 바닥에 닿는 높이(실측 무릎 y ≈ 0.054)
+  ANKLE_Y: 0.104,          // m 서기(idle) 발목 관절 중심 높이(지면 위) — 무릎 접지 높이 계산 기준(실측 0.105)
+  KNEEL_STEP_KNEE: 58,     // deg 꿇기↔앉아 걷기 전환(sw) 중 오른다리 무릎 임시 굽힘(step tuck) — 발이 들려 발끝이 지면을 파고들지 않는다 (최대 ≈ 21° at sw 2/3)
+  KNEEL_STEP_POW: 0.5,     // step tuck 곡선 지수 — sw × (1−sw)^p (p<1: 발을 편 뒤 발바닥으로 빨리 내린다)
+  KNEEL_FLAT_FROM: 0.6,    // sw — 이 이상부터 꿇은 오른발을 펴서 발바닥으로 내린다(그 전엔 발끝 방향 유지)
 
   // ── 점프/착지 ──
   AIR_HIP_L: 26, AIR_KNEE_L: 54, AIR_HIP_R: 20, AIR_KNEE_R: 44,   // 공중 다리 접기(좌우 살짝 비대칭)
@@ -202,13 +217,24 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   const armMicro = AVATAR.BREATH_ARM * breath;             // deg
   const spineBreath = -AVATAR.BREATH_SPINE * breath;       // deg (들이쉴 때 살짝 폄)
 
-  // 5) 절차 포즈 — idle 기준 자세에서 고관절·무릎 절대각을 블렌드(좌우 대칭 목표 → 양발 고르게 접지)
+  // 5) 절차 포즈 — idle 기준 자세에서 고관절·무릎 절대각을 블렌드
+  //    앉기는 한쪽 무릎 꿇기(왼 앞다리 세움 · 오른 무릎 바닥)가 기본이고, 앉은 채 걸으면(sw→1) 좌우 대칭 스쿼트로 블렌드한다.
   let hipL = AVATAR.IDLE_HIP[0], hipR = AVATAR.IDLE_HIP[1];
   let knL = IDLE_KNEE[0], knR = IDLE_KNEE[1];
   if (c > 0) {
-    hipL += c * (AVATAR.CROUCH_HIP - hipL); hipR += c * (AVATAR.CROUCH_HIP - hipR);
-    knL += c * (AVATAR.CROUCH_KNEE - knL); knR += c * (AVATAR.CROUCH_KNEE - knR);
+    const tHipL = AVATAR.KNEEL_HIP_F + (AVATAR.CROUCH_HIP - AVATAR.KNEEL_HIP_F) * sw;
+    const tKneeL = AVATAR.KNEEL_KNEE_F + (AVATAR.CROUCH_KNEE - AVATAR.KNEEL_KNEE_F) * sw;
+    const tHipR = AVATAR.KNEEL_HIP_B + (AVATAR.CROUCH_HIP - AVATAR.KNEEL_HIP_B) * sw;
+    const tKneeR = AVATAR.KNEEL_KNEE_B + (AVATAR.CROUCH_KNEE - AVATAR.KNEEL_KNEE_B) * sw;
+    // 뒤(오른)다리 무릎은 초반에 먼저 접혀 발이 들린 뒤 내려온다 — 발끝이 지면을 파고들지 않게(ease-out)
+    const cb = 1 - (1 - c) * (1 - c);
+    hipL += c * (tHipL - hipL); hipR += c * (tHipR - hipR);
+    knL += c * (tKneeL - knL); knR += cb * (tKneeR - knR);
   }
+  // 한쪽 무릎 꿇기 비중 — 정지 상태의 앉기(1) ↔ 앉아 걷기(0). 접지·발목·허벅지 회전이 이 비중으로 꿇기 모델과 대칭 스쿼트 사이를 오간다.
+  const kneelW = c * (1 - sw);
+  // 꿇기 ↔ 앉아 걷기 전환: 오른다리는 무릎을 먼저 접어 발을 들어올리고(step tuck), 발은 다리가 들린 뒤에 편다
+  if (c > 0 && sw > 0 && sw < 1) knR += c * AVATAR.KNEEL_STEP_KNEE * sw * Math.pow(1 - sw, AVATAR.KNEEL_STEP_POW);
   if (lk > 0) {
     const lb = lk * (1 - c);   // 착지 쿠션 — 앉아 있으면 절대각 블렌드 대신 추가 굽힘만
     hipL += lb * (AVATAR.LAND_HIP - hipL); hipR += lb * (AVATAR.LAND_HIP - hipR);
@@ -228,28 +254,42 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   knL += AVATAR.CROUCH_WALK_KNEE * cw * Math.max(0, -sW);
   knR += AVATAR.CROUCH_WALK_KNEE * cw * Math.max(0, sW);
 
-  // 6) 접지 — 지면에 있는 동안 '가장 긴 다리'가 닿을 만큼만 골반을 내린다 → 발이 땅을 파고들지 않음(minY = 0)
+  // 6) 접지 — 지면에 있는 동안 접지점(발바닥 또는 꿇은 무릎)이 닿을 만큼만 골반을 내린다 → 땅을 파고들지 않음(minY = 0)
   //    공중(a→1)에서는 골반을 내리지 않아 다리를 접은 발이 몸 아래로 뜬다.
   const groundK = 1 - a;
   const shinL = hipL - knL, shinR = hipR - knR;
   const reachL = legReach(hipL, knL), reachR = legReach(hipR, knR);
-  const lowReach = Math.max(reachL, reachR);
   //    실측 보정: 깊이 굽힐수록 다리의 옆 성분 때문에 실제 수직 도달이 계산식보다 조금 짧다 → 그만큼만 보정
-  const rigFrac = AVATAR.DEEP_REACH_CAL * clamp((BASE_REACH - lowReach - 0.06) / 0.2, 0, 1);
-  const lowReachEff = lowReach * (1 - rigFrac);
-  const pelvisDrop = groundK * Math.max(0, BASE_REACH - lowReachEff);
+  const rigOf = (reach) => AVATAR.DEEP_REACH_CAL * clamp((BASE_REACH - reach - 0.06) / 0.2, 0, 1);
+  const reachLEff = reachL * (1 - rigOf(reachL));
+  const reachREff = reachR * (1 - rigOf(reachR));
+  //    다리별 최대 골반 하강 한계 — 왼발은 발바닥(발목선), 오른다리는 꿇을 때 무릎(KNEEL_KNEE_Y)이 지면에 닿는 높이,
+  //    앉아 걷기(대칭 스쿼트)에서는 양발 발바닥. 이 최솟값까지 내려 가장 낮은 접지점이 지면에 닿는다.
+  const limFootL = BASE_REACH - reachLEff;
+  const limFootR = BASE_REACH - reachREff;
+  const limKneeR = BASE_REACH + AVATAR.ANKLE_Y - AVATAR.KNEEL_KNEE_Y - AVATAR.LEG_L1 * Math.cos(hipR * RAD);
+  const limR = limFootR + (limKneeR - limFootR) * kneelW;
+  const pelvisDrop = groundK * Math.max(0, Math.min(limFootL, limR));
   const zL = ankleZ(hipL, knL), zR = ankleZ(hipR, knR);
-  // 무게중심: 쪼그려 앉으면 발목이 골반보다 앞으로 나온다 → 골반을 그만큼 뒤로 빼 발을 제자리에 둔다
+  // 무게중심: 쪼그려 앉으면 발목이 골반보다 앞으로 나온다 → 골반을 그만큼 뒤로 빼 몸을 접지점 사이에 둔다
   const backShift = Math.max(0, ((zL - IDLE_Z[0]) + (zR - IDLE_Z[1])) / 2);
   const pelvisBack = groundK * backShift;
   // 발목 보정: 정강이 회전을 상쇄해 발바닥을 지면과 나란히(배굴 +)
-  const footL = groundK * (AVATAR.IDLE_SHIN[0] - shinL);
-  const footR = groundK * (AVATAR.IDLE_SHIN[1] - shinR);
+  //   꿇은 오른발(kneelW)은 종아리를 따라 뒤로 젖혀 발끝이 지면을 짚게 하고, 왼발은 꿇기 자세의 기울기 보정값으로 평평하게 둔다
+  const flatFootL = AVATAR.IDLE_SHIN[0] - shinL;
+  const flatFootR = AVATAR.IDLE_SHIN[1] - shinR;
+  const swFlat = clamp((sw - AVATAR.KNEEL_FLAT_FROM) / (1 - AVATAR.KNEEL_FLAT_FROM), 0, 1);
+  const swFlatS = swFlat * swFlat * (3 - 2 * swFlat);
+  const wFootR = c * (1 - swFlatS);   // 걷기로 넘어갈 때는 발이 들린 뒤에 펴도록 꿇은 발끝 방향을 유지
+  const footL = groundK * (flatFootL + (AVATAR.KNEEL_FOOT_F - flatFootL) * kneelW);
+  const footR = groundK * (flatFootR + (AVATAR.KNEEL_FOOT_B - flatFootR) * wFootR);
 
   // 7) 상체 — 달리기 전경 + 앉기 숙임 + 공중 살짝 + 호흡 미세 신전
   //    ※ Rocketbox Bip01 리그는 고관절(Thigh)이 Bip01_Spine 의 자식이다(엉덩이 뿌리 = Spine).
   //      Spine 을 회전하면 다리까지 함께 돌아가므로 상체 기울임은 Spine 위쪽(Spine1·Spine2)에만 분배한다.
-  const lean = AVATAR.RUN_LEAN * sp * sw * clipOn + AVATAR.CROUCH_LEAN * c + AVATAR.AIR_LEAN * tuck;
+  //    앉기 상체: 한쪽 무릎 꿇기 CROUCH_LEAN(살짝 세움) ↔ 앉아 걷기 CROUCH_WALK_LEAN(숙임) — 걷기 비율 sw 로 블렌드
+  const crouchLean = AVATAR.CROUCH_LEAN + (AVATAR.CROUCH_WALK_LEAN - AVATAR.CROUCH_LEAN) * sw;
+  const lean = AVATAR.RUN_LEAN * sp * sw * clipOn + crouchLean * c + AVATAR.AIR_LEAN * tuck;
   const leanAll = lean + spineBreath;
   const spine0 = 0, spine1 = leanAll * 0.5, spine2 = leanAll * 0.5;
 
@@ -263,7 +303,9 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   const spreadR = spreadL;
   const clavL = clavBreath, clavR = clavBreath;
   // 앉기 다리 모으기 — CROUCH_ARM 처럼 팔 벌림과 분리해 둔 '허벅지 안쪽 회전'(수직축) 몫. 공중(a→1)에서는 c=0 이라 꺼진다.
-  const hipTurn = AVATAR.CROUCH_HIP_TURN * c;   // + = 무릎·발끝을 몸 안쪽(정면)으로
+  //   왼(앞)다리는 안쪽 회전으로 발끝을 정면에, 꿇은 오른다리는 회전 없이 종아리·발끝을 정면 뒤쪽으로 보낸다.
+  const hipTurnL = AVATAR.CROUCH_HIP_TURN * c;
+  const hipTurnR = (AVATAR.CROUCH_HIP_TURN + (AVATAR.KNEEL_HIP_TURN_B - AVATAR.CROUCH_HIP_TURN) * kneelW) * c;
 
   // 9) 결과 포즈 — 관절 회전 오프셋(도) + 골반·척추 위치 오프셋(m)
   const p = st.pose;
@@ -278,14 +320,19 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   p.shoulderL = shoulderL; p.shoulderR = shoulderR;
   p.elbowL = elbowL; p.elbowR = elbowR;
   p.spreadL = spreadL; p.spreadR = spreadR;
-  p.hipTurnL = hipTurn; p.hipTurnR = hipTurn;
+  p.hipTurnL = hipTurnL; p.hipTurnR = hipTurnR;
   p.clavL = clavL; p.clavR = clavR;
   p.spine = [spine0, spine1, spine2];
   p.lean = leanAll;
   p.pelvisDrop = pelvisDrop; p.pelvisBack = pelvisBack; p.chestLift = chestLift;
-  p.reachL = lowReachEff; p.reachR = lowReachEff;
+  p.reachL = reachLEff; p.reachR = reachREff;
   p.legL = hipL; p.legR = hipR;
-  p.minFootY = BASE_REACH - pelvisDrop - lowReachEff;   // ≥ 0 이면 땅을 파고들지 않는다
+  // 접지 여유 — 왼발(발목선)·오른다리(꿇으면 무릎, 스쿼트면 발바닥) 중 가장 낮은 접지점. ≥ 0 이면 땅을 파고들지 않는다.
+  const clearL = BASE_REACH - pelvisDrop - reachLEff;
+  const clearFootR = BASE_REACH - pelvisDrop - reachREff;
+  const clearKneeR = BASE_REACH + AVATAR.ANKLE_Y - pelvisDrop - AVATAR.KNEEL_KNEE_Y - AVATAR.LEG_L1 * Math.cos(hipR * RAD);
+  const clearR = clearFootR + (clearKneeR - clearFootR) * kneelW;
+  p.minFootY = Math.min(clearL, clearR);
   // 클립 위 스윙 보강은 클립 pelvis 애니메이션과 겹쳐 발끝이 수 mm 내려앉을 수 있어, 그만큼 아바타 루트를 살짝 올린다
   p.rootLift = legBoostAmp * AVATAR.SWING_LIFT;      // m — 걷기 ~4mm · 달리기 ~10mm, 잔디/바닥 관통 0 유지
   p.landDip = st.land.dip; p.landImpact = st.landImpact;

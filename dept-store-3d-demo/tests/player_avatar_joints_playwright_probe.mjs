@@ -1,6 +1,6 @@
 /* MGD-PLAYER-3P-JOINTS-001 Playwright 실측 프로브 — feat/player-3p-joints-20270101
    실제 키 입력(KeyV 3인칭 · KeyW · ShiftLeft · KeyC · Space)으로 3인칭 사장 아바타의 관절 포즈를 측정한다.
-   - 대기 호흡(chestLift) · 걷기/달리기 스윙 보강(고관절·어깨) · 달리기 전경·팔꿈치·배속 · 앉기(골반 하강·무릎·배굴·접지)
+   - 대기 호흡(chestLift) · 걷기/달리기 스윙 보강(고관절·어깨) · 달리기 전경·팔꿈치·배속 · 앉기(한쪽 무릎 꿇기: 왼 앞다리 세움·오른 무릎 바닥·접지, 3p_crouch_kneel.png)
    - 점프(접기·벌림·골반 하강 0) → 착지(landK 쿠션) · minFootY ≥ 0 전 구간 · 1인칭 전환 시 아바타 숨김
    샘플은 페이지 안 rAF 루프가 매 프레임 window.__DEPT__.avatarMotionInfo() 를 기록한다(헤드리스 렌더가 느려도 실시간 키 입력을 놓치지 않음).
    실행: PW_NODE_MODULES=<node_modules 경로> CHROME_PATH=<chrome-headless-shell 경로> node tests/player_avatar_joints_playwright_probe.mjs
@@ -170,11 +170,18 @@ try {
   await page.waitForTimeout(2200);
   const crouchAll = await recStop();
   const crouch = await info();
-  R.detail.crouch = { crouchK: crouch.crouchK, pelvisDrop: crouch.pelvisDrop, pelvisBack: crouch.pelvisBack, kneeL: crouch.kneeL, kneeR: crouch.kneeR, hipL: crouch.hipL, footL: crouch.footL, lean: crouch.lean, spine: crouch.spine, clipMode: crouch.clipMode, minFootY: round(minOf(crouchAll, (s) => s.minFootY), 4), eyeCur: crouch.eyeCur };
-  check('crouch_pose', crouch.crouchK > 0.93 && crouch.pelvisDrop > 0.21 && crouch.pelvisDrop < 0.30 && crouch.kneeL > 68 && crouch.kneeR > 62 && crouch.footL > 15 && crouch.lean > 19, R.detail.crouch);
+  R.detail.crouch = { crouchK: crouch.crouchK, pelvisDrop: crouch.pelvisDrop, pelvisBack: crouch.pelvisBack, kneeL: crouch.kneeL, kneeR: crouch.kneeR, hipL: crouch.hipL, hipR: crouch.hipR, footL: crouch.footL, footR: crouch.footR, hipTurnL: crouch.hipTurnL, hipTurnR: crouch.hipTurnR, lean: crouch.lean, spine: crouch.spine, clipMode: crouch.clipMode, minFootY: round(minOf(crouchAll, (s) => s.minFootY), 4), eyeCur: crouch.eyeCur };
+  // 2027-01-01 한쪽 무릎 꿇기: 왼(앞)다리 세움(고관절 96°·무릎 96° → 오프셋 93·87) · 오른(뒤)무릎 바닥(고관절 8°·무릎 95° → 오프셋 −2.5·80) · 상체 14° · 골반 0.445m
+  check('crouch_kneel_pose',
+    crouch.crouchK > 0.93 && crouch.pelvisDrop > 0.40 && crouch.pelvisDrop < 0.48 && crouch.pelvisBack > 0 && crouch.pelvisBack < 0.08
+    && crouch.hipL > 88 && crouch.hipL < 98 && crouch.kneeL > 80 && crouch.kneeL < 94
+    && crouch.hipR > -8 && crouch.hipR < 2 && crouch.kneeR > 74 && crouch.kneeR < 86
+    && crouch.footL < -5 && crouch.footL > -16 && crouch.footR < -35 && crouch.footR > -55
+    && crouch.lean > 11 && crouch.lean < 17 && Math.abs(crouch.hipTurnL - 8) < 1.5 && Math.abs(crouch.hipTurnR) < 1.5, R.detail.crouch);
+  check('crouch_kneel_legs_asymmetric', (crouch.hipL - crouch.hipR) > 80 && (crouch.kneeL - crouch.kneeR) > 4, { hipL: crouch.hipL, hipR: crouch.hipR, kneeL: crouch.kneeL, kneeR: crouch.kneeR });
   check('crouch_clip_idle', crouch.clipMode === 'idle', { clipMode: crouch.clipMode });
   check('crouch_minfooty_ge0', minOf(crouchAll, (s) => s.minFootY) >= -1e-6, { minFootY: R.detail.crouch.minFootY });
-  await shot('3p_crouch.png');
+  await shot('3p_crouch_kneel.png');
   // 앉아서 걷기(KeyW 1.4s)
   await recStart();
   await page.keyboard.down('KeyW');

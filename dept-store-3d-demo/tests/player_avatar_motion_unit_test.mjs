@@ -1,7 +1,7 @@
 /* MGD-PLAYER-3P-JOINTS-001 단위 검증 — feat/player-3p-joints-20270101 (2027-01-01)
    대상: js/player_avatar_motion.js (순수 관절 모션 계산) + js/people.js applyAvatarJoints/captureJointAxes + js/game.js 연결부
    · 걷기/달리기 반대 팔·다리 스윙(다리 ±25~30° · 팔 ±20~25° · 달리기 확대 + 상체 전경 6~10° · 템포↑)
-   · 대기 호흡(상체 ±0.5~1cm · 팔 미세 각도) · 앉기(eyeCur 연동 골반 하강·무릎 굽힘·상체 숙임·발바닥 접지) · 점프(다리 접기·팔 벌림)·착지(무릎 쿠션)
+   · 대기 호흡(상체 ±0.5~1cm · 팔 미세 각도) · 앉기(한쪽 무릎 꿇기 — 왼 앞다리 세움·오른 무릎 바닥, eyeCur 연동, 2027-01-01 3인칭 앉기 개편) · 점프(다리 접기·팔 벌림)·착지(무릎 쿠션)
    · 접지: grounded 상태에서 minFootY ≥ 0 (땅을 파고들지 않는다) — 모든 상태 스윕
    · 감소 모션(shakeOn=false): 호흡 0 · 스윙·전경 억제, 이동·자세 자체는 유지
    · 추가 draw call 0: player_avatar_motion.js 는 THREE/DOM 비의존, applyAvatarJoints 는 기존 본 회전·위치만 수정(새 메시/재질/지오메트리 없음)
@@ -179,7 +179,7 @@ test('T4. 달리기 — 스윙 폭↑ · 상체 전경 8°(6~10) · 팔꿈치 �
   ok('T4_run', true, `고관절 보강 ${r3(hipW)}→${r3(hipR)}° · 어깨 ${r3(armW)}→${r3(armR)}° · 전경 ${r3(leanR)}° · 팔꿈치 ${r3(elbowR)}° · 배속 ${r3(ts(2.15))}→${r3(ts(3.05))}×`);
 });
 
-test('T5. 앉기(C) — eyeCur 연동 골반 하강·무릎 굽힘·상체 숙임·발바닥 수평·접지(minFootY ≥ 0)', () => {
+test('T5. 앉기(C) — 한쪽 무릎 꿇기: 왼(앞)다리 세움·오른 무릎 바닥·상체 12~16°·접지(minFootY ≥ 0)·앉아 걷기 블렌드', () => {
   const V = A.AVATAR;
   // eyeCur 자체는 1인칭과 같은 damp(rate 11) 곡선 — 반쯤 앉은 상태도 비율 연동
   let eye = PM.MOTION.STAND_EYE;
@@ -189,43 +189,74 @@ test('T5. 앉기(C) — eyeCur 연동 골반 하강·무릎 굽힘·상체 숙�
   const expectHalf = (PM.MOTION.STAND_EYE - eye) / (PM.MOTION.STAND_EYE - PM.MOTION.CROUCH_EYE);
   near(pHalf.crouchK, expectHalf, 1e-6, 'crouchK = eyeCur 비율');
   assert.ok(pHalf.crouchK > 0.1 && pHalf.crouchK < 0.9, '반쯤 앉음');
-  assert.ok(pHalf.pelvisDrop > 0.01 && pHalf.pelvisDrop < 0.2, `중간 하강 ${r3(pHalf.pelvisDrop)}m`);
+  assert.ok(pHalf.pelvisDrop > 0.01 && pHalf.pelvisDrop < 0.40, `중간 하강 ${r3(pHalf.pelvisDrop)}m`);
   // 완전히 앉음
   const st = A.createAvatarState();
   const p = run(80, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE }).pose;
   near(p.crouchK, 1, 1e-9, 'crouchK');
   assert.ok(p.clipMode === 'idle', '앉으면 절차 포즈(클립 idle)');
   const lL = legAngles(p, 'L'), lR = legAngles(p, 'R');
-  near(lL.hip, V.CROUCH_HIP, 1e-6, '왼 고관절 절대각'); near(lR.hip, V.CROUCH_HIP, 1e-6, '오른 고관절 절대각');
-  near(lL.knee, V.CROUCH_KNEE, 1e-6, '왼 무릎 절대각'); near(lR.knee, V.CROUCH_KNEE, 1e-6, '오른 무릎 절대각');
-  assert.ok(p.kneeL > 70 && p.kneeR > 70, `무릎 굽힘 오프셋 ${r3(p.kneeL)}°/${r3(p.kneeR)}°`);
-  assert.ok(p.footL > 15 && p.footL < 30, `발목 배굴 ${r3(p.footL)}° (정강이 −28° 상쇄 → 발바닥 수평)`);
-  // 발바닥 수평: 정강이 world pitch 변화 + 발목 보정 = 0
-  near(p.footL, -(lL.shin - V.IDLE_SHIN[0]), 1e-9, '왼 발목 보정 = −정강이 변화');
-  near(p.footR, -(lR.shin - V.IDLE_SHIN[1]), 1e-9, '오른 발목 보정');
-  assert.ok(p.pelvisDrop > 0.2 && p.pelvisDrop < 0.3, `골반 하강 ${r3(p.pelvisDrop)}m`);
-  assert.ok(p.pelvisBack > 0.1, `골반 뒤로 ${r3(p.pelvisBack)}m (무게중심)`);
-  near(p.lean, V.CROUCH_LEAN, 1e-6, '상체 숙임'); near(p.spine[1] + p.spine[2], V.CROUCH_LEAN, 1e-6); assert.equal(p.spine[0], 0);
+  // 한쪽 무릎 꿇기(2027-01-01) — 왼(앞)다리 세움 · 오른(뒤)무릎 바닥
+  assert.ok(V.KNEEL_HIP_F >= 85 && V.KNEEL_HIP_F <= 100, `앞 고관절 굴곡 ${V.KNEEL_HIP_F}° (~85~90)`);
+  assert.ok(V.KNEEL_KNEE_F >= 85 && V.KNEEL_KNEE_F <= 100, `앞 무릎 굽힘 ${V.KNEEL_KNEE_F}° (~90)`);
+  assert.ok(V.KNEEL_HIP_B >= 0 && V.KNEEL_HIP_B <= 15, `뒤 고관절 ${V.KNEEL_HIP_B}° (0~15)`);
+  assert.ok(V.KNEEL_KNEE_B >= 90 && V.KNEEL_KNEE_B <= 105, `뒤 무릎 굽힘 ${V.KNEEL_KNEE_B}° (90~105)`);
+  near(lL.hip, V.KNEEL_HIP_F, 1e-6, '왼(앞) 고관절 절대각'); near(lR.hip, V.KNEEL_HIP_B, 1e-6, '오른(뒤) 고관절 절대각');
+  near(lL.knee, V.KNEEL_KNEE_F, 1e-6, '왼 무릎 절대각'); near(lR.knee, V.KNEEL_KNEE_B, 1e-6, '오른 무릎 절대각');
+  assert.ok(Math.abs(lL.shin) <= 8, `앞 정강이 수직 ${r3(lL.shin)}° (발바닥 평평하게 접지)`);
+  assert.ok(lR.shin <= -80 && lR.shin >= -95, `뒤 정강이 뒤로 수평 ${r3(lR.shin)}° (종아리 뒤로 뻗음)`);
+  // 발목: 앞발은 평평(꿇기 기울기 보정), 뒷발은 종아리를 따라 뒤로 젖혀 발끝이 지면을 짚는다(배굴 −)
+  assert.ok(V.KNEEL_FOOT_F < 0 && V.KNEEL_FOOT_F > -20, `앞 발목 오프셋 ${V.KNEEL_FOOT_F}°`);
+  assert.ok(V.KNEEL_FOOT_B < -30 && V.KNEEL_FOOT_B > -70, `뒤 발목 배굴 ${V.KNEEL_FOOT_B}° (뒤로 젖힘)`);
+  near(p.footL, V.KNEEL_FOOT_F, 1e-6, '왼 발목'); near(p.footR, V.KNEEL_FOOT_B, 1e-6, '오른 발목');
+  // 접지: 앞발바닥(발목선) 한계와 꿇은 오른 무릎(KNEEL_KNEE_Y) 한계가 만나는 높이까지 골반 하강
+  const reachL = A.legReach(V.KNEEL_HIP_F, V.KNEEL_KNEE_F);
+  const rigL = V.DEEP_REACH_CAL * Math.min(1, Math.max(0, (A.BASE_REACH - reachL - 0.06) / 0.2));
+  const limFootL = A.BASE_REACH - reachL * (1 - rigL);
+  const limKneeR = A.BASE_REACH + V.ANKLE_Y - V.KNEEL_KNEE_Y - V.LEG_L1 * Math.cos(V.KNEEL_HIP_B * RAD);
+  assert.ok(Math.abs(limFootL - limKneeR) < 0.01, `앞발·무릎 접지 한계 일치 (${r4(limFootL)} / ${r4(limKneeR)})`);
+  assert.ok(p.pelvisDrop > 0.40 && p.pelvisDrop < 0.48, `골반 하강 ${r3(p.pelvisDrop)}m (무릎이 바닥에 닿는 높이)`);
+  near(p.pelvisDrop, Math.min(limFootL, limKneeR), 1e-9, '골반 하강 = min(앞발 한계, 꿇은 무릎 한계)');
+  near(p.reachL, reachL * (1 - rigL), 1e-9, 'reachL');
+  assert.ok(p.pelvisBack > 0 && p.pelvisBack < 0.08, `골반 뒤로 ${r3(p.pelvisBack)}m (앞발·뒤꿇음 사이 무게중심)`);
+  near(p.minFootY, 0, 1e-6, '접지(minFootY = 0 — 앞발·무릎 동시에 닿는 높이)');
+  assert.ok(p.minFootY >= -1e-9, `minFootY ${r4(p.minFootY)} ≥ 0`);
+  // 상체 — 기존 26° 보다 살짝 세운 우아한 자세(12~16°)
+  assert.ok(V.CROUCH_LEAN >= 12 && V.CROUCH_LEAN <= 16, `상체 전경 ${V.CROUCH_LEAN}° (12~16)`);
+  near(p.lean, V.CROUCH_LEAN, 1e-6, '상체 전경'); near(p.spine[1] + p.spine[2], V.CROUCH_LEAN, 1e-6); assert.equal(p.spine[0], 0);
   assert.ok(p.shoulderL > 5 && p.elbowL > 20, `팔 자세 앞으로 ${r3(p.shoulderL)}° · 팔꿈치 ${r3(p.elbowL)}°`);
-  // 앉기 팔·다리 모으기(2027-01-01): 팔은 밖으로 벌리지 않고 0 또는 살짝 내전, 허벅지는 수직축 안쪽 회전으로 무릎·발끝을 정면으로
+  // 앉기 팔·다리 모으기: 팔은 밖으로 벌리지 않고 0 또는 살짝 내전, 왼 허벅지만 안쪽 회전(발끝 정면), 꿇은 오른다리는 회전 없음
   assert.ok(p.spreadL <= 0 && p.spreadL >= -8 && p.spreadR === p.spreadL, `앉기 팔 벌림 ${r3(p.spreadL)}° (0 또는 살짝 내전)`);
   assert.ok(V.CROUCH_HIP_TURN > 0 && V.CROUCH_HIP_TURN <= 14, `CROUCH_HIP_TURN ${V.CROUCH_HIP_TURN}° (살짝)`);
-  near(p.hipTurnL, V.CROUCH_HIP_TURN, 1e-6, '앉기 왼 허벅지 안쪽 회전'); near(p.hipTurnR, V.CROUCH_HIP_TURN, 1e-6, '앉기 오른 허벅지 안쪽 회전');
-  // 접지: 실제 도달거리로 계산한 최저 발높이 ≥ 0 (지면 기준 = idle 접지선)
-  const low = Math.max(p.reachL, p.reachR);
-  assert.ok(p.minFootY >= -1e-9, `minFootY ${r4(p.minFootY)} ≥ 0`);
-  near(p.minFootY, 0, 1e-6, '접지(골반 하강 = 도달거리 부족분)');
-  near(p.pelvisDrop, A.BASE_REACH - low, 1e-9, '골반 하강 = BASE_REACH − 최장 다리 도달');
-  // 앉은 채 걷기 — 다리 스윙에도 접지 유지
+  near(p.hipTurnL, V.CROUCH_HIP_TURN, 1e-6, '앉기 왼 허벅지 안쪽 회전'); near(p.hipTurnR, V.KNEEL_HIP_TURN_B, 1e-6, '꿇은 오른 허벅지 회전 없음');
+  // 앉은 채 걷기 — 걷기 비율(sw)에 따라 좌우 대칭 스쿼트(CROUCH_HIP·CROUCH_KNEE)로 블렌드되고 다리 스윙·접지 유지
   const stW = A.createAvatarState();
-  let minY = 9, maxSwing = 0;
+  let minY = 9, maxSwing = 0, pW = null;
   for (let i = 0; i < 200; i++) {
-    const p2 = A.stepAvatarMotion(stW, 1 / 60, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE, moving: true, walkPhase: i * 0.16 });
-    minY = Math.min(minY, p2.minFootY); maxSwing = Math.max(maxSwing, Math.abs(p2.hipL) - Math.abs(p.hipL));
+    pW = A.stepAvatarMotion(stW, 1 / 60, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE, moving: true, walkPhase: i * 0.16 });
+    minY = Math.min(minY, pW.minFootY); if (i > 120) maxSwing = Math.max(maxSwing, Math.abs(pW.hipL - pW.hipR));
   }
   assert.ok(minY >= -1e-9, `앉아 걷기 minFootY ${r4(minY)} ≥ 0`);
-  assert.ok(maxSwing > 5, `앉아 걷기 다리 스윙 +${r3(maxSwing)}°`);
-  ok('T5_crouch', true, `고관절 ${V.CROUCH_HIP}° · 무릎 ${V.CROUCH_KNEE}° · 배굴 ${r3(p.footL)}° · 골반 −${r3(p.pelvisDrop)}m·뒤 ${r3(p.pelvisBack)}m · 숙임 ${r3(p.lean)}° · 팔 벌림 ${r3(p.spreadL)}° · 허벅지 턴 ${r3(p.hipTurnL)}° · minFootY ${r4(p.minFootY)} · 앉아걷기 min ${r4(minY)}`);
+  assert.ok(maxSwing > 10, `앉아 걷기 다리 스윙 폭 ${r3(maxSwing)}° (±10°)`);
+  assert.ok(pW.clipMode === 'idle', '앉아 걷기 절차 포즈 유지');
+  // 좌표계 확인용: 걷기 포즈의 좌우 기준값은 대칭 스쿼트로 수렴(sw=1 → KNEEL 가중 0)
+  const stBase = A.createAvatarState();
+  for (let i = 0; i < 160; i++) A.stepAvatarMotion(stBase, 1 / 60, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE, moving: true, walkPhase: Math.PI });
+  const pBase = A.stepAvatarMotion(stBase, 1 / 60, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE, moving: true, walkPhase: Math.PI });
+  near(legAngles(pBase, 'L').hip, V.CROUCH_HIP, 0.2, '앉아 걷기 왼 고관절 ≈ CROUCH_HIP');
+  near(legAngles(pBase, 'R').hip, V.CROUCH_HIP, 0.2, '앉아 걷기 오른 고관절 ≈ CROUCH_HIP');
+  near(pBase.lean, V.CROUCH_WALK_LEAN, 0.2, '앉아 걷기 상체 숙임');
+  near(pBase.hipTurnR, V.CROUCH_HIP_TURN, 0.2, '앉아 걷기는 좌우 같은 허벅지 회전');
+  // 꿇기 ↔ 앉아 걷기 전환(sw) 중 오른다리 step tuck: 중간 비율에서 무릎이 더 접혀 발이 들린다
+  const stMix = A.createAvatarState();
+  let maxKneeR = 0, minYTrans = 9;
+  for (let i = 0; i < 30; i++) {
+    const p2 = A.stepAvatarMotion(stMix, 1 / 60, { ...BASE, eyeCur: PM.MOTION.CROUCH_EYE, moving: true, walkPhase: 0 });
+    maxKneeR = Math.max(maxKneeR, legAngles(p2, 'R').knee); minYTrans = Math.min(minYTrans, p2.minFootY);
+  }
+  assert.ok(maxKneeR > Math.max(V.KNEEL_KNEE_B, V.CROUCH_KNEE) + 8, `전환 중 오른 무릎 step tuck 최대 ${r3(maxKneeR)}° (> ${V.KNEEL_KNEE_B}/${V.CROUCH_KNEE} + 8)`);
+  assert.ok(minYTrans >= -1e-9, `전환 중 minFootY ${r4(minYTrans)} ≥ 0`);
+  ok('T5_crouch_kneel', true, `앞다리 고관절 ${V.KNEEL_HIP_F}°·무릎 ${V.KNEEL_KNEE_F}° (정강이 ${r3(lL.shin)}°) · 뒤다리 고관절 ${V.KNEEL_HIP_B}°·무릎 ${V.KNEEL_KNEE_B}° (정강이 ${r3(lR.shin)}°) · 발목 앞 ${r3(p.footL)}°/뒤 ${r3(p.footR)}° · 골반 −${r3(p.pelvisDrop)}m·뒤 ${r3(p.pelvisBack)}m · 상체 ${r3(p.lean)}° · 팔 벌림 ${r3(p.spreadL)}° · minFootY ${r4(p.minFootY)} · 앉아걷기 min ${r4(minY)} · step tuck ${r3(maxKneeR)}°`);
 });
 
 test('T6. 점프 — 공중 다리 접기·팔 벌림, 하강 중 펴기, 골반 하강 없음(접지 해제)', () => {
