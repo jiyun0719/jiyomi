@@ -674,17 +674,31 @@ export const EXPANSION_WALL_COLLIDERS = {
 
 /* 가벽 시각 스펙 — rect [x1,x2,z1,z2] (두께 = 짧은 변), floor = 붙는 층 그룹, h = 높이, y0 = 바닥 기준.
    kind:'stageBarriers' 는 F1_STAGE_BARRIERS 중 until 이 같은 가림막을 그 포인트로 병합한다.
-   badge = 그 포인트가 "다음 해금(NEXT · OPEN SOON)"일 때 띄우는 금색 배지 앵커(월드 m · +z 면). */
+   badge = 그 포인트가 "다음 해금(NEXT · OPEN SOON)"일 때 띄우는 금색 배지 앵커(월드 m · +z 면).
+   · 2027-01-02 밝은 천장까지 가벽 업그레이드: 1F 구역(s2·s3·s4)은 1F 로비 천장(임시 천장 7.70 · 2F 천장 7.75)까지
+     꽉 차는 웜화이트 석고 외벽(H1F_CEIL = 7.70)으로 올린다. 에스컬레이터·B2 경사로 입구 가벽은 기존 높이를 유지한다.
+   · plaques = 벽면에 붙는 작은 안내판(가로:세로 2:1 · w = 가로 폭 m · ry = 면 방향, 0=+z · π/2=+x · -π/2=-x · π=-z).
+     큰 COMING SOON 패널을 없애고 포인트마다 1~3개의 미니멀 명판만 둔다. */
+export const EXPANSION_WALL_H1F_CEIL = 7.70;
 export const EXPANSION_WALL_PANELS = {
-  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', badge: { x: -8.825, y: 2.17, z: 13.56 } },
-  'zone:1f-s3': { rects: [[4.0, 5.2, 13.46, 13.54], [5.9, 7.0, 13.46, 13.54]], floor: '1F', h: 2.30, basePlane: 0.05, sign: true, badge: { x: 4.6, y: 2.17, z: 13.56 } },
-  'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', badge: { x: 2.4, y: 2.17, z: 13.56 } },
-  'floor:B1': { rects: [[-15.10, -12.90, 2.23, 2.37], [12.90, 15.10, 13.36, 13.50]], floor: '1F', h: 2.75, sign: true, badge: { x: 14.0, y: 2.28, z: 13.58 } },
-  'floor:B2': { rects: [[18.25, 22.75, 25.66, 25.80]], floor: '1F', h: 3.66, sign: true, signMax: 3.2, badge: { x: 20.5, y: 2.86, z: 25.88 } },
-  'floor:2F': { rects: [[-15.02, -12.98, 13.36, 13.50], [15.18, 17.22, 13.36, 13.50]], floor: '1F', h: 2.75, sign: true, badge: { x: 16.2, y: 2.28, z: 13.58 } },
-  'floor:3F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '3F', h: 2.55, sign: true, badge: null },
-  'floor:4F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '4F', h: 2.55, sign: true, badge: null },
-  'floor:5F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '5F', h: 2.55, sign: true, badge: null },
+  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.70, badge: { x: -8.825, y: 2.17, z: 13.56 },
+    plaques: [{ x: -8.825, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: -5.598, y: 1.42, z: 7.9, ry: Math.PI / 2, w: 1.3 }, { x: -9.23, y: 1.42, z: 4.298, ry: Math.PI, w: 1.3 }] },
+  'zone:1f-s3': { rects: [[4.0, 5.2, 13.46, 13.54], [5.9, 7.0, 13.46, 13.54]], floor: '1F', h: 7.70, badge: { x: 4.6, y: 2.17, z: 13.56 },
+    plaques: [{ x: 4.6, y: 1.42, z: 13.552, ry: 0, w: 0.95 }] },
+  'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', h: 7.70, badge: { x: 2.4, y: 2.17, z: 13.56 },
+    plaques: [{ x: 2.4, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: 6.908, y: 1.42, z: 8.2, ry: -Math.PI / 2, w: 1.3 }] },
+  'floor:B1': { rects: [[-15.10, -12.90, 2.23, 2.37], [12.90, 15.10, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 14.0, y: 2.28, z: 13.58 },
+    plaques: [{ x: 14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.382, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.218, ry: Math.PI, w: 1.05 }] },
+  'floor:B2': { rects: [[18.25, 22.75, 25.66, 25.80]], floor: '1F', h: 3.66, badge: { x: 20.5, y: 2.86, z: 25.88 },
+    plaques: [{ x: 20.5, y: 1.55, z: 25.812, ry: 0, w: 1.05 }] },
+  'floor:2F': { rects: [[-15.02, -12.98, 13.36, 13.50], [15.18, 17.22, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 16.2, y: 2.28, z: 13.58 },
+    plaques: [{ x: 16.2, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }] },
+  'floor:3F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '3F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
+  'floor:4F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '4F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
+  'floor:5F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '5F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
 };
 
 /* 구세이브 호환 — floors/zones 가 없는 세이브도 기본값으로 안전 보정.
