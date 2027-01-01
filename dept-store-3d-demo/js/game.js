@@ -11109,6 +11109,67 @@ window.__DEPT__ = {
       timers: G.timers.length };
   },
   glbInfo() { return glbStats(); },
+  /* 고메이494 가구 5종(2027-01-01) QA — 적용 상태 · 월드 바운딩(minY 접지) · 폴백 숨김 · led_warm/유리 재질 실측 */
+  gourmetFurnitureInfo() {
+    const KEYS = ['b1-gourmet-arch-gate', 'b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase'];
+    const LEGACY = ['deli-counter', 'pastry-case', 'cake-showcase', 'upright-freezer', 'drink-cooler-outdoor'];
+    const root = W.floorGroups && W.floorGroups['B1'];
+    const out = { keys: {}, legacy: {}, archLegacyVisible: null, glb: glbStats() };
+    if (!root) return out;
+    const holders = {};
+    root.traverse((o) => {
+      if (o.name && o.name.startsWith('glbMount:')) {
+        const k = o.name.slice(9);
+        (holders[k] = holders[k] || []).push(o);
+      }
+    });
+    for (const k of KEYS) {
+      const hs = holders[k] || [];
+      const rec = { holders: hs.length, applied: 0, visible: 0, meshes: 0, instanced: 0, tris: 0, box: null, materials: {} };
+      const box = new THREE.Box3();
+      let hasBox = false;
+      const triOf = (gg) => (gg.index ? gg.index.count : (gg.attributes && gg.attributes.position ? gg.attributes.position.count : 0)) / 3;
+      for (const h of hs) {
+        if (h.userData && h.userData.glbApplied) rec.applied++;
+        if (h.visible) rec.visible++;
+        h.updateMatrixWorld(true);
+        h.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const cnt = o.isInstancedMesh ? o.count : 1;
+          rec.meshes++; if (o.isInstancedMesh) rec.instanced++;
+          rec.tris += Math.round(triOf(o.geometry) * cnt);
+          const m = o.material;
+          if (m && !rec.materials[m.name || m.type]) rec.materials[m.name || m.type] = { emissiveIntensity: m.emissiveIntensity, transparent: !!m.transparent, opacity: m.opacity, color: m.color ? m.color.getHexString() : null };
+          if (o.isInstancedMesh) {
+            // 인스턴스 메시는 정규화 템플릿 bbox × 인스턴스 행렬 대신 실배치(홀더 자식) 기준으로 계산
+            if (o.geometry && !o.geometry.boundingBox) o.geometry.computeBoundingBox();
+            if (o.geometry && o.geometry.boundingBox) {
+              const im = new THREE.Matrix4();
+              for (let i = 0; i < o.count; i++) {
+                o.getMatrixAt(i, im);
+                const mw = new THREE.Matrix4().multiplyMatrices(o.matrixWorld, im);
+                const b2 = o.geometry.boundingBox.clone().applyMatrix4(mw);
+                box.union(b2); hasBox = true;
+              }
+            }
+          } else if (!o.userData || !o.userData.glbMerged) {
+            const b2 = new THREE.Box3().setFromObject(o);
+            if (Number.isFinite(b2.min.x)) { box.union(b2); hasBox = true; }
+          }
+        });
+      }
+      if (hasBox) {
+        rec.box = { min: box.min.toArray().map((v) => +v.toFixed(4)), max: box.max.toArray().map((v) => +v.toFixed(4)), size: box.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(4)) };
+        rec.minLocalY = +(box.min.y - (-4)).toFixed(4);   // B1 바닥(world y -4) 기준 접지 오차
+      }
+      out.keys[k] = rec;
+    }
+    for (const k of LEGACY) out.legacy[k] = (holders[k] || []).map((h) => ({ visible: h.visible, applied: !!(h.userData && h.userData.glbApplied) }));
+    const archG = W.floorGroups['B1'].getObjectByName ? W.floorGroups['B1'].getObjectByName('b1-gourmet-arch') : null;
+    out.archLegacyVisible = archG ? archG.visible : null;
+    out.islandCollider = W.colliders.filter((c) => c.tag === 'gourmet-island-showcase').map((c) => [+c.x1.toFixed(2), +c.x2.toFixed(2), +c.z1.toFixed(2), +c.z2.toFixed(2)]);
+    return out;
+  },
   glbPreload(keys) { preloadGLBs(keys); return true; },
   glbFloorInfo() { return { mapSize: GLB_FLOOR_MAP_SIZE, queued: _glbFloorQueued.size, booted: _glbBooted, ...glbFloorMapInfo() }; },
   glbPreloadFloor(fid) { return preloadGLBsForFloor(fid); },
