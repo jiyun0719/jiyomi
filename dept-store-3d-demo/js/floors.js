@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, B1_BEVERAGE_ROW, ELEV_CAB, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, B1_BEVERAGE_ROW, ELEV_CAB, elevOpenSpans, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
 import { mountGLB, mountGLBInstanced } from './glb.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
@@ -384,7 +384,10 @@ function buildFloor(scene, W, def, M) {
   } else {
     addBox(g, X2 - X1, H, 0.22, T.wall, 0, H / 2, Z2 + 0.11);
   }
-  addBox(g, 0.22, H, Z2 - Z1, T.wall, X1 - 0.11, H / 2, (Z1 + Z2) / 2);
+  // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서벽은 엘리베이터 카 매립 자리(ELEV_OPEN z)를 비우고 두 토막(Z1~EZ1 · EZ2~Z2)으로 세운다.
+  //   예전엔 통짜 벽이 카 안을 가로질러 미러 앞 0.87~1.09m를 막았다. 개구 끝단은 카 샤프트 외피·상판이 막고,
+  //   벽 높이 전 구간(0~H)을 비워 카 천장~슬래브 사이도 벽이 끼어들지 않는다.
+  for (const [za, zb] of elevOpenSpans(Z1, Z2)) addBox(g, 0.22, H, zb - za, T.wall, X1 - 0.11, H / 2, (za + zb) / 2);
   if (def.id === 'B2') {
     // B2 동벽 — 야외 광장에서 내려오는 경사로 출입구(폭 2.7m)를 뚫는다(제보 14)
     // 램프 착지대 ↔ B2 주차장 개구부 — 착지대 깊이에 맞춰 넓게(PRAMP.open) 뚫는다

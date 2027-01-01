@@ -1,7 +1,7 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, b1RampY, ELEV_CAB, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS, F1_STAGE_FURNITURE } from './layout.js';
+import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, b1RampY, ELEV_CAB, ELEV_OPEN, elevOpenSpans, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS, F1_STAGE_FURNITURE } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
 import { mountGLB, onGLB, mountEscalatorGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
@@ -719,7 +719,15 @@ function buildShell(scene, W, M) {
   // 외벽 (남쪽은 입구 개구부)
   const H = F.h2;
   addBox(scene, F.x2 - F.x1 + 0.6, H, 0.3, M.wall, 0, H / 2, F.z1 - 0.15);
-  addBox(scene, 0.3, H, F.z2 - F.z1 + 0.6, M.wall, F.x1 - 0.15, H / 2, 0);
+  // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서벽은 엘리베이터 카가 매립된 z 구간(ELEV_OPEN)을 카 높이만큼 뚫는다.
+  //   예전엔 통짜 벽이 카 안을 가로질러 미러를 가리고, 카메라가 벽 속으로 들어가면 backface 컬링으로 '뒷벽 뚫림'이 보였다.
+  //   남는 벽: z [F.z1-0.3, EZ1]·[EZ2, F.z2+0.3] · 1F/2F 사이 y 3.63~4.00 · 상단 y 7.63~7.75.
+  //   개구 끝단은 카 샤프트 외피(facadeStone)가 그대로 막는다.
+  const SHELL_W_HOLES = [
+    { z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, y1: 0, y2: 3.63 },     // 1F 카 (샤프트 상단까지)
+    { z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, y1: 4.00, y2: 7.63 },  // 2F 카 (4.0 + 샤프트 상단)
+  ];
+  wallSegZ(scene, { x: F.x1 - 0.15, thick: 0.3, z1: F.z1 - 0.3, z2: F.z2 + 0.3, y1: 0, y2: H, mat: M.wall, holes: SHELL_W_HOLES });
   wallSegZ(scene, { x: F.x2 + 0.15, thick: 0.3, z1: F.z1 - 0.3, z2: F.z2 + 0.3, y1: 0, y2: H, mat: M.wall, holes: SHELL_E_HOLES });
   const d = L.door;
   // 남벽 — 1F 쇼윈도(0.42~3.58m)와 2F 정면 통유리(5.50~7.42m) 자리는 벽을 비우고 유리만 남긴다.
@@ -867,31 +875,41 @@ function buildWallTrim(scene, M, F, gy) {
   for (const w of walls) {
     const len = Math.abs(w.to - w.from);
     if (len < 0.4) continue;
-    const c = (w.from + w.to) / 2;
     const off = 0.055 * w.n;
-    const place = (thick, y, h, mat, extra = 0) => {
-      if (w.axis === 'x') addBox(scene, len, h, thick, mat, c, y, w.at + off + extra * w.n, { receive: false });
-      else addBox(scene, thick, h, len, mat, w.at + off + extra * w.n, y, c, { receive: false });
+    // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서벽은 엘리베이터 카 개구부(ELEV_OPEN z)를 비운다 —
+    //   연속 띠(웨인스코트·황동 리빌·상단 몰딩)는 [from, EZ1] / [EZ2, to] 두 토막으로 나눠 붙인다.
+    const isWest = w.axis === 'z' && w.at === F.x1;
+    const bands = isWest ? [[w.from, ELEV_OPEN.z1], [ELEV_OPEN.z2, w.to]] : [[w.from, w.to]];
+    const placeSpan = (thick, y, h, mat, extra, a, b) => {
+      const sl = Math.abs(b - a);
+      if (sl < 0.05) return;
+      const sc = (a + b) / 2;
+      if (w.axis === 'x') addBox(scene, sl, h, thick, mat, sc, y, w.at + off + extra * w.n, { receive: false });
+      else addBox(scene, thick, h, sl, mat, w.at + off + extra * w.n, y, sc, { receive: false });
     };
-    // Phase A — 공용 로비·복도 웨인스코트: 딥그린 락커 + 황동 리빌(크림 벽·골드 몰딩과 3색 통일)
-    place(0.07, panelH / 2, panelH, M.deepGreen);
-    // 황동 리빌
-    place(0.085, panelH + 0.03, 0.035, M.brass);
-    // 상단 몰딩
-    place(0.12, H - 0.42, 0.14, M.cream);
-    place(0.14, H - 0.5, 0.03, M.brassDim);
-    // 웨인스코트 세로 황동 조인트
+    for (const [a, b] of bands) {
+      // Phase A — 공용 로비·복도 웨인스코트: 딥그린 락커 + 황동 리빌(크림 벽·골드 몰딩과 3색 통일)
+      placeSpan(0.07, panelH / 2, panelH, M.deepGreen, 0, a, b);
+      // 황동 리빌
+      placeSpan(0.085, panelH + 0.03, 0.035, M.brass, 0, a, b);
+      // 상단 몰딩
+      placeSpan(0.12, H - 0.42, 0.14, M.cream, 0, a, b);
+      placeSpan(0.14, H - 0.5, 0.03, M.brassDim, 0, a, b);
+    }
+    // 웨인스코트 세로 황동 조인트 — 서벽 개구부 안(t ∈ ELEV_OPEN)이면 세우지 않는다
     const step = 2.6;
     const n = Math.max(1, Math.round(len / step));
     for (let i = 0; i <= n; i++) {
       const t = w.from + ((w.to - w.from) * i) / n;
+      if (isWest && t >= ELEV_OPEN.z1 && t <= ELEV_OPEN.z2) continue;
       if (w.axis === 'x') addBox(scene, 0.035, panelH, 0.09, M.brass, t, panelH / 2, w.at + off, { receive: false });
       else addBox(scene, 0.09, panelH, 0.035, M.brass, w.at + off, panelH / 2, t, { receive: false });
     }
-    // 플루티드 필라스터 (벽면 리듬)
+    // 플루티드 필라스터 (벽면 리듬) — 서벽 개구부 안 필라스터(황동 베이스 포함)는 세우지 않는다
     const pn = Math.max(1, Math.round(len / 6.2));
     for (let i = 1; i < pn; i++) {
       const t = w.from + ((w.to - w.from) * i) / pn;
+      if (isWest && t >= ELEV_OPEN.z1 && t <= ELEV_OPEN.z2) continue;
       if (w.axis === 'x') {
         addBox(scene, 0.62, H - 0.6, 0.1, M.wallPanel, t, (H - 0.6) / 2, w.at + off + 0.03 * w.n, { receive: false });
         addBox(scene, 0.7, 0.1, 0.14, M.brassDim, t, 0.06, w.at + off, { receive: false });
@@ -4535,7 +4553,10 @@ function buildTower(scene, W, M) {
     };
     face(X2 - X1, 0, Z1, 0);                  // 북
     face(X2 - X1, 0, Z2, Math.PI);            // 남
-    face(Z2 - Z1, X1, 0, -Math.PI / 2);       // 서
+    // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서쪽 외벽 밴드도 엘리베이터 개구부(ELEV_OPEN z)를 비우고 두 토막으로 세운다.
+    //   3F~5F 층 서벽을 개구하면 이 외벽 밴드(석재 0~1m · 유리 리본 1~3.35m, x −17.85~−17.55)가 카 안을 가로질러
+    //   미러 앞을 막고 핸드레일을 다시 가로지른다 — 층 서벽과 같은 개구 z 구간만 비운다.
+    for (const [za, zb] of elevOpenSpans(Z1, Z2)) face(zb - za, X1, (za + zb) / 2, -Math.PI / 2);   // 서(개구부 분할)
     // d38: 동쪽 면 — 화장실 블록이 외벽 밖으로 파고든 구간은 비우고 북·남 조각 + 상단 린텔로 세운다
     {
       const tFid = ['3F', '4F', '5F'][i];
@@ -4901,15 +4922,32 @@ function buildExterior(scene, W, M) {
   const segStep = (bandZ2 - bandZ1) / segN;
   for (const sx of [-1, 1]) {
     const wx = sx * OUTW;
+    // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서측(sx<0) 몰딩은 서벽 두께(−17.85~−17.55) 안에 박혀 있어
+    //   지금까지 안 보였지만, 서벽 엘리베이터 개구부를 뚫으면 카 안에 떠 보인다(1F 대리석·황동·코브, 2F 검은 석재 띠).
+    //   sx<0 에서는 z ∈ [ELEV_OPEN.z1, ELEV_OPEN.z2] 구간을 빼고 분할한다.
+    const cut = (za, zb) => {
+      if (!(sx < 0) || zb <= ELEV_OPEN.z1 || za >= ELEV_OPEN.z2) return [[za, zb]];
+      return [[za, Math.min(zb, ELEV_OPEN.z1)], [Math.max(za, ELEV_OPEN.z2), zb]].filter(([a, b]) => b - a > 0.05);
+    };
+    const inCut = (zz) => sx < 0 && zz > ELEV_OPEN.z1 - 0.08 && zz < ELEV_OPEN.z2 + 0.08;
     for (let i = 0; i < segN; i++) {
       const z = bandZ1 + segStep * (i + 0.5);
-      addBox(scene, 0.08, 0.55, segStep - 0.4, M.marble, wx, 1.05, z, { receive: false });
-      addBox(scene, 0.1, 0.06, segStep - 0.3, M.brassDim, wx, 1.36, z, { receive: false });
-      addBox(scene, 0.08, 0.04, segStep - 0.5, M.cove, wx + sx * 0.03, 3.34, z, { cast: false, receive: false });
-      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z - segStep / 2 + 0.25, { receive: false });
-      addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z + segStep / 2 - 0.25, { receive: false });
+      for (const [za, zb] of cut(z - (segStep - 0.4) / 2, z + (segStep - 0.4) / 2)) {
+        addBox(scene, 0.08, 0.55, zb - za, M.marble, wx, 1.05, (za + zb) / 2, { receive: false });
+      }
+      for (const [za, zb] of cut(z - (segStep - 0.3) / 2, z + (segStep - 0.3) / 2)) {
+        addBox(scene, 0.1, 0.06, zb - za, M.brassDim, wx, 1.36, (za + zb) / 2, { receive: false });
+      }
+      for (const [za, zb] of cut(z - (segStep - 0.5) / 2, z + (segStep - 0.5) / 2)) {
+        addBox(scene, 0.08, 0.04, zb - za, M.cove, wx + sx * 0.03, 3.34, (za + zb) / 2, { cast: false, receive: false });
+      }
+      // 세로 황동 업라이트(z −4.36 / −0.25)는 개구부 밖 — 그래도 개구부 안이면 세우지 않는다
+      if (!inCut(z - segStep / 2 + 0.25)) addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z - segStep / 2 + 0.25, { receive: false });
+      if (!inCut(z + segStep / 2 - 0.25)) addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z + segStep / 2 - 0.25, { receive: false });
     }
-    addBox(scene, 0.12, 0.22, bandZ2 - bandZ1, M.stoneTop, wx, 4.9, (bandZ1 + bandZ2) / 2, { receive: false });
+    for (const [za, zb] of cut(bandZ1, bandZ2)) {
+      addBox(scene, 0.12, 0.22, zb - za, M.stoneTop, wx, 4.9, (za + zb) / 2, { receive: false });
+    }
   }
   // 구름
   for (let i = 0; i < 14; i++) {

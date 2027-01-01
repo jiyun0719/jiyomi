@@ -26,6 +26,17 @@ export function spreadRect(x1, x2, z1, z2) {
 /* 엘리베이터 카(전 층 공통 위치) — 서벽에 매립된 카 내부와 문 개구부.
    floors.js(코어 건축·콜라이더) · store.js(서벽 콜라이더 비우기) · pathfind.js(카 내부 통행 허용)가 함께 쓴다. */
 export const ELEV_CAB = { x1: -18.29, x2: -16.69, z1: -3.30, z2: -1.70, cz: -2.5, dw: 1.52 };
+// 엘리베이터 카 매립 자리(서벽 개구부)의 z 범위 — 카 샤프트 외피(facadeStone) 북/남 바깥면과 일치.
+//   2027-01-01: store.js(1F·2F 셸 서벽·벽 마감·외벽 몰딩) · floors.js(3F~5F·B1·B2 서벽)가 함께 쓴다.
+//   카를 매립한 서벽을 카 높이만큼 뚫어야 카 안에 벽·벽 장식·외벽 몰딩이 끼어들지 않는다(MGD-ELEVATOR-CLIP-001).
+export const ELEV_OPEN = { z1: ELEV_CAB.z1 - 0.21, z2: ELEV_CAB.z2 + 0.21 };
+// 벽 z 구간 [z1,z2]에서 엘리베이터 개구부를 빼고 남는 토막(0.05m 초과만)
+export function elevOpenSpans(z1, z2, minLen = 0.05) {
+  const out = [];
+  if (ELEV_OPEN.z1 - z1 > minLen) out.push([z1, ELEV_OPEN.z1]);
+  if (z2 - ELEV_OPEN.z2 > minLen) out.push([ELEV_OPEN.z2, z2]);
+  return out;
+}
 
 export const L = {
   floor: { x1: -17.55, x2: 17.55, z1: -20.25, z2: 20.25, h1: 4.0, h2: 7.75, slabZMax: 2.03 },
