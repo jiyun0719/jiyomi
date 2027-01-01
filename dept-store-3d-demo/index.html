@@ -7,7 +7,7 @@
 <meta name="description" content="작은 뷰티 코너에서 시작해 2층까지 넓혀가는 1인칭 3D 백화점 경영 시뮬레이션. 브랜드 입점, 직원 등급, 팝업, 타임세일까지." />
 <meta name="theme-color" content="#14120e" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23191713'/%3E%3Cpath d='M7 26V12l9-6 9 6v14z' fill='%23c9a45c'/%3E%3Cpath d='M12 26V17h8v9z' fill='%23191713'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="css/style.css?v=20261220c" />
+<link rel="stylesheet" href="css/style.css?v=20270102a" />
 </head>
 <body>
 <div id="app">
@@ -134,39 +134,38 @@
     <div id="comboMeter" class="combo-meter hidden" aria-live="polite"></div>
   </div>
 
-  <!-- ================= 태블릿 ================= -->
-  <div id="tablet" class="panel hidden">
-    <div class="panel-head">
-      <div>
-        <div class="p-kicker">MY GRAND DEPARTMENT · STORE TABLET</div>
-        <h2 id="tabletTitle">매장 태블릿</h2>
+  <!-- ================= 태블릿 (4탭 · MGD-TABLET-UX-001) ================= -->
+  <div id="tablet" class="panel tp hidden" role="dialog" aria-modal="true" aria-labelledby="tabletTitle">
+    <header class="tp-head">
+      <div class="tp-id">
+        <span class="tp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5h16v10H4z"/><path d="M9.5 19.5v-5h5v5"/></svg></span>
+        <div class="tp-title">
+          <h2 id="tabletTitle">매장 태블릿</h2>
+          <p class="tp-when" id="tabWhen">DAY 1 · 10:00 · 영업 전</p>
+        </div>
       </div>
-      <button id="closeTablet" class="close-btn" aria-label="닫기">✕</button>
-    </div>
-    <div class="panel-money">
-      <span data-i18n="money">잔고</span><b id="tabMoney">₩50,000</b>
-      <span>평판</span><b id="tabPt">0 PT</b>
-      <span data-i18n="prestige">고급도</span><b id="tabPrestige">★ 1</b>
-      <span data-i18n="security">보안</span><b id="tabSecurity">0%</b>
-    </div>
-    <div id="tabletTabs" class="tabs">
-      <button data-tab="order" class="active">발주</button>
-      <button data-tab="expand">확장</button>
-      <button data-tab="brand">브랜드</button>
-      <button data-tab="staff">직원</button>
-      <button data-tab="owner">사장님</button>
-      <button data-tab="restroom">화장실</button>
-      <button data-tab="place">배치</button>
-      <button data-tab="decor">꾸미기·보안</button>
-      <button data-tab="review">리뷰·별점</button>
-      <button data-tab="promo">프로모션</button>
-    </div>
-    <div id="tabBody" class="tab-body"></div>
-    <div class="panel-foot">
-      <label class="name-edit">백화점 상호 <input id="nameInput" maxlength="18" value="MAISON LUMIÈRE" /><button id="nameSave" class="mini-btn">변경</button></label>
-      <button id="tabSaveBtn" class="mini-btn">저장</button>
-      <button id="tabletClose2" class="ghost-btn">닫기 <kbd>Esc</kbd></button>
-    </div>
+      <dl class="tp-res">
+        <div class="tp-res-item money"><dt>잔고</dt><dd id="tabMoney">₩50,000</dd></div>
+        <div class="tp-res-item"><dt>평판</dt><dd id="tabPt">0 PT</dd></div>
+        <div class="tp-res-item"><dt>고급도</dt><dd id="tabPrestige">★ 1</dd></div>
+        <div class="tp-res-item"><dt>보안</dt><dd id="tabSecurity">0%</dd></div>
+      </dl>
+      <button id="closeTablet" class="tp-close" aria-label="태블릿 닫기"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
+    </header>
+    <nav id="tabletTabs" class="tp-tabs" role="tablist" aria-label="태블릿 탭">
+      <button type="button" role="tab" class="tp-tab active" data-tab="order" aria-selected="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8h13l-1.1 11.2H6.6L5.5 8Z"/><path d="M9 8V6.2a3 3 0 0 1 6 0V8"/></svg><span>주문</span><em class="tp-count" data-tabcount="order" hidden></em></button>
+      <button type="button" role="tab" class="tp-tab" data-tab="expand" aria-selected="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><path d="M17 13.8v6.4M13.8 17h6.4"/></svg><span>확장</span><em class="tp-count" data-tabcount="expand" hidden></em></button>
+      <button type="button" role="tab" class="tp-tab" data-tab="staff" aria-selected="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.2c.6-3 2.8-4.7 5.5-4.7s4.9 1.7 5.5 4.7"/><path d="M16 5.4a3 3 0 0 1 0 5.6M17.6 14.7c1.6.6 2.7 2 3 4.3"/></svg><span>직원</span><em class="tp-count" data-tabcount="staff" hidden></em></button>
+      <button type="button" role="tab" class="tp-tab" data-tab="stats" aria-selected="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 20V11.5M10.5 20V5M16.5 20v-6.5M2.5 20h19"/></svg><span>현황</span><em class="tp-count" data-tabcount="stats" hidden></em></button>
+    </nav>
+    <div id="tabBody" class="tab-body tp-body" role="tabpanel" aria-label="태블릿 내용"></div>
+    <footer class="tp-foot">
+      <label class="name-edit"><span>백화점 상호</span><input id="nameInput" maxlength="18" value="MAISON LUMIÈRE" /><button id="nameSave" class="tp-line-btn">변경</button></label>
+      <div class="tp-foot-right">
+        <button id="tabSaveBtn" class="tp-line-btn">저장</button>
+        <button id="tabletClose2" class="tp-line-btn">닫기 <kbd>Esc</kbd></button>
+      </div>
+    </footer>
   </div>
 
   <!-- ================= 시작 화면 (메인 메뉴) ================= -->

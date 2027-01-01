@@ -493,6 +493,7 @@ export const DAILY_STAT_KEYS = [
 export function resetDailyStats(st) {
   for (const k of DAILY_STAT_KEYS) st[k] = 0;
   st.brandSales = {};
+  st.dayItemSales = {};   // MGD-TABLET-UX-001: 현황 탭 인기 품목 — 상품별 일간 판매 수량
   return st;
 }
 /* 신설 누적 필드 기본값 (구세이브에 없어도 0으로 시작) */
