@@ -267,6 +267,7 @@ export function setPlayerLook(look) {
    (도형·수치는 js/player_avatar_motion.js 가 계산하고, 이 파일은 축 변환과 쿠터니언 적용만 담당한다.) */
 const JOINT_AXES = [
   ['hipL', 'Bip01_L_Thigh', [1, 0, 0]], ['hipR', 'Bip01_R_Thigh', [1, 0, 0]],       // 고관절 굴곡(옆축)
+  ['hipTurnL', 'Bip01_L_Thigh', [0, 1, 0]], ['hipTurnR', 'Bip01_R_Thigh', [0, 1, 0]], // 고관절 안쪽 회전(수직축 — 앉을 때 무릎·발끝 정면)
   ['kneeL', 'Bip01_L_Calf', [1, 0, 0]], ['kneeR', 'Bip01_R_Calf', [1, 0, 0]],         // 무릎 굽힘(옆축)
   ['footL', 'Bip01_L_Foot', [1, 0, 0]], ['footR', 'Bip01_R_Foot', [1, 0, 0]],         // 발목(옆축)
   ['shoulderL', 'Bip01_L_UpperArm', [1, 0, 0]], ['shoulderR', 'Bip01_R_UpperArm', [1, 0, 0]],   // 어깨 앞뒤 스윙(옆축)
@@ -415,6 +416,8 @@ export function applyAvatarJoints(ud, pose) {
   if (!B) return false;
   // 고관절(+앞) · 무릎(+굽힘) · 발목(+배굴) — 옆축 기준 부호는 실측(scripts 검증)으로 확정
   _ajRot(B.Bip01_L_Thigh, A.hipL, -pose.hipL); _ajRot(B.Bip01_R_Thigh, A.hipR, -pose.hipR);
+  // 앉을 때 허벅지 안쪽 회전(수직축) — 고관절 굴곡 뒤에 곱해 무릎·정강이·발이 몸 안쪽 정면을 향하게
+  _ajRot(B.Bip01_L_Thigh, A.hipTurnL, -pose.hipTurnL); _ajRot(B.Bip01_R_Thigh, A.hipTurnR, pose.hipTurnR);
   _ajRot(B.Bip01_L_Calf, A.kneeL, pose.kneeL); _ajRot(B.Bip01_R_Calf, A.kneeR, pose.kneeR);
   _ajRot(B.Bip01_L_Foot, A.footL, -pose.footL); _ajRot(B.Bip01_R_Foot, A.footR, -pose.footR);
   // 상체 숙임 — Bip01_Spine 은 고관절(Thigh)의 부모라 회전하면 다리까지 돌아간다 → Spine1·Spine2 에만 적용

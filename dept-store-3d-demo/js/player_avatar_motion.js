@@ -6,6 +6,7 @@
 //
 // 각도 규약(pose 값, 모두 '도'):
 //   hipL/hipR      + = 고관절 굴곡(허벅지가 앞으로)
+//   hipTurnL/R     + = 허벅지 안쪽 회전(수직축 — 무릎·발끝을 몸 안쪽 정면으로 모음, 앉기 전용)
 //   kneeL/kneeR    + = 무릎 굽힘(정강이가 뒤로)
 //   footL/footR    + = 발목 배굴(발끝 들림) — 무릎·고관절 회전을 상쇄해 발바닥을 지면에 붙인다
 //   shoulderL/R    + = 어깨 굴곡(팔이 앞으로)
@@ -51,7 +52,8 @@ export const AVATAR = Object.freeze({
   CROUCH_LEAN: 26,         // deg 상체 숙임 (Spine1·Spine2 분배)
   CROUCH_ARM: 18,          // deg 팔 앞으로
   CROUCH_ELBOW: 34,        // deg 팔꿈치 굽힘
-  CROUCH_SPREAD: 6,        // deg 팔 살짝 밖으로
+  CROUCH_SPREAD: -4,       // deg 팔 살짝 안쪽(내전) — 상체 숙임·팔꿈치 굽힘만으로 손이 바깥으로 벌어지므로 안쪽으로 모아 몸통 옆에 붙인다
+  CROUCH_HIP_TURN: 8,      // deg 앉을 때 허벅지 안쪽 회전(수직축) — idle 클립의 팔자 고관절 때문에 무릎 굽힘 시 정강이·발이 바깥으로 벌어지므로 무릎·발끝을 정면으로 모은다
   CROUCH_WALK_HIP: 10,     // deg 앉아 걷기 다리 스윙
   CROUCH_WALK_KNEE: 20,    // deg 앉아 걷기 뒤쪽 다리 무릎 굽힘
 
@@ -101,6 +103,7 @@ function emptyPose() {
     clipMode: 'idle', procK: 0, crouchK: 0, airK: 0, landK: 0, swingK: 0, sprintK: 0, breath: 0,
     hipL: 0, hipR: 0, kneeL: 0, kneeR: 0, footL: 0, footR: 0,
     shoulderL: 0, shoulderR: 0, elbowL: 0, elbowR: 0, spreadL: 0, spreadR: 0,
+    hipTurnL: 0, hipTurnR: 0,
     clavL: 0, clavR: 0, spine: [0, 0, 0], lean: 0,
     pelvisDrop: 0, pelvisBack: 0, chestLift: 0,
     reachL: 0, reachR: 0, minFootY: 0, legL: 0, legR: 0,
@@ -259,6 +262,8 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   const spreadL = (AVATAR.CROUCH_SPREAD * c + AVATAR.AIR_SPREAD * tuck) * armSpreadK;
   const spreadR = spreadL;
   const clavL = clavBreath, clavR = clavBreath;
+  // 앉기 다리 모으기 — CROUCH_ARM 처럼 팔 벌림과 분리해 둔 '허벅지 안쪽 회전'(수직축) 몫. 공중(a→1)에서는 c=0 이라 꺼진다.
+  const hipTurn = AVATAR.CROUCH_HIP_TURN * c;   // + = 무릎·발끝을 몸 안쪽(정면)으로
 
   // 9) 결과 포즈 — 관절 회전 오프셋(도) + 골반·척추 위치 오프셋(m)
   const p = st.pose;
@@ -273,6 +278,7 @@ export function stepAvatarMotion(st, dt, inp = {}) {
   p.shoulderL = shoulderL; p.shoulderR = shoulderR;
   p.elbowL = elbowL; p.elbowR = elbowR;
   p.spreadL = spreadL; p.spreadR = spreadR;
+  p.hipTurnL = hipTurn; p.hipTurnR = hipTurn;
   p.clavL = clavL; p.clavR = clavR;
   p.spine = [spine0, spine1, spine2];
   p.lean = leanAll;

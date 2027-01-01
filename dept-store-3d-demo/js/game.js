@@ -10453,6 +10453,7 @@ window.__DEPT__ = {
       hipL: r1(p.hipL), hipR: r1(p.hipR), kneeL: r1(p.kneeL), kneeR: r1(p.kneeR), footL: r1(p.footL), footR: r1(p.footR),
       shoulderL: r1(p.shoulderL), shoulderR: r1(p.shoulderR), elbowL: r1(p.elbowL), elbowR: r1(p.elbowR),
       spreadL: r1(p.spreadL), spreadR: r1(p.spreadR), clavL: r1(p.clavL), clavR: r1(p.clavR),
+      hipTurnL: r1(p.hipTurnL), hipTurnR: r1(p.hipTurnR),
       spine: p.spine.map(r1), lean: r1(p.lean),
       pelvisDrop: r4(p.pelvisDrop), pelvisBack: r4(p.pelvisBack), chestLift: r4(p.chestLift), rootLift: r4(p.rootLift),
       reachL: r4(p.reachL), reachR: r4(p.reachR), minFootY: r4(p.minFootY), landDip: r4(p.landDip), landImpact: r2(p.landImpact),

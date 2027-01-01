@@ -67,13 +67,15 @@ test('T1. AVATAR 상수 — 걷기 다리 ±25~30° · 팔 ±20~25° · 달리�
 test('T2. 대기 호흡 — 상체 ±0.6cm(0.5~1cm) · 어깨 거상 · 팔 미세 ±1.5°, 정지·감소모션에서만', () => {
   const V = A.AVATAR;
   const st = A.createAvatarState();
-  let minC = 9, maxC = -9, minArm = 9, maxArm = -9, minCl = 9, maxCl = -9;
+  let minC = 9, maxC = -9, minArm = 9, maxArm = -9, minCl = 9, maxCl = -9, maxTurn = 0;
   for (let i = 0; i < 240; i++) {
     const p = A.stepAvatarMotion(st, V.BREATH_PERIOD / 240, { ...BASE });
     minC = Math.min(minC, p.chestLift); maxC = Math.max(maxC, p.chestLift);
     minArm = Math.min(minArm, p.shoulderL); maxArm = Math.max(maxArm, p.shoulderL);
     minCl = Math.min(minCl, p.clavL); maxCl = Math.max(maxCl, p.clavL);
+    maxTurn = Math.max(maxTurn, Math.abs(p.hipTurnL), Math.abs(p.hipTurnR));
   }
+  assert.equal(maxTurn, 0, '대기 중 허벅지 안쪽 회전 0 (앉기 전용 — 서 있는 자세 불변)');
   assert.ok(minC < -0.005 && maxC > 0.005 && maxC <= 0.01, `상체 상승 ${r4(minC)}…${r4(maxC)}m (±0.5~1cm)`);
   // 어깨 거상(쇄골 0.21m) 포함 상체 총 변위 ±0.5~1cm
   const shoulderM = 0.21 * Math.sin(maxCl * RAD);
@@ -205,6 +207,10 @@ test('T5. 앉기(C) — eyeCur 연동 골반 하강·무릎 굽힘·상체 숙�
   assert.ok(p.pelvisBack > 0.1, `골반 뒤로 ${r3(p.pelvisBack)}m (무게중심)`);
   near(p.lean, V.CROUCH_LEAN, 1e-6, '상체 숙임'); near(p.spine[1] + p.spine[2], V.CROUCH_LEAN, 1e-6); assert.equal(p.spine[0], 0);
   assert.ok(p.shoulderL > 5 && p.elbowL > 20, `팔 자세 앞으로 ${r3(p.shoulderL)}° · 팔꿈치 ${r3(p.elbowL)}°`);
+  // 앉기 팔·다리 모으기(2027-01-01): 팔은 밖으로 벌리지 않고 0 또는 살짝 내전, 허벅지는 수직축 안쪽 회전으로 무릎·발끝을 정면으로
+  assert.ok(p.spreadL <= 0 && p.spreadL >= -8 && p.spreadR === p.spreadL, `앉기 팔 벌림 ${r3(p.spreadL)}° (0 또는 살짝 내전)`);
+  assert.ok(V.CROUCH_HIP_TURN > 0 && V.CROUCH_HIP_TURN <= 14, `CROUCH_HIP_TURN ${V.CROUCH_HIP_TURN}° (살짝)`);
+  near(p.hipTurnL, V.CROUCH_HIP_TURN, 1e-6, '앉기 왼 허벅지 안쪽 회전'); near(p.hipTurnR, V.CROUCH_HIP_TURN, 1e-6, '앉기 오른 허벅지 안쪽 회전');
   // 접지: 실제 도달거리로 계산한 최저 발높이 ≥ 0 (지면 기준 = idle 접지선)
   const low = Math.max(p.reachL, p.reachR);
   assert.ok(p.minFootY >= -1e-9, `minFootY ${r4(p.minFootY)} ≥ 0`);
@@ -219,7 +225,7 @@ test('T5. 앉기(C) — eyeCur 연동 골반 하강·무릎 굽힘·상체 숙�
   }
   assert.ok(minY >= -1e-9, `앉아 걷기 minFootY ${r4(minY)} ≥ 0`);
   assert.ok(maxSwing > 5, `앉아 걷기 다리 스윙 +${r3(maxSwing)}°`);
-  ok('T5_crouch', true, `고관절 ${V.CROUCH_HIP}° · 무릎 ${V.CROUCH_KNEE}° · 배굴 ${r3(p.footL)}° · 골반 −${r3(p.pelvisDrop)}m·뒤 ${r3(p.pelvisBack)}m · 숙임 ${r3(p.lean)}° · minFootY ${r4(p.minFootY)} · 앉아걷기 min ${r4(minY)}`);
+  ok('T5_crouch', true, `고관절 ${V.CROUCH_HIP}° · 무릎 ${V.CROUCH_KNEE}° · 배굴 ${r3(p.footL)}° · 골반 −${r3(p.pelvisDrop)}m·뒤 ${r3(p.pelvisBack)}m · 숙임 ${r3(p.lean)}° · 팔 벌림 ${r3(p.spreadL)}° · 허벅지 턴 ${r3(p.hipTurnL)}° · minFootY ${r4(p.minFootY)} · 앉아걷기 min ${r4(minY)}`);
 });
 
 test('T6. 점프 — 공중 다리 접기·팔 벌림, 하강 중 펴기, 골반 하강 없음(접지 해제)', () => {
@@ -234,6 +240,7 @@ test('T6. 점프 — 공중 다리 접기·팔 벌림, 하강 중 펴기, 골반
   assert.ok(rise.spreadL >= 30 && rise.spreadR >= 30, `팔 벌림 ${r3(rise.spreadL)}°`);
   assert.ok(rise.shoulderL > 10 && rise.elbowL > 15, `팔 앞으로 ${r3(rise.shoulderL)}° · 팔꿈치 ${r3(rise.elbowL)}°`);
   assert.ok(rise.lean > 3 && rise.lean < 10, `공중 전경 ${r3(rise.lean)}°`);
+  assert.equal(rise.hipTurnL, 0, '공중에서는 앉기 허벅지 안쪽 회전 0'); assert.equal(rise.hipTurnR, 0);
   const fall = run(30, { ...BASE, grounded: false, jumpY: 0.2, vy: -4.0 }).pose;
   assert.ok(fall.kneeL < rise.kneeL && fall.spreadL < rise.spreadL, `하강 중 펴기: 무릎 ${r3(rise.kneeL)}→${r3(fall.kneeL)}° · 벌림 ${r3(rise.spreadL)}→${r3(fall.spreadL)}°`);
   // 뛰어오르는 순간(첫 프레임) — 접지 해제가 즉시가 아니어도 minFootY ≥ 0
