@@ -1,0 +1,101 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>MGD mocap preview — Business_Male_01 × rocketbox-mocap.glb</title>
+<style>
+  html,body{margin:0;background:#20242c;overflow:hidden}
+  canvas{display:block}
+  #label{position:fixed;left:8px;top:6px;color:#fff;font:600 13px/1.3 system-ui,sans-serif;text-shadow:0 1px 3px #000;white-space:pre;pointer-events:none}
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.js" } }</script>
+</head><body>
+<div id="label"></div>
+<script type="module">
+/* MGD-PLAYER-3P-MOCAP-001 — 베이크된 rocketbox-mocap.glb 를 Business_Male_01 에 물려 클립별로 렌더하는 검증 뷰어.
+   window.__PREVIEW__ API: setClip(name, frac, view) · list() · stats() · render() */
+import * as THREE from 'three';
+import { GLTFLoader } from '../../vendor/GLTFLoader.js';
+import { MeshoptDecoder } from '../../vendor/meshopt_decoder.module.js';
+import * as SkeletonUtils from '../../vendor/SkeletonUtils.js';
+
+const P = window.__PREVIEW__ = { ready: false, error: null };
+const params = new URLSearchParams(location.search);
+const MODEL_URL = params.get('model') || '../../assets/models/rocketbox/Business_Male_01.low.glb';
+const BAKE_URL = params.get('bake') || '../../assets/models/rocketbox/rocketbox-mocap.glb';
+const W = Number(params.get('w') || 480), H = Number(params.get('h') || 480);
+const PELVIS_Y = Number(params.get('pelvisY') || 0);   // 여성 모델 등 골반 높이 보정 검증용 (+m)
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.setClearColor(0x2a2f38);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.4));
+const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 4, 3); scene.add(dl);
+const dl2 = new THREE.DirectionalLight(0xffffff, 0.8); dl2.position.set(-2, 2, -3); scene.add(dl2);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x555c66, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const grid = new THREE.GridHelper(8, 16, 0x888888, 0x666666); scene.add(grid);
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 60);
+
+const VIEWS = {
+  '45': [2.1, 1.3, 2.5], 'front': [0.15, 1.15, 3.25], 'side': [3.25, 1.15, 0.1], 'back': [-0.9, 1.2, -3.1],
+};
+const label = document.getElementById('label');
+
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+try {
+  const [bossGltf, mocapGltf] = await Promise.all([loader.loadAsync(MODEL_URL), loader.loadAsync(BAKE_URL)]);
+  const boss = SkeletonUtils.clone(bossGltf.scene);
+  // 모델 바닥 정렬: 스킨 반영 bbox 최저점(발바닥)을 0 으로
+  boss.updateMatrixWorld(true);
+  const box = new THREE.Box3(); {
+    const v = new THREE.Vector3();
+    boss.traverse((o) => { if (!o.isSkinnedMesh || !o.geometry?.attributes?.position) return; const pos = o.geometry.attributes.position; const step = Math.max(1, Math.floor(pos.count / 800));
+      for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i); if (o.applyBoneTransform) o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld); box.expandByPoint(v); } });
+  }
+  const groundY = Number.isFinite(box.min.y) ? box.min.y : 0;
+  const root = new THREE.Group(); root.add(boss); boss.position.y = -groundY; scene.add(root);
+  root.updateMatrixWorld(true);
+  const mixer = new THREE.AnimationMixer(boss);
+  P.clipNames = mocapGltf.animations.map((c) => c.name);
+  P.modelBounds = { minY: +box.min.y.toFixed(4), maxY: +box.max.y.toFixed(4), groundY: +groundY.toFixed(4) };
+  const bones = {}; boss.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  let current = null, curAction = null;
+  function play(name) {
+    const clip = mocapGltf.animations.find((c) => c.name === name);
+    if (!clip) throw new Error('no clip ' + name);
+    if (curAction) { curAction.stop(); mixer.uncacheAction(curAction.getClip()); curAction = null; }
+    current = clip; curAction = mixer.clipAction(clip); curAction.play();
+    return clip;
+  }
+  let carryOn = false;
+  const bend = (n, x, y, z) => { const b = bones[n]; if (!b) return; b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; };
+  function applyCarry() {
+    if (!carryOn) return;
+    // people.js poseSkinned 의 상자 들기 팔 보정(남성) — Idle 클립 위에 같은 본 오프셋을 더한다
+    bend('Bip01_L_UpperArm', 0, -0.4, -0.9); bend('Bip01_R_UpperArm', 0, 0, -0.9);
+    bend('Bip01_L_Forearm', -2.0, 0, 0.6); bend('Bip01_R_Forearm', -1.4, 0, 0.4);
+  }
+  P.setCarry = (on) => { carryOn = !!on; return carryOn; };
+  P.setClip = (name, frac = 0, view = '45') => {
+    const clip = play(name);
+    mixer.setTime(clip.duration * frac);
+    applyCarry();
+    if (PELVIS_Y && bones.Bip01_Pelvis) bones.Bip01_Pelvis.position.y += PELVIS_Y;
+    root.updateMatrixWorld(true);
+    const v = VIEWS[view] || VIEWS['45'];
+    camera.position.set(v[0], v[1], v[2]); camera.lookAt(0, 0.95, 0);
+    label.textContent = `${name}  t=${(clip.duration * frac).toFixed(2)}s / ${clip.duration.toFixed(2)}s  [${view}]`;
+    renderer.render(scene, camera);
+    return { name, t: +(clip.duration * frac).toFixed(3), view };
+  };
+  P.list = () => mocapGltf.animations.map((c) => ({ name: c.name, duration: +c.duration.toFixed(3), tracks: c.tracks.length }));
+  P.bonePos = () => {
+    const o = {};
+    for (const k of ['Bip01_Pelvis', 'Bip01_Head', 'Bip01_L_Hand', 'Bip01_R_Hand', 'Bip01_L_Foot', 'Bip01_R_Foot', 'Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Forearm', 'Bip01_R_Forearm', 'Bip01_L_UpperArm', 'Bip01_R_UpperArm']) {
+      if (!bones[k]) continue; const p = bones[k].getWorldPosition(new THREE.Vector3()); o[k] = [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)];
+    }
+    return o;
+  };
+  P.ready = true;
+} catch (e) { P.error = String(e && e.stack || e); label.textContent = 'ERROR ' + P.error; }
+</script>
+</body></html>

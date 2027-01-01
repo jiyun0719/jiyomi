@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { buildStore } from './store.js';
 import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
-import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
+import { preloadPeople, attachPerson, poseAvatarMocap, mocapDebugInfo, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
+import { createAvatarState, resetAvatarState, stepAvatarMotion, CARRY_BOX } from './player_mocap_motion.js';
 import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
@@ -501,6 +502,7 @@ const player = {
   third: false,
   crouch: false, eyeCur: 1.63,
   motion: createMotionState(),   // 1인칭 사장 모션 — 헤드밥·달리기 FOV·착지 쿠션 (js/player_motion.js)
+  avatar: createAvatarState(),   // 3인칭 사장 아바타 모캡 모션 — 걷기·달리기·앉기·점프·착지·상자 들기 (js/player_mocap_motion.js)
 };
 
 
@@ -825,6 +827,7 @@ let avatarReady = false;
 function buildPlayerAvatar() {
   playerAvatar.clear();
   avatarReady = false;
+  resetAvatarState(player.avatar);
   attachPerson(playerAvatar, playerLook);
   setPlayerLook(playerLook);
   const check = () => {
@@ -6724,6 +6727,7 @@ function startGame(resume) {
   // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
   if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = MOTION.STAND_EYE; }
   calmMotion(player.motion); player.bob = 0; player.jumpY = 0; player.vy = 0; player.grounded = true; G.lastLandImpact = 0;
+  resetAvatarState(player.avatar);   // 3인칭 모캡 모션 상태 초기화 — 새 게임·불러오기 시 이전 판 공중/착지 상태가 남지 않게
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
   // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — 새 게임 일반 모드에서는 B1 계약 전 food 구역을 활성화하지 않는다
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
@@ -9812,14 +9816,22 @@ function updatePlayerAvatar(dt) {
   // 3인칭 들고 있는 상자 — 아바타 가슴·양손 앞(몸통을 통과하지 않는 위치)에 붙인다
   if (carryAvatar.parent !== playerAvatar) playerAvatar.add(carryAvatar);
   carryAvatar.visible = show && !!G.holding;
-  if (playerAvatar.userData) playerAvatar.userData.carryPose = carryAvatar.visible;
-  if (carryAvatar.visible) carryAvatar.position.set(0, 1.01 + Math.sin(player.walkPhase * 2) * 0.008, 0.36);
-  if (!show || !playerAvatar.userData.skinned) return;
-  playerAvatar.position.set(player.pos.x, playerY() + player.jumpY, player.pos.z);
-  playerAvatar.rotation.y = player.yaw + Math.PI;
   const ud = playerAvatar.userData;
-  ud.speed = player.moving ? (player.sprint ? 4.4 : 2.6) : 1.2;
-  poseSkinned(ud, G.time * 0.001, player.moving ? 'walk' : 'idle', dt, ud.speed);
+  if (!ud || !ud.skinned) return;
+  // MGD-PLAYER-3P-MOCAP-001: 게임 상태 → 모캡 클립 선택 (js/player_mocap_motion.js)
+  const pose = stepAvatarMotion(player.avatar, dt, {
+    moving: player.moving, sprint: player.sprint, crouch: !!player.crouch,
+    grounded: player.grounded, jumpY: player.jumpY, vy: player.vy, carry: carryAvatar.visible,
+  });
+  // 들고 있는 상자 위치 — Walk_Carry_Loop 두 손 위치 실측(양손 x ±0.22 · y 1.03~1.12 · z 0.20~0.24)에 맞춘다
+  if (carryAvatar.visible) {
+    const bob = pose.key === 'carry' ? Math.sin(player.walkPhase * 2) * 0.008 : 0;
+    carryAvatar.position.set(CARRY_BOX.x, CARRY_BOX.y + bob, CARRY_BOX.z);
+  }
+  if (!show) return;
+  playerAvatar.position.set(player.pos.x, playerY() + player.jumpY + pose.rootLift, player.pos.z);
+  playerAvatar.rotation.y = player.yaw + Math.PI;
+  poseAvatarMocap(ud, pose, dt);
 }
 
 /* ================= 뷰모델 ================= */
@@ -10442,6 +10454,24 @@ window.__DEPT__ = {
       lastImpact: m.lastImpact, peakDip: +m.peakDip.toFixed(4), lastLandImpact: G.lastLandImpact || 0,
       moving: !!player.moving, sprint: !!player.sprint, grounded: !!player.grounded, jumpY: +player.jumpY.toFixed(4),
       third: !!player.third, phase: G.phase,
+    };
+  },
+  /* MGD-PLAYER-3P-MOCAP-001 — 3인칭 사장 아바타 모캡 모션 실측값 (Playwright·단위 검증용) */
+  avatarMotionInfo() {
+    const p = player.avatar.pose, u = playerAvatar.userData || {};
+    const d = mocapDebugInfo(u);
+    const r3 = (v) => +(+v).toFixed(3), r4 = (v) => +(+v).toFixed(4);
+    return {
+      visible: !!playerAvatar.visible, skinned: !!u.skinned, third: !!player.third, mocap: !!u.mocap,
+      key: p.key, prevKey: p.prevKey, clip: d && d.clip ? d.clip : p.clip, expectedClip: p.clip,
+      loop: !!p.loop, timeScale: d && d.timeScale != null ? d.timeScale : r3(p.timeScale), start: r3(p.start), end: p.end == null ? null : r3(p.end),
+      fade: r3(p.fade), transitions: p.transitions || 0,
+      actionTime: d ? d.time : null, actionDuration: d ? d.duration : null, weight: d ? d.weight : null,
+      prevClip: d ? d.prevClip : null, prevWeight: d ? d.prevWeight : null, actions: d ? d.actions : 0, pelvisOffsetY: d ? r4(d.pelvisOffsetY || 0) : 0,
+      airK: p.airK, landK: p.landK, crouchK: p.crouchK, carry: !!p.carry, airborne: !!p.airborne,
+      avatarY: r4(playerAvatar.position.y), grounded: !!player.grounded, jumpY: +player.jumpY.toFixed(3), vy: +player.vy.toFixed(2),
+      eyeCur: r3(player.eyeCur || 0), crouch: !!player.crouch, moving: !!player.moving, sprint: !!player.sprint,
+      carryBoxVisible: !!carryAvatar.visible, carryBoxZ: r3(carryAvatar.position.z),
     };
   },
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },

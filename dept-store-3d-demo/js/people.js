@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
+import { MOCAP_CLIPS, MOCAP_REST_PELVIS_Y } from './player_mocap_motion.js';
 
 const BASE = './assets/models/rocketbox/';
 const ANIM_F = BASE + 'rocketbox-anims-female.glb';
 const ANIM_M = BASE + 'rocketbox-anims-male.glb';
+const MOCAP_GLB = BASE + 'rocketbox-mocap.glb';   // MGD-PLAYER-3P-MOCAP-001 — 사장 아바타 모캡 클립(UAL1/UAL2 CC0 → Bip01 리타깃)
 
 /* ================= 16종 모델 ================= */
 // role: customer(손님·행인) / staff(정장 직원·캐셔) / guard(보안요원) / delivery(창고·배달) / child(어린이)
@@ -163,10 +165,12 @@ export function preloadPeople() {
     lib.models[key] = entry;
     return entry;
   };
-  // 1) 애니메이션 + 정장 남성 1종을 먼저 — 게임이 바로 시작할 수 있게
-  loading = Promise.all([loader.loadAsync(ANIM_F), loader.loadAsync(ANIM_M)])
-    .then(([af, am]) => {
-      lib = { models: {}, anims: { f: buildAnims(af), m: buildAnims(am) } };
+  // 1) 애니메이션 + 모캡 클립 + 정장 남성 1종을 먼저 — 게임이 바로 시작할 수 있게
+  loading = Promise.all([loader.loadAsync(ANIM_F), loader.loadAsync(ANIM_M), loader.loadAsync(MOCAP_GLB).catch((e) => { console.warn('[people] 모캡 클립 로드 실패', e); return null; })])
+    .then(([af, am, mg]) => {
+      const mocapClips = {};
+      if (mg) for (const c of mg.animations || []) mocapClips[c.name] = c;
+      lib = { models: {}, anims: { f: buildAnims(af), m: buildAnims(am) }, mocap: { clips: mocapClips } };
       return loadOne('biz_m_01').then(() => {
         for (const it of [...pending]) { pending.delete(it); attach(it); }
         // 2) 나머지 15종은 뒤에서 차례로 — 하나 받을 때마다 대기 인물을 붙인다
@@ -292,23 +296,53 @@ function attachInner(it) {
   });
   group.add(obj);
 
+  // MGD-PLAYER-3P-MOCAP-001 — 사장(role:'player') 아바타는 베이크된 모캡 클립을 쓴다.
+  //   NPC(직원·손님)는 기존 rocketbox-anims 클립(idle·walk·stroll·sit) 그대로.
+  const mocapClips = look.role === 'player' && lib.mocap ? lib.mocap.clips : null;
+  const useMocap = !!(mocapClips && mocapClips.Idle_Loop);
   const clips = model.clips || (lib.anims[MODELS[key].sex === 'f' ? 'f' : 'm']);
   const mixer = new THREE.AnimationMixer(obj);
-  const walkClip = clips[look.gait === 'stroll' ? 'stroll' : 'walk'];
-  const walkAct = walkClip ? mixer.clipAction(walkClip) : null;
-  const idleAct = clips.idle ? mixer.clipAction(clips.idle) : null;
-  const sitAct = clips.sit ? mixer.clipAction(clips.sit) : null;
-  for (const a of [walkAct, sitAct]) if (a) { a.play(); a.setEffectiveWeight(0); }
-  if (idleAct) { idleAct.play(); idleAct.setEffectiveWeight(1); idleAct.time = Math.random() * idleAct.getClip().duration; }
-  if (walkAct) walkAct.time = Math.random() * walkAct.getClip().duration;
-  if (sitAct) sitAct.time = Math.random() * sitAct.getClip().duration;
-  // 부착 즉시 idle 자세를 한 프레임 반영 — 첫 프레임에 모델 기본 A-포즈(팔 45도)가 보이지 않게
-  mixer.update(0.01);
+  let walkAct = null, idleAct = null, sitAct = null, mocap = null;
+  if (useMocap) {
+    const actions = {}, usedClip = new Set();
+    for (const [k, def] of Object.entries(MOCAP_CLIPS)) {
+      const src = mocapClips[def.clip];
+      if (!src) continue;
+      // 같은 원본 클립을 쓰는 키(carry / carryIdle)는 서로 다른 Action 이어야 해서 클립을 복제한다
+      const clip = usedClip.has(def.clip) ? src.clone() : src;
+      usedClip.add(def.clip);
+      const a = mixer.clipAction(clip);
+      a.enabled = false; a.setEffectiveWeight(0);
+      actions[k] = a;
+    }
+    // 모델별 골반 휴지 높이 보정 — 베이크 GLB 는 남성 기준(0.8952 m). 여성 모델(0.9233 m)은 +2.8 cm 올린다
+    let pelBone = null; obj.traverse((o) => { if (o.isBone && o.name === 'Bip01_Pelvis') pelBone = o; });
+    const pelvisOffsetY = pelBone ? +(pelBone.position.y - MOCAP_REST_PELVIS_Y).toFixed(4) : 0;
+    mocap = { actions, key: null, prev: null, pelvisOffsetY: Math.abs(pelvisOffsetY) > 0.005 ? pelvisOffsetY : 0 };
+    // 부착 즉시 대기 클립을 재생해 둔다 — 첫 프레임에 모델 기본 A-포즈(팔 45도)가 보이지 않게
+    const ia = actions.idle;
+    if (ia) {
+      ia.reset(); ia.setLoop(THREE.LoopRepeat, Infinity); ia.setEffectiveTimeScale(MOCAP_CLIPS.idle.timeScale); ia.play(); ia.setEffectiveWeight(1);
+      mocap.key = 'idle';
+    }
+    mixer.update(0.01);
+  } else {
+    const walkClip = clips[look.gait === 'stroll' ? 'stroll' : 'walk'];
+    walkAct = walkClip ? mixer.clipAction(walkClip) : null;
+    idleAct = clips.idle ? mixer.clipAction(clips.idle) : null;
+    sitAct = clips.sit ? mixer.clipAction(clips.sit) : null;
+    for (const a of [walkAct, sitAct]) if (a) { a.play(); a.setEffectiveWeight(0); }
+    if (idleAct) { idleAct.play(); idleAct.setEffectiveWeight(1); idleAct.time = Math.random() * idleAct.getClip().duration; }
+    if (walkAct) walkAct.time = Math.random() * walkAct.getClip().duration;
+    if (sitAct) sitAct.time = Math.random() * sitAct.getClip().duration;
+    // 부착 즉시 idle 자세를 한 프레임 반영 — 첫 프레임에 모델 기본 A-포즈(팔 45도)가 보이지 않게
+    mixer.update(0.01);
+  }
 
   const bones = {};
   obj.traverse((o) => { if (o.isBone) bones[o.name] = o; });
   Object.assign(group.userData, {
-    skinned: true, model: obj, mixer, walkAct, idleAct, sitAct, bones, look,
+    skinned: true, model: obj, mixer, walkAct, idleAct, sitAct, mocap, bones, look,
     baseY: obj.position.y,
     legL: bones.Bip01_L_Thigh, legR: bones.Bip01_R_Thigh,
     shinL: bones.Bip01_L_Calf, shinR: bones.Bip01_R_Calf,
@@ -332,7 +366,7 @@ export function setArmDrop(v) { return v; }
 export function setArmSwing(v) { return v; }
 
 /* ================= 포즈 ================= */
-export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
+export function poseSkinned(ud, t, mode, dt, speed = 1.2, maxTimeScale = 1.6) {
   if (!ud.skinned) return false;
   const sit = mode === 'sit';
   const walk = mode === 'walk' ? 1 : 0;
@@ -342,25 +376,62 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   ud.sitBlend = sitBlend;
   if (ud.walkAct) {
     ud.walkAct.setEffectiveWeight(blend * (1 - sitBlend));
-    ud.walkAct.timeScale = Math.max(0.55, Math.min(1.6, speed / 1.22));
+    ud.walkAct.timeScale = Math.max(0.55, Math.min(maxTimeScale, speed / 1.22));
   }
   if (ud.idleAct) ud.idleAct.setEffectiveWeight((1 - blend) * (1 - sitBlend));
   if (ud.sitAct) ud.sitAct.setEffectiveWeight(sitBlend);
   ud.mixer.update(dt);
-  // 짐(박스)을 들고 있을 때 — 클립 재생 직후 양팔을 앞으로 구부려 받쳐 드는 포즈로 덮어쓴다
-  if (ud.carryPose) {
-    const bend = (b, x, y, z) => { if (!b) return; b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; };
-    // 2026-12-19 시각 검수·손 본 위치 실측: 남·여 모델은 리그 정지 자세가 달라(대기 값이 남 L +0.43 / 여 L -0.03)
-    //   같은 각도를 더해도 한쪽 팔이 뒤로 꺾였다 → look.sex 별로 두 손이 상자 옆면(±0.23, 1.03, 0.37)을 받치는 값을 따로 둔다.
-    if (ud.look && ud.look.sex === 'f') {
-      bend(ud.armL, -0.6, 0.2, -0.3); bend(ud.armR, 1.2, -0.2, 0.3);
-      bend(ud.armLa, 0, 0, 0); bend(ud.armRa, 0, 0, 0.2);
-    } else {
-      bend(ud.armL, 0, -0.4, -0.9); bend(ud.armR, 0, 0, -0.9);
-      bend(ud.armLa, -2.0, 0, 0.6); bend(ud.armRa, -1.4, 0, 0.4);
-    }
-  }
+  // ※ 예전 사장 아바타의 '짐(박스) 들기 팔 꺾기(carryPose)'는 MGD-PLAYER-3P-MOCAP-001 에서 모캡 클립 Walk_Carry_Loop 로 대체됐다.
   return true;
+}
+
+/* ================= MGD-PLAYER-3P-MOCAP-001: 모캡 클립 재생 =================
+   game.js updatePlayerAvatar() 가 stepAvatarMotion() 결과(pose)를 넘기면, 클립 전환 크로스페이드·배속·구간을 적용하고 mixer 를 진행한다.
+   새 메시·재질·지오메트리 없음 = 추가 draw call 0 (기존 스키닝 본 회전만 바뀐다). */
+export function poseAvatarMocap(ud, pose, dt) {
+  if (!ud || !ud.skinned || !ud.mocap || !pose) return false;
+  const M = ud.mocap, A = M.actions;
+  const w = Math.max(0, Math.min(1, pose.fade == null ? 1 : pose.fade));
+  if (M.key !== pose.key) {
+    const next = A[pose.key];
+    const prev = M.key ? A[M.key] : null;
+    if (next) {
+      next.reset();
+      next.enabled = true; next.paused = false;
+      next.setLoop(pose.loop ? THREE.LoopRepeat : THREE.LoopOnce, pose.loop ? Infinity : 1);
+      next.clampWhenFinished = !pose.loop;
+      next.setEffectiveTimeScale(pose.timeScale);
+      next.time = pose.start || 0;
+      next.play();
+      next.setEffectiveWeight(w);
+    }
+    M.prev = prev && prev !== next ? prev : null;
+    M.key = pose.key;
+  }
+  const cur = A[pose.key] || null;
+  if (cur) { cur.setEffectiveTimeScale(pose.timeScale); cur.setEffectiveWeight(w); }
+  if (M.prev && M.prev !== cur) {
+    if (w >= 1) { M.prev.stop(); M.prev.enabled = false; M.prev = null; }
+    else M.prev.setEffectiveWeight(1 - w);
+  }
+  ud.mixer.update(dt);
+  if (M.pelvisOffsetY && ud.bones && ud.bones.Bip01_Pelvis) ud.bones.Bip01_Pelvis.position.y += M.pelvisOffsetY;
+  return true;
+}
+
+/* QA·검증용 — 현재 아바타 모캡 재생 상태 실측값 */
+export function mocapDebugInfo(ud) {
+  if (!ud || !ud.mocap) return null;
+  const M = ud.mocap, A = M.actions || {};
+  const cur = M.key ? A[M.key] : null;
+  const prev = M.prev || null;
+  return {
+    key: M.key, clip: cur ? cur.getClip().name : null,
+    time: cur ? +cur.time.toFixed(3) : null, duration: cur ? +cur.getClip().duration.toFixed(3) : null,
+    timeScale: cur ? +cur.getEffectiveTimeScale().toFixed(3) : null, weight: cur ? +cur.getEffectiveWeight().toFixed(3) : null,
+    prevClip: prev ? prev.getClip().name : null, prevWeight: prev ? +prev.getEffectiveWeight().toFixed(3) : null,
+    actions: Object.keys(A).length, pelvisOffsetY: M.pelvisOffsetY || 0,
+  };
 }
 
 /* ================= 커스터마이저 미리보기 ================= */
