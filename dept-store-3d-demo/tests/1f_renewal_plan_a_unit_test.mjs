@@ -1,6 +1,6 @@
 /* MGD-1F-RENEWAL-001 시안 A (클린 대칭 표준안) 단위 검증 — 2027-01-01
    실행: node --test dept-store-3d-demo/tests/1f_renewal_plan_a_unit_test.mjs
-   A. 보존 — 계산대 7곳(C1~C7) 좌표·대기열 3칸 불변 (layout.boothModule) · 1F 단계 구조(16 가림막·16 가구) 불변
+   A. 보존 — 계산대 7곳(C1~C7) 좌표·대기열 3칸 불변 (layout.boothModule) · 1F 단계 구조(16 가림막·13 가구 — MGD-1F-CLEANUP-001 장식 3개 제거 후) 불변
    B. 시즌 전시 — 겨울 트리 1F 중앙홀(-2.6, 0.4) → 앞 광장 데크로 이동
    C. 중앙 아트리움 — 천장형 골드 샹들리에(절차적·병합) · 기존 은빛 모빌 제거 · 메시/조명 생성 수 불변
    D. 바닥 유도선 — 무광 황동 · y 오프셋 0.027(z-fighting) · 중앙 홀/에스컬레이터 한정 · 1메시 병합
@@ -50,8 +50,8 @@ test('A1. 1F 브랜드 계산대 7곳 — boothModule 좌표·대기열 3칸 불
   assert.ok(boutiques.length >= 7, '1F 부티크 7곳 정의');
   for (const id of ['bo_lum', 'bo_botan', 'bo_chic', 'bo_atelier', 'bo_maisonH', 'bo_ode', 'bo_urban']) assert.ok(productsSrc.includes(`id: '${id}'`), id + ' 유지');
   assert.equal(cnt(storeSrc, /W\.registers\.push\(/g), 1, '계산대 등록은 기존 1곳만');
-  // layout.js 1F 4단계 구조(16 가림막·16 가구·4단계 비용) 불변
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 16); assert.equal(Layout.F1_STAGE_FURNITURE.length, 16);
+  // layout.js 1F 4단계 구조(16 가림막·13 가구 — MGD-1F-CLEANUP-001 중복 장식 3개 제거 후·4단계 비용) 불변
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 16); assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
   assert.deepEqual(Layout.F1_STAGES.map((s) => s.cost), [0, 10000, 15000, 10000]);
 });
 
@@ -135,18 +135,50 @@ test('E1. buildFloorKiosk — (4.95, 14.90) 정문 쪽 로비 우측 · kind=kio
 });
 
 /* ================= F. DIORR 행잉 기둥 시야 간섭 정리 ================= */
-test('F1. buildBoothCounters — bo_atelier 만 행잉 보드·기둥·암 숨김 + POS 스탠드, 계산대 코드는 유지', () => {
+test('F1. buildBoothCounters — bo_atelier 만 행잉 보드·기둥·암 숨김 + POS 황동 스탠드, 계산대 코드는 유지', () => {
   const i = storeSrc.indexOf('function buildBoothCounters(');
   const j = storeSrc.indexOf('\n/* ================= B1 식품관', i);
   const seg = storeSrc.slice(i, j);
-  assert.match(seg, /const posArm = addBox\(g, 0\.04, 0\.38, 0\.04, M\.darkMetal, 0\.25, 1\.94, -0\.17\);/);
+  // MGD-1F-CLEANUP-001 — 모니터 0.22×0.28m 세로형 · 중심 1.20m · x 0.42(직원 얼굴 가림 0%). 행잉 암도 그 상단(1.36m)까지 내려온다.
+  assert.match(seg, /const POS_X = 0\.42, POS_Y = 1\.20, POS_W = 0\.22, POS_H = 0\.28;/);
+  assert.match(seg, /const posArm = addBox\(g, 0\.04, 0\.78, 0\.04, M\.darkMetal, POS_X, 1\.74, -0\.17\);/);
+  assert.match(seg, /const posArm2 = addBox\(g, 0\.16, 0\.04, 0\.04, M\.darkMetal, POS_X - 0\.06, 2\.10, -0\.17, \{ receive: false \}\);/);
+  assert.match(seg, /addBox\(g, POS_W \+ 0\.04, POS_H \+ 0\.04, 0\.03, M\.black, POS_X, POS_Y, -0\.14\);/);
+  assert.match(seg, /const screen = plane\(POS_W, POS_H, pmat, \{ receive: false \}\);/);
+  assert.match(seg, /screen\.position\.set\(POS_X, POS_Y, -0\.162\);/);
+  assert.match(seg, /const screenBack = plane\(POS_W, POS_H, pmat, \{ receive: false \}\);/);
+  assert.match(seg, /screenBack\.position\.set\(POS_X, POS_Y, -0\.118\);/);
+  assert.match(seg, /pos: mkHit\(POS_W \+ 0\.06, POS_H \+ 0\.08, 0\.08, POS_X, POS_Y, -0\.14, 'pos'\)/);
+  // 영수증·봉투도 새 모니터 자리(하단 1.04m)와 겹치지 않게 카운터 앞쪽으로 이동
+  assert.match(seg, /addBox\(g, 0\.14, 0\.12, 0\.14, M\.ivory, POS_X, 0\.975, 0\.17, \{ receive: false \}\);/);
+  assert.match(seg, /addBox\(g, 0\.16, 0\.24, 0\.03, M\.paper, -0\.40, 1\.04, 0\.15, \{ receive: false \}\);/);
   assert.match(seg, /const hangRods = \[\];\n    for \(const sx of \[-1, 1\]\) hangRods\.push\(addBox\(g, 0\.03, 1\.34, 0\.03, M\.brassDim/);
   assert.match(seg, /const hangBoard = addBox\(g, CW \* 1\.02, 0\.34, 0\.05, M\.walnut, 0, 2\.32, -0\.20, \{ receive: false \}\);/);
   assert.match(seg, /if \(b\.id === 'bo_atelier'\) \{\n      for \(const o of \[posArm, posArm2, hangBoard, hangTrimT, hangTrimB, sgn, sgnBack, \.\.\.hangRods\]\) o\.visible = false;/);
-  assert.match(seg, /addBox\(g, 0\.05, 0\.56, 0\.05, M\.brassDim, 0\.25, 1\.21, -0\.14, \{ receive: false \}\);/);
-  // 행잉 간판이 서 있던 7곳 중 bo_atelier 1곳만 숨김(다른 6곳 유지)
+  assert.match(seg, /addBox\(g, 0\.05, 0\.14, 0\.05, M\.brassDim, POS_X, 0\.985, -0\.14, \{ receive: false \}\);/);
+  assert.match(seg, /addBox\(g, 0\.16, 0\.04, 0\.16, M\.brassDim, POS_X, 0\.935, -0\.14, \{ receive: false \}\);/);
+  // 행잉 간판·암은 bo_atelier 1곳만 숨김(다른 6곳 유지) · 계산대 정의·좌표 유지
   assert.equal(cnt(storeSrc, /for \(const b of W\.booths\) \{/g) >= 1, true);
   assert.match(seg, /const def = \{\n      id: 'c_' \+ b\.id,/, '계산대 정의·좌표 유지');
+});
+
+/* ================= F2. MGD-1F-CLEANUP-001 — 캐노피 숨김 · POS 세로 화면 ================= */
+test('F2. buildBoutique — bo_lum·bo_atelier 지붕(캐노피)만 visible=false 숨김, 나머지 5곳은 유지', () => {
+  const i = storeSrc.indexOf('function buildBoutique(');
+  const j = storeSrc.indexOf('/* 부티크·부스 공용 진열대 객체', i);
+  const seg = storeSrc.slice(i, j);
+  assert.match(seg, /const hideCanopy = cfg\.id === 'bo_lum' \|\| cfg\.id === 'bo_atelier';/);
+  assert.match(seg, /canopyParts\.push\(addBox\(group, w \+ 0\.16, 0\.14, d \+ 0\.16, lux \? M\.cream : M\.champagneLight, 0, yCanopy, 0, \{ cast: false, receive: true \}\)\);/);
+  assert.match(seg, /if \(hideCanopy\) for \(const m of canopyParts\) m\.visible = false;/);
+  // 캐노피 생성 호출 5곳(슬래브 · 딥그린 상판 · 황동 테두리 4개 루프 · 코브 2)이 모두 canopyParts 로 담겨 숨김 목록에 포함된다
+  assert.equal(cnt(seg, /canopyParts\.push\(addBox\(/g), 5, '캐노피 생성 호출(슬래브·상판·테두리 루프·코브 2) = 5곳');
+});
+test('F3. POS 세로형 — posCanvas 352×448 · drawPOS 가 h>w 일 때 세로 배치로 분기', () => {
+  const texSrc = read('textures.js');
+  assert.match(texSrc, /const POS_PORTRAIT_W = 352, POS_PORTRAIT_H = 448;/);
+  assert.match(texSrc, /if \(h > w\) return drawPOSPortrait\(ctx, w, h, info\);/);
+  assert.match(texSrc, /function drawPOSPortrait\(ctx, w, h, info\) \{/);
+  assert.match(gameSrc, /TEX\.drawPOS\(pos\.ctx, pos\.canvas\.width, pos\.canvas\.height, info\);/);
 });
 
 /* ================= G. 우측 뒤 빈 검정 판 제거 ================= */
@@ -174,7 +206,7 @@ test('H1. 샴페인 완충 재질 — LUMIÈRE(비럭셔리) 부티크·뷰티 �
   assert.match(seg, /lux \? M\.wallPanel : M\.champagnePanel/);
   // 뷰티(스타터) 1F 카운터 몸통 — 샴페인 오크
   assert.match(storeSrc, /const beauty1F = b\.floorId === '1F' && b\.zone === 'starter';\n    const bodyMat = beauty1F \? M\.champagneOak : M\.walnut;\n    \/\/ 카운터 본체\n    addBox\(g, CW, 0\.86, CD, bodyMat, 0, 0\.43, 0\);/);
-  // 중앙 매대(16종) 플린스 — GLB 적용과 무관하게 유지되는 addBox
+  // 중앙 매대(13종 · MGD-1F-CLEANUP-001 중복 장식 3개 제거 후) 플린스 — GLB 적용과 무관하게 유지되는 addBox
   assert.match(storeSrc, /addBox\(g, w \+ 0\.10, 0\.045, d \+ 0\.10, M\.champagne, 0, 0\.0225, 0, \{ receive: false, cast: false \}\);/);
   // f1WalnutMat 정의는 불변(기존 mega_batch B2 테스트 보존)
   assert.match(storeSrc, /name: 'f1_dark_walnut', map: TEX\.woodTex\('#3d281a', \[1\.4, 1\.4\], 33\), color: 0xffffff, roughness: 0\.72/);

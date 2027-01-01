@@ -573,7 +573,7 @@ export function buildStore(scene, renderer) {
   }
   if (W.elevator) W.floorGroups['1F'].add(W.elevator);
 
-  // MGD-006 1F A안 — 1~4단계 가림막(16개)·단계 가구(16종). 기본 상태 = 1단계(가림막 전체 활성·가구 숨김)
+  // MGD-006 1F A안 — 1~4단계 가림막(16개)·단계 가구(13종 · MGD-1F-CLEANUP-001 중복 장식 3개 제거). 기본 상태 = 1단계(가림막 전체 활성·가구 숨김)
   buildF1Stage(scene, W, M);
 
   buildGLBFixtures(scene, W, M);
@@ -1650,9 +1650,11 @@ function buildPartitions(scene, W, M) {
    좌표·치수의 유일한 출처는 layout.js F1_STAGE_BARRIERS·F1_STAGE_FURNITURE (뮤즈 v2 권위값).
    · 가림막 16개(1단계 12 · 3단계 4, 두께 0.08m) — until 단계 이상에서 철거(충돌 비활성 + 패널 제거)
      비차단 2번: 2단계 해금 시 대기 회랑 측벽·z=13.5 전면(1단계 구간)까지 전부 철거(until: 2).
-   · 단계 가구 16종 — 해금 전 숨김·무충돌, 해금 시 표시 + 본체(body) AABB 만 콜라이더(접근 공간은 비충돌)
-   · 1F 명품관 단계 가구 16개 전부 실사형 GLB(FURN) 로 교체 — 1차 4종 9개(향수 2·가방 3·계산대F 1·테스터 3) + 2차 3종 7개(카운터1·2·3·쇼케이스1·2·상담1·2)
-     기존 프리미티브는 GLB 로드 전/실패 폴백으로 남기고 적용 시 숨긴다(간판 frontSign 은 유지). bo_lum·bo_atelier 등 보존 자산은 건드리지 않는다. */
+   · 단계 가구 13종 — 해금 전 숨김·무충돌, 해금 시 표시 + 본체(body) AABB 만 콜라이더(접근 공간은 비충돌)
+   · 1F 명품관 단계 가구 13개 전부 실사형 GLB(FURN) 로 교체 — 1차 4종 8개(향수 2·가방 3·테스터 3) + 2차 3종 5개(카운터1·쇼케이스1·2·상담1·2)
+     기존 프리미티브는 GLB 로드 전/실패 폴백으로 남기고 적용 시 숨긴다(간판 frontSign 은 유지). bo_lum·bo_atelier 등 보존 자산은 건드리지 않는다.
+   · MGD-1F-CLEANUP-001 (2027-01-01) — 로비 최소 정돈: 판매 기능 없는 중복 장식 매대 3개(LEATHER 카운터2·3, 결제 불가 CHECKOUT)를 layout.js 에서 빼면서
+     그 GLB 매핑도 함께 정리했다(1차 계산대F 1개 · 2차 카운터 2개 빠짐). */
 function buildF1Stage(scene, W, M) {
   const fg = (W.floorGroups && W.floorGroups['1F']) || scene;
   const S = { current: 1, barriers: [], furniture: [] };
@@ -1697,7 +1699,7 @@ function buildF1Stage(scene, W, M) {
     S.barriers.push({ id: b.id, section: b.section, until: b.until, rect: [x1, x2, z1, z2], group: g, colliders: [col] });
   }
 
-  // ── 단계 가구 16종 (본체 중심 로컬 좌표로 프리미티브 조립)
+  // ── 단계 가구 13종 (본체 중심 로컬 좌표로 프리미티브 조립)
   const addCyl = (g, r, h, mat, x, y, z) => {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), mat);
     m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = false; g.add(m); return m;
@@ -1714,23 +1716,20 @@ function buildF1Stage(scene, W, M) {
     else { s.position.set(-w / 2 - e, y, 0); s.rotation.y = -Math.PI / 2; }
     g.add(s);
   };
-  /* 1F 명품관 단계 가구 16개 GLB(FURN) 매핑 — 1차 4종 9개 + 2차 3종 7개 전부 교체. key = glb.js GLB 키, front = 모델 정면 축
-     (PERFUME·LEATHER·TESTER·DISPLAY COUNTER·GLASS SHOWCASE·CONSULTATION DESK 모두 +Z · CHECKOUT F 만 -X
-      · 쇼케이스1·상담1 은 본체가 세로(Z) 배치라 접근 방향(+x)에 맞춰 yaw 90° 회전) */
+  /* 1F 명품관 단계 가구 13개 GLB(FURN) 매핑 — 1차 4종 8개 + 2차 3종 5개 전부 교체. key = glb.js GLB 키, front = 모델 정면 축
+     (PERFUME·LEATHER·TESTER·DISPLAY COUNTER·GLASS SHOWCASE·CONSULTATION DESK 모두 +Z · 쇼케이스1·상담1 은 본체가 세로(Z) 배치라 접근 방향(+x)에 맞춰 yaw 90° 회전)
+     ※ MGD-1F-CLEANUP-001 — 제거된 장식 3개(f3_checkoutF·f3_counter3·f3_counter2)의 매핑은 삭제(GLB 파일 레지스트리는 후속 룸 공사용으로 유지). */
   const FURN_GLB = {
     f2_perfume1: { key: 'f1-perfume-counter', front: '+z' },
     f2_perfume2: { key: 'f1-perfume-counter', front: '+z' },
     f3_bag1: { key: 'f1-leather-counter', front: '+z' },
     f3_bag2: { key: 'f1-leather-counter', front: '+z' },
     f4_bag3: { key: 'f1-leather-counter', front: '+z' },
-    f3_checkoutF: { key: 'f1-checkout-f', front: '-x' },
     f2_tester1: { key: 'f1-tester-stand', front: '+z' },
     f2_tester2: { key: 'f1-tester-stand', front: '+z' },
     f3_tester3: { key: 'f1-tester-stand', front: '+z' },
-    // 2차 3종(7개) — 카운터 3 · 쇼케이스 2 · 상담 데스크 2
+    // 2차 3종(5개) — 카운터 1 · 쇼케이스 2 · 상담 데스크 2
     f2_counter1: { key: 'f1-display-counter', front: '+z' },
-    f3_counter3: { key: 'f1-display-counter', front: '+z' },
-    f3_counter2: { key: 'f1-display-counter', front: '+z' },
     f2_showcase1: { key: 'f1-glass-showcase', front: '+z' },
     f4_showcase2: { key: 'f1-glass-showcase', front: '+z' },
     f2_desk1: { key: 'f1-consultation-desk', front: '+z' },
@@ -1758,7 +1757,7 @@ function buildF1Stage(scene, W, M) {
     const a = f.access[0];
     const dx = (a[0] + a[1]) / 2 - cx, dz = (a[2] + a[3]) / 2 - cz;
     const adir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? '+x' : '-x') : (dz > 0 ? '+z' : '-z');
-    // 간판 문구는 실제 배치 존과 맞춘다 — 가방/가죽 존(3단계) 카운터(f3_counter2·f3_counter3)도 LEATHER(기존엔 PERFUME 오기)
+    // 간판 문구는 실제 배치 존과 맞춘다 — 가방 진열(f3_bag1·f3_bag2·f4_bag3)은 LEATHER, 2단계 카운터·향수·테스터는 PERFUME
     const title = f.kind === 'desk' ? 'CONSULTING' : f.kind === 'checkout' ? 'CHECKOUT' : (/bag/.test(f.id) || (f.stage === 3 && f.kind === 'counter')) ? 'LEATHER' : 'PERFUME';
     if (f.kind === 'display') {
       addBox(g, w, 0.82, d, M.walnut, 0, 0.41, 0);
@@ -1906,31 +1905,34 @@ function buildBoothCounters(scene, W, M) {
     const plate = signPlane(CW * 0.86, 0.19, brand.brandName, null, { tone: 'light', px: 512, glow: 0.45 });
     plate.position.set(0, 0.62, CD / 2 + 0.035);
     g.add(plate);
-    // POS 모니터 (캐셔 쪽) — Phase C: 마커에 선 계산원 시선(아래 37°~42°)이 벨트에 닿는 길을 가리지 않도록
-    //   ① 모니터를 위로 올리고(화면 중심 1.63m · 하단 1.50m) ② 오른쪽 끝(+0.25)으로 비켜 달았다.
-    //   예전엔 화면 하단이 1.22m·중앙 정렬이라 벨트 상품 대부분이 모니터 뒤에 가려졌다.
-    //   카운터 오른쪽 끝으로 비켜 썬 덕에 손님 쪽에서 캐셔 NPC 얼굴도 가리지 않는다.
-    // 상단 간판 판자(2.13m) 아래에 짧은 행잉 암으로 매다는 방식 — 카운터 위 세로 기둥이 없어야
-    //   벨트 왼쪽 칸(+0.30) 시선을 가리지 않는다.
-    const posArm = addBox(g, 0.04, 0.38, 0.04, M.darkMetal, 0.25, 1.94, -0.17);
-    const posArm2 = addBox(g, 0.16, 0.04, 0.04, M.darkMetal, 0.19, 2.10, -0.17, { receive: false });
+    /* POS 모니터 (캐셔 쪽) — MGD-1F-CLEANUP-001 (2027-01-01) 직원 얼굴 가림 53% → 0% 로 교체.
+       · Phase C 안(0.40×0.25 가로 화면 · 중심 1.63m · x 0.25)은 캐셔 머리(1.52m)와 거의 같은 높이라
+         손님 쪽 시점 189곳 중 53%에서 직원 얼굴 일부를 가렸다(클로드 CTO 실측).
+       · → 0.22×0.28m 세로형 화면 · 중심 높이 1.20m · 카운터 기준 x 0.42 로 이동(얼굴 가림 0% · 상품 벨트 시야 유지).
+         화면 하단 1.04m · 상단 1.36m — 상단 간판 판자(2.13m) 아래 행잉 암이 이 높이까지 내려온다.
+         화면 비율이 세로(0.22:0.28 = 0.786)가 되므로 POS 캔버스·글자 배치도 세로형으로 그린다(textures.js drawPOS 세로 분기).
+       · 클릭 판정(r.hitOf.pos) · 영수증 · 봉투 위치도 새 모니터 자리에 맞춰 함께 옮겼다(모니터 하단과 겹치지 않게 카운터 앞쪽으로). */
+    const POS_X = 0.42, POS_Y = 1.20, POS_W = 0.22, POS_H = 0.28;
+    // 상단 간판 판자(2.13m) 아래 행잉 암 — 모니터 상단(1.36m)까지 내려온다. 카운터 위 세로 기둥이 없어야 벨트 시선을 가리지 않는다.
+    const posArm = addBox(g, 0.04, 0.78, 0.04, M.darkMetal, POS_X, 1.74, -0.17);
+    const posArm2 = addBox(g, 0.16, 0.04, 0.04, M.darkMetal, POS_X - 0.06, 2.10, -0.17, { receive: false });
     // POS 모니터 하우징 — 얇게(0.03) 두고 화면판을 계산원 쪽(−z)과 손님 쪽(+z) 양면에 따로 붙인다.
     //   검은 박스 현상 근본 원인: 예전엔 화면판이 계산원 쪽(−z) 한 면뿐이라 손님 쪽·옆 각도에서
     //   앞면 컬링(FrontSide)으로 화면이 사라지고 검은 하우징 박스만 보였다. 양면 모두 같은 캔버스 텍스처를 공유한다.
-    addBox(g, 0.44, 0.30, 0.03, M.black, 0.25, 1.63, -0.14);
+    addBox(g, POS_W + 0.04, POS_H + 0.04, 0.03, M.black, POS_X, POS_Y, -0.14);
     const pcanvas = TEX.posCanvas();
-    TEX.drawPOS(pcanvas.ctx, 512, 320, { lines: [], total: 0, customer: false });
+    TEX.drawPOS(pcanvas.ctx, pcanvas.canvas.width, pcanvas.canvas.height, { lines: [], total: 0, customer: false });
     const ptex = new THREE.CanvasTexture(pcanvas.canvas);
     ptex.colorSpace = THREE.SRGBColorSpace;
     ptex.anisotropy = 8;
     // 항상 밝은 크림 바탕: 무광원 MeshBasicMaterial + toneMapped:false (ACES 노출·저사양·조명과 무관하게 원본 색 그대로)
     const pmat = new THREE.MeshBasicMaterial({ map: ptex, toneMapped: false });
-    const screen = plane(0.40, 0.25, pmat, { receive: false });
-    screen.position.set(0.25, 1.63, -0.162);      // 하우징 앞면(−0.155)보다 7mm 앞
+    const screen = plane(POS_W, POS_H, pmat, { receive: false });
+    screen.position.set(POS_X, POS_Y, -0.162);      // 하우징 앞면(−0.155)보다 7mm 앞
     screen.rotation.y = Math.PI;
     g.add(screen);
-    const screenBack = plane(0.40, 0.25, pmat, { receive: false });
-    screenBack.position.set(0.25, 1.63, -0.118);  // 하우징 뒷면(−0.125)보다 7mm 앞 — 손님 쪽 정면
+    const screenBack = plane(POS_W, POS_H, pmat, { receive: false });
+    screenBack.position.set(POS_X, POS_Y, -0.118);  // 하우징 뒷면(−0.125)보다 7mm 앞 — 손님 쪽 정면
     g.add(screenBack);
     // 카드 단말기·현금 트레이 (양면 — 계산원 쪽·손님 쪽 어느 쪽에서 조준해도 결제 판정)
     //   Phase C: 벨트 왼쪽 칸(-0.30)을 가리지 않게 카운터 왼쪽 끝(-0.41)으로 붙였다.
@@ -1954,9 +1956,10 @@ function buildBoothCounters(scene, W, M) {
       W.interactables.push(m);
       return m;
     };
-    // 영수증 · 봉투 (벨트 오른쪽 칸을 가리지 않게 카운터 오른쪽 끝으로)
-    addBox(g, 0.14, 0.12, 0.14, M.ivory, 0.40, 0.98, -0.10, { receive: false });
-    addBox(g, 0.16, 0.24, 0.03, M.paper, 0.41, 1.06, 0.03, { receive: false });
+    // 영수증 · 봉투 — MGD-1F-CLEANUP-001: 모니터가 x 0.42 · 높이 1.20(하단 1.04)로 내려오면서 그 자리와 겹쳐 카운터 앞쪽으로 옮겼다.
+    //   영수증 더미는 모니터 아래 앞쪽(오른쪽 끝 · 상단 1.03 < 모니터 하단 1.04), 봉투는 카드 단말 옆 왼쪽 앞 모서리(모니터·벨트 시야 무관).
+    addBox(g, 0.14, 0.12, 0.14, M.ivory, POS_X, 0.975, 0.17, { receive: false });
+    addBox(g, 0.16, 0.24, 0.03, M.paper, -0.40, 1.04, 0.15, { receive: false });
     // 매다는 사인 — 예전엔 글자만 허공에 떠 있어 간판으로 보이지 않았다(제보 31).
     //   카운터 위 판자에 레터링을 앉히고 황동 지지대로 받친다.
     //   Y(지윤 님 제보): 판자가 낮아(1.56~1.92m) 뒤에 선 캐셔 NPC 의 얼굴을 통째로 가렸다 →
@@ -1977,11 +1980,12 @@ function buildBoothCounters(scene, W, M) {
     g.add(sgnBack);
     /* MGD-1F-RENEWAL-001 시안 A — CHECKOUT(F) 바로 옆 DIORR(bo_atelier) 카운터의 2m 높이 행잉 간판·지지 기둥이
        로비 정면 시야를 가로막았다. 이 카운터만 행잉 보드·기둥·암을 숨기고(브랜드 명판은 카운터 앞 plate 가 유지)
-       POS 모니터를 카운터 위 짧은 황동 스탠드로 받친다. 계산대 좌표·대기열·상호작용 판정은 그대로. */
+       POS 모니터를 카운터 위 짧은 황동 스탠드로 받친다. 계산대 좌표·대기열·상호작용 판정은 그대로.
+       MGD-1F-CLEANUP-001 — 모니터가 1.20m 로 내려와 스탠드도 그 하단(1.04m)까지만 올라오게 줄인다. */
     if (b.id === 'bo_atelier') {
       for (const o of [posArm, posArm2, hangBoard, hangTrimT, hangTrimB, sgn, sgnBack, ...hangRods]) o.visible = false;
-      addBox(g, 0.05, 0.56, 0.05, M.brassDim, 0.25, 1.21, -0.14, { receive: false });
-      addBox(g, 0.16, 0.04, 0.16, M.brassDim, 0.25, 0.94, -0.14, { receive: false });
+      addBox(g, 0.05, 0.14, 0.05, M.brassDim, POS_X, 0.985, -0.14, { receive: false });
+      addBox(g, 0.16, 0.04, 0.16, M.brassDim, POS_X, 0.935, -0.14, { receive: false });
     }
     // 벨트(카운터 위 스캔 자리) — 상품을 키워 간격을 0.30m 로 넓혔다
     const belt = [];
@@ -2009,7 +2013,7 @@ function buildBoothCounters(scene, W, M) {
     cash.userData = { kind: 'cash', reg: r };
     W.interactables.push(cash);
     r.hitOf = {
-      pos: mkHit(0.46, 0.33, 0.08, 0.25, 1.63, -0.14, 'pos'),
+      pos: mkHit(POS_W + 0.06, POS_H + 0.08, 0.08, POS_X, POS_Y, -0.14, 'pos'),
       card: mkHit(0.20, 0.17, 0.14, -0.41, 1.01, 0.03, 'card'),
       cash: mkHit(0.20, 0.04, 0.11, -0.40, 0.935, -0.09, 'cash'),
     };
@@ -2643,15 +2647,26 @@ function buildBoutique(scene, W, M, cfg) {
     addBox(group, 0.14, 0.05, BQ.sideZ + 0.02, M.brass, sx * (w / 2 - 0.05), 2.48, zB + BQ.sideZ / 2, flat);
     addBox(group, 0.16, 0.08, BQ.sideZ + 0.02, M.brassDim, sx * (w / 2 - 0.05), 0.04, zB + BQ.sideZ / 2, flat);
   }
-  addBox(group, w + 0.16, 0.14, d + 0.16, lux ? M.cream : M.champagneLight, 0, yCanopy, 0, { cast: false, receive: true });
+  /* MGD-1F-CLEANUP-001 (2027-01-01) — bo_lum·bo_atelier 부티크 지붕(캐노피 yCanopy 3.51~3.65m) 숨김.
+     · 2F 바닥이 z 2.03 에서 끝나 이 두 부티크 지붕은 로비 위에 판자만 떠 있었고, 지붕이 백월 로고판(높이 2.93~3.71)을 가로질러
+       DIORR 글자 윗부분을 잘라먹었다(2F 천장·임시 천장과는 별개 문제 — 임시 천장은 WALL-001 설계대로 유지).
+     · 이 두 곳만 지붕 판자 구성(메인 슬래브 · 딥그린 상판 · 황동 테두리 4개 · 코브 등 2개)을 visible=false 로 숨겨 로고를 온전히 노출한다.
+       메시를 아예 안 만들면 Merge·테스트·후속 룸 공사에서 다시 켤 수 없으므로 유지하고 숨김만 한다(그림자 대리 메시·드로우콜에서도 빠짐).
+     · 룸 전환(2차 PR)으로 벽이 지붕을 받치게 되면 이 목록만 다시 켜면 된다. */
+  const hideCanopy = cfg.id === 'bo_lum' || cfg.id === 'bo_atelier';
+  const canopyParts = [];
+  canopyParts.push(addBox(group, w + 0.16, 0.14, d + 0.16, lux ? M.cream : M.champagneLight, 0, yCanopy, 0, { cast: false, receive: true }));
   // 2026-12-19: 캐노피 윗면 마감 — 2F(에스컬레이터 상단)에서 내려다보면 맨 크림 판 윗면이 '떠 있는 회색 슬래브'처럼 보였다.
   //   딥그린 지붕 + 황동 테두리로 마감해 2F에서도 부티크 지붕으로 읽히게 한다(1F 아래에서는 안 보임).
-  addBox(group, w - 0.12, 0.05, d - 0.12, M.deepGreen, 0, yCanopy + 0.095, 0, { cast: false, receive: false });
+  canopyParts.push(addBox(group, w - 0.12, 0.05, d - 0.12, M.deepGreen, 0, yCanopy + 0.095, 0, { cast: false, receive: false }));
   for (const [bw, bd, bx, bz] of [[w - 0.02, 0.07, 0, d / 2 - 0.06], [w - 0.02, 0.07, 0, -d / 2 + 0.06], [0.07, d - 0.18, w / 2 - 0.06, 0], [0.07, d - 0.18, -w / 2 + 0.06, 0]]) {
-    addBox(group, bw, 0.07, bd, M.brassDim, bx, yCanopy + 0.10, bz, { cast: false, receive: false });
+    canopyParts.push(addBox(group, bw, 0.07, bd, M.brassDim, bx, yCanopy + 0.10, bz, { cast: false, receive: false }));
   }
-  addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, d / 2 - 0.35, flat);
-  addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, zB + 0.30, flat);
+  canopyParts.push(addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, d / 2 - 0.35, flat));
+  canopyParts.push(addBox(group, w - 0.3, 0.03, 0.05, M.cove, 0, yCanopy - 0.10, zB + 0.30, flat));
+  if (hideCanopy) for (const m of canopyParts) m.visible = false;
+  W.boothCanopy = W.boothCanopy || {};
+  W.boothCanopy[cfg.id] = { hidden: hideCanopy, parts: canopyParts.length };
 
   // ── 중앙 아일랜드 매대 (테스터 · 거울 · 6칸)
   const ig = new THREE.Group();
