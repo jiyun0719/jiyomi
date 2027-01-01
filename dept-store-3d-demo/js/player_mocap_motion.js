@@ -1,50 +1,55 @@
-// MGD-PLAYER-3P-MOCAP-001 — 3인칭 사장 캐릭터 모캡 모션 상태 머신 (순수 계산 모듈 · THREE/DOM 비의존)
+// MGD-PLAYER-3P-MIXAMO — 3인칭 사장 캐릭터 모캡 모션 상태 머신 (순수 계산 모듈 · THREE/DOM 비의존)
 // ---------------------------------------------------------------------------------------------
 // 절차적 관절 각도 계산(구 player_avatar_motion.js)을 실제 모션캡처 클립으로 통째 교체한다.
 //   자산: assets/models/rocketbox/rocketbox-mocap.glb
-//         ← Quaternius UAL1/UAL2 Standard(CC0 1.0)를 Rocketbox Bip01 스켈레톤으로 오프라인 리타깃해 구운 경량 GLB
+//         ← Adobe Mixamo(Without Skin · 30 fps · In Place) FBX 클립을 Rocketbox Bip01 스켈레톤으로 오프라인 리타깃해 구운 경량 GLB
 //         (마네킹 메시 없이 뼈 회전 + 골반 위치 트랙만 · tools/mocap/bake_mocap_glb.mjs)
 //   이 모듈은 "지금 게임 상태 → 어느 클립을 어떤 속도·시작 위치로" 만 결정한다.
 //   실제 AnimationMixer 가중치·크로스페이드는 people.js poseAvatarMocap() 이 적용한다.
 //   game.js updatePlayerAvatar() 가 매 프레임 stepAvatarMotion(st, dt, inp) 을 호출한다.
 //
-// 클립 자연 속도 실측(루트모션판 기준) → 게임 속도에 맞춘 timeScale:
-//   걷기   게임 3.6 m/s ↔ Jog_Fwd_Loop  5.36 m/s → ×0.67
-//   달리기 게임 5.6 m/s ↔ Sprint_Loop   8.25 m/s → ×0.68
-//   앉아 걷기 게임 1.9 m/s ↔ Crouch_Fwd_Loop 0.75 m/s → ×2.53 은 너무 빠르다 → 상한 ×1.5
-//   상자 들고 걷기 게임 3.6 m/s ↔ Walk_Carry_Loop 0.65 m/s → ×5.5 는 너무 빠르다 → 상한 ×1.4
-//   점프   게임 공중 시간 2×4.4/13.5 = 0.652 s ↔ Jump_Start 도약~접지 구간 0.20~0.93s(0.73s) → ×1.12
-//          (점프 클립 3종은 공중 동작이라 게임이 jumpY 로 띄운다 — 접지 보정을 굽지 않았다)
+// 클립 자연 속도 실측(베이크 GLB 의 stride — 접지 구간 발끝 이동 속도, 게임 m 스케일) → 게임 속도에 맞춘 timeScale:
+//   걷기   게임 3.6 m/s ↔ Run_Loop(Running"Running Forward Quickly") 3.348 m/s → ×1.075 (자연스러운 구보, 발 미끄러짐 거의 없음)
+//   달리기 게임 5.6 m/s ↔ Run_Loop 3.348 m/s → ×1.673 (상한 1.8 이하 · 정확히 속도 일치)
+//   앉아 걷기 게임 1.9 m/s ↔ Crouch_Walk_Loop 1.244 m/s → ×1.53 은 상한 → ×1.5
+//   상자 들기 게임 3.6 m/s ↔ Carry_Walk_Loop 1.048 m/s → ×3.44 는 너무 빠르다 → 상한 ×1.5
+//   점프   게임 공중 시간 2×4.4/13.5 = 0.652 s ↔ Jump_Start 도약~접지 0.6333s → ×0.971 (공중 골반 상승은 게임 jumpY 가 띄운다)
+//          착지 Jump_Land 0.70s ×1.15 → 0.609s 동안 유지
+//   ※ 자연 Walk(Walking.fbx 0.969 m/s)는 게임 걷기 3.6 m/s 에 3.7배가 필요해 과장 한도를 넘는다 → 구보 Run_Loop 를 쓴다.
+//     (Walk_Loop · Jog_Loop · SlowRun_Loop 는 GLB 에 함께 구워 둔 대체 클립 — 상태 머신에서는 쓰지 않는다)
 
 export const MOCAP = Object.freeze({
   FADE: 0.18,              // s — 클립 전환 크로스페이드
   JUMP_AIR_TIME: 0.652,    // s — 게임 점프(vy 4.4 · 중력 13.5) 공중 체류 시간
   LAND_MIN_MOVE: 0.20,     // s — 착지 후 움직이기 시작하면 이 시간 뒤엔 착지 모션을 접고 이동 클립으로 넘어간다
-  LAND_MAX: 0.62,          // s — 착지 모션 최대 유지(착지 클립 0.10→0.93s / 1.35 ≈ 0.615s)
+  LAND_MAX: 0.61,          // s — 착지 모션 최대 유지(Jump_Land 0.70s ÷ 1.15 ≈ 0.609s)
   WALK_SPEED: 3.6, SPRINT_SPEED: 5.6, CROUCH_SPEED: 1.9,   // js/game.js updatePlayer() 이동 속도(m/s)
-  WALK_NATURAL: 5.36, SPRINT_NATURAL: 8.25, CROUCH_NATURAL: 0.75, CARRY_NATURAL: 0.65,
+  WALK_NATURAL: 0.97, JOG_NATURAL: 1.65, SLOWRUN_NATURAL: 2.75, RUN_NATURAL: 3.348, CROUCH_NATURAL: 1.244, CARRY_NATURAL: 1.048,   // Mixamo 클립 자연 속도 실측(m/s, 게임 스케일)
   CROUCH_TS_MAX: 1.5,
-  CARRY_TS_MAX: 1.4,
+  CARRY_TS_MAX: 1.5,
+  TS_MAX_GENERAL: 1.8,     // 걷기·달리기 배속 상한(과장 한도)
 });
 
 // 게임 상태 키 → 클립 사양
 //   clip: rocketbox-mocap.glb 안 클립 이름 · loop: 반복 여부 · timeScale: 재생 배속
-//   start/end: (초) 클립 안에서 실제로 쓰는 구간 — 시작 위치와 구간 길이(점프 도약·착지, 들고 서기 고정 자세)
+//   start/end: (초) 클립 안에서 실제로 쓰는 구간 — 시작 위치와 구간 길이(점프 도약·착지)
 export const MOCAP_CLIPS = Object.freeze({
-  idle:       { clip: 'Idle_Loop',        loop: true,  timeScale: 1 },
-  walk:       { clip: 'Jog_Fwd_Loop',     loop: true,  timeScale: +(MOCAP.WALK_SPEED / MOCAP.WALK_NATURAL).toFixed(3) },
-  sprint:     { clip: 'Sprint_Loop',      loop: true,  timeScale: +(MOCAP.SPRINT_SPEED / MOCAP.SPRINT_NATURAL).toFixed(3) },
-  crouchIdle: { clip: 'Kneel_Fix_Loop',   loop: true,  timeScale: 1 },                                        // 한쪽 무릎 꿇고 진열대 정리(앉기 정지)
-  crouchWalk: { clip: 'Crouch_Fwd_Loop',  loop: true,  timeScale: Math.min(MOCAP.CROUCH_TS_MAX, +(MOCAP.CROUCH_SPEED / MOCAP.CROUCH_NATURAL).toFixed(2)) },
-  jumpStart:  { clip: 'Jump_Start',       loop: false, timeScale: +((0.93 - 0.20) / MOCAP.JUMP_AIR_TIME).toFixed(3), start: 0.20, end: 0.93 },   // 도약~접지
-  jumpLoop:   { clip: 'Jump_Loop',        loop: true,  timeScale: 1.25 },                                    // 공중 체공(더 오래 떠 있을 때)
-  jumpLand:   { clip: 'Jump_Land',        loop: false, timeScale: 1.35, start: 0.10, end: 0.93 },            // 착지(접지 0.10s) → 기립(0.93s)
-  carry:      { clip: 'Walk_Carry_Loop',  loop: true,  timeScale: Math.min(MOCAP.CARRY_TS_MAX, +(MOCAP.WALK_SPEED / MOCAP.CARRY_NATURAL).toFixed(2)) },
-  carryIdle:  { clip: 'Walk_Carry_Loop',  loop: false, timeScale: 0, start: 0.04, end: 0.04 },               // 상자 들고 정지 — 두 손 앞으로 든 자세 고정(발 모은 프레임)
+  idle:       { clip: 'Idle_Loop',        loop: true,  timeScale: 1 },                                             // Breathing Idle 9.93s
+  walk:       { clip: 'Run_Loop',         loop: true,  timeScale: +(MOCAP.WALK_SPEED / MOCAP.RUN_NATURAL).toFixed(3) },     // 3.6 / 3.348 = 1.075 — Running("Running Forward Quickly")
+  sprint:     { clip: 'Run_Loop',         loop: true,  timeScale: +(MOCAP.SPRINT_SPEED / MOCAP.RUN_NATURAL).toFixed(3) },   // 5.6 / 3.348 = 1.673
+  crouchIdle: { clip: 'Kneel_Idle_Loop',  loop: true,  timeScale: 1 },                                             // 두 무릎 꿇고 단정히 앉기(4.27s)
+  crouchWalk: { clip: 'Crouch_Walk_Loop', loop: true,  timeScale: Math.min(MOCAP.CROUCH_TS_MAX, +(MOCAP.CROUCH_SPEED / MOCAP.CROUCH_NATURAL).toFixed(2)) },   // 1.9 / 1.244 = 1.53 → 1.5
+  jumpStart:  { clip: 'Jump_Start',       loop: false, timeScale: +(0.6333 / MOCAP.JUMP_AIR_TIME).toFixed(3), start: 0, end: 0.6333 },   // 도약~접지 0.6333s ×0.971 = 0.652s
+  jumpLoop:   { clip: 'Jump_Loop',        loop: true,  timeScale: 1.25 },                                          // 공중 체공(더 오래 떠 있을 때)
+  jumpLand:   { clip: 'Jump_Land',        loop: false, timeScale: 1.15, start: 0, end: 0.70 },                     // 착지(접지 0s) → 기립(0.70s) ×1.15 = 0.609s
+  carry:      { clip: 'Carry_Walk_Loop',  loop: true,  timeScale: Math.min(MOCAP.CARRY_TS_MAX, +(MOCAP.WALK_SPEED / MOCAP.CARRY_NATURAL).toFixed(2)) },       // 3.6 / 1.048 = 3.44 → 1.5 — Box Walk(상자 들고 걷기)
+  carryIdle:  { clip: 'Carry_Idle_Loop',  loop: true,  timeScale: 1 },                                             // 상자 들고 서 있기 6.3s 루프
 });
 
-// 상자 위치(아바타 로컬 m) — Walk_Carry_Loop 손 위치 실측(양손 x ±0.2~0.25 · y 1.03~1.12 · z 0.20~0.24)에 맞춘 상자 중심
-export const CARRY_BOX = Object.freeze({ x: 0, y: 1.05, z: 0.22 });
+// 상자 위치(아바타 로컬 m) — Mixamo Box Idle/Box Walk(상자 들기) 손 실측에 맞춘 상자 중심.
+//   왼손(손끝)이 상자 앞-위-왼 모서리(0.34,1.24,0.36), 오른손이 뒤-아래-오른 모서리(-0.27,0.86,0.14)를 받친다
+//   → 상자 0.58 × 0.36 × 0.20 m (game.js carryAvatar) 중심 = (0.03, 1.04, 0.26)
+export const CARRY_BOX = Object.freeze({ x: 0.03, y: 1.04, z: 0.26 });
 
 const CLIP_KEYS = Object.keys(MOCAP_CLIPS);
 

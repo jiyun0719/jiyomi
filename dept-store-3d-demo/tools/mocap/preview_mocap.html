@@ -66,19 +66,14 @@ try {
     current = clip; curAction = mixer.clipAction(clip); curAction.play();
     return clip;
   }
+  // MGD-PLAYER-3P-MIXAMO — 상자 들기 정합 확인용: game.js carryAvatar 와 같은 상자(0.58×0.36×0.20 · 중심 0.03,1.04,0.26)를 아바타 로컬에 띄운다
   let carryOn = false;
-  const bend = (n, x, y, z) => { const b = bones[n]; if (!b) return; b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; };
-  function applyCarry() {
-    if (!carryOn) return;
-    // people.js poseSkinned 의 상자 들기 팔 보정(남성) — Idle 클립 위에 같은 본 오프셋을 더한다
-    bend('Bip01_L_UpperArm', 0, -0.4, -0.9); bend('Bip01_R_UpperArm', 0, 0, -0.9);
-    bend('Bip01_L_Forearm', -2.0, 0, 0.6); bend('Bip01_R_Forearm', -1.4, 0, 0.4);
-  }
-  P.setCarry = (on) => { carryOn = !!on; return carryOn; };
+  const carryBox = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.36, 0.20), new THREE.MeshStandardMaterial({ color: 0xcba879, roughness: 0.9 }));
+  carryBox.position.set(0.03, 1.04, 0.26); carryBox.visible = false; root.add(carryBox);
+  P.setCarry = (on) => { carryOn = !!on; carryBox.visible = carryOn; return carryOn; };
   P.setClip = (name, frac = 0, view = '45') => {
     const clip = play(name);
     mixer.setTime(clip.duration * frac);
-    applyCarry();
     if (PELVIS_Y && bones.Bip01_Pelvis) bones.Bip01_Pelvis.position.y += PELVIS_Y;
     root.updateMatrixWorld(true);
     const v = VIEWS[view] || VIEWS['45'];

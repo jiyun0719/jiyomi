@@ -1,10 +1,10 @@
-/* MGD-PLAYER-3P-MOCAP-001 단위 검증 — feat/player-3p-mocap-ual1-20270101 (2027-01-01)
-   대상: js/player_mocap_motion.js (순수 모캡 상태 머신) + assets/models/rocketbox/rocketbox-mocap.glb (오프라인 베이크 자산)
+/* MGD-PLAYER-3P-MIXAMO 단위 검증 — feat/player-3p-mixamo-20270102 (2027-01-02)
+   대상: js/player_mocap_motion.js (순수 모캡 상태 머신) + assets/models/rocketbox/rocketbox-mocap.glb (Adobe Mixamo FBX 오프라인 베이크 자산)
         + js/people.js poseAvatarMocap · js/game.js updatePlayerAvatar 연결부
-   · 상태→클립 매핑(대기·걷기·달리기·앉기·앉아 걷기·점프 3단·상자 들기) · 게임 속도↔클립 자연 속도 timeScale
+   · 상태→클립 매핑(대기·걷기·달리기·앉기·앉아 걷기·점프 3단·상자 들기) · 게임 속도↔Mixamo 클립 자연 속도 timeScale
    · 전환 크로스페이드 · 점프/착지 흐름 · 리셋
    · 베이크 GLB: 메시 없음(뼈+트랙만) · 클립 12개 · 본 이름이 Rocketbox 모델과 일치 · 접지 통계 · 루프 이음매
-   · 추가 draw call 0 (새 메시·재질 없음) · player_motion.js(1인칭) 미변경 */
+   · Mixamo 상자 들기 자세 ↔ CARRY_BOX/carryAvatar 정합 · 추가 draw call 0 · player_motion.js(1인칭) 미변경 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -56,30 +56,37 @@ const DT = 1 / 60;
 function run(st, inp, secs) { let p = null; const n = Math.round(secs / DT); for (let i = 0; i < n; i++) p = M.stepAvatarMotion(st, DT, inp); return p; }
 const base = { moving: false, sprint: false, crouch: false, grounded: true, jumpY: 0, vy: 0, carry: false };
 
-test('M1. 상태→클립 매핑 — 대기·걷기·달리기·앉기(한쪽 무릎)·앉아 걷기·상자 들기(이동/정지)', () => {
+test('M1. 상태→클립 매핑 — 대기·걷기/달리기(구보 Run)·앉기(두 무릎 꿇기)·앉아 걷기·상자 들기(이동/정지)', () => {
   const st = M.createAvatarState();
   assert.equal(run(st, base, 0.5).clip, 'Idle_Loop');
-  assert.equal(run(st, { ...base, moving: true }, 0.4).clip, 'Jog_Fwd_Loop', '걷기(3.6 m/s) → Jog_Fwd_Loop');
-  assert.equal(run(st, { ...base, moving: true, sprint: true }, 0.4).clip, 'Sprint_Loop');
-  assert.equal(run(st, { ...base, crouch: true }, 0.4).clip, 'Kneel_Fix_Loop', '앉기 정지 → 한쪽 무릎 꿇기(Fixing_Kneeling 파생 루프)');
-  assert.equal(run(st, { ...base, crouch: true, moving: true }, 0.4).clip, 'Crouch_Fwd_Loop');
+  assert.equal(run(st, { ...base, moving: true }, 0.4).clip, 'Run_Loop', '걷기(3.6 m/s) → Run_Loop (Mixamo Running · 자연 3.35 m/s)');
+  assert.equal(run(st, { ...base, moving: true, sprint: true }, 0.4).clip, 'Run_Loop', '달리기(5.6 m/s) → Run_Loop ×1.673');
+  assert.equal(run(st, { ...base, crouch: true }, 0.4).clip, 'Kneel_Idle_Loop', '앉기 정지 → 두 무릎 꿇고 단정히(Kneeling Idle)');
+  assert.equal(run(st, { ...base, crouch: true, moving: true }, 0.4).clip, 'Crouch_Walk_Loop');
   const c1 = run(st, { ...base, carry: true, moving: true }, 0.4);
-  assert.equal(c1.clip, 'Walk_Carry_Loop'); assert.equal(c1.key, 'carry');
+  assert.equal(c1.clip, 'Carry_Walk_Loop'); assert.equal(c1.key, 'carry');
   const c2 = run(st, { ...base, carry: true }, 0.4);
-  assert.equal(c2.clip, 'Walk_Carry_Loop'); assert.equal(c2.key, 'carryIdle'); assert.equal(c2.timeScale, 0, '정지 시 걷기 동작을 멈추고 든 자세 고정');
+  assert.equal(c2.clip, 'Carry_Idle_Loop'); assert.equal(c2.key, 'carryIdle'); assert.equal(c2.loop, true, '상자 들고 서 있기 — 실클립 루프'); assert.equal(c2.timeScale, 1);
   assert.deepEqual(Object.keys(M.MOCAP_CLIPS).sort(), ['carry', 'carryIdle', 'crouchIdle', 'crouchWalk', 'idle', 'jumpLand', 'jumpLoop', 'jumpStart', 'sprint', 'walk'].sort());
-  ok('M1_mapping', true, 'idle→Idle_Loop · walk→Jog_Fwd_Loop · sprint→Sprint_Loop · crouchIdle→Kneel_Fix_Loop · crouchWalk→Crouch_Fwd_Loop · carry→Walk_Carry_Loop');
+  ok('M1_mapping', true, 'idle→Idle_Loop · walk/sprint→Run_Loop · crouchIdle→Kneel_Idle_Loop · crouchWalk→Crouch_Walk_Loop · carry→Carry_Walk_Loop · carryIdle→Carry_Idle_Loop');
 });
 
-test('M2. timeScale — 게임 이동 속도 ÷ 클립 자연 속도 (걷기 3.6/5.36 · 달리기 5.6/8.25), 앉기·들기 상한, 점프 1.12', () => {
+test('M2. timeScale — 게임 이동 속도 ÷ Mixamo 클립 자연 속도 (걷기 3.6/3.348 · 달리기 5.6/3.348 ≤ 1.8 상한), 앉기·들기 1.5 상한, 점프 0.971', () => {
   const c = M.MOCAP_CLIPS;
-  assert.ok(Math.abs(c.walk.timeScale - 3.6 / 5.36) < 0.002, `walk ×${c.walk.timeScale}`);
-  assert.ok(Math.abs(c.sprint.timeScale - 5.6 / 8.25) < 0.002, `sprint ×${c.sprint.timeScale}`);
-  assert.ok(c.walk.timeScale < 1 && c.sprint.timeScale < 1, '게임 걷기·달리기는 자연 속도보다 느리게(클립이 더 빠르게 뛰므로) 재생');
-  assert.equal(c.crouchWalk.timeScale, 1.5, '앉아 걷기 2.53배 → 상한 1.5');
-  assert.equal(c.carry.timeScale, 1.4, '상자 들고 걷기 5.54배 → 상한 1.4');
-  assert.ok(Math.abs(c.jumpStart.timeScale - (0.93 - 0.20) / 0.652) < 0.005, `jumpStart ×${c.jumpStart.timeScale}`);
-  assert.equal(c.idle.timeScale, 1); assert.equal(c.crouchIdle.timeScale, 1);
+  assert.equal(M.MOCAP.RUN_NATURAL, 3.348, 'Running("Running Forward Quickly") 실측 자연 속도 3.348 m/s');
+  assert.ok(Math.abs(c.walk.timeScale - 3.6 / 3.348) < 0.002, `walk ×${c.walk.timeScale}`);
+  assert.ok(Math.abs(c.sprint.timeScale - 5.6 / 3.348) < 0.002, `sprint ×${c.sprint.timeScale}`);
+  assert.ok(c.walk.timeScale > 1 && c.walk.timeScale <= 1.1, '걷기 3.6 m/s 는 자연 구보(3.35 m/s)와 거의 같아 ×1.075');
+  assert.ok(c.sprint.timeScale <= M.MOCAP.TS_MAX_GENERAL + 1e-9, `달리기 ×${c.sprint.timeScale} ≤ 상한 ${M.MOCAP.TS_MAX_GENERAL}`);
+  assert.ok(c.sprint.timeScale > c.walk.timeScale, '달리기가 걷기보다 빠른 배속');
+  assert.equal(c.crouchWalk.timeScale, 1.5, '앉아 걷기 1.9/1.244 = 1.53 → 상한 1.5');
+  assert.equal(c.carry.timeScale, 1.5, '상자 들고 걷기 3.6/1.048 = 3.44 → 상한 1.5');
+  assert.ok(Math.abs(c.jumpStart.timeScale - 0.6333 / 0.652) < 0.005, `jumpStart ×${c.jumpStart.timeScale}`);
+  assert.equal(c.jumpStart.start, 0); assert.equal(c.jumpStart.end, 0.6333);
+  assert.equal(c.jumpLand.timeScale, 1.15); assert.equal(c.jumpLand.start, 0); assert.equal(c.jumpLand.end, 0.70);
+  assert.equal(c.idle.timeScale, 1); assert.equal(c.crouchIdle.timeScale, 1); assert.equal(c.carryIdle.timeScale, 1);
+  // 0.6333 / 0.971 = 0.652 s 안에 jumpStart 가 끝난다 (공중 체류 시간과 일치)
+  assert.ok(Math.abs((c.jumpStart.end - c.jumpStart.start) / c.jumpStart.timeScale - 0.652) < 0.002);
   ok('M2_timescale', true, `walk ×${c.walk.timeScale} · sprint ×${c.sprint.timeScale} · crouchWalk ×${c.crouchWalk.timeScale} · carry ×${c.carry.timeScale} · jumpStart ×${c.jumpStart.timeScale}`);
 });
 
@@ -97,12 +104,12 @@ test('M3. 전환 크로스페이드 — 새 클립 fade 0→1 (FADE 0.18s) · �
   ok('M3_crossfade', true, `전환 ${pEnd.transitions}회 · fade 0→${r3(pMid.fade)}→1 (${M.MOCAP.FADE}s)`);
 });
 
-test('M4. 점프 흐름 — 공중 상승 jumpStart(도약 구간 0.20s부터) → 0.652s 넘게 뜨면 jumpLoop → 착지 jumpLand → 대기', () => {
+test('M4. 점프 흐름 — 공중 상승 jumpStart(도약~접지 0.6333s ×0.971) → 0.652s 넘게 뜨면 jumpLoop → 착지 jumpLand(0~0.70s ×1.15) → 대기', () => {
   const st = M.createAvatarState();
   run(st, base, 0.2);
   // 게임 점프: vy 4.4 · 중력 13.5 → 공중 0.652s
   let p = M.stepAvatarMotion(st, DT, { ...base, grounded: false, jumpY: 0.05, vy: 4.2 });
-  assert.equal(p.key, 'jumpStart'); assert.equal(p.clip, 'Jump_Start'); assert.equal(p.loop, false); assert.equal(p.start, 0.20); assert.equal(p.end, 0.93);
+  assert.equal(p.key, 'jumpStart'); assert.equal(p.clip, 'Jump_Start'); assert.equal(p.loop, false); assert.equal(p.start, 0); assert.equal(p.end, 0.6333);
   assert.equal(p.airK, 1); assert.equal(p.airborne, true);
   p = run(st, { ...base, grounded: false, jumpY: 0.5, vy: 2 }, 0.5);
   assert.equal(p.key, 'jumpStart', '0.5s 까지는 도약 클립 유지');
@@ -110,13 +117,13 @@ test('M4. 점프 흐름 — 공중 상승 jumpStart(도약 구간 0.20s부터) �
   assert.equal(airLong.key, 'jumpLoop', '0.652s 넘으면 체공 루프'); assert.equal(airLong.clip, 'Jump_Loop'); assert.equal(airLong.loop, true);
   // 착지
   const land0 = M.stepAvatarMotion(st, DT, { ...base, grounded: true, jumpY: 0 });
-  assert.equal(land0.key, 'jumpLand'); assert.equal(land0.clip, 'Jump_Land'); assert.equal(land0.loop, false); assert.equal(land0.start, 0.10); assert.equal(land0.end, 0.93);
+  assert.equal(land0.key, 'jumpLand'); assert.equal(land0.clip, 'Jump_Land'); assert.equal(land0.loop, false); assert.equal(land0.start, 0); assert.equal(land0.end, 0.70);
   assert.equal(land0.landK, 1); assert.equal(land0.airK, 0);
   const landMid = run(st, base, 0.3);
   assert.equal(landMid.key, 'jumpLand', '착지 모션 유지 중');
   const landEnd = run(st, base, 0.4);
   assert.equal(landEnd.key, 'idle', '착지 모션(≈0.615s) 끝 → 대기'); assert.equal(landEnd.landK, 0);
-  ok('M4_jump', true, `jumpStart →(0.652s↑)→ jumpLoop → 착지 jumpLand(0.10~0.93s ×1.35) → idle`);
+  ok('M4_jump', true, `jumpStart(0~0.6333s ×0.971) →(0.652s↑)→ jumpLoop → 착지 jumpLand(0~0.70s ×1.15) → idle`);
 });
 
 test('M5. 일반 점프(0.652s)는 jumpLoop 없이 착지로 — 상승 후 하강·착지, 착지 중 이동하면 0.2s 뒤 이동 클립', () => {
@@ -157,10 +164,10 @@ test('M7. resetAvatarState — 새 게임·불러오기·아바타 재생성 시
   ok('M7_reset', true, 'idle · fade 1 · 공중/착지 0 · pose 참조 유지');
 });
 
-test('M8. 베이크 GLB 구조 — 382KB 경량(마네킹 메시·스킨·텍스처 없음) · 클립 12개 · 모든 노드명이 Rocketbox 모델과 일치', () => {
+test('M8. 베이크 GLB 구조 — 436KB 경량(마네킹 메시·스킨·텍스처 없음) · Mixamo 클립 12개 · 모든 노드명이 Rocketbox 모델과 일치', () => {
   assert.ok(fs.existsSync(GLB_PATH), 'rocketbox-mocap.glb 존재');
   const g = readGlb(GLB_PATH);
-  assert.ok(g.bytes < 600 * 1024, `용량 ${(g.bytes / 1024).toFixed(1)} KB < 600 KB (원본 UAL1 7.6MB)`);
+  assert.ok(g.bytes < 600 * 1024, `용량 ${(g.bytes / 1024).toFixed(1)} KB < 600 KB (Mixamo FBX 10개 원본 약 5.5MB)`);
   assert.equal(g.json.meshes, undefined, '메시 없음'); assert.equal(g.json.skins, undefined, '스킨 없음');
   assert.equal(g.json.textures, undefined, '텍스처 없음'); assert.equal(g.json.images, undefined, '이미지 없음');
   assert.equal(g.json.nodes.length, 80, 'Bip01 본 80개 노드');
@@ -170,7 +177,7 @@ test('M8. 베이크 GLB 구조 — 382KB 경량(마네킹 메시·스킨·텍스
   const missing = [...names].filter((n) => !modelNames.has(n));
   assert.deepEqual(missing, [], '모든 모캡 노드명이 Business_Male_01 본 이름에 존재: ' + missing.slice(0, 5));
   const clipNames = g.json.animations.map((a) => a.name).sort();
-  assert.deepEqual(clipNames, ['Crouch_Fwd_Loop', 'Crouch_Idle_Loop', 'Fixing_Kneeling', 'Idle_Loop', 'Jog_Fwd_Loop', 'Jump_Land', 'Jump_Loop', 'Jump_Start', 'Kneel_Fix_Loop', 'Sprint_Loop', 'Walk_Carry_Loop', 'Walk_Loop'].sort());
+  assert.deepEqual(clipNames, ['Crouch_Walk_Loop', 'Kneel_Idle_Loop', 'Idle_Loop', 'Walk_Loop', 'Jog_Loop', 'SlowRun_Loop', 'Run_Loop', 'Carry_Walk_Loop', 'Carry_Idle_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land'].sort());
   // 상태 머신이 쓰는 클립은 전부 GLB 안에 있다
   for (const [k, def] of Object.entries(M.MOCAP_CLIPS)) assert.ok(clipNames.includes(def.clip), `MOCAP_CLIPS.${k} → ${def.clip} GLB 에 존재`);
   // 채널 = 본 회전 22 + 골반 위치 1 = 23 (손가락 10본 제외 — Rocketbox 휴지 손가락 유지)
@@ -183,20 +190,21 @@ test('M8. 베이크 GLB 구조 — 382KB 경량(마네킹 메시·스킨·텍스
   ok('M8_glb_structure', true, `${(g.bytes / 1024).toFixed(1)} KB · 클립 ${clipNames.length} · 노드 80(메시 0) · 채널 23/클립`);
 });
 
-test('M9. 클립 키·길이·쿼터니언 — 30fps 키 수 일치 · 단위 쿼터니언 · 부호 연속 · 루프 이음매 최소', () => {
+test('M9. 클립 키·길이·쿼터니언 — 30fps 키 수 일치 · 단위 쿼터니언 · 부호 연속 · Mixamo 루프 이음매 ≤ 0.1°', () => {
   const g = readGlb(GLB_PATH);
   const st = g.json.asset.extras.stats;
-  const expect = { Idle_Loop: [2.5, 76], Walk_Loop: [1.3333, 41], Jog_Fwd_Loop: [0.9333, 29], Sprint_Loop: [0.6667, 21], Crouch_Idle_Loop: [2.9333, 89], Crouch_Fwd_Loop: [2, 61], Jump_Start: [1.3333, 41], Jump_Loop: [2.5, 76], Jump_Land: [1.2667, 39], Fixing_Kneeling: [5.2, 157], Walk_Carry_Loop: [2, 61], Kneel_Fix_Loop: [2.66, 81] };
+  const expect = { Idle_Loop: [9.9333, 299], Walk_Loop: [1.2333, 38], Jog_Loop: [2.5667, 78], SlowRun_Loop: [0.7333, 23], Run_Loop: [0.7, 22], Kneel_Idle_Loop: [4.2667, 129], Crouch_Walk_Loop: [1.0333, 32], Carry_Walk_Loop: [1.2333, 38], Carry_Idle_Loop: [6.3, 190], Jump_Start: [0.6333, 20], Jump_Loop: [0.2, 7], Jump_Land: [0.7, 22] };
+  assert.deepEqual(g.json.animations.map((a) => a.name).sort(), Object.keys(expect).sort(), '클립 목록 = 기대 12개');
   for (const a of g.json.animations) {
     const [dur, keys] = expect[a.name];
     const timeAcc = accessorF32(g, a.samplers[0].input);
-    assert.equal(timeAcc.count, keys, `${a.name} 키 ${keys}`); assert.ok(Math.abs(a.samplers[0].input == null ? 0 : 0) === 0);
+    assert.equal(timeAcc.count, keys, `${a.name} 키 ${keys}`);
     assert.ok(Math.abs(dur - expect[a.name][0]) < 0.01, `${a.name} 길이`);
     const t0 = timeAcc.arr[0], t1 = timeAcc.arr[timeAcc.count - 1];
     assert.equal(t0, 0, `${a.name} 첫 키 0s`); assert.ok(Math.abs(t1 - dur) < 0.02, `${a.name} 마지막 키 ≈ 길이 (${r3(t1)})`);
   }
   // 대표 클립 쿼터니언 검사
-  for (const name of ['Idle_Loop', 'Sprint_Loop', 'Kneel_Fix_Loop']) {
+  for (const name of ['Idle_Loop', 'Run_Loop', 'Kneel_Idle_Loop', 'Jump_Start']) {
     const a = g.json.animations.find((x) => x.name === name);
     for (const ch of a.channels.filter((c) => c.target.path === 'rotation')) {
       const q = accessorF32(g, a.samplers[ch.sampler].output);
@@ -216,28 +224,51 @@ test('M9. 클립 키·길이·쿼터니언 — 30fps 키 수 일치 · 단위 �
     }
     return mx;
   };
-  const seams = Object.fromEntries(['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Loop', 'Walk_Carry_Loop', 'Kneel_Fix_Loop'].map((n) => [n, +seamOf(n).toFixed(2)]));
-  assert.ok(seams.Kneel_Fix_Loop <= 2.5, `Kneel_Fix_Loop 이음매 ${seams.Kneel_Fix_Loop}° (다듬기 후 ≤2.5°)`);
-  for (const n of ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Loop', 'Walk_Carry_Loop']) assert.ok(seams[n] <= 15, `${n} 루프 이음매 ${seams[n]}° ≤ 15°`);
-  assert.equal(st.Kneel_Fix_Loop.groundMode, 'derived');
+  const LOOPS = ['Idle_Loop', 'Walk_Loop', 'Jog_Loop', 'SlowRun_Loop', 'Run_Loop', 'Kneel_Idle_Loop', 'Crouch_Walk_Loop', 'Carry_Walk_Loop', 'Carry_Idle_Loop', 'Jump_Loop'];
+  const seams = Object.fromEntries(LOOPS.map((n) => [n, +seamOf(n).toFixed(2)]));
+  for (const n of LOOPS) assert.ok(seams[n] <= (n === 'Jump_Loop' ? 15 : 1), `${n} 루프 이음매 ${seams[n]}° ${n === 'Jump_Loop' ? '≤ 15° (3프레임 스무스 이음매)' : '≤ 1° (Mixamo 원본 루프)'}`);
+  // Jump 파생 3클립은 일회성 구간 — 이음매가 큰 게 정상
+  assert.ok(seamOf('Jump_Start') > 20 && seamOf('Jump_Land') > 20, 'Jump_Start/Land 는 일회성 구간(서로 다른 자세)');
+  assert.equal(st.Kneel_Idle_Loop.groundMode, 'none');
+  assert.equal(st.Walk_Loop.groundMode, 'plant'); assert.equal(st.Run_Loop.groundMode, 'plant');
   ok('M9_clip_integrity', true, `루프 이음매(°) ${JSON.stringify(seams)}`);
 });
 
-test('M10. 접지 보정 통계 — Crouch_Idle/Fwd·Sprint·Walk_Carry 발끝 minToe ≥ −1mm · Jump 3종은 공중 클립이라 보정 안 함', () => {
+test('M10. 접지 보정 통계 — 발끝 minToe ≥ −2mm(평탄화된 접지) · 꿇기(Kneel_Idle)는 무릎 2.7cm·발끝 8.9cm 로 원본 그대로 · Jump 는 공중 골반 평탄화', () => {
   const g = readGlb(GLB_PATH);
   const st = g.json.asset.extras.stats;
-  for (const n of ['Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Walk_Carry_Loop', 'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Fixing_Kneeling', 'Jump_Land']) {
-    assert.ok(st[n].after.minToe >= -0.001, `${n} minToe ${st[n].after.minToe} ≥ -1mm`);
+  for (const n of ['Idle_Loop', 'Walk_Loop', 'Jog_Loop', 'SlowRun_Loop', 'Run_Loop', 'Crouch_Walk_Loop', 'Carry_Walk_Loop', 'Carry_Idle_Loop', 'Jump_Land']) {
+    assert.ok(st[n].after.minToe >= -0.002, `${n} minToe ${st[n].after.minToe} ≥ -2mm`);
   }
-  assert.ok(st.Crouch_Idle_Loop.before.minToe > 0.015 && st.Crouch_Idle_Loop.after.minToe < 0.005, 'Crouch_Idle: 뜬 발끝(1.9cm) → 접지(0.2cm)');
-  assert.ok(st.Crouch_Fwd_Loop.before.minToe > 0.01 && st.Crouch_Fwd_Loop.after.minToe < 0.003, 'Crouch_Fwd: 뜬 발끝 → 접지');
-  assert.ok(st.Sprint_Loop.baseShift < -0.015 && st.Sprint_Loop.after.minToe < 0.003, 'Sprint: 뜬 발끝(2.1cm) → 접지');
-  assert.equal(st.Jump_Start.groundMode, 'none'); assert.equal(st.Jump_Loop.groundMode, 'none'); assert.equal(st.Jump_Land.groundMode, 'none');
-  assert.ok(st.Jump_Loop.after.minToe < -0.05, 'Jump_Loop 는 게임 jumpY 로 띄우는 공중 포즈 — 발끝이 원점 아래(보정 안 함)');
-  // 시작/끝 자세 실측: hand 높이(들기 자세) · 머리 높이(서기 1.52~1.57m)
-  assert.ok(st.Walk_Carry_Loop.after.handY[0] > 0.98 && st.Walk_Carry_Loop.after.handY[1] < 1.16, `Walk_Carry 손 높이 ${st.Walk_Carry_Loop.after.handY}`);
-  assert.ok(st.Idle_Loop.after.headY[0] > 1.5 && st.Idle_Loop.after.headY[1] < 1.58, `Idle 머리 높이 ${st.Idle_Loop.after.headY}`);
-  ok('M10_grounding', true, `Crouch_Idle ${st.Crouch_Idle_Loop.before.minToe}→${st.Crouch_Idle_Loop.after.minToe} · Sprint ${st.Sprint_Loop.before.minToe}→${st.Sprint_Loop.after.minToe} · Walk_Carry ${st.Walk_Carry_Loop.before.minToe}→${st.Walk_Carry_Loop.after.minToe}`);
+  // 공중 클립(Jump_Start·Jump_Loop)은 게임 jumpY 가 띄우므로 접지 보정 대상이 아니다 — 발끝이 공중에서 0.4m 까지 올라간다(무릎 접기)
+  assert.ok(st.Jump_Source.after.minToe >= -0.04 && st.Jump_Source.after.maxToe > 0.35, `Jump_Source 발끝 ${st.Jump_Source.after.minToe}..${st.Jump_Source.after.maxToe}`);
+  // plant: 클립 전체를 통째로 올려/내려 최저 발끝을 지면(0.0024)에 — Mixamo 리타깃이 0.7~3.2cm 파고들던 것 보정
+  for (const n of ['Idle_Loop', 'Jog_Loop', 'SlowRun_Loop', 'Run_Loop', 'Carry_Idle_Loop']) {
+    assert.ok(st[n].before.minToe < -0.005, `${n} 보정 전 파고듦 ${st[n].before.minToe}`);
+    assert.ok(st[n].baseShift > 0.008 && Math.abs(st[n].after.minToe - 0.0024) < 0.0005, `${n} 통째 올림 +${st[n].baseShift} → 접지 ${st[n].after.minToe}`);
+  }
+  // 꿇기: 원본(Kneeling Idle)의 무릎 2.7cm·발끝 8.9cm 관계를 그대로 둔다(바닥 기준은 골반 변위 스케일이 이미 맞춤)
+  assert.equal(st.Kneel_Idle_Loop.groundMode, 'none');
+  assert.ok(Math.abs(st.Kneel_Idle_Loop.after.minKnee - 0.0477) < 0.002, `Kneel 무릎 높이 ${st.Kneel_Idle_Loop.after.minKnee}`);
+  assert.ok(Math.abs(st.Kneel_Idle_Loop.after.minToe - 0.0886) < 0.002, `Kneel 발끝 높이 ${st.Kneel_Idle_Loop.after.minToe}`);
+  assert.ok(st.Kneel_Idle_Loop.after.pelY[0] < 0.47, `Kneel 골반 ${st.Kneel_Idle_Loop.after.pelY} (서기 0.89 → 0.44)`);
+  // Jump: 원본 공중 골반 상승(+25cm)을 휴지 높이(0.8952)로 평탄화 → 게임 jumpY 가 띄운다
+  assert.equal(st.Jump_Start.groundMode, 'none');
+  assert.ok(Math.abs(st.Jump_Start.after.pelY[1] - 0.8952) < 0.02, `Jump_Start 공중 골반 최대 ${st.Jump_Start.after.pelY[1]} ≈ 휴지 0.8952 (평탄화)`);
+  assert.ok(st.Jump_Start.after.pelY[0] < 0.78, `Jump_Start 도약 시작 웅크림 골반 ${st.Jump_Start.after.pelY[0]} (0.895 → 0.734)`);
+  assert.ok(st.Jump_Start.after.maxToe > 0.35, `Jump_Start 공중 발끝 최고 ${st.Jump_Start.after.maxToe} (무릎 접기)`);
+  assert.ok(st.Jump_Land.after.pelY[0] < 0.80, `Jump_Land 착지 흡수 골반 ${st.Jump_Land.after.pelY[0]} (0.895 → 0.75)`);
+  assert.ok(st.Jump_Land.after.minToe >= -0.002 && st.Jump_Land.after.maxToe < 0.006, `Jump_Land 착지 구간 발끝 ${st.Jump_Land.after.minToe}..${st.Jump_Land.after.maxToe} 접지 유지`);
+  // 시작/끝 자세 실측: 손 높이 · 머리 높이(서기 1.52~1.60m)
+  assert.ok(st.Idle_Loop.after.headY[0] > 1.5 && st.Idle_Loop.after.headY[1] < 1.60, `Idle 머리 높이 ${st.Idle_Loop.after.headY}`);
+  assert.ok(st.Run_Loop.after.headY[0] > 1.45 && st.Run_Loop.after.headY[1] < 1.60, `Run 머리 높이 ${st.Run_Loop.after.headY}`);
+  // Mixamo 클립 자연 속도 실측(게임 m 스케일) — 상태 머신 상수가 이 값에서 나온다
+  assert.ok(Math.abs(st.Run_Loop.srcStride.naturalMps - 3.348) < 0.05, `Run 자연 속도 ${st.Run_Loop.srcStride.naturalMps}`);
+  assert.ok(Math.abs(st.Crouch_Walk_Loop.srcStride.naturalMps - 1.244) < 0.05, `CrouchWalk 자연 속도 ${st.Crouch_Walk_Loop.srcStride.naturalMps}`);
+  assert.ok(Math.abs(st.Carry_Walk_Loop.srcStride.naturalMps - 1.048) < 0.05, `CarryWalk 자연 속도 ${st.Carry_Walk_Loop.srcStride.naturalMps}`);
+  assert.ok(Math.abs(st.Walk_Loop.srcStride.naturalMps - 0.969) < 0.05, `Walk 자연 속도 ${st.Walk_Loop.srcStride.naturalMps}`);
+  assert.ok(Math.abs(M.MOCAP.RUN_NATURAL - st.Run_Loop.srcStride.naturalMps) < 0.01 && Math.abs(M.MOCAP.CROUCH_NATURAL - st.Crouch_Walk_Loop.srcStride.naturalMps) < 0.01 && Math.abs(M.MOCAP.CARRY_NATURAL - st.Carry_Walk_Loop.srcStride.naturalMps) < 0.01, '상수 = 베이크 실측');
+  ok('M10_grounding', true, `Idle ${st.Idle_Loop.before.minToe}→${st.Idle_Loop.after.minToe} · Jog ${st.Jog_Loop.before.minToe}→${st.Jog_Loop.after.minToe} · Run ${st.Run_Loop.before.minToe}→${st.Run_Loop.after.minToe} · CarryWalk ${st.Carry_Walk_Loop.before.minToe}→${st.Carry_Walk_Loop.after.minToe} · 자연속도 Run ${st.Run_Loop.srcStride.naturalMps}`);
 });
 
 test('M11. 연결부 — game.js updatePlayerAvatar → stepAvatarMotion · poseAvatarMocap · 사람.js 모캡 액션 · NPC 경로 불변 · 절차 모듈 제거', () => {
@@ -296,4 +327,28 @@ test('M13. 모델별 골반 높이 보정 — 베이크는 남성 기준(0.8952 
   assert.match(peopleSrc, /pelvisOffsetY: Math\.abs\(pelvisOffsetY\) > 0\.005 \? pelvisOffsetY : 0/);
   assert.match(peopleSrc, /if \(M\.pelvisOffsetY && ud\.bones && ud\.bones\.Bip01_Pelvis\) ud\.bones\.Bip01_Pelvis\.position\.y \+= M\.pelvisOffsetY;/);
   ok('M13_female_pelvis_offset', true, `남성 ${r4(maleY)} → 0 · 여성 ${r4(femY)} → +${femOff} m`);
+});
+
+test('M14. Mixamo 출처·상자 들기 정합 — GLB extras 가 Mixamo 베이크임을 밝히고, CARRY_BOX·carryAvatar 상자가 실측 손끝 모서리에 맞는다', () => {
+  const g = readGlb(GLB_PATH);
+  const ex = g.json.asset.extras;
+  assert.match(JSON.stringify(ex.source.from), /Mixamo/, 'extras.source.from 에 Mixamo 명시');
+  assert.equal(ex.source.files.length, 10, 'Mixamo FBX 10개 출처');
+  assert.match(g.json.asset.copyright, /Mixamo/, 'copyright 에 Mixamo');
+  const st = ex.stats;
+  // 상자(0.58 × 0.36 × 0.20 · 중심 CARRY_BOX)의 왼-위-앞 모서리 ↔ 왼손끝(ftL) · 오른-아래-뒤 모서리 ↔ 오른손끝(ftR)
+  const mid = (a) => (a[0] + a[1]) / 2;
+  for (const clip of ['Carry_Idle_Loop', 'Carry_Walk_Loop']) {
+    const a = st[clip].after;
+    const cL = [M.CARRY_BOX.x + 0.29, M.CARRY_BOX.y + 0.18, M.CARRY_BOX.z + 0.10];
+    const cR = [M.CARRY_BOX.x - 0.29, M.CARRY_BOX.y - 0.18, M.CARRY_BOX.z - 0.10];
+    const dL = Math.hypot(mid(a.ftL.x) - cL[0], mid(a.ftL.y) - cL[1], mid(a.ftL.z) - cL[2]);
+    const dR = Math.hypot(mid(a.ftR.x) - cR[0], mid(a.ftR.y) - cR[1], mid(a.ftR.z) - cR[2]);
+    assert.ok(dL < 0.06, `${clip} 왼손끝 ↔ 상자 위-왼-앞 모서리 ${r3(dL)}m < 6cm`);
+    assert.ok(dR < 0.06, `${clip} 오른손끝 ↔ 상자 아래-오른-뒤 모서리 ${r3(dR)}m < 6cm`);
+  }
+  assert.deepEqual({ ...M.CARRY_BOX }, { x: 0.03, y: 1.04, z: 0.26 });
+  assert.match(gameSrc, /new THREE\.BoxGeometry\(0\.58, 0\.36, 0\.20\)/);
+  assert.match(gameSrc, /carryAvatar\.position\.set\(0\.03, 1\.04, 0\.26\);/);
+  ok('M14_mixamo_carry_fit', true, 'GLB extras Mixamo 10 FBX · CARRY_BOX(0.03,1.04,0.26) · 상자 0.58×0.36×0.20 ↔ 양손끝 모서리 < 6cm');
 });

@@ -10,7 +10,7 @@ import { MOCAP_CLIPS, MOCAP_REST_PELVIS_Y } from './player_mocap_motion.js';
 const BASE = './assets/models/rocketbox/';
 const ANIM_F = BASE + 'rocketbox-anims-female.glb';
 const ANIM_M = BASE + 'rocketbox-anims-male.glb';
-const MOCAP_GLB = BASE + 'rocketbox-mocap.glb';   // MGD-PLAYER-3P-MOCAP-001 — 사장 아바타 모캡 클립(UAL1/UAL2 CC0 → Bip01 리타깃)
+const MOCAP_GLB = BASE + 'rocketbox-mocap.glb';   // MGD-PLAYER-3P-MIXAMO — 사장 아바타 모캡 클립(Adobe Mixamo → Bip01 리타깃)
 
 /* ================= 16종 모델 ================= */
 // role: customer(손님·행인) / staff(정장 직원·캐셔) / guard(보안요원) / delivery(창고·배달) / child(어린이)
@@ -296,7 +296,7 @@ function attachInner(it) {
   });
   group.add(obj);
 
-  // MGD-PLAYER-3P-MOCAP-001 — 사장(role:'player') 아바타는 베이크된 모캡 클립을 쓴다.
+  // MGD-PLAYER-3P-MIXAMO — 사장(role:'player') 아바타는 베이크된 모캡 클립을 쓴다.
   //   NPC(직원·손님)는 기존 rocketbox-anims 클립(idle·walk·stroll·sit) 그대로.
   const mocapClips = look.role === 'player' && lib.mocap ? lib.mocap.clips : null;
   const useMocap = !!(mocapClips && mocapClips.Idle_Loop);

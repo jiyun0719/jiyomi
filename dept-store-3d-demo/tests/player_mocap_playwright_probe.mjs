@@ -1,7 +1,7 @@
-/* MGD-PLAYER-3P-MOCAP-001 Playwright 실측 프로브 — feat/player-3p-mocap-ual1-20270101
+/* MGD-PLAYER-3P-MIXAMO Playwright 실측 프로브 — feat/player-3p-mixamo-20270102
    실제 게임 화면(작은 뷰포트 560×340 · lowSpec)에서 키 입력으로 3인칭 사장 아바타의 모캡 클립 전환을 측정한다.
    - 3인칭 전환 → rocketbox-mocap.glb 클립 재생(Idle_Loop) · 실제 AnimationMixer 클립명 == 상태 머신 기대 클립
-   - KeyW 걷기(Jog_Fwd_Loop ×0.67) · Shift 달리기(Sprint_Loop ×0.68) · KeyC 앉기(Kneel_Fix_Loop) · 앉아 걷기(Crouch_Fwd_Loop ×1.5)
+   - KeyW 걷기(Run_Loop ×1.075) · Shift 달리기(Run_Loop ×1.673) · KeyC 앉기(Kneel_Idle_Loop) · 앉아 걷기(Crouch_Walk_Loop ×1.5)
    - Space 점프(Jump_Start → Jump_Land → Idle_Loop) · 1인칭 복귀 시 아바타 숨김 · 오류 0
    실행: PW_NODE_MODULES=<node_modules 경로> CHROME_PATH=<chrome-headless-shell> node tests/player_mocap_playwright_probe.mjs
    선택 env: PROBE_SHOTS=<폴더> · PROBE_JSON=<파일> 이면 결과 JSON 저장 */
@@ -106,22 +106,22 @@ try {
   await shot('game_3p_idle.png');
   log('idle ok ' + JSON.stringify(R.detail.idle));
 
-  /* ── 2) 걷기(KeyW) → Jog_Fwd_Loop ×0.67 ── */
+  /* ── 2) 걷기(KeyW) → Run_Loop ×1.075 ── */
   await recStart();
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1900);
   const walkSamples = await recStop();
   const walkHit = walkSamples.filter((s) => s.key === 'walk');
   R.detail.walk = { frames: walkSamples.length, walkFrames: walkHit.length, clip: walkHit[walkHit.length - 1]?.clip, timeScale: walkHit[walkHit.length - 1]?.timeScale, moving: walkHit[walkHit.length - 1]?.moving, weight: walkHit[walkHit.length - 1]?.weight, actionTime: walkHit[walkHit.length - 1]?.actionTime };
-  check('walk_uses_jog_clip', walkHit.length >= 2 && walkHit.every((s) => s.clip === 'Jog_Fwd_Loop'), R.detail.walk);
-  check('walk_timescale_067', Math.abs((R.detail.walk.timeScale || 0) - 0.672) < 0.01, { timeScale: R.detail.walk.timeScale });
+  check('walk_uses_run_clip', walkHit.length >= 2 && walkHit.every((s) => s.clip === 'Run_Loop'), R.detail.walk);
+  check('walk_timescale_1075', Math.abs((R.detail.walk.timeScale || 0) - 1.075) < 0.01, { timeScale: R.detail.walk.timeScale });
   await shot('game_3p_walk.png');
   await page.keyboard.up('KeyW');
   await waitClip('Idle_Loop');
   await page.waitForTimeout(500);
   log('walk ok ' + JSON.stringify(R.detail.walk));
 
-  /* ── 3) 달리기(Shift+KeyW) → Sprint_Loop ×0.68 ── */
+  /* ── 3) 달리기(Shift+KeyW) → Run_Loop ×1.673 ── */
   await recStart();
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
@@ -129,8 +129,8 @@ try {
   const runSamples = await recStop();
   const runHit = runSamples.filter((s) => s.key === 'sprint');
   R.detail.sprint = { frames: runSamples.length, sprintFrames: runHit.length, clip: runHit[runHit.length - 1]?.clip, timeScale: runHit[runHit.length - 1]?.timeScale };
-  check('sprint_uses_sprint_clip', runHit.length >= 2 && runHit.every((s) => s.clip === 'Sprint_Loop'), R.detail.sprint);
-  check('sprint_timescale_068', Math.abs((R.detail.sprint.timeScale || 0) - 0.679) < 0.01, { timeScale: R.detail.sprint.timeScale });
+  check('sprint_uses_run_clip', runHit.length >= 2 && runHit.every((s) => s.clip === 'Run_Loop'), R.detail.sprint);
+  check('sprint_timescale_1673', Math.abs((R.detail.sprint.timeScale || 0) - 1.673) < 0.01, { timeScale: R.detail.sprint.timeScale });
   await shot('game_3p_sprint.png');
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.up('KeyW');
@@ -138,13 +138,13 @@ try {
   await page.waitForTimeout(500);
   log('sprint ok ' + JSON.stringify(R.detail.sprint));
 
-  /* ── 4) 앉기(KeyC) → Kneel_Fix_Loop · 앉아 걷기 → Crouch_Fwd_Loop ×1.5 ── */
+  /* ── 4) 앉기(KeyC) → Kneel_Idle_Loop · 앉아 걷기 → Crouch_Walk_Loop ×1.5 ── */
   await page.keyboard.press('KeyC');
-  await waitClip('Kneel_Fix_Loop');
+  await waitClip('Kneel_Idle_Loop');
   await page.waitForTimeout(700);
   const c0 = await info();
   R.detail.crouchIdle = { key: c0.key, clip: c0.clip, crouch: c0.crouch, loop: c0.loop, timeScale: c0.timeScale, eyeCur: c0.eyeCur };
-  check('crouch_idle_uses_kneel_clip', c0.key === 'crouchIdle' && c0.clip === 'Kneel_Fix_Loop' && c0.crouch === true && c0.loop === true, R.detail.crouchIdle);
+  check('crouch_idle_uses_kneel_clip', c0.key === 'crouchIdle' && c0.clip === 'Kneel_Idle_Loop' && c0.crouch === true && c0.loop === true, R.detail.crouchIdle);
   await shot('game_3p_crouch_kneel.png');
   await recStart();
   await page.keyboard.down('KeyW');
@@ -152,11 +152,11 @@ try {
   const cwSamples = await recStop();
   const cwHit = cwSamples.filter((s) => s.key === 'crouchWalk');
   R.detail.crouchWalk = { frames: cwSamples.length, hit: cwHit.length, clip: cwHit[cwHit.length - 1]?.clip, timeScale: cwHit[cwHit.length - 1]?.timeScale };
-  check('crouch_walk_uses_crouch_fwd', cwHit.length >= 2 && cwHit.every((s) => s.clip === 'Crouch_Fwd_Loop'), R.detail.crouchWalk);
+  check('crouch_walk_uses_crouch_walk', cwHit.length >= 2 && cwHit.every((s) => s.clip === 'Crouch_Walk_Loop'), R.detail.crouchWalk);
   check('crouch_walk_timescale_15', Math.abs((R.detail.crouchWalk.timeScale || 0) - 1.5) < 0.01, { timeScale: R.detail.crouchWalk.timeScale });
   await shot('game_3p_crouch_walk.png');
   await page.keyboard.up('KeyW');
-  await waitClip('Kneel_Fix_Loop');
+  await waitClip('Kneel_Idle_Loop');
   await page.keyboard.press('KeyC');
   await waitClip('Idle_Loop');
   await page.waitForTimeout(400);
