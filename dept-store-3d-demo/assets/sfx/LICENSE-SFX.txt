@@ -1,53 +1,46 @@
 마이 그랜드 디파트먼트 (My Grand Department) — 효과음 라이선스 고지
 ======================================================================
 
-이 폴더(dept-store-3d-demo/assets/sfx/)의 OGG 효과음 10개는 모두
+이 폴더(dept-store-3d-demo/assets/sfx/)의 OGG 효과음 6개는 모두
 **CC0 1.0 Universal (Public Domain Dedication)** 로 공개된 소리입니다.
 - 라이선스 원문: https://creativecommons.org/publicdomain/zero/1.0/legalcode
 - 상업 이용·수정·재배포 허용 · 저작자 표기(크레딧) 의무 없음.
-  (아래 출처는 확인 기록용이며, HaelDB 2건은 원본 페이지에 OGA-BY 3.0 / CC0 병기 → CC0 조건을 선택해 사용)
+  (아래 출처는 확인 기록용이며, HaelDB 1건은 원본 페이지에 OGA-BY 3.0 / CC0 병기 → CC0 조건을 선택해 사용)
+- 발소리(step)는 실녹음 파일을 쓰지 않고 기존 WebAudio 합성음으로 재생합니다(2027-01-02 PR #37 복원 · 가죽 구두 발소리 4파일 삭제).
 
 파일별 출처
 -----------
-1. footstep_leather_1.ogg · footstep_leather_2.ogg · footstep_leather_3.ogg · footstep_leather_4.ogg
-   - 제작자: HaelDB — "Footsteps Leather, Cloth, Armor" (OpenGameArt, 2011-12-02)
-   - 원본 페이지: https://opengameart.org/content/footsteps-leather-cloth-armor
-   - 라이선스 표기: License(s): OGA-BY 3.0, CC0 → CC0 선택 (http://creativecommons.org/publicdomain/zero/1.0/)
-   - 원본 파일: step_lth1.ogg → footstep_leather_1.ogg / step_lth2.ogg → footstep_leather_2.ogg /
-     step_lth33.ogg → footstep_leather_3.ogg / step_lth4.ogg → footstep_leather_4.ogg
-     (무수정 복사 · vorbis 44.1kHz 스테레오 · 가죽(leather) 4스텝만 수록 · 동봉 cloth/metal 스텝은 미수록)
-
-2. scanner_beep.ogg
+1. scanner_beep.ogg
    - 제작자: kalisemorrison — "scanner beep.wav" (Freesound #202530)
    - 원본 페이지: https://freesound.org/people/kalisemorrison/sounds/202530/
    - 라이선스 표기: Creative Commons 0 (http://creativecommons.org/publicdomain/zero/1.0/)
    - 받은 파일: Freesound HQ 미리듣기 https://cdn.freesound.org/previews/202/202530_3770352-hq.ogg (vorbis 44.1kHz 모노)
 
-3. cash_register_fake.ogg
+2. cash_register_fake.ogg
    - 제작자: CapsLok — "Cash Register Fake.wav" (Freesound #184438)
    - 원본 페이지: https://freesound.org/people/CapsLok/sounds/184438/
    - 라이선스 표기: Creative Commons 0 (http://creativecommons.org/publicdomain/zero/1.0/)
    - 받은 파일: Freesound HQ 미리듣기 https://cdn.freesound.org/previews/184/184438_850742-hq.ogg (vorbis 44.1kHz 스테레오)
 
-4. elevator_ding.ogg
+3. elevator_ding.ogg
    - 제작자: fvcalderan — "Elevator ding" (OpenGameArt, 2025-01-28)
    - 원본 페이지: https://opengameart.org/content/elevator-ding
    - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
    - 원본 파일: elevatording_0.ogg → elevator_ding.ogg 로 이름만 변경 (무수정 · vorbis 44.1kHz 스테레오)
 
-5. impact_02.ogg
+4. impact_02.ogg
    - 제작자: StarNinjas — "10 Impact/Shield Blocks" (OpenGameArt, 2021-03-08)
    - 원본 페이지: https://opengameart.org/content/10-impactshield-blocks
    - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
    - 원본 파일: impact.2.ogg → impact_02.ogg (무수정 복사 · vorbis 44.1kHz 스테레오)
 
-6. click_001.ogg
+5. click_001.ogg
    - 제작자: Kenney — "Interface Sounds" (OpenGameArt, 2020-02-26)
    - 원본 페이지: https://opengameart.org/content/interface-sounds
    - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
    - 원본 파일: click_001.ogg (무수정 복사 · vorbis 44.1kHz 모노)
 
-7. point_bell.ogg
+6. point_bell.ogg
    - 제작자: HaelDB — "Point Bell" (OpenGameArt, 2011-01-26)
    - 원본 페이지: https://opengameart.org/content/point-bell
    - 라이선스 표기: License(s): OGA-BY 3.0, CC0 → CC0 선택 (http://creativecommons.org/publicdomain/zero/1.0/)
@@ -55,7 +48,7 @@
 
 게임 내 사용 · 음량(gain, master 0.75 앞단)
 -------------------------------------------
-- 발소리(랜덤 4종)  : footstep_leather_1~4.ogg · gain 3.09 / 2.99 / 3.20 / 3.09   (원본 피크 −26.3 / −26.0 / −26.6 / −26.3 dBFS → 최종 ≈ −19.0 dBFS · 은은한 가죽 구두 발소리)
+- 발소리(합성음)   : 파일 없음 — WebAudio 합성음(노이즈 620/480Hz + 92Hz 저음 톤) · 기존 원음 그대로
 - 바코드 스캔 '띠링': scanner_beep.ogg     · gain 3.5                (원본 피크 −18.8 dBFS)
 - 계산대 결제 '찰칵': cash_register_fake.ogg · gain 0.75              (원본 피크 −4.2 dBFS)
 - 엘리베이터 '딩'   : elevator_ding.ogg     · gain 0.45              (원본 피크 −4.3 dBFS · −13.6 LUFS)
@@ -64,4 +57,4 @@
 - 영업 오픈 벨      : point_bell.ogg        · gain 4.5               (원본 피크 −21.7 dBFS)
 
 원본 후보 수집 기록: /workspace/downloads/sfx-cc0-candidates/CATALOG.md · SOURCES_LICENSES/
-합계: OGG 10개 · 111,492 bytes (약 108.9 KB)
+합계: OGG 6개 · 74,643 bytes (약 72.9 KB)
