@@ -510,7 +510,7 @@ export function buildStore(scene, renderer) {
   // 2F 잠금 시 아트리움·열린 로비 위를 덮는 임시 천장 마감판 1장 (표시는 expansion_walls.setView 가 관리)
   {
     const FW = L.floor.x2 - L.floor.x1, FD = L.floor.z2 - L.floor.z1;
-    const tc = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), new THREE.MeshStandardMaterial({ name: 'expansion-temp-ceiling', color: 0xe6ded0, roughness: 0.95, side: THREE.DoubleSide }));
+    const tc = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), new THREE.MeshStandardMaterial({ name: 'expansion-temp-ceiling', color: 0xf3ede2, roughness: 1.0, emissive: 0xfff0dc, emissiveIntensity: 0.34, side: THREE.DoubleSide }));
     tc.name = 'expansion-temp-ceiling';
     tc.rotation.x = Math.PI / 2;
     tc.position.set((L.floor.x1 + L.floor.x2) / 2, L.floor.h2 - 0.05, (L.floor.z1 + L.floor.z2) / 2);
@@ -521,6 +521,27 @@ export function buildStore(scene, renderer) {
 
   buildGLBFixtures(scene, W, M);
   tameEnvironment(scene);
+
+  /* 2027-01-02 스타터룸 완전 밀폐 — 에스컬레이터 세트·바닥 구멍 덮개·관련 콜라이더를 해금 상태에 맞춰 한 번에 토글.
+     · floor:B1 해금 → B1 세트(서▲ · 동▼ · 웰 난간 · B1 간판) + 바닥 구멍(덮개 ON/OFF) + b1-stair-hole/edge · 램프 콜라이더
+     · floor:2F 해금 → 2F 세트(서▼ · 동▲ · 2F 간판) + escalator-side/ramp 콜라이더
+     · 둘 다 잠금 → 에스컬레이터·간판·구멍 전부 숨기고 대리석 슬래브로 덮음(잡동사니 0 · 구멍 0) */
+  W.applyEscalatorVisibility = (openB1, open2F) => {
+    const oB1 = !!openB1, o2F = !!open2F;
+    if (W.escLuxB1) W.escLuxB1.visible = oB1;
+    if (W.escLux2F) W.escLux2F.visible = o2F;
+    if (W.escHoleCovers) W.escHoleCovers.visible = !oB1;
+    for (const c of W.colliders) {
+      if (c.escShaft) c.active = !!(oB1 || o2F);
+      else if (c.tag === 'escalator-side' || c.tag === 'escalator-ramp') c.active = o2F;
+      else if (c.tag === 'b1-stair-hole' || c.tag === 'b1-stair-edge') {
+        // 1F(floor 0) 승강구 펜스 — 서측 웰(x<0)은 2F▼ 램프가 걸쳐 있어 2F 해금만으로도 펜스가 필요하고,
+        //   동측 웰(x 13~15)은 B1▼ 전용이라 B1 해금 때만 필요하다. 둘 다 잠금이면 덮인 바닥을 자유 통행.
+        if (c.floor === 0) c.active = ((c.x1 + c.x2) / 2 < 0) ? !!(oB1 || o2F) : oB1;
+      }
+    }
+    W.navDirty = true;
+  };
   return W;
 }
 
@@ -652,6 +673,20 @@ function buildShell(scene, W, M) {
     floor.receiveShadow = true;
     scene.add(floor);
   }
+  // 2027-01-02 스타터룸 완전 밀폐 — B1 에스컬레이터를 숨긴 동안 1F 바닥 구멍 2곳을 매끈한 대리석 슬래브로 덮는다
+  //   (표시는 W.applyEscalatorVisibility 가 B1 해금 상태에 따라 토글 · 같은 대리석 재질이라 이음이 거의 보이지 않는다)
+  W.escHoleCovers = new THREE.Group(); W.escHoleCovers.name = 'esc-hole-covers';
+  for (const h of B1_FLOOR_HOLES) {
+    const cover = plane(h.x2 - h.x1, h.z2 - h.z1, M.floor, { rx: -Math.PI / 2 });
+    const uv = cover.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.85, uv.getY(i) * 0.30);   // 주변 대리석 타일과 비슷한 결 크기
+    uv.needsUpdate = true;
+    cover.position.set((h.x1 + h.x2) / 2, 0.004, (h.z1 + h.z2) / 2);
+    cover.receiveShadow = true;
+    cover.name = 'esc-hole-cover';
+    W.escHoleCovers.add(cover);
+  }
+  scene.add(W.escHoleCovers);
   // 1F 화장실 블록이 외벽을 뚫고 밖으로 파고들 수 있게 외벽에 개구부(d38)
   const RB1 = REST_BLOCKS['1F'], RB2 = REST_BLOCKS['2F'];
   const SHELL_E_HOLES = [
@@ -1134,9 +1169,10 @@ function buildShaft(scene, W, M) {
   //    (외형은 buildEscalatorLux 의 럭셔리 유리형 4대가 그리고, 여기서는 웰 경계 콜라이더만 세운다)
   for (const S of STAIRS) {
     // 웰 측면 콜라이더 — 층을 지정하지 않으면 B1·B2·3F~5F 격자에도 '보이지 않는 벽'이 생긴다 → 1F·2F 에만 건다
+    //   2027-01-02: escShaft 표식 — B1·2F 에스컬레이터가 모두 숨겨진 동안엔 이 벽도 꺼서 덮인 바닥을 자유롭게 걷는다
     for (const wx of [S.x1 - 0.09, S.x2 + 0.09]) {
-      W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 0, tag: 'wall' });
-      W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 1, tag: 'wall' });
+      W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 0, tag: 'wall' }).escShaft = true;
+      W.addCollider(wx - 0.10, wx + 0.10, S.z1 - 0.1, S.z2, { floor: 1, tag: 'wall' }).escShaft = true;
     }
     // 2F 잠금 게이트 — 2F 계약 전에는 램프 입구를 완전히 막는다 (계약하면 비활성)
     W.floor2Gate.push(
@@ -1383,7 +1419,9 @@ function buildB1Escalator(scene, W, M) {
    · 간판 8개(유닛별 1F 쪽 1 + 반대층 1): 승차구 ▲ UP/TO 2F · ▼ DOWN/TO B1 · ▼ DOWN/TO 1F · ▲ UP/TO 1F, 하차구 ○○ ARRIVAL · EXIT · 출구 */
 function buildEscalatorLux(scene, W, M) {
   const g = new THREE.Group(); g.name = 'escalator-lux-glass'; scene.add(g);
-  // 단위 박스 1개를 6개 InstancedMesh 가 공유한다(지오메트리 1개 · 텍스처 0)
+  // 단위 박스 1개를 세트(2F · B1)별 6개 InstancedMesh 가 공유한다(지오메트리 1개 · 텍스처 0)
+  //   2027-01-02 스타터룸 완전 밀폐: B1 세트(서▲B1→1F · 동▼1F→B1 · 웰 난간 · B1 간판)와
+  //   2F 세트(서▼2F→1F · 동▲1F→2F · 2F 간판)를 분리해, 잠긴 층의 에스컬레이터는 통째로 숨긴다.
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const frameMat = new THREE.MeshStandardMaterial({ name: 'esc-lux-frame', color: 0x24242a, roughness: 0.86, metalness: 0.22, envMapIntensity: 0.6 });
   const glassMat = new THREE.MeshPhysicalMaterial({ name: 'esc-lux-glass', color: 0xdcf0ee, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.22, depthWrite: false, envMapIntensity: 1.0 });   // FrontSide — 박스 양면 모두 그려지고 DoubleSide 2패스(드로우콜 +1)를 피한다
@@ -1392,118 +1430,125 @@ function buildEscalatorLux(scene, W, M) {
   const ledMat = new THREE.MeshStandardMaterial({ name: 'esc-lux-led', color: 0xffe4bc, emissive: 0xffb469, emissiveIntensity: 1.3, roughness: 0.5 });
   const landingMat = new THREE.MeshStandardMaterial({ name: 'esc-lux-landing', color: 0xcfc5b2, roughness: 0.36, metalness: 0.28, envMapIntensity: 0.8 });
   W.escLedMat = ledMat;
-  const lists = { frame: [], glass: [], gold: [], tread: [], led: [], landing: [] };
-  // [두께 w, 높이 h, 길이 d] 단위 박스 인스턴스 — rx 로 경사 회전
-  const add = (k, w, h, d, x, y, z, rx = 0) => { lists[k].push({ w, h, d, x, y, z, rx }); };
-
-  const units = [
-    ...STAIRS.map((S) => ({ S, isB1: false })),
-    ...B1_STAIRS.map((S) => ({ S, isB1: true })),
-  ];
-  const STEPS = 24;
-  for (const { S, isB1 } of units) {
-    const cx = (S.x1 + S.x2) / 2, w = S.x2 - S.x1;
-    const run = S.z2 - S.z1, rise = S.rise;
-    const zc = (S.z1 + S.z2) / 2;
-    const yAt = isB1 ? (z) => b1RampY(z, cx) : (z) => rampY(z);
-    const yMid = (yAt(S.z1) + yAt(S.z2)) / 2;
-    const ang = (S.top === 'z1' ? 1 : -1) * Math.atan2(rise, run);   // rotation.x: +z 끝이 아래로 내려가는 부호
-    const Ls = Math.hypot(run, rise);
-    const sideX = [S.x1 + 0.07, S.x2 - 0.07];   // 난간·스커트 중심 x (유닛 양 끝)
-    for (let si = 0; si < 2; si++) {
-      const sx = sideX[si], inward = si === 0 ? 1 : -1;
-      add('frame', 0.14, 0.50, Ls - 0.2, sx, yMid + 0.10, zc, ang);            // 다크차콜 스커트(발판 옆 프레임)
-      add('glass', 0.03, 0.84, Ls - 0.5, sx, yMid + 0.77, zc, ang);            // 투명 유리 난간
-      add('gold', 0.11, 0.075, Ls - 0.15, sx, yMid + 1.225, zc, ang);          // 샴페인골드 핸드레일
-      add('led', 0.05, 0.034, Ls - 0.35, sx + inward * 0.09, yMid + 0.345, zc, ang);  // 발밑 LED 스트립(스커트 안쪽)
-      for (const ze of [S.z1 + 0.17, S.z2 - 0.17]) {                          // 난간 양끝 다크차콜 포스트
-        add('frame', 0.13, 1.0, 0.13, sx, yAt(ze) + 0.5, ze);
-      }
-    }
-    add('frame', w - 0.30, 0.24, Ls - 0.1, cx, yMid - 0.15, zc, ang);         // 발판 아래 트러스 데크
-    // 디딤판(수평 계단) + 샴페인 노징
-    const stepD = run / STEPS;
-    const downDir = yAt(S.z2) < yAt(S.z1) ? 1 : -1;   // 아래로 내려가는 z 방향(2F 계단·서쪽 B1▲ = +z · 동쪽 B1▼ = -z)
-    for (let i = 0; i < STEPS; i++) {
-      const z = S.z1 + stepD * (i + 0.5), y = yAt(z);
-      add('tread', w - 0.34, 0.055, stepD + 0.008, cx, y - 0.008, z);
-      add('gold', w - 0.36, 0.02, 0.04, cx, y + 0.022, z + downDir * (stepD * 0.5 - 0.022));
-    }
-    // 착지판 — 위층·아래층 끝 바로 바깥 바닥 위(램프면과 겹치지 않게 바깥쪽)
-    for (const e of ['z1', 'z2']) {
-      const ze = S[e];
-      const outer = e === 'z1' ? -0.255 : 0.255;
-      add('landing', w - 0.28, 0.024, 0.49, cx, yAt(ze) + 0.014, ze + outer);
-    }
-  }
-  // ── 1F 바닥 개구부(웰) 둘레 유리 난간 — 옛 베이지 웰 측벽·원통 유리(0.95~3.65m) 대체
-  //   가드 세그먼트(1.07m): 다크차콜 플린지 + 투명 유리 + 샴페인골드 캡
-  const guard = (x1, x2, z1, z2) => {
-    const w = x2 - x1, d = z2 - z1, alongX = w >= d;
-    const len = alongX ? w : d, gx = (x1 + x2) / 2, gz = (z1 + z2) / 2;
-    add('frame', alongX ? len : 0.12, 0.14, alongX ? 0.12 : len, gx, 0.07, gz);
-    add('glass', alongX ? len - 0.04 : 0.035, 0.92, alongX ? 0.035 : len - 0.04, gx, 0.60, gz);
-    add('gold', alongX ? len : 0.08, 0.06, alongX ? 0.08 : len, gx, 1.07, gz);
-  };
-  guard(-15.12, -15.06, 1.93, 13.5);   // 서쪽 웰 서변
-  guard(-12.94, -12.88, 1.93, 13.5);   // 서쪽 웰 동변
-  guard(12.88, 12.94, 2.30, 13.5);     // 동쪽 웰 서변
-  guard(15.06, 15.12, 2.30, 13.5);     // 동쪽 웰 동변
-  guard(12.88, 15.12, 2.24, 2.30);     // 동쪽 웰 북변(4m 낙하구) — 남쪽(z2)은 B1▼ 승강구로 열어 둔다
-
-  // ── 재질별 InstancedMesh 1개씩: frame · glass · gold · tread · led · landing = draw call 6
   const matOf = { frame: frameMat, glass: glassMat, gold: goldMat, tread: treadMat, led: ledMat, landing: landingMat };
   const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpE = new THREE.Euler();
-  const inst = {};
-  for (const k of Object.keys(matOf)) {
-    const arr = lists[k];
-    if (!arr.length) continue;
-    const im = new THREE.InstancedMesh(unitBox, matOf[k], arr.length);
-    im.name = 'esc-lux-' + k;
-    im.castShadow = false; im.receiveShadow = (k !== 'glass' && k !== 'led');
-    im.frustumCulled = false; im.userData.noMerge = true;
-    for (let i = 0; i < arr.length; i++) {
-      const it = arr[i];
-      tmpP.set(it.x, it.y, it.z); tmpS.set(it.w, it.h, it.d);
-      tmpQ.setFromEuler(tmpE.set(it.rx || 0, 0, 0));
-      im.setMatrixAt(i, tmpM.compose(tmpP, tmpQ, tmpS));
-    }
-    im.instanceMatrix.needsUpdate = true;
-    g.add(im); inst[k] = im;
-  }
-  W.escalatorLuxInst = inst;
-  W.escalatorLux = g;
+  const STEPS = 24;
+  const allInst = {};
+  const sets = {};
 
-  // ── 간판 8개 — 방향별 정확 표기(승차구 = 방향·목적지 / 하차구 = ○○ ARRIVAL · EXIT · 출구)
-  const addSign = (main, sub, x, y, z, faceNorth) => {
-    const s = signPlane(2.1, 0.52, main, sub, { tone: 'light', plate: true, glow: 0.82 });
-    s.position.set(x, y, z);
-    if (faceNorth) s.rotation.y = Math.PI;
-    s.material.side = THREE.FrontSide;
-    g.add(s);
-    return s;
-  };
-  for (const { S, isB1 } of units) {
-    const cx = (S.x1 + S.x2) / 2;
-    if (!isB1) {
-      // 1F↔2F: 위층 끝 = z1(2F, world y 4.0) · 아래층 끝 = z2(1F, y 0)
-      if (S.isUp) {
-        addSign('▲ UP', 'TO 2F', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(동쪽)
-        addSign('▲ UP · 2F ARRIVAL', 'EXIT · 출구', cx, 6.20, S.z1 + 0.24, true);   // 2F 하차구
-      } else {
-        addSign('▼ DOWN · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z2 + 0.06, false); // 1F 하차구(서쪽)
-        addSign('▼ DOWN', 'TO 1F', cx, 6.20, S.z1 + 0.24, true);                 // 2F 승차구
+  /* 세트 1개(2F 또는 B1) — 유닛별 프레임·유리·골드 핸드레일·LED·디딤판·착지판 + 간판 + (B1)웰 난간 */
+  const buildSet = (name, units, withGuards) => {
+    const setG = new THREE.Group(); setG.name = name; g.add(setG);
+    const lists = { frame: [], glass: [], gold: [], tread: [], led: [], landing: [] };
+    // [두께 w, 높이 h, 길이 d] 단위 박스 인스턴스 — rx 로 경사 회전
+    const add = (k, w, h, d, x, y, z, rx = 0) => { lists[k].push({ w, h, d, x, y, z, rx }); };
+    for (const { S, isB1 } of units) {
+      const cx = (S.x1 + S.x2) / 2, w = S.x2 - S.x1;
+      const run = S.z2 - S.z1, rise = S.rise;
+      const zc = (S.z1 + S.z2) / 2;
+      const yAt = isB1 ? (z) => b1RampY(z, cx) : (z) => rampY(z);
+      const yMid = (yAt(S.z1) + yAt(S.z2)) / 2;
+      const ang = (S.top === 'z1' ? 1 : -1) * Math.atan2(rise, run);   // rotation.x: +z 끝이 아래로 내려가는 부호
+      const Ls = Math.hypot(run, rise);
+      const sideX = [S.x1 + 0.07, S.x2 - 0.07];   // 난간·스커트 중심 x (유닛 양 끝)
+      for (let si = 0; si < 2; si++) {
+        const sx = sideX[si], inward = si === 0 ? 1 : -1;
+        add('frame', 0.14, 0.50, Ls - 0.2, sx, yMid + 0.10, zc, ang);            // 다크차콜 스커트(발판 옆 프레임)
+        add('glass', 0.03, 0.84, Ls - 0.5, sx, yMid + 0.77, zc, ang);            // 투명 유리 난간
+        add('gold', 0.11, 0.075, Ls - 0.15, sx, yMid + 1.225, zc, ang);          // 샴페인골드 핸드레일
+        add('led', 0.05, 0.034, Ls - 0.35, sx + inward * 0.09, yMid + 0.345, zc, ang);  // 발밑 LED 스트립(스커트 안쪽)
+        for (const ze of [S.z1 + 0.17, S.z2 - 0.17]) {                          // 난간 양끝 다크차콜 포스트
+          add('frame', 0.13, 1.0, 0.13, sx, yAt(ze) + 0.5, ze);
+        }
       }
-    } else if (S.top === 'z2') {
-      // B1▼ 동쪽(1F→B1): 1F 끝 = z2(남) · B1 끝 = z1(북)
-      addSign('▼ DOWN', 'TO B1', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(쌍둥이 왼쪽)
-      addSign('▼ DOWN · B1 ARRIVAL', 'EXIT · 출구', cx, -0.92, S.z1 - 0.06, true);  // B1 하차구
-    } else {
-      // B1▲ 서쪽(B1→1F): 1F 끝 = z1(북) · B1 끝 = z2(남)
-      addSign('▲ UP · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z1 - 0.06, true);     // 1F 하차구
-      addSign('▲ UP', 'TO 1F', cx, -0.92, S.z2 + 0.06, false);                  // B1 승차구
+      add('frame', w - 0.30, 0.24, Ls - 0.1, cx, yMid - 0.15, zc, ang);         // 발판 아래 트러스 데크
+      // 디딤판(수평 계단) + 샴페인 노징
+      const stepD = run / STEPS;
+      const downDir = yAt(S.z2) < yAt(S.z1) ? 1 : -1;   // 아래로 내려가는 z 방향(2F 계단·서쪽 B1▲ = +z · 동쪽 B1▼ = -z)
+      for (let i = 0; i < STEPS; i++) {
+        const z = S.z1 + stepD * (i + 0.5), y = yAt(z);
+        add('tread', w - 0.34, 0.055, stepD + 0.008, cx, y - 0.008, z);
+        add('gold', w - 0.36, 0.02, 0.04, cx, y + 0.022, z + downDir * (stepD * 0.5 - 0.022));
+      }
+      // 착지판 — 위층·아래층 끝 바로 바깥 바닥 위(램프면과 겹치지 않게 바깥쪽)
+      for (const e of ['z1', 'z2']) {
+        const ze = S[e];
+        const outer = e === 'z1' ? -0.255 : 0.255;
+        add('landing', w - 0.28, 0.024, 0.49, cx, yAt(ze) + 0.014, ze + outer);
+      }
     }
-  }
+    // ── 1F 바닥 개구부(웰) 둘레 유리 난간 — 옛 베이지 웰 측벽·원통 유리(0.95~3.65m) 대체 (B1 웰 전용)
+    //   가드 세그먼트(1.07m): 다크차콜 플린지 + 투명 유리 + 샴페인골드 캡
+    const guard = (x1, x2, z1, z2) => {
+      const w = x2 - x1, d = z2 - z1, alongX = w >= d;
+      const len = alongX ? w : d, gx = (x1 + x2) / 2, gz = (z1 + z2) / 2;
+      add('frame', alongX ? len : 0.12, 0.14, alongX ? 0.12 : len, gx, 0.07, gz);
+      add('glass', alongX ? len - 0.04 : 0.035, 0.92, alongX ? 0.035 : len - 0.04, gx, 0.60, gz);
+      add('gold', alongX ? len : 0.08, 0.06, alongX ? 0.08 : len, gx, 1.07, gz);
+    };
+    if (withGuards) {
+      guard(-15.12, -15.06, 1.93, 13.5);   // 서쪽 웰 서변
+      guard(-12.94, -12.88, 1.93, 13.5);   // 서쪽 웰 동변
+      guard(12.88, 12.94, 2.30, 13.5);     // 동쪽 웰 서변
+      guard(15.06, 15.12, 2.30, 13.5);     // 동쪽 웰 동변
+      guard(12.88, 15.12, 2.24, 2.30);     // 동쪽 웰 북변(4m 낙하구) — 남쪽(z2)은 B1▼ 승강구로 열어 둔다
+    }
+    // ── 재질별 InstancedMesh 1개씩: frame · glass · gold · tread · led · landing = 세트당 draw call 6
+    const inst = {};
+    for (const k of Object.keys(matOf)) {
+      const arr = lists[k];
+      if (!arr.length) continue;
+      const im = new THREE.InstancedMesh(unitBox, matOf[k], arr.length);
+      im.name = 'esc-lux-' + name + '-' + k;
+      im.castShadow = false; im.receiveShadow = (k !== 'glass' && k !== 'led');
+      im.frustumCulled = false; im.userData.noMerge = true;
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        tmpP.set(it.x, it.y, it.z); tmpS.set(it.w, it.h, it.d);
+        tmpQ.setFromEuler(tmpE.set(it.rx || 0, 0, 0));
+        im.setMatrixAt(i, tmpM.compose(tmpP, tmpQ, tmpS));
+      }
+      im.instanceMatrix.needsUpdate = true;
+      setG.add(im); inst[name + '.' + k] = im; allInst[name + '.' + k] = im;
+    }
+
+    // ── 간판 — 방향별 정확 표기(승차구 = 방향·목적지 / 하차구 = ○○ ARRIVAL · EXIT · 출구)
+    const addSign = (main, sub, x, y, z, faceNorth) => {
+      const s = signPlane(2.1, 0.52, main, sub, { tone: 'light', plate: true, glow: 0.82 });
+      s.position.set(x, y, z);
+      if (faceNorth) s.rotation.y = Math.PI;
+      s.material.side = THREE.FrontSide;
+      setG.add(s);
+      return s;
+    };
+    for (const { S, isB1 } of units) {
+      const cx = (S.x1 + S.x2) / 2;
+      if (!isB1) {
+        // 1F↔2F: 위층 끝 = z1(2F, world y 4.0) · 아래층 끝 = z2(1F, y 0)
+        if (S.isUp) {
+          addSign('▲ UP', 'TO 2F', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(동쪽)
+          addSign('▲ UP · 2F ARRIVAL', 'EXIT · 출구', cx, 6.20, S.z1 + 0.24, true);   // 2F 하차구
+        } else {
+          addSign('▼ DOWN · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z2 + 0.06, false); // 1F 하차구(서쪽)
+          addSign('▼ DOWN', 'TO 1F', cx, 6.20, S.z1 + 0.24, true);                 // 2F 승차구
+        }
+      } else if (S.top === 'z2') {
+        // B1▼ 동쪽(1F→B1): 1F 끝 = z2(남) · B1 끝 = z1(북)
+        addSign('▼ DOWN', 'TO B1', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(쌍둥이 왼쪽)
+        addSign('▼ DOWN · B1 ARRIVAL', 'EXIT · 출구', cx, -0.92, S.z1 - 0.06, true);  // B1 하차구
+      } else {
+        // B1▲ 서쪽(B1→1F): 1F 끝 = z1(북) · B1 끝 = z2(남)
+        addSign('▲ UP · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z1 - 0.06, true);     // 1F 하차구
+        addSign('▲ UP', 'TO 1F', cx, -0.92, S.z2 + 0.06, false);                  // B1 승차구
+      }
+    }
+    sets[name] = setG;
+    return setG;
+  };
+  W.escLux2F = buildSet('2F', STAIRS.map((S) => ({ S, isB1: false })), false);
+  W.escLuxB1 = buildSet('B1', B1_STAIRS.map((S) => ({ S, isB1: true })), true);
+  W.escalatorLuxInst = allInst;
+  W.escalatorLux = g;
 }
 
 /* ================= 파티션 ================= */
@@ -1543,7 +1588,7 @@ function buildF1Stage(scene, W, M) {
   const S = { current: 1, barriers: [], furniture: [] };
   W.f1Stage = S;
 
-  // ── 가림막 16개 — 시각 메시는 expansion_walls.js 가 until 배치(2·4)별 1메시로 병합해 그린다(118콜 → 2콜).
+  // ── 1F 경계 벽 15개(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
   //   여기서는 해금 단계별 콜라이더와 QA 메타만 만든다(충돌 활성 상태는 applyF1Stage 에서만 바뀐다).
   for (const b of F1_STAGE_BARRIERS) {
     const [x1, x2, z1, z2] = b.rect;
@@ -1718,7 +1763,7 @@ function buildF1Stage(scene, W, M) {
   W.f1StageInfo = () => ({
     current: S.current,
     barriers: S.barriers.map((b) => ({ id: b.id, section: b.section, until: b.until, rect: b.rect.slice(), active: b.colliders.every((c) => c.active !== false),
-      visible: W.expansionWalls ? W.expansionWalls.pointVisible(b.until === 2 ? 'zone:1f-s2' : 'zone:1f-s4') : true })),
+      visible: W.expansionWalls ? W.expansionWalls.pointVisible(b.until === 2 ? 'zone:1f-s2' : b.until === 3 ? 'zone:1f-s3' : 'zone:1f-s4') : true })),
     furniture: S.furniture.map((f) => ({ id: f.id, stage: f.stage, name: f.name, kind: f.kind, body: f.body.slice(), visible: f.group.visible, active: f.colliders.every((c) => c.active !== false),
       glb: f.glb ? (() => { let meshes = 0; f.glb.holder.traverse((o) => { if (o.isMesh) meshes++; }); return { key: f.glb.key, yaw: f.glb.yaw, applied: !!f.glb.holder.userData.glbApplied, meshes }; })() : null })),
   });

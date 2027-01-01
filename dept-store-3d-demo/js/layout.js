@@ -45,7 +45,8 @@ export const L = {
   door: { x1: -5.94, x2: 5.94, z: 20.25, h: 3.6 },
   zones: {
     starter: { x1: -17.0, x2: -4.6, z1: 2.2, z2: 13.5, name: '1F 스타터 코너' },
-    fashion: { x1: 0.8, x2: 11.2, z1: 2.2, z2: 13.5, name: '1F 명품관' },
+    // 2027-01-02 스타터룸 완전 밀폐 — 명품관(z2)을 13.5 → 11.45 로 당겨 입구 로비를 매트 앞 5.15m 이상 확보
+    fashion: { x1: 0.8, x2: 11.2, z1: 2.2, z2: 11.45, name: '1F 명품관' },
     food: { x1: -17.0, x2: 17.0, z1: -18.9, z2: 0.0, name: '1F 델리·카페' },
     floor2: { x1: -17.0, x2: 17.0, z1: -18.9, z2: 2.0, name: '2F 패션관' },
     staffRoom: { x1: -17.0, x2: -11.9, z1: 13.8, z2: 19.7, name: '직원휴게실' },
@@ -444,59 +445,65 @@ export function boothModule(cfg) {
    · 단계 비용 0/10,000/15,000/10,000 = 35,000원은 잠정 기준(로컬 QA fixture)이다 —
      정책 확정 전까지 2F/B1 개방 조건·후반 확장비·3F 자동매출 정책은 현행 유지.
    ========================================================================================== */
-const F1_S1_ENCL  = { id: 'enclave',  x1: -12.81, x2: -5.65, z1: 4.35,  z2: 11.45 };   // bo_lum 인클레이브
-const F1_S1_ENTR  = { id: 'entrance', x1: -7.35,  x2: -6.15, z1: 11.45, z2: 13.5 };    // 입구 회랑
-const F1_S1_WAIT  = { id: 'wait',     x1: -11.35, x2: -10.30, z1: 11.45, z2: 13.5 };   // 대기 회랑
+/* 2027-01-02 스타터룸 완전 밀폐 + 에스컬레이터 봉쇄 (지윤 님 확정 스케치)
+   · 1F 기본 스타터 룸 = 직사각형 1칸 [x -12.81~-5.65 · z 4.35~13.5] — 남측(z=13.5)은 로비로 열린 입구(가벽 0).
+     (구 입구·대기 회랑 + 그 사이 전면 가림막을 없애고 하나의 직사각형 매장으로 합쳤다 — LUMIÈRE 정면 시야 100% 확보)
+   · 미개방 구역(스타터 나머지 · 명품관 서/동측)은 잠긴 동안에만 바닥→천장(7.75m)까지 꽉 막힌 두께 0.30m 경계 벽으로 둘러싼다.
+     해금되면 그 구역의 경계 벽이 통째로 사라져 열린 매장으로 이어진다(직선 경계 벽이 바깥으로 밀려나는 방식).
+   · 명품관 z2 = 11.45 로 당겨 정문 매트 앞 입구 로비를 5.15m 이상 트이게 했다. */
+const F1_S1_ENCL  = { id: 'enclave',  x1: -12.81, x2: -5.65, z1: 4.35,  z2: 13.5 };    // 기본 스타터 룸(직사각형 1칸)
 const F1_SPLIT_X = 7.0;                                                                  // 3단계(서·중앙) / 4단계(동측) 경계
 
-// 단계 구역(면적표 기준) — 1: 인클레이브+회랑 2, 2: 스타터 코너 나머지(ESC 웰 제외), 3: 명품관 서·중앙, 4: 명품관 동측
+// 단계 구역 — 1: 기본 직사각형 룸, 2: 스타터 코너 나머지(ESC 웰 제외), 3: 명품관 서·중앙, 4: 명품관 동측
 export const F1_STAGE_ZONES = {
-  1: [F1_S1_ENCL, F1_S1_ENTR, F1_S1_WAIT],
+  1: [F1_S1_ENCL],
   2: [{ id: 'starter_rest', x1: L.zones.starter.x1, x2: L.zones.starter.x2, z1: L.zones.starter.z1, z2: L.zones.starter.z2 }],
   3: [{ id: 'fashion_w', x1: L.zones.fashion.x1, x2: F1_SPLIT_X, z1: L.zones.fashion.z1, z2: L.zones.fashion.z2 }],
   4: [{ id: 'fashion_e', x1: F1_SPLIT_X, x2: L.zones.fashion.x2, z1: L.zones.fashion.z1, z2: L.zones.fashion.z2 }],
 };
 export const F1_STAGE_SPLIT_X = F1_SPLIT_X;
-export const F1_STAGE_ANCHORS = { enclave: F1_S1_ENCL, entrance: F1_S1_ENTR, wait: F1_S1_WAIT };
+export const F1_STAGE_ANCHORS = { enclave: F1_S1_ENCL, entrance: F1_S1_ENCL, wait: F1_S1_ENCL };
 
 // 4단계 정의 — cost 는 잠정 기준(총액 35,000원 = 현행 EXPANSIONS.fashion 35,000원과 동일)
 export const F1_STAGES = [
-  { stage: 1, cost: 0, area: 55.4485, areaDoc: 55.45, cumDoc: 55.45,
-    label: '1F 1단계 · LUMIÈRE 인클레이브',
-    desc: 'LUMIÈRE 부티크 인클레이브와 입구·대기 회랑(55.45㎡). 기본 개방 구역입니다.' },
-  { stage: 2, cost: 10000, area: 62.0715, areaDoc: 62.07, cumDoc: 117.52,
+  { stage: 1, cost: 0, area: 65.514, areaDoc: 65.51, cumDoc: 65.51,
+    label: '1F 1단계 · LUMIÈRE 스타터 룸',
+    desc: 'LUMIÈRE 부티크 스타터 룸(직사각형 1칸 · 65.51㎡). 기본 개방 구역입니다.' },
+  { stage: 2, cost: 10000, area: 52.006, areaDoc: 52.01, cumDoc: 117.52,
     label: '1F 2단계 · 뷰티 코너 확장',
-    desc: '스타터 코너 나머지(62.07㎡)와 향수·카운터·테스터·쇼케이스·상담 가구 7종. 1단계 가림막을 전부 철거합니다.' },
-  { stage: 3, cost: 15000, area: 70.06, areaDoc: 70.06, cumDoc: 187.58,
+    desc: '스타터 코너 나머지(52.01㎡)와 향수·카운터·테스터·쇼케이스·상담 가구 7종. 스타터 경계 벽을 전부 철거해 스타터 코너 전체(117.52㎡)를 엽니다.' },
+  { stage: 3, cost: 15000, area: 57.35, areaDoc: 57.35, cumDoc: 174.87,
     label: '1F 3단계 · 명품관 서·중앙',
-    desc: '명품관 서·중앙(70.06㎡)과 테스터·가방 가구 3종. bo_atelier 예약구역은 보존(비활성)됩니다.' },
-  { stage: 4, cost: 10000, area: 47.46, areaDoc: 47.46, cumDoc: 235.04,
+    desc: '명품관 서·중앙(57.35㎡)과 테스터·가방 가구 3종. bo_atelier 예약구역은 보존(비활성)됩니다.' },
+  { stage: 4, cost: 10000, area: 38.85, areaDoc: 38.85, cumDoc: 213.72,
     label: '1F 4단계 · 명품관 동측',
-    desc: '명품관 동측(47.46㎡) 개방 — 가방·쇼케이스·상담 가구 3종과 bo_atelier(명품 브랜드 입점). 3단계 가림막을 철거합니다.' },
+    desc: '명품관 동측(38.85㎡) 개방 — 가방·쇼케이스·상담 가구 3종과 bo_atelier(명품 브랜드 입점). 명품관 경계 벽을 철거합니다.' },
 ];
 
-/* 가림막(두께 0.08m) — v2 §3 표 9행. until = 이 단계 이상에서 철거(충돌 비활성 + 패널 철거).
-   ※ 비차단 2번 반영: 2단계 해금 시 대기 회랑 측벽·z=13.5 전면(1단계 구간)까지 전부 철거(until: 2).
-   ※ 1단계 서측은 ESC 웰 동측 실벽(기존 콜라이더 x[-13.01,-12.81])이 경계라 별도 가림막 없음. */
+/* 1F 경계 벽(진짜 벽 0.30m 두께 · 높이 7.75m = 2F 천장까지) — until = 이 단계 이상에서 철거(충돌 비활성 + 벽 메시 철거).
+   · rect [x1,x2,z1,z2] 는 벽이 차지하는 풋프린트(잠긴 구역 쪽에 세운다 — 열린 매장·로비 쪽 면이 경계선에 딱 맞는다).
+   · zone:1f-s2 (until 2): 기본 룸을 감싸는 스타터 나머지(북 밴드·서 밴드·동 밴드)의 외곽 + 기본 룸 3면(북·서·동) 벽. 남측 입구는 열어 둔다.
+   · zone:1f-s3 (until 3): 명품관 서·중앙(서·북·전면) 벽.  zone:1f-s4 (until 4): 명품관 동측(칸막이 x=7 · 북·동·전면) 벽.
+   · 잠금 중에는 s3벽 ∪ s4벽 = 명품관 전체 외곽 박스, 3단계 해금 후에는 s4 벽만 남아 동측 칸을 닫는다. */
 export const F1_STAGE_BARRIERS = [
-  // ── 1단계 가림막 12개 (until 2)
-  { id: 's1-north',   section: '1단계 북측',            until: 2, rect: [-12.81, -5.65, 4.31, 4.39] },
-  { id: 's1-east',    section: '1단계 동측',            until: 2, rect: [-5.69, -5.61, 4.35, 11.45] },
-  { id: 's1-south-a', section: '1단계 남측',            until: 2, rect: [-12.81, -11.35, 11.41, 11.49] },
-  { id: 's1-south-b', section: '1단계 남측',            until: 2, rect: [-10.30, -7.35, 11.41, 11.49] },
-  { id: 's1-south-c', section: '1단계 남측',            until: 2, rect: [-6.15, -5.65, 11.41, 11.49] },
-  { id: 'wait-wall-w', section: '대기 회랑 측벽',       until: 2, rect: [-11.43, -11.35, 11.45, 13.5] },
-  { id: 'wait-wall-e', section: '대기 회랑 측벽',       until: 2, rect: [-10.30, -10.22, 11.45, 13.5] },
-  { id: 'entr-wall-w', section: '입구 회랑 측벽',       until: 2, rect: [-7.43, -7.35, 11.45, 13.5] },
-  { id: 'entr-wall-e', section: '입구 회랑 측벽',       until: 2, rect: [-6.15, -6.07, 11.45, 13.5] },
-  { id: 'front1-a',   section: 'z=13.5 전면(1단계 구간)', until: 2, rect: [-12.81, -11.35, 13.46, 13.54] },
-  { id: 'front1-b',   section: 'z=13.5 전면(1단계 구간)', until: 2, rect: [-10.30, -7.35, 13.46, 13.54] },
-  { id: 'front1-c',   section: 'z=13.5 전면(1단계 구간)', until: 2, rect: [-6.15, -5.65, 13.46, 13.54] },
-  // ── 3단계 가림막 4개 (until 4)
-  { id: 's3-east',    section: '3단계 동측',            until: 4, rect: [6.92, 7.00, 2.2, 13.46] },
-  { id: 'front3-a',   section: 'z=13.5 전면(3단계 구간)', until: 4, rect: [0.8, 4.0, 13.46, 13.54] },
-  { id: 'front3-b',   section: 'z=13.5 전면(3단계 구간)', until: 4, rect: [5.2, 5.9, 13.46, 13.54] },
-  { id: 'front3-c',   section: 'z=13.5 전면(3단계 구간)', until: 4, rect: [7.0, 7.1, 13.46, 13.54] },
+  // ── zone:1f-s2 — until 2 (8개)
+  { id: 's2-north-top',  section: '스타터 북측 외곽',       until: 2, rect: [-17.55, -4.60, 2.20, 2.50] },
+  { id: 's2-west-outer', section: '스타터 서측 외곽',       until: 2, rect: [-17.30, -17.00, 2.20, 13.50] },
+  { id: 's2-east',       section: '스타터 동측 외곽',       until: 2, rect: [-4.90, -4.60, 2.20, 13.50] },
+  { id: 's2-front-west', section: 'z=13.5 전면(서측 밴드)', until: 2, rect: [-17.55, -12.81, 13.20, 13.50] },
+  { id: 's2-front-east', section: 'z=13.5 전면(동측 밴드)', until: 2, rect: [-5.65, -4.60, 13.20, 13.50] },
+  { id: 's2-base-north', section: '기본 룸 북측 벽',        until: 2, rect: [-12.81, -5.65, 4.05, 4.35] },
+  { id: 's2-base-west',  section: '기본 룸 서측 벽',        until: 2, rect: [-13.11, -12.81, 4.35, 13.50] },
+  { id: 's2-base-east',  section: '기본 룸 동측 벽',        until: 2, rect: [-5.65, -5.35, 4.35, 13.50] },
+  // ── zone:1f-s3 — until 3 (3개)
+  { id: 's3-west',       section: '명품관 서측(중앙 통로 쪽)', until: 3, rect: [0.80, 1.10, 2.20, 11.45] },
+  { id: 's3-north',      section: '명품관 서·중앙 북측',     until: 3, rect: [0.80, 7.00, 2.20, 2.50] },
+  { id: 's3-front',      section: '명품관 서·중앙 전면',     until: 3, rect: [0.80, 7.00, 11.15, 11.45] },
+  // ── zone:1f-s4 — until 4 (4개)
+  { id: 's4-divider',    section: '명품관 중앙 칸막이 x=7',  until: 4, rect: [7.00, 7.30, 2.20, 11.45] },
+  { id: 's4-north',      section: '명품관 동측 북측',        until: 4, rect: [7.00, 11.20, 2.20, 2.50] },
+  { id: 's4-east',       section: '명품관 동측 외곽',        until: 4, rect: [10.90, 11.20, 2.20, 11.45] },
+  { id: 's4-front',      section: '명품관 동측 전면',        until: 4, rect: [7.00, 11.20, 11.15, 11.45] },
 ];
 
 /* 단계 가구 13종 — body(본체 AABB, 콜라이더) · access(접근 공간, 비충돌)
@@ -521,7 +528,7 @@ export const F1_STAGE_FURNITURE = [
   // 4단계 (3종)
   { id: 'f4_bag3',      stage: 4, name: '가방3',     kind: 'display',  body: [7.4, 9.8, 2.5, 3.0],      access: [[7.4, 9.8, 3.0, 3.9]] },
   { id: 'f4_showcase2', stage: 4, name: '쇼케이스2', kind: 'showcase', body: [8.0, 9.2, 4.65, 5.2],     access: [[8.0, 9.2, 5.2, 6.1]] },
-  { id: 'f4_desk2',     stage: 4, name: '상담2',     kind: 'desk',     body: [8.8, 10.4, 11.0, 12.2],   access: [[8.8, 10.4, 12.2, 13.1]] },
+  { id: 'f4_desk2',     stage: 4, name: '상담2',     kind: 'desk',     body: [8.8, 10.4, 10.2, 11.4],   access: [[8.8, 10.4, 11.4, 12.3]] },
 ];
 
 // 1F 도면의 점 (x,z)가 속한 단계 — 0 = 단계 구역 아님(1F 공용: 남측 홀·중앙 홀·뒤쪽 라운지 등), 1..4 = 해당 단계 구역
@@ -640,12 +647,13 @@ export function expansionLayerOpen(ly, state) {
 }
 
 /* 미해금 가벽 콜라이더 (월드 m · x 좌우 대칭).
-   · B1: 1F 양쪽 웰 승강구 + 램프(레이어 7) 전체 + B1 양쪽 웰 하차구 — 입구만 막으면 램프 레이어가 뚫린다
+   · 2027-01-02 스타터룸 완전 밀폐: 1F 구역(zone:1f-s2/s3/s4)의 경계 벽 콜라이더는 F1_STAGE_BARRIERS(두께 0.30m 벽)를
+     buildF1Stage 가 그대로 등록한다. 여기에는 층 단위(floor:*) 콜라이더만 둔다.
+   · B1: 램프(레이어 7) 전체 + B1 양쪽 웰 하차구. 1F(floor 0) 항목 2개는 스케줄러가 항상 비활성으로 둔다
+     — 잠금 중에는 에스컬레이터·바닥 구멍을 아예 숨기고 대리석 슬래브로 덮기 때문에 1F 에 막을 것이 없다.
    · B2: 광장 쪽 경사로 입구(1F 레이어 0) + 경사로(레이어 6) 전체 + B2 착지대(레이어 -2)
    · 2F: 1F 승차구·2F 하차구 게이트는 buildShaft 의 W.floor2Gate(4개)가 막고, 여기엔 2F 엘리베이터 문 앞만 둔다
-   · 3F~5F: 엘리베이터 문 앞(그 층 자체가 잠겨 있어 진입로가 없다 — 논리 포인트·게이트 완결용)
-   · zone:1f-s3: z=13.5 전면의 열린 틈 2곳(4.0~5.2 · 5.9~7.0) — 3단계 해금 시 철거
-     (s2·s4 의 가림막 콜라이더는 F1_STAGE_BARRIERS 의 until 값으로 buildF1Stage 가 만든다) */
+   · 3F~5F: 엘리베이터 문 앞(그 층 자체가 잠겨 있어 진입로가 없다 — 논리 포인트·게이트 완결용) */
 export const EXPANSION_WALL_COLLIDERS = {
   'floor:B1': [
     { x1: -15.10, x2: -12.90, z1: 1.54, z2: 2.85, floor: 0 },
@@ -666,33 +674,27 @@ export const EXPANSION_WALL_COLLIDERS = {
   'floor:3F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 3 }],
   'floor:4F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 4 }],
   'floor:5F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 5 }],
-  'zone:1f-s3': [
-    { x1: 4.0, x2: 5.2, z1: 13.46, z2: 13.54, floor: 0 },
-    { x1: 5.9, x2: 7.0, z1: 13.46, z2: 13.54, floor: 0 },
-  ],
 };
 
 /* 가벽 시각 스펙 — rect [x1,x2,z1,z2] (두께 = 짧은 변), floor = 붙는 층 그룹, h = 높이, y0 = 바닥 기준.
-   kind:'stageBarriers' 는 F1_STAGE_BARRIERS 중 until 이 같은 가림막을 그 포인트로 병합한다.
+   kind:'stageBarriers' 는 F1_STAGE_BARRIERS 중 until 이 같은 경계 벽을 그 포인트로 병합한다(두께 0.30m · 높이 7.75m).
    badge = 그 포인트가 "다음 해금(NEXT · OPEN SOON)"일 때 띄우는 금색 배지 앵커(월드 m · +z 면).
-   · 2027-01-02 밝은 천장까지 가벽 업그레이드: 1F 구역(s2·s3·s4)은 1F 로비 천장(임시 천장 7.70 · 2F 천장 7.75)까지
-     꽉 차는 웜화이트 석고 외벽(H1F_CEIL = 7.70)으로 올린다. 에스컬레이터·B2 경사로 입구 가벽은 기존 높이를 유지한다.
-   · plaques = 벽면에 붙는 작은 안내판(가로:세로 2:1 · w = 가로 폭 m · ry = 면 방향, 0=+z · π/2=+x · -π/2=-x · π=-z).
-     큰 COMING SOON 패널을 없애고 포인트마다 1~3개의 미니멀 명판만 둔다. */
-export const EXPANSION_WALL_H1F_CEIL = 7.70;
+   · 2027-01-02 스타터룸 완전 밀폐: 1F 구역(s2·s3·s4)은 1F 로비 천장(임시 천장 7.70 · 2F 천장 7.75)까지
+     꽉 차는 두께 0.30m 웜화이트 석고 경계 벽(H1F_CEIL = 7.75)으로 세운다.
+   · floor:B1 · floor:2F 는 벽 대신 에스컬레이터 세트 + 바닥 구멍(+대리석 덮개) 표시를 토글한다(rects 없음).
+   · plaques = 벽면에 붙는 작은 안내판(가로:세로 2:1 · w = 가로 폭 m · ry = 면 방향, 0=+z · π/2=+x · -π/2=-x · π=-z). */
+export const EXPANSION_WALL_H1F_CEIL = 7.75;
 export const EXPANSION_WALL_PANELS = {
-  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.70, badge: { x: -8.825, y: 2.17, z: 13.56 },
-    plaques: [{ x: -8.825, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: -5.598, y: 1.42, z: 7.9, ry: Math.PI / 2, w: 1.3 }, { x: -9.23, y: 1.42, z: 4.298, ry: Math.PI, w: 1.3 }] },
-  'zone:1f-s3': { rects: [[4.0, 5.2, 13.46, 13.54], [5.9, 7.0, 13.46, 13.54]], floor: '1F', h: 7.70, badge: { x: 4.6, y: 2.17, z: 13.56 },
-    plaques: [{ x: 4.6, y: 1.42, z: 13.552, ry: 0, w: 0.95 }] },
-  'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', h: 7.70, badge: { x: 2.4, y: 2.17, z: 13.56 },
-    plaques: [{ x: 2.4, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: 6.908, y: 1.42, z: 8.2, ry: -Math.PI / 2, w: 1.3 }] },
-  'floor:B1': { rects: [[-15.10, -12.90, 2.23, 2.37], [12.90, 15.10, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 14.0, y: 2.28, z: 13.58 },
-    plaques: [{ x: 14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.382, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.218, ry: Math.PI, w: 1.05 }] },
-  'floor:B2': { rects: [[18.25, 22.75, 25.66, 25.80]], floor: '1F', h: 3.66, badge: { x: 20.5, y: 2.86, z: 25.88 },
+  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.75, badge: { x: -5.125, y: 2.17, z: 13.512 },
+    plaques: [{ x: -5.125, y: 1.42, z: 13.512, ry: 0, w: 0.9 }, { x: -14.6, y: 1.42, z: 13.512, ry: 0, w: 1.3 }] },
+  'zone:1f-s3': { kind: 'stageBarriers', until: 3, floor: '1F', h: 7.75, badge: { x: 3.9, y: 2.17, z: 11.462 },
+    plaques: [{ x: 3.9, y: 1.42, z: 11.462, ry: 0, w: 1.3 }, { x: 0.788, y: 1.42, z: 7.0, ry: -Math.PI / 2, w: 1.3 }] },
+  'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', h: 7.75, badge: { x: 9.1, y: 2.17, z: 11.462 },
+    plaques: [{ x: 9.1, y: 1.42, z: 11.462, ry: 0, w: 1.3 }, { x: 11.212, y: 1.42, z: 7.0, ry: Math.PI / 2, w: 1.3 }] },
+  'floor:B1': { rects: [], floor: '1F', h: 0, badge: null, plaques: [] },
+  'floor:B2': { rects: [[18.25, 22.90, 25.50, 25.80]], floor: '1F', h: 3.66, badge: { x: 20.5, y: 2.86, z: 25.812 },
     plaques: [{ x: 20.5, y: 1.55, z: 25.812, ry: 0, w: 1.05 }] },
-  'floor:2F': { rects: [[-15.02, -12.98, 13.36, 13.50], [15.18, 17.22, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 16.2, y: 2.28, z: 13.58 },
-    plaques: [{ x: 16.2, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }] },
+  'floor:2F': { rects: [], floor: '1F', h: 0, badge: null, plaques: [] },
   'floor:3F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '3F', h: 2.55, badge: null,
     plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
   'floor:4F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '4F', h: 2.55, badge: null,

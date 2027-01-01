@@ -54,26 +54,37 @@ const s1Rects = Layout.F1_STAGE_ZONES[1].map(rectOf);
 const s1Area = s1Rects.reduce((a, r) => a + areaOf(r), 0);
 const starterRect = rectOf(Layout.L.zones.starter);
 const fashionRect = rectOf(Layout.L.zones.fashion);
-const escWell = 2.0 * 11.3;   // 서측 ESC 웰 x[-15,-13] z[2.2,13.5]
+// 2027-01-02 스타터룸 완전 밀폐 재설계 — 기본 룸 = 직사각형 1칸(65.514㎡) · 명품관 z2 13.5→11.45(입구 로비 매트 앞 5.15m 확보)
+const escWell = 2.0 * 11.3;   // 서측 ESC 웰 x[-15,-13] z[2.2,13.5] — 스타터 존(z2 13.5) 안에 들어오는 깊이
 const s2Area = areaOf(starterRect) - escWell - s1Area;
 const s3Area = areaOf(rectOf(Layout.F1_STAGE_ZONES[3][0]));
 const s4Area = areaOf(rectOf(Layout.F1_STAGE_ZONES[4][0]));
-check('A2_areas_match_v2_55.4485_62.0715_70.06_47.46_total_235.04',
-  near(s1Area, 55.4485, 1e-6) && near(s2Area, 62.0715, 1e-6) && near(s3Area, 70.06, 1e-6) && near(s4Area, 47.46, 1e-6)
-  && near(s1Area + s2Area + s3Area + s4Area, 235.04, 1e-6)
-  && near(STAGES[0].area, 55.4485) && near(STAGES[1].area, 62.0715) && near(STAGES[2].area, 70.06) && near(STAGES[3].area, 47.46),
+check('A2_areas_match_65.514_52.006_57.35_38.85_total_213.72',
+  near(s1Area, 65.514, 1e-6) && near(s2Area, 52.006, 1e-6) && near(s3Area, 57.35, 1e-6) && near(s4Area, 38.85, 1e-6)
+  && near(s1Area + s2Area + s3Area + s4Area, 213.72, 1e-6)
+  && near(STAGES[0].area, 65.514) && near(STAGES[1].area, 52.006) && near(STAGES[2].area, 57.35) && near(STAGES[3].area, 38.85),
   { s1Area, s2Area, s3Area, s4Area, total: s1Area + s2Area + s3Area + s4Area });
+// 기본 룸은 회랑이 붙지 않은 직사각형 1개 · 명품관은 z2=11.45 로 당겨 입구 로비 확보
+check('A2b_base_room_single_rectangle_and_fashion_lobby_clearance',
+  Layout.F1_STAGE_ZONES[1].length === 1 && near(rectOf(Layout.F1_STAGE_ZONES[1][0])[1] - rectOf(Layout.F1_STAGE_ZONES[1][0])[0], 7.16)
+  && near(rectOf(Layout.F1_STAGE_ZONES[1][0])[3] - rectOf(Layout.F1_STAGE_ZONES[1][0])[2], 9.15)
+  && near(Layout.L.zones.fashion.z2, 11.45) && 16.6 - Layout.L.zones.fashion.z2 >= 5.0,
+  { base: Layout.F1_STAGE_ZONES[1][0], fashionZ2: Layout.L.zones.fashion.z2, clearanceFromMat: +(16.6 - Layout.L.zones.fashion.z2).toFixed(2) });
 
-check('A3_barriers_16=stage1_12_+_stage3_4_thickness_0.08',
-  BARRIERS.length === 16 && BARRIERS.filter((b) => b.until === 2).length === 12 && BARRIERS.filter((b) => b.until === 4).length === 4
-  && BARRIERS.every((b) => near(Math.min(b.rect[1] - b.rect[0], b.rect[3] - b.rect[2]), 0.08)),
+// 2027-01-02 — 가림막 16개(두께 0.08) → 직선 경계 벽 15개(두께 0.30m · 바닥→천장 7.75m): until2 8 · until3 3 · until4 4
+check('A3_boundary_walls_15=until2_8_+_until3_3_+_until4_4_thickness_0.30',
+  BARRIERS.length === 15 && BARRIERS.filter((b) => b.until === 2).length === 8 && BARRIERS.filter((b) => b.until === 3).length === 3 && BARRIERS.filter((b) => b.until === 4).length === 4
+  && BARRIERS.every((b) => near(Math.min(b.rect[1] - b.rect[0], b.rect[3] - b.rect[2]), 0.30))
+  && Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].h === 7.75,
   BARRIERS.map((b) => [b.id, b.until, b.rect]));
 
 const s1BarrierIds = BARRIERS.filter((b) => b.until === 2).map((b) => b.id);
-check('A4_nonblocking2_stage2_tears_down_corridor_sidewalls_and_z13.5_front',
-  ['wait-wall-w', 'wait-wall-e', 'entr-wall-w', 'entr-wall-e', 'front1-a', 'front1-b', 'front1-c'].every((id) => s1BarrierIds.includes(id))
-  && BARRIERS.filter((b) => b.id.startsWith('wait-wall') || b.id.startsWith('entr-wall') || b.id.startsWith('front1-')).every((b) => b.until === 2),
-  s1BarrierIds);
+// 지윤 님 절대 규칙 — 열린 LUMIÈRE 매장 정면(z=13.5 · x -12.81~-5.65) 앞 통로에는 가벽 0 (0% 가림)
+const frontBlockers = BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -12.81 && cx < -5.65 && b.rect[2] > 11.45; });
+check('A4_no_wall_in_front_of_open_lumiere_and_stage2_tears_down_base_walls',
+  frontBlockers.length === 0
+  && ['s2-base-north', 's2-base-west', 's2-base-east', 's2-front-west', 's2-front-east', 's2-north-top', 's2-west-outer', 's2-east'].every((id) => s1BarrierIds.includes(id)),
+  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds });
 
 // v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
 //   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
@@ -83,7 +94,7 @@ const V2_FURN = [
   ['테스터1', 2, [-16.99, -16.09, 5.0, 6.8]], ['쇼케이스1', 2, [-12.81, -12.26, 11.65, 12.85]], ['상담1', 2, [-9.9, -8.7, 11.6, 13.2]],
   ['테스터2', 2, [-5.55, -4.65, 7.0, 8.8]],
   ['가방1', 3, [1.2, 3.6, 2.5, 3.0]], ['가방2', 3, [3.8, 6.2, 2.5, 3.0]], ['테스터3', 3, [3.0, 4.8, 5.0, 5.9]],
-  ['가방3', 4, [7.4, 9.8, 2.5, 3.0]], ['쇼케이스2', 4, [8.0, 9.2, 4.65, 5.2]], ['상담2', 4, [8.8, 10.4, 11.0, 12.2]],
+  ['가방3', 4, [7.4, 9.8, 2.5, 3.0]], ['쇼케이스2', 4, [8.0, 9.2, 4.65, 5.2]], ['상담2', 4, [8.8, 10.4, 10.2, 11.4]],
 ];
 const furnMatch = V2_FURN.every(([name, stage, body]) => {
   const f = FURN.find((x) => x.name === name);
@@ -106,11 +117,12 @@ check('A6_cleanup_decorative_3_removed_bags_kept',
    B. 단계 게이트 + 세이브 이관 정책
    ========================================================================================= */
 const at = Layout.f1StageAt;
-check('B1_f1StageAt_regions', at(-8.6, 7.2) === 1 && at(-6.75, 12.5) === 1 && at(-10.75, 12.5) === 1
-  && at(-15.5, 8) === 2 && at(-4.9, 8) === 2 && at(-8.6, 13.0 - 0.01) === 2 && at(-8.6, 3.0) === 2
-  && at(3.0, 8.0) === 3 && at(9.0, 8.0) === 4
-  && at(0, 11.5) === 0 && at(-8, 15) === 0 && at(-8, -5) === 0,
-  { enclave: at(-8.6, 7.2), s2: at(-15.5, 8), s2north: at(-8.6, 3.0), s3: at(3, 8), s4: at(9, 8), hall: at(-8, 15), back: at(-8, -5) });
+// 2027-01-02 — 1단계 기본 룸은 직사각형 1칸 [x -12.81~-5.65 · z 4.35~13.5] (회랑 흡수 · 남측 13.5 열린 입구) · 명품관 z2=11.45
+check('B1_f1StageAt_regions', at(-8.6, 7.2) === 1 && at(-6.75, 12.5) === 1 && at(-10.75, 12.5) === 1 && at(-8.6, 13.0 - 0.01) === 1
+  && at(-15.5, 8) === 2 && at(-4.9, 8) === 2 && at(-8.6, 3.0) === 2 && at(-14.5, 12.0) === 2
+  && at(3.0, 8.0) === 3 && at(9.0, 8.0) === 4 && at(4.45, 11.0) === 3 && at(4.45, 11.6) === 0
+  && at(0, 11.5) === 0 && at(-8, 15) === 0 && at(-8, -5) === 0 && at(0.1, 8.0) === 0 && at(11.4, 8.0) === 0,
+  { enclave: at(-8.6, 7.2), baseSouth: at(-8.6, 12.99), s2: at(-15.5, 8), s2north: at(-8.6, 3.0), s3: at(3, 8), s4: at(9, 8), lobbyFashionFront: at(4.45, 11.6), hall: at(-8, 15), back: at(-8, -5) });
 check('B2_f1StageGate_sequential', Layout.f1StageGate(3, 8, 1) === false && Layout.f1StageGate(3, 8, 2) === false && Layout.f1StageGate(3, 8, 3) === true
   && Layout.f1StageGate(9, 8, 3) === false && Layout.f1StageGate(9, 8, 4) === true && Layout.f1StageGate(-15.5, 8, 1) === false && Layout.f1StageGate(-15.5, 8, 2) === true
   && Layout.f1StageGate(-8, 15, 1) === true);
@@ -173,14 +185,17 @@ const p1e = w1.findPath(-6.75, 14.25, 0, -7.0, 10.0, 0);
 const p1f = w1.findPath(-10.75, 14.25, 0, -10.825, 11.66, 0);
 check('C1_stage1_locked_6_paths_pass', !!(p1a && p1b && p1c && p1d && p1e && p1f),
   { a: p1a && p1a.length, b: p1b && p1b.length, c: p1c && p1c.length, d: p1d && p1d.length, e: p1e && p1e.length, f: p1f && p1f.length });
-check('C2_stage1_wait_to_enclave_goes_via_south_hall', !!p1b && p1b.some((p) => p.z > 13.5) && p1b.some((p) => Math.abs(p.x + 6.75) < 0.6) && Math.abs(p1b[p1b.length - 1].z - 10.0) < 0.5,
+// 2027-01-02 — 회랑 벽이 사라져 대기석↔매장 안이 바로 이어진다(로비로 돌아 나가지 않는다)
+check('C2_stage1_wait_to_enclave_direct_inside_open_room', !!p1b && p1b.every((p) => p.x >= -12.81 && p.x <= -5.65 && p.z >= 4.35 && p.z <= 13.5) && Math.abs(p1b[p1b.length - 1].z - 10.0) < 0.5,
   p1b && p1b.map((p) => [+p.x.toFixed(2), +p.z.toFixed(2)]));
-check('C3_stage1_locked_regions_and_corridor_sidewall_block',
+// 1단계 — 열린 기본 룸(회랑 포함 직사각형) 안은 자유 통행 · 잠긴 스타터 나머지·명품관은 통행 불가 · 룸 앞 로비(z>13.5)도 열림
+check('C3_stage1_locked_regions_open_base_room_and_lobby_free',
   w1.pointFree(0, 2.0, 8.0, 0.26) === false && w1.pointFree(0, -14.5, 12.0, 0.26) === false
-  && w1.pointFree(0, -11.39, 12.0, 0.26) === false && w1.pointFree(0, -12.0, 13.6, 0.26) === false
+  && w1.pointFree(0, -8.6, 3.0, 0.26) === false && w1.pointFree(0, -4.8, 8.0, 0.26) === false
+  && w1.pointFree(0, -11.39, 12.0, 0.26) === true && w1.pointFree(0, -12.0, 13.6, 0.26) === true
   && w1.pointFree(0, -10.75, 12.5, 0.26) === true && w1.pointFree(0, -6.75, 12.5, 0.26) === true
   && w1.pointFree(0, -8.6, 6.2, 0.26) === true,
-  { s3: w1.pointFree(0, 2.0, 8.0, 0.26), s2: w1.pointFree(0, -14.5, 12.0, 0.26), sh1acc: w1.pointFree(0, -11.39, 12.0, 0.26), front1: w1.pointFree(0, -12.0, 13.6, 0.26), wait: w1.pointFree(0, -10.75, 12.5, 0.26), entr: w1.pointFree(0, -6.75, 12.5, 0.26) });
+  { s3: w1.pointFree(0, 2.0, 8.0, 0.26), s2: w1.pointFree(0, -14.5, 12.0, 0.26), s2north: w1.pointFree(0, -8.6, 3.0, 0.26), s2east: w1.pointFree(0, -4.8, 8.0, 0.26), wait: w1.pointFree(0, -10.75, 12.5, 0.26), front1: w1.pointFree(0, -12.0, 13.6, 0.26) });
 
 // 2단계 해금 — 1단계 가림막 12개 전부 철거(측벽·z=13.5 전면 포함). 쇼케이스1 접근 공간이 열린다.
 check('C4_stage2_tears_down_all_stage1_barriers_showcase1_access_free',
