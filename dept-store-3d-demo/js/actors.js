@@ -852,6 +852,17 @@ export class Customer {
      가장 가까운 열린 노드로 즉시 빼낸다. 1.5초 이상 제자리면 이걸 부른다. */
   escapeToFreeNode() {
     const nav = this.game.nav;
+    // MGD-EXPANSION-WALL-001: 잠긴 층(미해금 가벽 뒤)에 남은 NPC 는 1F 로비로 꺼낸다
+    if (!nav.layerOpen(this.layer)) {
+      this.layer = 0;
+      const nf0 = nav.nearestFree(0, 0, 13.2);
+      if (!nf0) return false;
+      const nx0 = nav.cx(nf0.i), nz0 = nav.cz(nf0.j);
+      this.pos.x = nx0; this.pos.z = nz0;
+      this.group.position.set(nx0, this.group.position.y, nz0);
+      this.path = []; this.moving = false; this.dest = null;
+      return true;
+    }
     if (nav.pointFree(this.layer, this.pos.x, this.pos.z, 0.24) && !nav.insideCollider(this.layer, this.pos.x, this.pos.z, 0.02)) return false;
     let nf = nav.nearestFree(this.layer, this.pos.x, this.pos.z);
     if (!nf) {
@@ -869,7 +880,10 @@ export class Customer {
   }
 
   goTo(x, z, layer, cb) {
-    const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
+    // MGD-EXPANSION-WALL-001: 잠긴 층/구역 목적지는 길찾기 전에 거절(도착 콜백 호출 금지)
+    const _nav = this.game.nav, _tl = layer ?? this.layer;
+    if (!_nav.layerOpen(_tl) || !_nav.layerOpen(this.layer)) { this.moving = false; this.path = []; this.onArrive = null; return false; }
+    const path = _nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, _tl);
     // 경로 실패 시 도착 콜백(cb)을 절대 부르지 않는다(MGD-009) — 호출자는 반환값 false 로 실패를 처리한다
     if (!path || !path.length) { this.moving = false; this.path = []; this.onArrive = null; return false; }
     this.setPath(path, cb, layer ?? this.layer);
@@ -1138,6 +1152,17 @@ export class Staff {
      가장 가까운 열린 노드로 즉시 빼낸다. 1.5초 이상 제자리면 이걸 부른다. */
   escapeToFreeNode() {
     const nav = this.game.nav;
+    // MGD-EXPANSION-WALL-001: 잠긴 층(미해금 가벽 뒤)에 남은 NPC 는 1F 로비로 꺼낸다
+    if (!nav.layerOpen(this.layer)) {
+      this.layer = 0;
+      const nf0 = nav.nearestFree(0, 0, 13.2);
+      if (!nf0) return false;
+      const nx0 = nav.cx(nf0.i), nz0 = nav.cz(nf0.j);
+      this.pos.x = nx0; this.pos.z = nz0;
+      this.group.position.set(nx0, this.group.position.y, nz0);
+      this.path = []; this.moving = false; this.dest = null;
+      return true;
+    }
     if (nav.pointFree(this.layer, this.pos.x, this.pos.z, 0.24) && !nav.insideCollider(this.layer, this.pos.x, this.pos.z, 0.02)) return false;
     let nf = nav.nearestFree(this.layer, this.pos.x, this.pos.z);
     if (!nf) {
@@ -1155,7 +1180,10 @@ export class Staff {
   }
 
   goTo(x, z, layer, cb) {
-    const path = this.game.nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, layer ?? this.layer);
+    // MGD-EXPANSION-WALL-001: 잠긴 층/구역 목적지는 길찾기 전에 거절
+    const _nav = this.game.nav, _tl = layer ?? this.layer;
+    if (!_nav.layerOpen(_tl) || !_nav.layerOpen(this.layer)) { this.moving = false; this.path = []; this.onArrive = null; return false; }
+    const path = _nav.findPath(this.pos.x, this.pos.z, this.layer, x, z, _tl);
     // 경로 실패 시 도착 콜백(cb)을 부르지 않는다(MGD-009)
     if (!path || !path.length) { this.moving = false; this.path = []; this.onArrive = null; return false; }
     this.path = path.map((p) => ({ ...p }));
