@@ -85,6 +85,16 @@ test('C1 주문 탭 — 카테고리 칩 · 수량 스테퍼 · 합계/배송지
   assert.match(tabletCss, /#tablet \.ord-list \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/, '주문 탭 3열 카드 그리드');
 });
 
+test('C1b 주문 탭 카드 — 썸네일 사진 제거(텍스트 전용) · CSS 잔재 없음', () => {
+  const v = fn('viewOrderBoard');
+  assert.equal(v.includes('<img'), false, '주문 카드에 <img> 없음');
+  assert.equal(v.includes('ord-thumb'), false, 'ord-thumb 마크업 제거');
+  assert.equal(v.includes('productThumb'), false, 'productThumb 호출 제거');
+  assert.equal(tabletCss.includes('ord-thumb'), false, '.ord-thumb CSS 제거');
+  assert.ok(v.includes('class="ord-stock'), '부스 창고 배지 보존');
+  assert.ok(v.includes('class="ord-meta"') && v.includes('권장 ${fmt(p.price)}'), '규격·권장가 보존');
+});
+
 test('C2 장바구니 발주 — 기존 orderBox(pid, silent, confirmed) 경로 그대로 + 확인 1회', () => {
   const co = fn('orderCartCheckout');
   assert.ok(co.includes("confirmSaveBlocked('장바구니 발주')"), '저장 실패 확인 1회');

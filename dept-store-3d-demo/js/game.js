@@ -6343,11 +6343,10 @@ function viewOrderBoard() {
     const ratio = Math.round(priceOf(p.id) / p.price * 100);
     return `<article class="ord-row ${q ? 'in' : ''}">
       <div class="ord-top">
-        <img class="ord-thumb" src="${productThumb(p)}" alt="" />
-        <div class="ord-main">
-          <div class="ord-title"><b>${p.name}</b>${deal}</div>
+        <div class="ord-title"><b>${p.name}</b>${deal}</div>
+        <div class="ord-meta-row">
           <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
-          <div class="ord-tags"><span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span></div>
+          <span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span>
         </div>
       </div>
       <div class="price-edit"><span>판매가</span>
