@@ -1061,19 +1061,20 @@ button { font-family: inherit; cursor: pointer; }
 #tablet .obh-all { padding: 8px 14px; border-radius: 9px; background: var(--tp-ink); color: #fff; border: 1px solid var(--tp-ink); font-size: 12.5px; font-weight: 600; transition: background-color .12s ease; }
 #tablet .obh-all:hover:not(:disabled) { background: #2a2f37; }
 #tablet .obh-all:disabled { background: var(--tp-bg-3); color: var(--tp-ink-3); border-color: var(--tp-line); cursor: not-allowed; }
-#tablet .ord-list { display: flex; flex-direction: column; gap: 8px; }
-#tablet .ord-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; background: #fff; border: 1px solid var(--tp-line); border-radius: var(--tp-r); transition: border-color .12s ease, background-color .12s ease; }
-#tablet .ord-row.in { border-color: var(--tp-gold-fill); background: var(--tp-gold-soft); }
-#tablet .ord-thumb { width: 44px; height: 52px; object-fit: cover; border-radius: 8px; border: 1px solid var(--tp-line); background: var(--tp-bg-2); }
-#tablet .ord-main { min-width: 0; }
-#tablet .ord-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#tablet .ord-title b { font-size: 14px; font-weight: 700; color: var(--tp-ink); }
-#tablet .ord-deal { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; color: var(--tp-amber); background: var(--tp-amber-fill); border: 1px solid #eccf8e; }
-#tablet .ord-meta { margin: 2px 0 0; font-size: 12px; color: var(--tp-ink-3); }
-#tablet .ord-tags { margin-top: 4px; }
+#tablet .ord-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+#tablet .ord-row { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; background: #fff; border: 1px solid var(--tp-line); border-radius: var(--tp-r); transition: border-color .12s ease, background-color .12s ease, box-shadow .12s ease; }
+#tablet .ord-row.in { border-color: var(--tp-gold-fill); background: var(--tp-gold-soft); box-shadow: inset 0 0 0 1px var(--tp-gold-fill); }
+#tablet .ord-top { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+#tablet .ord-thumb { width: 58px; height: 68px; flex: 0 0 auto; object-fit: cover; border-radius: 9px; border: 1px solid var(--tp-line); background: var(--tp-bg-2); }
+#tablet .ord-main { min-width: 0; flex: 1 1 auto; }
+#tablet .ord-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#tablet .ord-title b { font-size: 14px; font-weight: 700; color: var(--tp-ink); line-height: 1.3; }
+#tablet .ord-deal { font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 5px; color: var(--tp-amber); background: var(--tp-amber-fill); border: 1px solid #eccf8e; white-space: nowrap; }
+#tablet .ord-meta { margin: 3px 0 0; font-size: 11.5px; color: var(--tp-ink-3); line-height: 1.4; }
+#tablet .ord-tags { margin-top: 5px; }
 #tablet .ord-stock { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--tp-green-ink); background: var(--tp-green-fill); border-radius: 6px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
 #tablet .ord-stock.zero { color: var(--tp-red); background: var(--tp-red-fill); }
-#tablet .ord-row .price-edit { display: flex; align-items: center; gap: 4px; margin-top: 7px; font-size: 11.5px; color: var(--tp-ink-3); }
+#tablet .ord-row .price-edit { display: flex; align-items: center; gap: 4px; margin-top: 0; font-size: 11.5px; color: var(--tp-ink-3); }
 #tablet .ord-row .price-edit > span { margin-right: 2px; }
 #tablet .ord-row .price-edit .step { width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--tp-line-2); background: #fff; color: var(--tp-ink); font-size: 14px; line-height: 1; padding: 0; }
 #tablet .ord-row .price-edit .step:hover { background: var(--tp-bg-3); }
@@ -1082,8 +1083,9 @@ button { font-family: inherit; cursor: pointer; }
 #tablet .ord-row .price-edit em { font-style: normal; font-size: 11.5px; color: var(--tp-ink-3); margin-left: 4px; font-variant-numeric: tabular-nums; }
 #tablet .ord-row .price-edit em.up { color: var(--tp-red); }
 #tablet .ord-row .price-edit em.down { color: var(--tp-green); }
-#tablet .ord-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-#tablet .ord-cost { text-align: right; }
+#tablet .ord-buy { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--tp-line); }
+#tablet .ord-row.in .ord-buy { border-top-color: var(--tp-gold-fill); }
+#tablet .ord-cost { text-align: left; min-width: 0; }
 #tablet .ord-cost span { display: block; font-size: 11px; color: var(--tp-ink-3); }
 #tablet .ord-cost b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--tp-ink); }
 #tablet .ord-cost em { display: block; font-style: normal; font-size: 11.5px; color: var(--tp-gold-ink); font-variant-numeric: tabular-nums; }
@@ -1419,8 +1421,6 @@ button { font-family: inherit; cursor: pointer; }
   #tablet .tp-tab { flex: 1 1 0; justify-content: center; padding: 12px 6px 10px; font-size: 14px; gap: 5px; }
   #tablet .tp-body { padding: 12px 14px 24px; }
   #tablet .tp-subnav { margin: -12px -14px 12px; padding: 10px 14px 8px; top: -12px; }
-  #tablet .ord-row { grid-template-columns: 40px minmax(0, 1fr); }
-  #tablet .ord-buy { grid-column: 2; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
   #tablet .ord-cart { margin: 12px -14px -24px; padding: 10px 14px; }
   #tablet .exp-floors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #tablet .exp-detail { margin: 12px -14px 0; padding: 12px 14px; }
@@ -1437,6 +1437,12 @@ button { font-family: inherit; cursor: pointer; }
   #tablet .unify-row select { min-width: 0; }
   #tablet .themes { grid-template-columns: 1fr; }
   #tablet .rest-cols { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  #tablet .ord-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  #tablet .ord-list { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   #tablet .exp-tile.st-next { animation: none; box-shadow: 0 0 0 3px rgba(217, 180, 95, 0.32); }

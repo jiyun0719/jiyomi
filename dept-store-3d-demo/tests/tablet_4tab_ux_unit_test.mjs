@@ -82,6 +82,7 @@ test('C1 주문 탭 — 카테고리 칩 · 수량 스테퍼 · 합계/배송지
   assert.ok(v.includes('data-relief='), '긴급 운영 지원금 보존');
   assert.ok(bar.includes('배송지 · ${dest}') && bar.includes('합계') && bar.includes('data-cartbuy') && bar.includes('data-cartclear'), '장바구니 합계/배송지/발주/비우기');
   assert.ok(bar.includes('발주 12초 후 입고'), '예상 배송(12초) 안내');
+  assert.match(tabletCss, /#tablet \.ord-list \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/, '주문 탭 3열 카드 그리드');
 });
 
 test('C2 장바구니 발주 — 기존 orderBox(pid, silent, confirmed) 경로 그대로 + 확인 1회', () => {

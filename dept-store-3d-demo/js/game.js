@@ -6342,17 +6342,19 @@ function viewOrderBoard() {
     const deal = wholesaleOf(p.id) ? `<span class="ord-deal">오늘의 특가 −${Math.round(wholesaleOf(p.id) * 100)}%</span>` : '';
     const ratio = Math.round(priceOf(p.id) / p.price * 100);
     return `<article class="ord-row ${q ? 'in' : ''}">
-      <img class="ord-thumb" src="${productThumb(p)}" alt="" />
-      <div class="ord-main">
-        <div class="ord-title"><b>${p.name}</b>${deal}</div>
-        <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
-        <div class="ord-tags"><span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span></div>
-        <div class="price-edit"><span>판매가</span>
-          <button type="button" data-pminus="${p.id}" class="step" aria-label="판매가 내리기">−</button>
-          <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" aria-label="${p.name} 판매가" />
-          <button type="button" data-pplus="${p.id}" class="step" aria-label="판매가 올리기">+</button>
-          <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${ratio}%</em>
+      <div class="ord-top">
+        <img class="ord-thumb" src="${productThumb(p)}" alt="" />
+        <div class="ord-main">
+          <div class="ord-title"><b>${p.name}</b>${deal}</div>
+          <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
+          <div class="ord-tags"><span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span></div>
         </div>
+      </div>
+      <div class="price-edit"><span>판매가</span>
+        <button type="button" data-pminus="${p.id}" class="step" aria-label="판매가 내리기">−</button>
+        <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" aria-label="${p.name} 판매가" />
+        <button type="button" data-pplus="${p.id}" class="step" aria-label="판매가 올리기">+</button>
+        <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${ratio}%</em>
       </div>
       <div class="ord-buy">
         <div class="ord-cost"><span>상자당</span><b>${fmt(boxP)}</b>${q ? `<em>×${q} = ${fmt(boxP * q)}</em>` : ''}</div>
