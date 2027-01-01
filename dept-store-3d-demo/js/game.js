@@ -7330,7 +7330,7 @@ function closeStore() {
    · O / [영업 오픈] 순간 "🔥 OPEN RUN! 오픈런 시작!" 알림과 함께 한꺼번에 입장해 인기/한정 매대로 돌진.
    · 오픈런 손님: 구매 +1~2개 · 인기/한정(PREMIUM·LIMIT·BEST·HIT·NEW·SEASON·GIFT·₩30,000+) 매대 선호 ·
      계산 완료 시 평판 +1~2 PT + 오픈런 보너스 매출(결제액 10%, 최소 ₩1,000).
-   · 발생 조건: 1일차 · 홀수 날 · 고급도 ★2+ · 평판 5+ · 명성 4.3+ · 마스터 모드(항상) · R키(준비 시간 소환).
+   · 발생 조건: 첫 확장 완료 후(1일차·첫 확장 전은 제외) · 홀수 날 · 고급도 ★2+ · 평판 5+ · 명성 4.3+ · 마스터 모드(항상) · R키(준비 시간 소환).
    · 상태(G.openRun.state): idle → standby(대기줄) → rush(돌진·진행, 40초) → done. 마감·새 날·불러오기 때 초기화. */
 const OPENRUN_BONUS_RATE = 0.10;        // 오픈런 보너스 매출 10% (최소 ₩1,000)
 const OPENRUN_RUSH_TIME = 40;          // 오픈 순간부터 오픈런 진행 시간(초)
@@ -7345,11 +7345,22 @@ function freshOpenRun() {
 }
 G.openRun = freshOpenRun();
 
+/* 첫 확장 완료 여부 — 1F 2단계(10,000원) 이상 또는 구역·층·주차장·수송 확장 중 하나라도 보유 */
+function hasFirstExpansion() {
+  if (f1UnlockedStage() >= 2) return true;                                   // 1F 2단계 뷰티 코너 확장
+  const z = G.zones || {};
+  if (['fashion', 'food', 'floor2', 'floor3', 'floor4', 'floor5', 'b1', 'b2'].some((k) => z[k])) return true;
+  if (G.floors && G.floors.B2) return true;                                  // B2 주차장
+  if ((G.parkingCap || 0) >= 8) return true;                                 // 주차장 확장
+  if (G.transport && (G.transport.escalator || G.transport.elevator)) return true;
+  return false;
+}
 /* 오늘 오픈런이 열리는 날인가 — 확정 조건을 한 곳에 모읍니다(UI·QA 공용) */
 function openRunScheduledToday() {
   if (MASTER) return true;                                           // 마스터 확인 모드 — 항상
   if (G.openRun && G.openRun.forced && G.openRun.day === G.day) return true;   // R키 소환
-  if (G.day === 1) return true;                                      // 새 게임 첫날
+  if (G.day <= 1) return false;                                      // 1일차 — 오픈런 없음(새 게임 첫날)
+  if (!hasFirstExpansion()) return false;                            // 첫 확장 전 — 오픈런 없음
   if (G.day % 2 === 1) return true;                                  // 홀수 날마다
   if (prestigeLevel() >= 2) return true;                             // 고급도 ★2 이상 — 매일
   if ((G.rep || 0) >= 5) return true;                                // 전날 평판 5 이상

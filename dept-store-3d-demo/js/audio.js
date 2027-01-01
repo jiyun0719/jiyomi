@@ -1,10 +1,10 @@
-// WebAudio 효과음 — CC0 1.0 실녹음 효과음(assets/sfx/)을 우선 재생하고,
+// WebAudio 효과음 — CC0 1.0 실녹음 효과음 6종(assets/sfx/)을 우선 재생하고,
 // 파일이 아직 로드되지 않았거나 재생이 실패하면 기존 합성음으로 폴백한다(무에러 보장).
+// 발소리(step)는 파일 없이 기존 WebAudio 합성음 그대로 재생한다(2027-01-02 PR #37 복원).
 export const SFX_BASE_URL = new URL('../assets/sfx/', import.meta.url).href;
 
-/* CC0 1.0 효과음 매니페스트 — 파일 · 개별 gain(선형, master 0.75 앞단).
-   gain 은 ffprobe volumedetect 실측 피크를 기준으로 정했다(마스터 0.75 = −2.5 dB 적용 후 최종 피크 목표: 발소리 −19 dBFS 은은하게, 그 외 −9~−14 dBFS):
-   · footstep_leather_1/2/3/4 : 원본 피크 −26.3 / −26.0 / −26.6 / −26.3 dBFS → gain 3.09 / 2.99 / 3.20 / 3.09 (+9.8 / +9.5 / +10.1 / +9.8 dB) → 최종 ≈ −19.0 dBFS
+/* CC0 1.0 효과음 매니페스트 — 6종/6파일 · 개별 gain(선형, master 0.75 앞단).
+   gain 은 ffprobe volumedetect 실측 피크를 기준으로 정했다(마스터 0.75 = −2.5 dB 적용 후 최종 피크 목표 −9~−14 dBFS):
    · scanner_beep      : −18.8 dBFS → gain 3.5 (+10.9 dB) → 최종 ≈ −10.4 dBFS
    · cash_register_fake: −4.2 dBFS  → gain 0.75 (−2.5 dB) → 최종 ≈ −9.2 dBFS
    · elevator_ding     : −4.3 dBFS (−13.6 LUFS) → gain 0.45 (−6.9 dB) → 최종 ≈ −13.7 dBFS
@@ -12,7 +12,6 @@ export const SFX_BASE_URL = new URL('../assets/sfx/', import.meta.url).href;
    · click_001         : −1.4 dBFS  → gain 0.35 (−9.1 dB) → 최종 ≈ −13.0 dBFS
    · point_bell        : −21.7 dBFS → gain 4.5 (+13.1 dB) → 최종 ≈ −11.1 dBFS */
 export const SFX_MANIFEST = {
-  step:     { files: [ { file: 'footstep_leather_1.ogg', gain: 3.09 }, { file: 'footstep_leather_2.ogg', gain: 2.99 }, { file: 'footstep_leather_3.ogg', gain: 3.20 }, { file: 'footstep_leather_4.ogg', gain: 3.09 } ] },
   beep:     { files: [ { file: 'scanner_beep.ogg', gain: 3.5 } ] },
   cash:     { files: [ { file: 'cash_register_fake.ogg', gain: 0.75 } ] },
   elevator: { files: [ { file: 'elevator_ding.ogg', gain: 0.45 } ] },
@@ -178,9 +177,8 @@ export class GameAudio {
     o.start(t); o.stop(t + dur + 0.03);
   }
 
-  /* 발소리 — CC0 랜덤 4종(footstep_leather_1~4 · 은은한 가죽 구두 발소리), 미로드 시 합성 폴백 */
+  /* 발소리 — 원래 WebAudio 합성음(노이즈+저음 톤) 그대로 재생 (CC0 파일 제거 · PR #37 복원) */
   step() {
-    if (this._playSample('step')) return;
     this.stepFlip = !this.stepFlip;
     this._noise(0.13, this.stepFlip ? 620 : 480, 1.6, 0.055);
     this._tone(92, 0.07, 0.035, 'sine');
