@@ -3,7 +3,7 @@
 `assets/models/rocketbox/rocketbox-mocap.glb` 를 다시 굽는 도구 모음. 게임 실행에는 쓰이지 않는다(순수 오프라인 제작 도구).
 
 ## 산출물
-- `assets/models/rocketbox/rocketbox-mocap.glb` — **436 KB**, 메시·스킨·텍스처 없음(뼈대 노드 80 + 애니메이션 트랙만)
+- `assets/models/rocketbox/rocketbox-mocap.glb` — **437 KB (447,436 B)**, 메시·스킨·텍스처 없음(뼈대 노드 80 + 애니메이션 트랙만)
   - 클립 12개(30 fps 키): `Idle_Loop`, `Walk_Loop`, `Jog_Loop`, `SlowRun_Loop`, `Run_Loop`, `Kneel_Idle_Loop`,
     `Crouch_Walk_Loop`, `Carry_Walk_Loop`, `Carry_Idle_Loop`, `Jump_Start`, `Jump_Loop`, `Jump_Land`
   - 클립당 채널 23 = 본 회전 22 + 골반 위치 1. 손가락 본은 리타깃에서 뺀다(Rocketbox 의 자연스러운 휴식 손가락 유지 → 과도한 갈고리 굽힘 방지).
@@ -20,9 +20,9 @@
 | `Crouch_Walk_Loop` | `Crouched_Walking.fbx` (Crouched Walking — Crouched Walk) | 1.0333s | 32 | ground | −0.0010 → −0.0016 | 1.244 | `crouchWalk` ×1.5 (1.9/1.244=1.53 상한) |
 | `Carry_Walk_Loop` | `Box_Walk_Arc.fbx` (Box Walk Arc — Walking In A Left Arc Carrying A Box) | 1.2333s | 38 | ground | −0.0205 → −0.0016 | 1.048 | `carry` ×1.5 (3.6/1.048=3.44 상한) |
 | `Carry_Idle_Loop` | `Box_Idle.fbx` (Box Idle — Carrying A Box) | 6.3s | 190 | plant | −0.0111 → 0.0024 | 0 | `carryIdle` ×1 |
-| `Jump_Start` | `Jump.fbx` (Jump — Jumping In Place) f20~39 | 0.6333s | 20 | none | (공중 클립) | — | `jumpStart` ×0.971 (0.6333/0.652s) |
-| `Jump_Loop` | `Jump.fbx` f26~32 파생 루프 | 0.2s | 7 | lift | −0.0049 → −0.0016 | — | `jumpLoop` ×1.25 |
-| `Jump_Land` | `Jump.fbx` f39~60 | 0.7s | 22 | lift | −0.0016 → −0.0011 | — | `jumpLand` ×1.15 (0.609s 유지) |
+| `Jump_Start` | `Unarmed_Jump.fbx` (Unarmed Jump — Jumping And Landing In Place) f23~45 | 0.7333s | 23 | none | (공중 클립) | — | `jumpStart` ×1.125 (0.7333/0.652s) |
+| `Jump_Loop` | `Unarmed_Jump.fbx` f31~37 파생 루프 | 0.2s | 7 | lift | 0.2607 (공중) | — | `jumpLoop` ×1.25 |
+| `Jump_Land` | `Unarmed_Jump.fbx` f45~66 | 0.7s | 22 | lift | −0.0016 → −0.0008 | — | `jumpLand` ×1.15 (0.609s 유지) |
 
 ¹ 자연 속도 = 인플레이스 클립의 접지 구간에서 발끝이 몸통 뒤로 미끄러지는 속도(중앙값) × 리타깃 다리 비율 0.894 — 타깃(게임 m) 스케일 기준. GLB `asset.extras.stats[clip].srcStride.naturalMps` 와 `js/player_mocap_motion.js` 상수의 근거.
 
@@ -40,7 +40,7 @@
 | `Crouched_Walking.fbx` | 346,112 | `7a4a7d99da12b6186f80c359409c043866c5670b6ffe4ffcb46f63ea3e081e8d` | Crouched Walking — Crouched Walk |
 | `Box_Walk_Arc.fbx` | 395,616 | `56be7f5d3ad2eb3e856de4bff1b68750aab0a2d2f3c6a193a86a5ba1cb0b9893` | Box Walk Arc — Walking In A Left Arc Carrying A Box |
 | `Box_Idle.fbx` | 771,712 | `ef32fee8735bfa1e79cf1afb98b1e8f2bffa13e3ef771688548843de9b2d962f` | Box Idle — Carrying A Box |
-| `Jump.fbx` | 508,112 | `ef3c649c2a374eb67845976ccc56015681e3c6daa15c05b6abbe2f9b1b6bd2a6` | Jump — Jumping In Place |
+| `Unarmed_Jump.fbx` | 527,024 | `2b56ab5b7bf60df84eff93221e36cb79a3adffe3b61cc9bd950c8a9a09d1069d` | Unarmed Jump — Jumping And Landing In Place |
 
 원본 FBX 는 저장소에 넣지 않는다(위 해시의 파일을 `/workspace/downloads/mixamo-clips/` 에 두고 아래 명령으로 굽는다). 라이선스 원문은 `assets/models/rocketbox/LICENSE-MOCAP.txt`.
 
@@ -77,8 +77,9 @@ node tools/mocap/shoot_mocap.mjs --out <폴더> [--carry 1] \
    - **`Crouched_Walking.fbx` 는 클립 전체가 왼쪽 43° 틀어진 채** 들어와 `fix0` 로 정면 보정했다(없으면 게임에서 43° 비스듬히 걷는다 — 프로브에서 발견).
 4. **골반 위치**: `tgtRestPelvis + C·(srcHips(t) − srcRestHips) × cmToM(0.00894 = m/cm × 다리비율 0.894)`.
    `Crouched Walking`(요우 보정) 은 수평 변위가 43° 돌아가 있으므로 C 회전을 같이 적용한다.
-5. **Jump 공중 평탄화**: Mixamo `Jump` 는 공중에서 골반이 원본 +25 cm 솟는 진짜 점프(무릎 접기 tuck)다. 게임은 `jumpY`(vy 4.4 · g 13.5 → 0.652 s · 최고 0.72 m)로 띄우므로 **f23~38 골반 y 를 휴지 높이(0.8952 m)로 평탄화**해 이중 상승을 막았다(공중 구간은 접지 보정도 하지 않는다).
-   파생 3클립: `Jump_Start` = f20~39(도약~접지 0.6333 s), `Jump_Loop` = f26~32(0.20 s · 뒤 3프레임을 첫 자세로 smoothstep 수렴, 이음매 13.3°), `Jump_Land` = f39~60(착지 흡수~기립 0.70 s).
+5. **Jump 공중 평탄화**: Mixamo `Unarmed Jump` 는 공중 정점(f34)에서 골반이 원본 +42 cm 솟는 진짜 점프(무릎 접기 tuck)다. 게임은 `jumpY`(vy 4.4 · g 13.5 → 0.652 s · 최고 0.72 m)로 띄우므로 **f24~44 골반 y 를 휴지 높이(0.8952 m)로 평탄화**해 이중 상승을 막았다(공중 구간은 접지 보정도 하지 않는다).
+   파생 3클립: `Jump_Start` = f23~45(마지막 접지~착지 접지 0.7333 s · 정점 f34 가 게임 공중 정점 0.326 s 에 정확히 대응), `Jump_Loop` = f31~37(0.20 s · 정점 중심 루프, 뒤 3프레임을 첫 자세로 smoothstep 수렴, 이음매 3.46°), `Jump_Land` = f45~66(착지 흡수~기립 0.70 s · Start 마지막 프레임 f45 와 같은 자세에서 시작해 이음매 0°).
+   (구 `Jump.fbx` — Jumping In Place 는 공중에서 팔을 좌우로 크게 벌리는 파쿠르 폼이라 `Unarmed Jump` 로 교체했다. `Jump.fbx` 는 원본 폴더에 남아 있지만 베이크에는 쓰지 않는다.)
 6. **접지 보정(클립별 모드)**
    - `plant`(Idle·Walk·Jog·SlowRun·Run·Carry_Idle): 클립 전체를 통째로 올리거나 내려 최저 발끝이 지면(rest 발끝 0.0024 m)에 닿게 한다(일정 shift → 골반 출렁임 없음). Mixamo 리타깃 원본은 0.7~3.2 cm 파고들었다.
    - `ground`(Crouch_Walk·Carry_Walk): 평균 파고듦만큼 통째로 올리고, 남는 파고듦은 프레임별 보정 + 3탭 스무딩 + 4 mm 초과분만 재보정(골반 튐 ≤ 4 mm).

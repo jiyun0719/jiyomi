@@ -13,7 +13,7 @@
 //   달리기 게임 5.6 m/s ↔ Run_Loop 3.348 m/s → ×1.673 (상한 1.8 이하 · 정확히 속도 일치)
 //   앉아 걷기 게임 1.9 m/s ↔ Crouch_Walk_Loop 1.244 m/s → ×1.53 은 상한 → ×1.5
 //   상자 들기 게임 3.6 m/s ↔ Carry_Walk_Loop 1.048 m/s → ×3.44 는 너무 빠르다 → 상한 ×1.5
-//   점프   게임 공중 시간 2×4.4/13.5 = 0.652 s ↔ Jump_Start 도약~접지 0.6333s → ×0.971 (공중 골반 상승은 게임 jumpY 가 띄운다)
+//   점프   게임 공중 시간 2×4.4/13.5 = 0.652 s ↔ Jump_Start 도약~접지 0.7333s → ×1.125 (공중 골반 상승은 게임 jumpY 가 띄운다)
 //          착지 Jump_Land 0.70s ×1.15 → 0.609s 동안 유지
 //   ※ 자연 Walk(Walking.fbx 0.969 m/s)는 게임 걷기 3.6 m/s 에 3.7배가 필요해 과장 한도를 넘는다 → 구보 Run_Loop 를 쓴다.
 //     (Walk_Loop · Jog_Loop · SlowRun_Loop 는 GLB 에 함께 구워 둔 대체 클립 — 상태 머신에서는 쓰지 않는다)
@@ -39,9 +39,9 @@ export const MOCAP_CLIPS = Object.freeze({
   sprint:     { clip: 'Run_Loop',         loop: true,  timeScale: +(MOCAP.SPRINT_SPEED / MOCAP.RUN_NATURAL).toFixed(3) },   // 5.6 / 3.348 = 1.673
   crouchIdle: { clip: 'Kneel_Idle_Loop',  loop: true,  timeScale: 1 },                                             // 두 무릎 꿇고 단정히 앉기(4.27s)
   crouchWalk: { clip: 'Crouch_Walk_Loop', loop: true,  timeScale: Math.min(MOCAP.CROUCH_TS_MAX, +(MOCAP.CROUCH_SPEED / MOCAP.CROUCH_NATURAL).toFixed(2)) },   // 1.9 / 1.244 = 1.53 → 1.5
-  jumpStart:  { clip: 'Jump_Start',       loop: false, timeScale: +(0.6333 / MOCAP.JUMP_AIR_TIME).toFixed(3), start: 0, end: 0.6333 },   // 도약~접지 0.6333s ×0.971 = 0.652s
-  jumpLoop:   { clip: 'Jump_Loop',        loop: true,  timeScale: 1.25 },                                          // 공중 체공(더 오래 떠 있을 때)
-  jumpLand:   { clip: 'Jump_Land',        loop: false, timeScale: 1.15, start: 0, end: 0.70 },                     // 착지(접지 0s) → 기립(0.70s) ×1.15 = 0.609s
+  jumpStart:  { clip: 'Jump_Start',       loop: false, timeScale: +(0.7333 / MOCAP.JUMP_AIR_TIME).toFixed(3), start: 0, end: 0.7333 },   // Unarmed Jump 도약~접지 0.7333s ×1.125 = 0.652s (정점 f34 ↔ 게임 정점 0.326s)
+  jumpLoop:   { clip: 'Jump_Loop',        loop: true,  timeScale: 1.25 },                                          // 공중 정점(Unarmed Jump f31~37) — 0.2s 루프
+  jumpLand:   { clip: 'Jump_Land',        loop: false, timeScale: 1.15, start: 0, end: 0.70 },                     // 착지(접지 f45) → 기립(f66) 0.70s ×1.15 = 0.609s
   carry:      { clip: 'Carry_Walk_Loop',  loop: true,  timeScale: Math.min(MOCAP.CARRY_TS_MAX, +(MOCAP.WALK_SPEED / MOCAP.CARRY_NATURAL).toFixed(2)) },       // 3.6 / 1.048 = 3.44 → 1.5 — Box Walk(상자 들고 걷기)
   carryIdle:  { clip: 'Carry_Idle_Loop',  loop: true,  timeScale: 1 },                                             // 상자 들고 서 있기 6.3s 루프
 });

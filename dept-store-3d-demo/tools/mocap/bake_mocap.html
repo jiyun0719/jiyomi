@@ -13,7 +13,7 @@
    - C(t) = 월드 Y축 요우 보정 — 클립의 기본 방향을 정면(+Z)으로 세운다(face:'fix0' = f0 요우 제거 · 'unwind' = 매 프레임 요우 제거).
      Mixamo 'Crouched Walking' 은 클립 전체가 왼쪽 43° 틀어진 채로 들어오고, 'Box Walk Arc' 는 요우가 27° 쌓이며 전진한다.
    - 골반 위치: tgtRestPelvis + 회전(C)·(srcHips(t) − srcRestHips) × hipScale. removeTravel 클립은 수평 이동 제거(수직만 유지).
-   - Jump: 원본의 공중 골반 상승(+25 cm)은 게임 jumpY 가 대신하므로 공중 구간([flattenAir])의 골반 높이를 휴지 높이로 평탄화한다.
+   - Jump(Unarmed Jump): 원본의 공중 골반 상승(+42 cm · f24~44)은 게임 jumpY 가 대신하므로 공중 구간([flattenAir])의 골반 높이를 휴지 높이로 평탄화한다.
    - 파생 클립(DERIVED): Jump 원본에서 도약(Jump_Start)·체공 루프(Jump_Loop)·착지(Jump_Land) 구간을 잘라 낸다.
    - 접지 보정: float / ground / lift / contact(무릎·발끝 최저 기준, 꿇기) / none.
    - 손가락 본은 리타깃하지 않는다(Rocketbox 휴지 손가락 유지 → 과도한 갈고리 굽힘 방지). */
@@ -35,7 +35,7 @@ const FPS = 30;
 const FILES = {
   idle: 'Breathing_Idle.fbx', walk: 'Walking.fbx', jog: 'Jogging.fbx', slowrun: 'Slow_Run.fbx', run: 'Running.fbx',
   kneel: 'Kneeling_Idle.fbx', crouchwalk: 'Crouched_Walking.fbx',
-  carrywalk: 'Box_Walk_Arc.fbx', carryidle: 'Box_Idle.fbx', jump: 'Jump.fbx',
+  carrywalk: 'Box_Walk_Arc.fbx', carryidle: 'Box_Idle.fbx', jump: 'Unarmed_Jump.fbx',
 };
 const CLIPS = [
   { name: 'Idle_Loop',        src: 'idle',       ground: 'plant',   face: 'fix0' },
@@ -47,13 +47,15 @@ const CLIPS = [
   { name: 'Crouch_Walk_Loop', src: 'crouchwalk', ground: 'ground',  face: 'fix0' },
   { name: 'Carry_Walk_Loop',  src: 'carrywalk',  ground: 'ground',  face: 'unwind', removeTravel: true },
   { name: 'Carry_Idle_Loop',  src: 'carryidle',  ground: 'plant',   face: 'fix0' },
-  { name: 'Jump_Source',      src: 'jump',       ground: 'lift',    face: 'fix0', flattenAir: [23, 38], export: false },
+  { name: 'Jump_Source',      src: 'jump',       ground: 'lift',    face: 'fix0', flattenAir: [24, 44], export: false },
 ];
-// 파생 클립 — 원본 프레임 구간 [f0..f1] (30 fps 키). Jump 원본 66키(2.1667s): 도약 f20~ · 공중 f23~38 · 착지 f39~60
+// 파생 클립 — 원본 프레임 구간 [f0..f1] (30 fps 키).
+// Unarmed Jump(Unarmed_Jump.fbx · Jumping And Landing In Place) 원본 71키(2.3333s):
+//   준비 웅크림 f8~23 · 발끝 이탈 f24 · 체공 f24~44(정점 f34) · 착지 접지 f44/45 · 착지 흡수 최저 f52 · 기립 f70
 const DERIVED = [
-  { name: 'Jump_Start', source: 'Jump_Source', f0: 20, f1: 39, ground: 'none' },
-  { name: 'Jump_Loop',  source: 'Jump_Source', f0: 26, f1: 32, blendFrames: 3, ground: 'lift' },
-  { name: 'Jump_Land',  source: 'Jump_Source', f0: 39, f1: 60, ground: 'lift' },
+  { name: 'Jump_Start', source: 'Jump_Source', f0: 23, f1: 45, ground: 'none' },
+  { name: 'Jump_Loop',  source: 'Jump_Source', f0: 31, f1: 37, blendFrames: 3, ground: 'lift' },
+  { name: 'Jump_Land',  source: 'Jump_Source', f0: 45, f1: 66, ground: 'lift' },
 ];
 
 /* Rocketbox Bip01 ← Mixamo mixamorig (22본 · 손가락 제외) */
