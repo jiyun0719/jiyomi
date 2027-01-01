@@ -4,36 +4,6 @@
  "assetDir": "assets/models/gourmet494/",
  "assets": [
   {
-   "key": "b1-gourmet-arch-gate",
-   "file": "arch_gate_v2.3_meshopt.glb",
-   "asset": "arch_gate",
-   "version": "v2.3",
-   "sourceFile": "MGD_B1_FURN_arch_gate_v2_3_meshopt.glb",
-   "bytes": 41924,
-   "sha256": "ecd882522a7d9ea371c9a7f4cde48b4a571d02cde16b8df3b8e46367c66f1e70",
-   "tris": 1624,
-   "vertices": 1108,
-   "drawCalls": 4,
-   "materials": 4,
-   "textures": 1,
-   "estimatedVramBytes": 655360,
-   "dims": [
-    3.67,
-    2.735,
-    0.16
-   ],
-   "minY": 0,
-   "front": "+Z",
-   "pivot": "bottom-center",
-   "extensions": [
-    "EXT_meshopt_compression",
-    "EXT_texture_webp",
-    "KHR_materials_emissive_strength"
-   ],
-   "generator": "glTF-Transform v4.5.1",
-   "license": "self-made (MGD B1 고메이494 · 꿀뚱이(뮤즈) 절차적 제작, 외부 라이선스 없음)"
-  },
-  {
    "key": "b1-gourmet-fridge-showcase",
    "file": "fridge_showcase_v2.1_meshopt.glb",
    "asset": "fridge_showcase",
@@ -109,7 +79,7 @@
    "estimatedVramBytes": 98304,
    "dims": [
     1.2,
-    2.0,
+    2,
     0.746
    ],
    "minY": 0,
@@ -155,9 +125,9 @@
   }
  ],
  "totals": {
-  "bytes": 727224,
-  "tris": 16872,
-  "drawCalls": 35,
-  "estimatedVramBytes": 8355840
+  "bytes": 685300,
+  "tris": 15248,
+  "drawCalls": 31,
+  "estimatedVramBytes": 7700480
  }
 }

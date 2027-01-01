@@ -1,8 +1,8 @@
-# LICENSES — MGD B1 고메이494 가구 5종
+# LICENSES — MGD B1 고메이494 가구 4종
 
-이 폴더의 GLB 5개(`arch_gate_v2.3_meshopt.glb`, `fridge_showcase_v2.1_meshopt.glb`,
-`commercial_chiller_v2.1_meshopt.glb`, `glass_fridge_v1.1.1_meshopt.glb`,
-`island_showcase_v2.1_meshopt.glb`)는 **모두 자체 제작(절차적 모델링·절차적 텍스처)** 물입니다.
+이 폴더의 GLB 4개(`fridge_showcase_v2.1_meshopt.glb`, `commercial_chiller_v2.1_meshopt.glb`,
+`glass_fridge_v1.1.1_meshopt.glb`, `island_showcase_v2.1_meshopt.glb`)는 **모두 자체 제작(절차적 모델링·절차적 텍스처)** 물입니다.
+(`arch_gate_v2.3_meshopt.glb`는 이번 배포에서 제외되어 폴더에 포함하지 않았습니다.)
 
 - 제3자 모델·텍스처·폰트·아이콘: 사용하지 않음 → 배포·수정·상업적 이용에 별도 제3자 라이선스 조건 없음.
 - 참고 자료: `ref_b1_gourmet494.jpg`(김지윤 님 제공) — 매장 분위기·색감 참고용이며 에셋에 복제되지 않음.

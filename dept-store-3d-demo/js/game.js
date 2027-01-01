@@ -11109,9 +11109,9 @@ window.__DEPT__ = {
       timers: G.timers.length };
   },
   glbInfo() { return glbStats(); },
-  /* 고메이494 가구 5종(2027-01-01) QA — 적용 상태 · 월드 바운딩(minY 접지) · 폴백 숨김 · led_warm/유리 재질 실측 */
+  /* 고메이494 가구 4종(2027-01-01 · arch_gate 제외) QA — 적용 상태 · 월드 바운딩(minY 접지) · 폴백 숨김 · led_warm/유리 재질 실측 */
   gourmetFurnitureInfo() {
-    const KEYS = ['b1-gourmet-arch-gate', 'b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase'];
+    const KEYS = ['b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase'];
     const LEGACY = ['deli-counter', 'pastry-case', 'cake-showcase', 'upright-freezer', 'drink-cooler-outdoor'];
     const root = W.floorGroups && W.floorGroups['B1'];
     const out = { keys: {}, legacy: {}, archLegacyVisible: null, glb: glbStats() };

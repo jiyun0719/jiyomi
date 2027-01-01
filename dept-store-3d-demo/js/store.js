@@ -3540,20 +3540,7 @@ function buildB1GourmetArch(scene, W, M) {
   }
   // 철제 프레임·황동 라인만 재질별 1메시로 병합(사인 투명 평면은 분리 유지)
   mergeStaticGroup(g, { skip: new Set() });
-  /* ── 고메이494 arch_gate v2.3 (2027-01-01 경현 팀 · 꿀뚱이(뮤즈) 합격본 · assets/models/gourmet494/) ──
-     위 코드 아치는 폴백으로 남기고(GLB 로드 전·실패 시 그대로 보임), GLB 아치가 붙으면 코드 아치를 숨긴다.
-     · 실측 3.67×2.735×0.16 · 바닥 중앙 피벗(minY 0) · 양면 간판(FOOD HALL / GRAND GOURMET) · 곡선 아치 유리 · led_warm 2.2 · 콜라이더 0
-     · 기존 에스컬레이터 착지 안내판 '▼ DOWN · B1 FOOD HALL'(로컬 y 2.84~3.36 · z 13.55)과 글자가 겹치지 않게
-       원본 1:1 스케일(3.67×2.735 — 통행 시 카메라 눈높이 1.63 이 간판 띠 하단 1.66 아래로 지나간다) 그대로 두고
-       착지판 바로 앞 z 14.05 로 붙여 세운다 — 안내판(뒤 0.5m · 위)과 아치 보우 사이 시선 간섭 최소.
-     · 통행·콜라이더·대기열·세이브 무변경(장식 전용). */
-  mountGLB(fg, 'b1-gourmet-arch-gate', {
-    position: [AX - 0.1, 0, 14.05], size: [3.67, 2.735, 0.16], mode: 'contain',
-    castShadow: false, receiveShadow: false,
-    onApplied: () => { g.visible = false; },
-  });
-  W.b1GourmetArch = { x: AX, z: AZ, half: HALF, height: +(POST_H + FASCIA_H + ARCH_RISE).toFixed(2), collider: false,
-    glb: { key: 'b1-gourmet-arch-gate', x: +(AX - 0.1).toFixed(2), z: 14.05, scale: 1, w: 3.67, h: 2.735 } };
+  W.b1GourmetArch = { x: AX, z: AZ, half: HALF, height: +(POST_H + FASCIA_H + ARCH_RISE).toFixed(2), collider: false };
   return g;
 }
 

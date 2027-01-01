@@ -1,9 +1,9 @@
-/* B1 고메이494 가구 5종 GLB 통합 — 단위 검증 (2027-01-01 · feat/b1-gourmet-furniture5-20270101)
+/* B1 고메이494 가구 4종 GLB 통합 — 단위 검증 (2027-01-01 · feat/b1-gourmet-furniture5-20270101 · arch_gate 제외)
    실행: node --test dept-store-3d-demo/tests/b1_gourmet_furniture5_unit_test.mjs
-   A. glb.js 레지스트리 — 5키 · assets/models/gourmet494/ url · 치수·fixture·texMax · MeshoptDecoder 등록 · def.url 로더
-   B. 에셋 무결성 — manifest.json 5종(크기·sha256·tris·prims·치수·minY 0·중심 0) · meshopt/WebP/emissive_strength 2.2 · 유리 BLEND 0.16~0.18 · CREDITS.md·LICENSES.md
-   C. 배치 — floors.js(칠러·디저트 쇼케이스·양문 유리 냉장고·중앙 아일랜드) · layout.js glassFridgeZ · store.js arch_gate(z 14.05 · 1:1 · 폴백 숨김)
-   D. 배치 기하 — 기존 콜라이더 안 포함 · 이웃 간섭 0 · DOWN 안내판 글자 겹침 0 · 아일랜드 간격/대기열 무관 · 통행 카메라 높이(1.63) < 아치 간판 띠 하단(1.66)
+   A. glb.js 레지스트리 — 4키 · assets/models/gourmet494/ url · 치수·fixture·texMax · MeshoptDecoder 등록 · def.url 로더 · arch_gate 키 없음
+   B. 에셋 무결성 — manifest.json 4종(크기·sha256·tris·prims·치수·minY 0·중심 0) · meshopt/WebP/emissive_strength 2.2 · 유리 BLEND 0.16~0.18 · CREDITS.md·LICENSES.md
+   C. 배치 — floors.js(칠러·디저트 쇼케이스·양문 유리 냉장고·중앙 아일랜드) · layout.js glassFridgeZ · store.js 기존 코드 아치 복원(arch_gate 마운트 없음)
+   D. 배치 기하 — 기존 콜라이더 안 포함 · 이웃 간섭 0 · 아일랜드 간격/대기열 무관 · 아치 GLB 제외 확인
    E. 폴백 보존 — 구 GLB 마운트 줄 그대로 + onApplied 시에만 visible=false */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,10 +26,9 @@ const Manifest = JSON.parse(fs.readFileSync(path.join(assetDir, 'manifest.json')
 const byKey = Object.fromEntries(Manifest.assets.map((a) => [a.key, a]));
 
 /* ================= A. glb.js 레지스트리 ================= */
-test('A1. glb.js — 고메이494 5키 등록(url·치수·fixture·간판 texMax 1024)', () => {
+test('A1. glb.js — 고메이494 4키 등록(url·치수·fixture·간판 texMax 1024) · arch_gate 키 없음', () => {
   assert.match(glbSrc, /const GOURMET494 = '\.\/assets\/models\/gourmet494\/';/);
   const want = [
-    ['b1-gourmet-arch-gate', 'arch_gate_v2\.3_meshopt\.glb', '3\.67, 2\.735, 0\.16', true],
     ['b1-gourmet-fridge-showcase', 'fridge_showcase_v2\.1_meshopt\.glb', '1\.84, 1\.81, 0\.776', true],
     ['b1-gourmet-commercial-chiller', 'commercial_chiller_v2\.1_meshopt\.glb', '1\.84, 1\.88, 0\.822', true],
     ['b1-gourmet-glass-fridge', 'glass_fridge_v1\.1\.1_meshopt\.glb', '1\.20, 2\.00, 0\.746', false],
@@ -39,9 +38,11 @@ test('A1. glb.js — 고메이494 5키 등록(url·치수·fixture·간판 texMa
     const re = new RegExp(`'${key}': \\{ file: '${file}', url: GOURMET494 \\+ '${file}', src: \\[${dims}\\], fixture: true${texMax ? ', texMax: 1024' : ''} \\},`);
     assert.match(glbSrc, re, key);
   }
-  // 간판 텍스처(1024×160)를 512 로 뭉개지 않도록 4종에만 texMax 1024 · 256×96 유리 냉장고/512² 아일랜드는 기본 축소 유지
+  // 간판 텍스처(1024×160)를 512 로 뭉개지 않도록 2종(fridge_showcase·commercial_chiller)에만 texMax 1024 · 256×96 유리 냉장고/512² 아일랜드는 기본 축소 유지
   const keys = [...glbSrc.matchAll(/'((?:b1-gourmet-[a-z-]+)|gourmet-island-showcase)':\s*\{/g)].map((m) => m[1]);
-  assert.equal(keys.length, 5, '신규 키 정확히 5개(중복 0)');
+  assert.equal(keys.length, 4, '신규 키 정확히 4개(중복 0)');
+  assert.ok(!keys.includes('b1-gourmet-arch-gate'), 'arch_gate 키 제외');
+  assert.doesNotMatch(glbSrc, /arch_gate_v2\.3_meshopt\.glb/, 'arch_gate GLB 등록 없음');
   // 전부 meshopt 디코더가 등록된 GLTFLoader 로 받는다
   assert.match(glbSrc, /import \{ MeshoptDecoder \} from '\.\.\/vendor\/meshopt_decoder\.module\.js';/);
   assert.match(glbSrc, /_loader\.setMeshoptDecoder\(MeshoptDecoder\);/);
@@ -59,11 +60,10 @@ function readGlb(file) {
   return { buf, json: JSON.parse(buf.subarray(20, 20 + jl).toString('utf8')) };
 }
 
-test('B1. manifest.json — 5종 존재 · 크기·sha256 · tris·prims·치수 · 합계', () => {
-  assert.equal(Manifest.assets.length, 5);
+test('B1. manifest.json — 4종 존재(arch_gate 제외) · 크기·sha256 · tris·prims·치수 · 합계', () => {
+  assert.equal(Manifest.assets.length, 4);
   assert.equal(Manifest.assetDir, 'assets/models/gourmet494/');
   const exp = {
-    'b1-gourmet-arch-gate': ['arch_gate_v2.3_meshopt.glb', 41924, 1624, 4, [3.67, 2.735, 0.16]],
     'b1-gourmet-fridge-showcase': ['fridge_showcase_v2.1_meshopt.glb', 180860, 2240, 7, [1.84, 1.81, 0.776]],
     'b1-gourmet-commercial-chiller': ['commercial_chiller_v2.1_meshopt.glb', 195872, 3072, 9, [1.84, 1.88, 0.822]],
     'b1-gourmet-glass-fridge': ['glass_fridge_v1.1.1_meshopt.glb', 108936, 5776, 8, [1.20, 2.00, 0.746]],
@@ -82,14 +82,16 @@ test('B1. manifest.json — 5종 존재 · 크기·sha256 · tris·prims·치수
     assert.equal(crypto.createHash('sha256').update(buf).digest('hex'), a.sha256, file + ' sha256');
     bytes += size; tris += tr; draws += pr; vram += a.estimatedVramBytes;
   }
+  assert.ok(!byKey['b1-gourmet-arch-gate'], 'manifest 에 arch_gate 없음');
+  assert.ok(!fs.existsSync(path.join(assetDir, 'arch_gate_v2.3_meshopt.glb')), 'arch_gate GLB 파일 없음');
   assert.deepEqual(Manifest.totals, { bytes, tris, drawCalls: draws, estimatedVramBytes: vram });
-  assert.equal(Manifest.totals.bytes, 727224);
-  assert.equal(Manifest.totals.tris, 16872);
-  assert.equal(Manifest.totals.drawCalls, 35);
-  assert.equal(Manifest.totals.estimatedVramBytes, 8355840);
+  assert.equal(Manifest.totals.bytes, 685300);
+  assert.equal(Manifest.totals.tris, 15248);
+  assert.equal(Manifest.totals.drawCalls, 31);
+  assert.equal(Manifest.totals.estimatedVramBytes, 7700480);
 });
 
-test('B2. GLB 5종 JSON 실측 — 프리미티브·tris·치수·minY=0·중심 0·단일 플랫 노드 · meshopt+WebP · led_warm 2.2 · 유리 BLEND', () => {
+test('B2. GLB 4종 JSON 실측 — 프리미티브·tris·치수·minY=0·중심 0·단일 플랫 노드 · meshopt+WebP · led_warm 2.2 · 유리 BLEND', () => {
   for (const a of Manifest.assets) {
     const { json } = readGlb(a.file);
     assert.ok(json.extensionsUsed.includes('EXT_meshopt_compression'), a.file + ' meshopt');
@@ -131,7 +133,7 @@ test('B2. GLB 5종 JSON 실측 — 프리미티브·tris·치수·minY=0·중심
   }
 });
 
-test('B3. CREDITS.md · LICENSES.md — 5종 자체 제작·외부 라이선스 없음 기록', () => {
+test('B3. CREDITS.md · LICENSES.md — 4종 자체 제작·외부 라이선스 없음 기록 · arch_gate 미포함', () => {
   const credits = fs.readFileSync(path.join(assetDir, 'CREDITS.md'), 'utf8');
   const lic = fs.readFileSync(path.join(assetDir, 'LICENSES.md'), 'utf8');
   for (const a of Manifest.assets) {
@@ -143,6 +145,9 @@ test('B3. CREDITS.md · LICENSES.md — 5종 자체 제작·외부 라이선스 
   assert.match(credits, /ref_b1_gourmet494\.jpg/);
   assert.match(lic, /제3자 모델·텍스처·폰트·아이콘: 사용하지 않음/);
   assert.match(lic, /EXT_meshopt_compression/);
+  assert.ok(!/^\|\s*`b1-gourmet-arch-gate`/m.test(credits), 'CREDITS 표에 arch_gate 행 없음');
+  assert.match(credits, /arch_gate.*제외/);
+  assert.match(lic, /arch_gate.*제외/);
 });
 
 /* ================= C. 배치 소스 ================= */
@@ -158,16 +163,25 @@ test('C1. floors.js — 칠러(델리 아일랜드 교체) · 디저트 쇼케�
   assert.match(floorsSrc, /mountGLB\(g, 'drink-cooler-outdoor', \{ \.\.\.fridgeOpts, position: \[BR\.x, 0, BR\.coolerZ\] \}\)/);
 });
 
-test('C2. store.js — arch_gate v2.3 을 B1 입구 z 14.05 · 1:1 스케일로 마운트 · 코드 아치는 폴백(적용 시 숨김) · 콜라이더 0', () => {
+test('C2. store.js — arch_gate 마운트 없음 · e34bbb1 기존 코드 아치로 복원(콜라이더 0 · glb 필드 없음)', () => {
   const i = storeSrc.indexOf('function buildB1GourmetArch(');
   const j = storeSrc.indexOf('\n/* ================= 정문 옆 층별 안내도', i);
   const seg = storeSrc.slice(i, j);
-  assert.match(seg, /mountGLB\(fg, 'b1-gourmet-arch-gate', \{\s*\n\s*position: \[AX - 0\.1, 0, 14\.05\], size: \[3\.67, 2\.735, 0\.16\], mode: 'contain',\s*\n\s*castShadow: false, receiveShadow: false,\s*\n\s*onApplied: \(\) => \{ g\.visible = false; \},\s*\n\s*\}\);/);
+  assert.ok(i > 0 && j > i, 'buildB1GourmetArch 구간');
+  assert.doesNotMatch(seg, /b1-gourmet-arch-gate/, 'arch_gate 키 없음');
+  assert.doesNotMatch(seg, /mountGLB/, '아치 GLB 마운트 없음');
+  assert.doesNotMatch(seg, /onApplied/, '코드 아치 숨김 onApplied 없음');
   assert.doesNotMatch(seg, /addCollider/, '아치는 장식 · 콜라이더 0');
-  // 구 코드 아치·GOURMET 사인·보우는 폴백으로 그대로 보존
+  // 구 코드 아치·GOURMET 사인·보우 그대로
   assert.match(seg, /const AX = -13\.9, AZ = 14\.75;/);
   assert.match(seg, /new THREE\.TorusGeometry\(R, TUBE, 8, 40, th \* 2\)/);
   assert.match(seg, /'GOURMET', '', \{ tone: 'light', plate: true/);
+  // e34bbb1 원본 그대로 — glb 필드 없는 W.b1GourmetArch
+  assert.match(seg, /W\.b1GourmetArch = \{ x: AX, z: AZ, half: HALF, height: \+\(POST_H \+ FASCIA_H \+ ARCH_RISE\)\.toFixed\(2\), collider: false \};/);
+  assert.doesNotMatch(storeSrc, /b1-gourmet-arch-gate/);
+  // 코드 아치 그룹(b1-gourmet-arch)은 하나만 남고 항상 표시(폴백 숨김 없음)
+  assert.match(seg, /g\.name = 'b1-gourmet-arch'/);
+  assert.doesNotMatch(seg, /visible = false/);
 });
 
 test('C3. layout.js glassFridgeZ — 4대 피치 1.24 · wall z 14.25~19.35 안 · B1_BEVERAGE_ROW 단일 출처', () => {
@@ -176,9 +190,11 @@ test('C3. layout.js glassFridgeZ — 4대 피치 1.24 · wall z 14.25~19.35 안 
   assert.equal(Layout.B1_BEVERAGE_ROW.uprightZ.length + 1, 5, '기존 5대 정의 유지(폴백)');
 });
 
-test('C4. game.js — gourmetFurnitureInfo QA 훅(적용·숨김·접지·재질 실측)', () => {
+test('C4. game.js — gourmetFurnitureInfo QA 훅(적용·숨김·접지·재질 실측) · KEYS 4종', () => {
   assert.match(gameSrc, /gourmetFurnitureInfo\(\) \{/);
-  for (const k of ['b1-gourmet-arch-gate', 'b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase']) assert.ok(gameSrc.includes(`'${k}'`), k);
+  for (const k of ['b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase']) assert.ok(gameSrc.includes(`'${k}'`), k);
+  assert.ok(!gameSrc.includes('b1-gourmet-arch-gate'), 'game.js 에 arch_gate 키 없음');
+  assert.match(gameSrc, /const KEYS = \['b1-gourmet-fridge-showcase', 'b1-gourmet-commercial-chiller', 'b1-gourmet-glass-fridge', 'gourmet-island-showcase'\];/);
   assert.match(gameSrc, /const LEGACY = \['deli-counter', 'pastry-case', 'cake-showcase', 'upright-freezer', 'drink-cooler-outdoor'\];/);
 });
 
@@ -224,25 +240,17 @@ test('D3. glass_fridge ×4 — 음료 줄 wall [16.1,17.15]×[14.25,19.35] 안 �
   assert.ok(r4(BR.wall.z2 - prev) > 0.1);
 });
 
-test('D4. arch_gate — z 14.05 1:1(3.67×2.735) · 안내판(z 13.55·로컬 y 2.84~3.36)과 겹침 0 · 카메라 눈높이 1.63 < 띠 하단 1.66', () => {
-  const a = { z: 14.05, halfW: 3.67 / 2, halfD: 0.16 / 2, h: 2.735, cx: -14.0 };
-  const sign = { z: 13.55, y1: 2.84, y2: 3.36, x1: -15.05, x2: -12.95 };
-  // 물리 이격: 아치 뒤면(z 14.13) ↔ 안내판(z 13.55) 0.58m · 높이 2.735 < 안내판 하단 2.84
-  assert.ok(Math.abs((a.z - a.halfD) - sign.z - 0.5) < 0.09, '원거리 이격');
-  assert.ok(a.h < sign.y1 - 0.1, '아치 상단 < 안내판 하단');
-  // 아치 자체 간판(sign_gate y 1.68~1.98)과 안내판 하단(2.84) 세로 간격 0.86m
-  assert.ok(sign.y1 - 1.98 > 0.85);
-  // 시선 검산: wide 카메라(z 18.35, eye 1.58)에서 안내판 글자 영역 하단(y 2.90) 각도 > 아치 보우 상단 각도
-  //   (안내판 판 하단 2.84 는 여유 0.3° 미만 차이 — 화면 실측 after_arch_wide 에서 글자 겹침 0 확인)
-  const eye = 1.58, camZ = 18.35;
-  const angSignText = Math.atan((2.90 - eye) / (camZ - sign.z));
-  const angArchTop = Math.atan((a.h - eye) / (camZ - a.z));
-  assert.ok(angSignText > angArchTop, `안내판 글자 하단 ${r4(angSignText * 180 / Math.PI)}° > 아치 상단 ${r4(angArchTop * 180 / Math.PI)}°`);
-  // 게임 1인칭 눈높이 1.63(비크라우치) < 아치 간판 띠 하단 1.66(실측 정점) — 통과 시 머리 걸림 0
-  assert.match(gameSrc, /const eyeTarget = player\.crouch \? CROUCH_EYE : 1\.63;/);
-  assert.ok(1.63 < 1.66, '아치 띠 하단 1.66m');
-  // 착지판 폭(x ±0.95) 밖에 기둥(x ±1.835) — 에스컬레이터 착지판과 겹침 0
-  assert.ok(a.cx - a.halfW < -15 && a.cx + a.halfW > -13);
+test('D4. 아치 제외 — 신규 아치 GLB·레지스트리·매니페스트·QA 키 모두 없음 · 기존 코드 아치(b1-gourmet-arch)만 유지', () => {
+  assert.ok(!fs.existsSync(path.join(assetDir, 'arch_gate_v2.3_meshopt.glb')), 'arch_gate GLB 파일 없음');
+  assert.ok(!Manifest.assets.some((a) => /arch/.test(a.key) || /arch_gate/.test(a.file)), 'manifest 에 arch 없음');
+  assert.ok(!/b1-gourmet-arch-gate/.test(glbSrc), 'glb.js 레지스트리 없음');
+  assert.ok(!/b1-gourmet-arch-gate/.test(storeSrc), 'store.js 마운트 없음');
+  assert.ok(!/b1-gourmet-arch-gate/.test(gameSrc), 'game.js QA 키 없음');
+  // 기존 코드 아치 그룹은 store.js 에서 한 번만 생성
+  assert.equal((storeSrc.match(/g\.name = 'b1-gourmet-arch'/g) || []).length, 1);
+  // assets/models/gourmet494 안 GLB 는 정확히 4종
+  const glbs = fs.readdirSync(assetDir).filter((f) => f.endsWith('.glb')).sort();
+  assert.deepEqual(glbs, ['commercial_chiller_v2.1_meshopt.glb', 'fridge_showcase_v2.1_meshopt.glb', 'glass_fridge_v1.1.1_meshopt.glb', 'island_showcase_v2.1_meshopt.glb']);
 });
 
 test('D5. gourmet-island-showcase — 새 콜라이더 ±0.98 × 6.42~7.38 · 주변 간격 ≥1.07m · 대기열 후보선과 무관', () => {
@@ -261,8 +269,8 @@ test('D5. gourmet-island-showcase — 새 콜라이더 ±0.98 × 6.42~7.38 · �
 });
 
 /* ================= E. 폴백 보존 ================= */
-test('E1. 구 아치·구 GLB 폴백은 로드 전/실패 시 그대로 보이고, 신규 GLB 적용 시에만 숨긴다', () => {
-  assert.match(storeSrc, /onApplied: \(\) => \{ g\.visible = false; \},/);
+test('E1. 구 GLB 폴백은 로드 전/실패 시 그대로 보이고, 신규 GLB 적용 시에만 숨긴다(아치 코드는 폴백 숨김 없음)', () => {
+  assert.doesNotMatch(storeSrc, /onApplied: \(\) => \{ g\.visible = false; \}/, '아치 코드 폴백 숨김 없음');
   assert.match(floorsSrc, /onApplied: \(\) => \{ deliLegacy\.visible = false; \} \}/);
   assert.match(floorsSrc, /onApplied: \(\) => \{ for \(const h of rowLegacy\) h\.visible = false; \} \}/);
   assert.match(floorsSrc, /onApplied: \(\) => \{ bevLegacyUp\.visible = false; bevLegacyCooler\.visible = false; \} \}/);

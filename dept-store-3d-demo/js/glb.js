@@ -151,11 +151,11 @@ export const GLB = {
   'b1-food-waffle': { file: 'b1-food-waffle.glb', src: [0.27, 0.033, 0.27], fixture: true },
   'b1-food-strawberry-cake': { file: 'b1-food-strawberry-cake.glb', src: [0.24, 0.133, 0.24], fixture: true },
   'b1-food-coffee-cup': { file: 'b1-food-coffee-cup.glb', src: [0.0995, 0.14, 0.10], fixture: true },
-  // ── B1 고메이494 가구 5종 (2027-01-01 경현 팀 · 꿀뚱이(뮤즈) 합격본 meshopt · assets/models/gourmet494/ · CREDITS.md/LICENSES.md/manifest.json)
+  // ── B1 고메이494 가구 4종 (2027-01-01 경현 팀 · 꿀뚱이(뮤즈) 합격본 meshopt · assets/models/gourmet494/ · CREDITS.md/LICENSES.md/manifest.json)
+  //   ※ arch_gate v2.3 은 제외 — B1 입구는 기존 코드 아치(store.js buildB1GourmetArch) 유지
   //   scale 1.0(1unit=1m) · 바닥 중앙 피벗(minY 0) · 정면 +Z · led_warm KHR_materials_emissive_strength 2.2 유지
   //   texMax 1024: 간판 텍스처(1024×160) 글자가 512 축소로 뭉개지지 않게 원본 유지(fabric/walnut 512² 는 그대로)
-  //   arch_gate 4prims(1,624 tris) · fridge_showcase 7prims(2,240) · commercial_chiller 9prims(3,072) · glass_fridge 8prims(5,776) · island_showcase 7prims(4,160)
-  'b1-gourmet-arch-gate': { file: 'arch_gate_v2.3_meshopt.glb', url: GOURMET494 + 'arch_gate_v2.3_meshopt.glb', src: [3.67, 2.735, 0.16], fixture: true, texMax: 1024 },
+  //   fridge_showcase 7prims(2,240 tris) · commercial_chiller 9prims(3,072) · glass_fridge 8prims(5,776) · island_showcase 7prims(4,160)
   'b1-gourmet-fridge-showcase': { file: 'fridge_showcase_v2.1_meshopt.glb', url: GOURMET494 + 'fridge_showcase_v2.1_meshopt.glb', src: [1.84, 1.81, 0.776], fixture: true, texMax: 1024 },
   'b1-gourmet-commercial-chiller': { file: 'commercial_chiller_v2.1_meshopt.glb', url: GOURMET494 + 'commercial_chiller_v2.1_meshopt.glb', src: [1.84, 1.88, 0.822], fixture: true, texMax: 1024 },
   'b1-gourmet-glass-fridge': { file: 'glass_fridge_v1.1.1_meshopt.glb', url: GOURMET494 + 'glass_fridge_v1.1.1_meshopt.glb', src: [1.20, 2.00, 0.746], fixture: true },
