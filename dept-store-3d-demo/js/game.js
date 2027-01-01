@@ -8530,6 +8530,9 @@ function refreshStartScreen() {
 function createBoothStaff(boothId, grade) {
   const b = W.booths.find((x) => x.id === boothId);
   if (!b) return null;
+  // 이어하기 렉 해결(2027-01-01): 타이틀 왕복으로 applySave 가 다시 돌 때 기존 캐셔 모델을 먼저 씬에서 빼 메시·인원 누적을 막는다.
+  const prev = G.boothStaff[boothId];
+  if (prev && prev.actor && prev.actor.group) { try { scene.remove(prev.actor.group); } catch (e) {} }
   const st = new Staff(GAME, 'cashier', grade);
   st.boothId = boothId;
   st.layer = b.mod.floor || 0;   // 층 코드 그대로 (B1 -1 · 3F 3 …)
@@ -8539,6 +8542,9 @@ function createBoothStaff(boothId, grade) {
   return st;
 }
 function createStocker(grade) {
+  // 이어하기 렉 해결(2027-01-01): 이어하기 재적용 시 기존 진열 직원 모델을 먼저 씬에서 뺀다.
+  const prev = G.staff && G.staff.stocker;
+  if (prev && prev.group) { try { scene.remove(prev.group); } catch (e) {} }
   const st = new Staff(GAME, 'stocker', grade);
   st.group.position.set(-9.3, 0, 8.7);
   st.home = { x: -9.3, z: 8.7 };
@@ -8661,6 +8667,10 @@ function applySave(d) {
   syncPlacedRegion();     // 지역 복원 후 배치 소품 표시 여부 재계산
   G.day = d.day || 1;
   applySeason(true);
+  // 이어하기 렉 해결(2027-01-01): 타워 높이(3F~5F 밴드·옥상)를 setFloorView 보다 먼저 맞춘다.
+  //   setFloorView 안의 shadowProxy.refresh('view') 가 최종 옥상 위치로 대리 메시를 만들게 —
+  //   뒤에서 syncTower 가 옥상 16개 메시를 옮겨 held 스냅샷이 어긋나던 것(isFresh=false → 그림자 재빌드) 제거.
+  syncTower();
   if (G.floors['1F']) W.setFloorView(player.floor === 2 ? 2 : player.floor);
   applyTheme(d.theme || 'cream');
   // 진열 재고 복원 — 구세이브 변형(매대 ID 변경·칸 축소·비활성 매대·미등록 상품 ID)에서도 상품을 버리지 않는다:
