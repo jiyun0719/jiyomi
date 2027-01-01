@@ -3,13 +3,17 @@ import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE,
 
 // 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
 // 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
-// end: 'z1' = 램프 꼭대기(2F · B1 쪽 승강구) · 'z2' = 램프 밑(1F 쪽 승강구)
+// end: 'top' = 램프가 닿는 위층 쪽 끝(s.top) · 'bot' = 아래층 쪽 끝.
+//   UP 계단은 아래층 끝(bot)에서 타서 위층 끝(top)에서 내리고, DOWN 계단은 위층 끝(top)에서 타서 아래층 끝(bot)에서 내린다.
+//   MGD-ESCALATOR-TWIN-001: B1▼ 동쪽 유닛은 1F 쪽 끝이 z2(남) — 좌표를 고정하지 않고 유닛의 top 기준으로 판정한다.
 function onStair(list, x, z, wantUp, end) {
   for (const s of list) {
     if (!!s.isUp !== !!wantUp) continue;
     if (!(x > s.x1 && x < s.x2 && z > s.z1 - 0.7 && z < s.z2 + 0.7)) continue;
-    if (end === 'z1' && z > s.z1 + 0.95) continue;
-    if (end === 'z2' && z < s.z2 - 0.95) continue;
+    const topIsZ1 = s.top === 'z1';
+    const nearZ1 = topIsZ1 === (end === 'top');
+    if (nearZ1 && z > s.z1 + 0.95) continue;
+    if (!nearZ1 && z < s.z2 - 0.95) continue;
     return true;
   }
   return false;
@@ -324,20 +328,20 @@ export class NavWorld {
           if (link2F) {
             const rx = this.cx(a), rz = this.cz(b), curX = this.cx(i), curZ = this.cz(j);
             let ok = true;
-            // 1F 는 남쪽(z2) 승강구 · 2F 는 북쪽(z1) 승강구에서만 타고 내린다
-            if (ly === 0 && ly2 === 2) ok = onStair(STAIRS, rx, rz, true, 'z2');        // 1F→2F: UP 계단 아래끝
-            else if (ly === 1 && ly2 === 2) ok = onStair(STAIRS, rx, rz, false, 'z1'); // 2F→1F: DOWN 계단 위끝
-            else if (ly === 2 && ly2 === 1) ok = onStair(STAIRS, curX, curZ, true, 'z1');
-            else if (ly === 2 && ly2 === 0) ok = onStair(STAIRS, curX, curZ, false, 'z2');
+            // 1F 는 아래(bot) 승강구에서 타고 2F 는 위(top) 승강구에서 내린다(STAIRS top='z1' → 2F 북쪽)
+            if (ly === 0 && ly2 === 2) ok = onStair(STAIRS, rx, rz, true, 'bot');        // 1F→2F: UP 계단 1F 끝
+            else if (ly === 1 && ly2 === 2) ok = onStair(STAIRS, rx, rz, false, 'top'); // 2F→1F: DOWN 계단 2F 끝
+            else if (ly === 2 && ly2 === 1) ok = onStair(STAIRS, curX, curZ, true, 'top');
+            else if (ly === 2 && ly2 === 0) ok = onStair(STAIRS, curX, curZ, false, 'bot');
             if (!ok) continue;
           } else if (linkB1) {
             const rx = this.cx(a), rz = this.cz(b), curX = this.cx(i), curZ = this.cz(j);
             let ok = true;
-            // d37: 1F 승강구는 북쪽(z1) · B1 승강구는 남쪽(z2)에 있다
-            if (ly === 0 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, false, 'z1');       // 1F→B1: DOWN 계단 1F 입구(북)
-            else if (ly === -1 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, true, 'z2');  // B1→1F: UP 계단 B1 입구(남)
-            else if (ly === 7 && ly2 === 0) ok = onStair(B1_STAIRS, curX, curZ, true, 'z1');
-            else if (ly === 7 && ly2 === -1) ok = onStair(B1_STAIRS, curX, curZ, false, 'z2');
+            // 1F 승강구 = 각 유닛의 top 끝 · B1 승강구 = bot 끝(서·동 유닛의 경사가 서로 다르다)
+            if (ly === 0 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, false, 'top');      // 1F→B1: DOWN 계단 1F 끝
+            else if (ly === -1 && ly2 === 7) ok = onStair(B1_STAIRS, rx, rz, true, 'bot'); // B1→1F: UP 계단 B1 끝
+            else if (ly === 7 && ly2 === 0) ok = onStair(B1_STAIRS, curX, curZ, true, 'top');
+            else if (ly === 7 && ly2 === -1) ok = onStair(B1_STAIRS, curX, curZ, false, 'bot');
             if (!ok) continue;
           }
           neigh.push([ly2, a, b, 0.45]);

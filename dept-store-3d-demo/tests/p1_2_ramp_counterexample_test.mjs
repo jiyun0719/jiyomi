@@ -100,6 +100,10 @@ function buildStairColliders() {
     // 2F 잠금 게이트 — 2F 계약(해금) 후에는 비활성
     cols.push({ x1: S.x1 - 0.02, x2: S.x2 + 0.02, z1: S.z2 - 0.16, z2: S.z2 + 0.16, floor: 0, tag: 'floor2-gate', active: false });
     cols.push({ x1: S.x1, x2: S.x2, z1: S.z1 - 0.02, z2: S.z1 + 0.22, floor: 1, tag: 'floor2-gate', active: false });
+    // MGD-ESCALATOR-TWIN-001: B1 웰 밖 1F 바닥 위로 옮긴 동쪽 2F▲ 유닛 — store.js buildStairs 의 escalator-ramp 콜라이더
+    if (!Layout.B1_STAIRS.some((b) => Math.abs(b.x1 - S.x1) < 0.05 && Math.abs(b.x2 - S.x2) < 0.05) && S.top === 'z1') {
+      cols.push({ x1: S.x1, x2: S.x2, z1: S.z1, z2: S.z2 - 0.65, floor: 0, tag: 'escalator-ramp' });
+    }
   }
   // buildShaft — 2F 난간 (에스컬레이터 승강구 두 곳만 비운다)
   const F = L.floor, [SL, SR] = STAIRS;
@@ -257,7 +261,8 @@ test('P1-2 반례④ 층 전환 불변식 — 레이어가 바뀌는 매 순간 
   for (const ch of enterRamp) {
     assert.equal(ch.pointFree, true, '램프 진입 전환 위치가 layer 2 pointFree 여야 함: ' + JSON.stringify(ch));
     if (ch.from === 1) {
-      assert.ok(ch.z > 2.05 && ch.x > 13.42 && ch.x < 14.58, '하행 램프 진입은 램프 영역(z>2.05 · x 13.42~14.58) 안에서: ' + JSON.stringify(ch));
+      // 2027-01-01 쌍둥이 배치: 2F→1F▼ 하행 유닛은 서쪽(x -15~-13)으로 이동 — 램프 영역 x -14.58~-13.42 · z>2.05
+      assert.ok(ch.z > 2.05 && ch.x > -14.58 && ch.x < -13.42, '하행 램프 진입은 램프 영역(z>2.05 · x -14.58~-13.42) 안에서: ' + JSON.stringify(ch));
     }
   }
   assert.ok(allChanges.every((ch) => ch.pointFree), '모든 층 전환이 pointFree: ' + JSON.stringify(allChanges.filter((x) => !x.pointFree)));

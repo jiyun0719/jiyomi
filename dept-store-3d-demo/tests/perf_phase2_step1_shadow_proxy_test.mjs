@@ -193,8 +193,9 @@ test('S8. 기능 — mergeWorldGeometry: 인덱스/비인덱스 혼합·원근 �
 test('S9. 구조 불변 — shadowproxy.js 외에 new THREE.Mesh 추가 0 (T7 카운트 유지)', () => {
   const cnt = (s, re) => (s.match(re) || []).length;
   // store.js 163 → 164: P2 Step1 자체는 Mesh 추가 0. MGD-B1-RENEWAL-001 고메이494 아치 게이트 보우(TorusGeometry) 1개 추가분만 반영(T7·C1 정합).
+  //   → 164→152(−12) · InstancedMesh 1→2: MGD-ESCALATOR-TWIN-001(2027-01-01) A안 — 에스컬레이터 코드 메쉬 12개를 지우고 재질별 InstancedMesh 6개로 교체(store.js buildEscalatorLux) — P2 Step1 자체는 변경 0.
   assert.equal(cnt(floorsSrc, /new THREE\.Mesh\(/g), 171);
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 164);
-  assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 1);
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 152);
+  assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 2);
   assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 46);
 });
