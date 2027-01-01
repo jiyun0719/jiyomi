@@ -1,10 +1,11 @@
-// MGD-EXPANSION-WALL-001 (Phase 1 + 2027-01-02 밝은 백화점 벽 업그레이드) — 미해금 구역/층 가벽 렌더 + 개폐 + 콜라이더.
-//   · 포인트(해금 단위)마다 가벽 1메시(아틀라스 머티리얼 1개) — 1F 가림막 16개(기존 118 draw call)를
-//     2메시(단계 2·단계 4 배치)로 병합하고, B1·B2·2F·1F 3단계 가벽까지 합쳐 새 게임 1F 시야 ≤10콜.
-//   · 2027-01-02 업그레이드: 시커먼 다크차콜 상자 → 밝은 웜화이트/아이보리 석고 벽(#F2EFE9~#EAE5DC)
-//     + 웜그레이/토프 걸레받이 + 상단 크라운 몰딩/샴페인 골드 라인.
-//     1F 구역 가벽(s2·s3·s4)은 1F 로비 천장(7.70)까지 꽉 차는 매장 외벽, 에스컬레이터·B2 입구 가벽은
-//     깔끔한 화이트 전면 가벽 + 작은 미니멀 안내판(큰 검은 COMING SOON 패널 제거).
+// MGD-EXPANSION-WALL-001 (Phase 1 + 2027-01-02 스타터룸 완전 밀폐) — 미해금 구역 경계 벽 렌더 + 개폐 + 콜라이더 + 에스컬레이터 토글.
+//   · 2027-01-02 재설계(지윤 님 확정 스케치 · Supermarket Together 방식):
+//     - 1F 기본 스타터 룸 = 직사각형 1칸 [x -12.81~-5.65 · z 4.35~13.5]. 남측(z=13.5)은 로비로 열린 입구 — 가벽 0.
+//     - 미개방 구역(스타터 나머지 · 명품관 서/동측)은 잠긴 동안에만 **두께 0.30m 진짜 벽**(바닥→천장 7.75m)으로
+//       빈틈 0 봉쇄한다. 해금되면 그 구역 벽이 통째로 사라져 열린 매장으로 이어진다(직선 경계 벽이 바깥으로 밀려나는 방식).
+//     - floor:B1 / floor:2F: 잠금 중에는 에스컬레이터·유리 난간·안내 간판·바닥 구멍을 전부 숨기고 대리석 슬래브로 덮는다.
+//       해금(B1 또는 2F, ?master=1) 시 그 층 에스컬레이터 세트와 바닥 구멍이 깔끔하게 다시 나타난다.
+//   · 포인트(해금 단위)마다 경계 벽 1메시(아틀라스 머티리얼 1개) — 새 게임 1F 시야 ≤10콜.
 //   · 상태는 layout.js 의 EXPANSION_WALL_POINTS·expansionWallOpen 이 단일 출처(세이브에 새 필드 없음).
 //   · 2F 가 잠겨 2F 그룹을 숨길 때 아트리움·열린 로비 위를 덮는 임시 천장 마감판 1장을 함께 관리한다.
 import * as THREE from 'three';
@@ -185,13 +186,6 @@ function buildAtlas() {
   return { map: tex, pbr: auxTex };
 }
 
-function collapseUV(geo, key) {
-  const r = tileUV(key), uv = geo.attributes.uv;
-  if (!uv) return;
-  const uc = (r.u0 + r.u1) / 2, vc = (r.v0 + r.v1) / 2;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uc, vc);
-  uv.needsUpdate = true;
-}
 function mapUV(geo, key) {
   const r = tileUV(key), uv = geo.attributes.uv;
   if (!uv) return;
@@ -201,14 +195,12 @@ function mapUV(geo, key) {
   uv.needsUpdate = true;
 }
 
-/* 벽 세그먼트 1개(석고 본체 + 걸레받이 + 크라운 몰딩 + 샴페인 골드 라인 + 세로 패널 조인트)를 지오메트리 배열에 추가.
-   월드 좌표(1F 그룹 y=0 기준). opt = { y0, h } */
+/* 벽 세그먼트 1개(석고 본체 + 걸레받이 + 크라운 몰딩 + 샴페인 골드 라인)를 지오메트리 배열에 추가.
+   월드 좌표(1F 그룹 y=0 기준). opt = { y0, h }. rect = [x1,x2,z1,z2] 풋프린트 전체가 벽 두께(보통 0.30m)다. */
 function addWallGeoms(geos, rect, opt) {
   const [x1, x2, z1, z2] = rect;
   const w = x2 - x1, d = z2 - z1;
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-  const len = Math.max(w, d), alongX = w >= d;
-  const thin = Math.min(w, d);
   const y0 = opt.y0 || 0, h = opt.h, top = y0 + h;
   // 본체 — 밝은 웜화이트 석고 (세로 그라데이션 타일을 면 전체에 매핑)
   const body = new THREE.BoxGeometry(w, h, d);
@@ -230,6 +222,11 @@ function addWallGeoms(geos, rect, opt) {
   mapUV(gl, 'brass');
   gl.translate(cx, top - CR_H - 0.006 - GL_H / 2, cz);
   geos.push(gl);
+  // 중간 웨인스코트 허리띠(0.92m) — 큰 벽면을 리드미컬하게 나눠 '빈 두부 블록' 느낌을 없앤다
+  const wl = new THREE.BoxGeometry(w + 0.018, 0.035, d + 0.018);
+  mapUV(wl, 'brass');
+  wl.translate(cx, y0 + 0.95, cz);
+  geos.push(wl);
 }
 
 export function buildExpansionWalls(scene, W, M) {
@@ -239,7 +236,47 @@ export function buildExpansionWalls(scene, W, M) {
     roughness: 1.0, metalness: 1.0, envMapIntensity: 0.55,
   });
   const host1F = (W.floorGroups && W.floorGroups['1F']) || scene;
-  const recs = {};   // id -> { group, baseY, colliders }
+
+  // ── 0) 기본 스타터 룸(직사각형 1칸 · LUMIÈRE 부티크) 안의 따뜻한 조명 — 황동 2단 샹들리에 + 크라운 코브 발광 띠
+  //   (추가 조명 객체 0 · 병합 메시 2개: 황동 1 + 발광 1 · 해금 후에도 계속 기본 부티크 조명으로 남는다)
+  {
+    const M = W.M || {};
+    const goldGeos = [], glowGeos = [];
+    const cx = -8.6, cz = 7.1;
+    for (const [geo, ty] of [[new THREE.CylinderGeometry(0.022, 0.022, 2.0, 8), 6.78], [new THREE.CylinderGeometry(0.10, 0.06, 0.08, 12), 7.70]]) {
+      geo.translate(cx, ty, cz); goldGeos.push(geo);
+    }
+    for (const [r, tube, y] of [[0.95, 0.035, 5.72], [0.58, 0.030, 5.18]]) {
+      const t = new THREE.TorusGeometry(r, tube, 8, 40); t.rotateX(Math.PI / 2); t.translate(cx, y, cz); goldGeos.push(t);
+    }
+    for (const [r, y, n] of [[0.95, 5.60, 12], [0.58, 5.06, 8]]) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const sx = cx + Math.cos(a) * r, sz = cz + Math.sin(a) * r;
+        const s = new THREE.SphereGeometry(0.065, 8, 6); s.translate(sx, y, sz); glowGeos.push(s);
+        const cnd = new THREE.CylinderGeometry(0.028, 0.032, 0.16, 8); cnd.translate(sx, y + 0.10, sz); goldGeos.push(cnd);
+      }
+    }
+    const cap = new THREE.CylinderGeometry(0.10, 0.16, 0.22, 12); cap.translate(cx, 5.40, cz); goldGeos.push(cap);
+    const ball = new THREE.SphereGeometry(0.12, 10, 8); ball.translate(cx, 5.05, cz); glowGeos.push(ball);
+    // 크라운 코브 발광 띠 — 기본 룸 3면(북·서·동) 벽면 상단(y 7.42)
+    const strip = (w, d, x, y, z) => { const b = new THREE.BoxGeometry(w, 0.05, d); b.translate(x, y, z); glowGeos.push(b); };
+    strip(6.9, 0.05, cx, 7.42, 4.38); strip(0.05, 8.9, -12.78, 7.42, 8.92); strip(0.05, 8.9, -5.68, 7.42, 8.92);
+    const g = new THREE.Group(); g.name = 'starter-boutique-chandelier';
+    const merge = (arr, mat, name) => {
+      if (!mat || !arr.length) return;
+      let geo; try { geo = arr.length === 1 ? arr[0] : mergeGeometries(arr, false); } catch (e) { geo = null; }
+      if (!geo) return;
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, mat); mesh.name = name; mesh.castShadow = false; mesh.receiveShadow = false; mesh.matrixAutoUpdate = false;
+      g.add(mesh);
+    };
+    merge(goldGeos, M.brass || M.gold, 'starter-chandelier-brass');
+    merge(glowGeos, M.cove || M.coveCool || M.lightStrip, 'starter-chandelier-glow');
+    host1F.add(g);
+    W.starterChandelier = g;
+  }
+  const recs = {};   // id -> { group, baseY, colliders, lift }
   let badgeMesh = null, badgeSig = '';
   let state = null, prevOpen2F = null;
   const tempCeil = () => W.floor2TempCeil || null;
@@ -262,25 +299,25 @@ export function buildExpansionWalls(scene, W, M) {
     merged.computeBoundingSphere(); merged.computeBoundingBox();
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = 'expansion-wall-mesh-' + id;
-    mesh.castShadow = true; mesh.receiveShadow = false;
+    mesh.castShadow = true; mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     recs[id].group.add(mesh);
     for (const g of geos) { if (g !== merged) g.dispose(); }
   };
 
-  // ── 1) 포인트별 가벽 메시 (해금 단위 = 독립 메시 1개)
+  // ── 1) 포인트별 경계 벽 메시 (해금 단위 = 독립 메시 1개)
   for (const p of EXPANSION_WALL_POINTS) {
     const spec = EXPANSION_WALL_PANELS[p.id];
     if (!spec) continue;
     const host = (W.floorGroups && W.floorGroups[spec.floor]) || host1F;
     recs[p.id] = mkPointGroup(p.id, host);
+    recs[p.id].lift = (spec.h || 3.0) + 1.5;
     const geos = [];
     if (spec.kind === 'stageBarriers') {
-      // 1F 단계 가림막 16개 → until 배치(2·4)별로 1메시 병합 (기존 118 draw call → 2)
-      // 1F 구역 벽은 1F 로비 천장까지 꽉 차는 밝은 석고 외벽(spec.h = 7.70)
+      // 1F 구역 경계 벽 — until 배치(2·3·4)별로 1메시 병합, 두께 0.30m · 바닥→천장(spec.h = 7.75)
       for (const b of F1_STAGE_BARRIERS) {
         if (b.until !== spec.until) continue;
-        addWallGeoms(geos, b.rect, { y0: 0, h: spec.h || 7.70 });
+        addWallGeoms(geos, b.rect, { y0: 0, h: spec.h || 7.75 });
       }
     } else {
       for (const rect of spec.rects || []) {
@@ -299,12 +336,15 @@ export function buildExpansionWalls(scene, W, M) {
     finalizeGroup(recs[p.id], geos, p.id);
   }
 
-  // ── 2) 콜라이더 (가벽 포인트별 active 토글)
+  // ── 2) 콜라이더 (층 단위 가벽 포인트별 active 토글)
+  //   zone:1f-* 경계 벽 콜라이더는 F1_STAGE_BARRIERS → buildF1Stage 가 등록한다(중복 등록 금지).
   for (const [id, list] of Object.entries(EXPANSION_WALL_COLLIDERS)) {
     if (!recs[id]) recs[id] = mkPointGroup(id, host1F);
     for (const r of list) {
       const c = W.addCollider(r.x1, r.x2, r.z1, r.z2, { floor: r.floor, tag: 'expansion-wall-' + id, active: true, kind: 'expansion-wall' });
       c.expansionPoint = id;
+      // floor:B1 의 1F(floor 0) 승강구 콜라이더 — 잠금 중엔 에스컬레이터·구멍을 숨기고 덮으므로 항상 비활성
+      if (id === 'floor:B1' && r.floor === 0) c.escFloor0 = true;
       recs[id].colliders.push(c);
     }
   }
@@ -361,7 +401,8 @@ export function buildExpansionWalls(scene, W, M) {
     if (!g.visible) return;
     if (animate && !g.userData.animating) {
       g.userData.animating = true;
-      W.addAnim(0.85, (k) => { g.position.y = rec.baseY + k * k * 3.2; }, () => { g.visible = false; g.position.y = rec.baseY; g.userData.animating = false; });
+      const lift = rec.lift || 3.2;
+      W.addAnim(0.85, (k) => { g.position.y = rec.baseY + k * k * lift; }, () => { g.visible = false; g.position.y = rec.baseY; g.userData.animating = false; });
     } else if (!g.userData.animating) {
       g.visible = false;
       g.position.y = rec.baseY;
@@ -371,7 +412,7 @@ export function buildExpansionWalls(scene, W, M) {
   function applyColliders(openMap) {
     for (const id of Object.keys(recs)) {
       const open = !!openMap[id];
-      for (const c of recs[id].colliders) c.active = !open;
+      for (const c of recs[id].colliders) c.active = c.escFloor0 ? false : !open;
     }
     // 2F: 기존 buildShaft 게이트(W.floor2Gate) · 계단 파티션 콜라이더도 같은 상태로
     //   (파티션 태그는 'partition-stairsL'·'partition-stairsR' — 접두 일치로 둘 다 처리)
@@ -387,11 +428,17 @@ export function buildExpansionWalls(scene, W, M) {
     }
   }
 
+  function applyEscalators(openMap) {
+    const oB1 = !!openMap['floor:B1'];
+    const o2F = !!openMap['floor:2F'];
+    if (typeof W.applyEscalatorVisibility === 'function') W.applyEscalatorVisibility(oB1, o2F);
+  }
+
   const api = {
     get state() { return state; },
     badgeMesh,
     recs,
-    /* 층·구역 해금 상태 반영 (floors·zones·f1Unlocked) — 가벽·콜라이더·배지·층 렌더 가능 여부를 한 번에 */
+    /* 층·구역 해금 상태 반영 (floors·zones·f1Unlocked) — 가벽·콜라이더·배지·에스컬레이터·층 렌더 가능 여부를 한 번에 */
     applyState(st, opts = {}) {
       state = { floors: { ...(st && st.floors) }, zones: { ...(st && st.zones) }, f1Unlocked: Math.max(1, Math.min(4, Math.round(Number(st && st.f1Unlocked) || 1))) };
       const openMap = {};
@@ -399,6 +446,7 @@ export function buildExpansionWalls(scene, W, M) {
       for (const p of EXPANSION_WALL_POINTS) setPointVisible(p.id, !openMap[p.id], !!opts.animate);
       applyColliders(openMap);
       refreshRenderable(openMap);
+      applyEscalators(openMap);
       updateBadges(state);
       // 2F 가 잠김↔해금으로 바뀌면 지금 보는 층 뷰를 다시 적용한다(2F 그룹·내부 마감·임시 천장·ceil2F 표시)
       const open2F = openMap['floor:2F'];
@@ -408,14 +456,14 @@ export function buildExpansionWalls(scene, W, M) {
       prevOpen2F = open2F;
       return openMap;
     },
-    /* 1F 단계(1..4) 개방 — 1F 구역 가벽 포인트(s2·s3·s4)만 갱신 */
+    /* 1F 단계(1..4) 개방 — 1F 구역 경계 벽 포인트(s2·s3·s4)만 갱신 */
     applyStage(stage, opts = {}) {
       const base = state || { floors: {}, zones: {}, f1Unlocked: 1 };
       state = { ...base, f1Unlocked: Math.max(1, Math.min(4, Math.round(Number(stage) || 1))) };
       const openMap = {};
       for (const p of EXPANSION_WALL_POINTS) openMap[p.id] = expansionWallOpen(p.id, state);
       for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) setPointVisible(id, !openMap[id], !!opts.animate);
-      for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) for (const c of (recs[id] ? recs[id].colliders : [])) c.active = !openMap[id];
+      for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) for (const c of (recs[id] ? recs[id].colliders : [])) c.active = c.escFloor0 ? false : !openMap[id];
       updateBadges(state);
       return openMap;
     },
@@ -443,6 +491,7 @@ export function buildExpansionWalls(scene, W, M) {
         points, next: state ? expansionNextPoints(state) : [], openMap,
         wallMeshes1F: mesh1F, tempCeilingVisible: !!(tc && tc.visible),
         badgeVisible: !!(badgeMesh && badgeMesh.visible), stageBarrierDrawBefore: 118,
+        escalators: { B1: !!(W.escLuxB1 && W.escLuxB1.visible), '2F': !!(W.escLux2F && W.escLux2F.visible), holeCover: !!(W.escHoleCovers && W.escHoleCovers.visible) },
         floorRenderable: { '1F': true, '2F': !!(state && expansionWallOpen('floor:2F', state)), B1: !!(state && expansionWallOpen('floor:B1', state)), B2: !!(state && expansionWallOpen('floor:B2', state)) },
       };
     },
