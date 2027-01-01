@@ -279,7 +279,8 @@ export function buildStore(scene, renderer) {
       if (b.brand !== brandId) continue;
       b.group.visible = true;
       b.group.scale.set(1, 0.02, 1);
-      W.addAnim(0.5, (k) => { b.group.scale.y = 0.02 + k * 0.98; }, () => b.group.scale.y = 1);
+      b.group.userData._spAnim = true;   // P2 Step1: 스케일 등장 중에는 정적 그림자 대리 메시에서 제외
+      W.addAnim(0.5, (k) => { b.group.scale.y = 0.02 + k * 0.98; }, () => { b.group.scale.y = 1; b.group.userData._spAnim = false; });
       for (const s of b.shelves) { s.active = true; }
       for (const c of b.colliders) c.active = true;
       for (const r of W.registers) {
@@ -319,6 +320,8 @@ export function buildStore(scene, renderer) {
     p.t = 0;
     for (const c of p.colliders) c.active = false;
     W.navDirty = true;
+    // P2 Step1: 움직이는 파티션은 그림자 대리 메시에서 빼고 원본이 직접 그림자를 그리게 재구성한다
+    if (W.shadowProxy) W.shadowProxy.refresh('partition');
   };
 
   W.activateRegister = (id) => {
@@ -337,7 +340,8 @@ export function buildStore(scene, renderer) {
     d.installed = true;
     if (d.collider) d.collider.active = true;
     d.group.scale.set(1, 0.4, 1);
-    W.addAnim(0.45, (k) => { d.group.scale.y = 0.4 + k * 0.6; }, () => d.group.scale.y = 1);
+    d.group.userData._spAnim = true;   // P2 Step1: 스케일 등장 중에는 정적 그림자 대리 메시에서 제외
+    W.addAnim(0.45, (k) => { d.group.scale.y = 0.4 + k * 0.6; }, () => { d.group.scale.y = 1; d.group.userData._spAnim = false; });
     if (id === 'chandelier') W.chandelier = d.group;
   };
 
@@ -356,7 +360,8 @@ export function buildStore(scene, renderer) {
     c.active = true;
     c.group.visible = true;
     c.group.scale.setScalar(0.4);
-    W.addAnim(0.4, (k) => { c.group.scale.setScalar(0.4 + k * 0.6); });
+    c.group.userData._spAnim = true;   // P2 Step1: 스케일 등장 중에는 정적 그림자 대리 메시에서 제외
+    W.addAnim(0.4, (k) => { c.group.scale.setScalar(0.4 + k * 0.6); }, () => { c.group.userData._spAnim = false; });
   };
 
   W.setPopupBrand = (name, kor, color) => {
@@ -373,7 +378,8 @@ export function buildStore(scene, renderer) {
     W.popup.open = on;
     if (on) {
       W.popup.group.scale.set(1, 0.3, 1);
-      W.addAnim(0.5, (k) => { W.popup.group.scale.y = 0.3 + k * 0.7; }, () => W.popup.group.scale.y = 1);
+      W.popup.group.userData._spAnim = true;   // P2 Step1: 스케일 등장 중에는 정적 그림자 대리 메시에서 제외
+      W.addAnim(0.5, (k) => { W.popup.group.scale.y = 0.3 + k * 0.7; }, () => { W.popup.group.scale.y = 1; W.popup.group.userData._spAnim = false; });
     }
   };
   W.installEscalator = () => {
@@ -1856,7 +1862,8 @@ function buildF1Stage(scene, W, M) {
           f.group.visible = true;
           if (animate) {
             f.group.scale.set(1, 0.02, 1);
-            W.addAnim(0.5, (k) => { f.group.scale.y = 0.02 + k * 0.98; }, () => { f.group.scale.y = 1; });
+            f.group.userData._spAnim = true;   // P2 Step1: 스케일 등장 중에는 정적 그림자 대리 메시에서 제외
+            W.addAnim(0.5, (k) => { f.group.scale.y = 0.02 + k * 0.98; }, () => { f.group.scale.y = 1; f.group.userData._spAnim = false; });
           } else f.group.scale.set(1, 1, 1);
         }
       } else { f.group.visible = false; f.group.scale.set(1, 1, 1); }

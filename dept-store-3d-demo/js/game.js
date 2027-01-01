@@ -13,6 +13,7 @@ import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas 
 import { LANGS, T, langTable as tableFor } from './i18n.js';
 import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_PRODUCTS } from './season.js';
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
+import { createShadowProxy } from './shadowproxy.js';
 import * as Econ from './economy.js';
 import { GONDOLA, restoreStacks, exportStacks } from './stocking_rules.js';
 import { EffectComposer } from '../vendor/EffectComposer.js';
@@ -236,6 +237,34 @@ function pruneShadowCasters(root) {
   return cut;
 }
 const SHADOW_CASTERS_CUT = pruneShadowCasters(scene);
+
+/* P2 Step1(2027-01-01): 정적 그림자 대리 메시 — 정지한 정적 캐스터(벽·매대·집기)를 side 별 대리 메시 최대 2개로 합쳐
+   그림자 맵 갱신 프레임의 그림자 드로우 콜을 줄인다(원본 castShadow=false, 대리 메시 colorWrite/depthWrite false).
+   · 문·승강기·사람/NPC·차량·날씨 입자·이동 중 파티션은 합치지 않는다(동적 루트로 제외). */
+function shadowDynamicRoots() {
+  const roots = [];
+  const add = (o) => { if (o && o.isObject3D) roots.push(o); };
+  try {
+    for (const c of (G.customers || [])) add(c.group);
+    for (const w of (G.walkers || [])) add(w.group);
+    for (const c of (G.cars || [])) add(c.group);
+    for (const v of (G.traffic || [])) add(v.group);   // 도로 주행 차량(바깥 거리) — 계속 움직이므로 제외
+    for (const b of (G.boxes || [])) add(b.group);
+    for (const a of (AMBIENT || [])) add(a.group);
+    if (G.staff && G.staff.stocker) add(G.staff.stocker.group);
+    for (const k of Object.keys(G.boothStaff || {})) { const s = G.boothStaff[k]; if (s && s.actor) add(s.actor.group); }
+    add(typeof playerAvatar !== 'undefined' ? playerAvatar : null);
+    add(G.ghost);
+    add(typeof heldBox !== 'undefined' ? heldBox : null);
+    if (W.autoDoor) for (const p of (W.autoDoor.panels || [])) add(p);
+    if (W.elevator) add(W.elevator);
+    for (const st of (W.elevatorDoorSets || [])) add(st.group);
+    for (const p of (W.partitions || [])) if (p.moving) for (const g of (p.groups || [])) add(g);
+    for (const c of scene.children) if (c && c.name === 'weather-fx') add(c);
+  } catch (e) { /* noop — 동적 목록을 못 만들어도 정적 캐스터만 합친다 */ }
+  return roots;
+}
+createShadowProxy(scene, W, { dynamicRoots: shadowDynamicRoots });
 
 /* 셰이더 워밍업 — 처음 그 층에 올라갈 때 새 재질 셰이더를 그 자리에서 컴파일하며
    화면이 1~2초 멈추던 문제. 플레이 중에 층별로 하나씩 미리 컴파일해 둔다. */
@@ -9478,7 +9507,11 @@ function animate() {
   if (renderer.shadowMap.enabled && frameNo % (lowSpec ? 24 : 12) === 0) {
     // 움직이는 것이 없으면 그림자 맵을 3배 간격으로만 갱신 (정지 상태 스터터 제거)
     const busy = (G.phase === 'play' && player.moving) || (G.customers && G.customers.some((c) => c.moving));
-    if (busy || frameNo % (lowSpec ? 72 : 36) === 0) renderer.shadowMap.needsUpdate = true;
+    if (busy || frameNo % (lowSpec ? 72 : 36) === 0) {
+      // P2 Step1: 그림자 맵을 굽기 직전에 정적 대리 메시 구성이 바뀌었는지(단계 해금·장식 배치·GLB 로드 등) 확인하고 재생성
+      if (W.shadowProxy) W.shadowProxy.syncBeforeShadow();
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
   if (usePost) composer.render(); else renderer.render(scene, camera);
   frameNo++;
