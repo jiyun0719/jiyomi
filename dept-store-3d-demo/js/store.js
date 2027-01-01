@@ -1355,7 +1355,7 @@ function buildB1Escalator(scene, W, M) {
    · 다크 메탈 디딤판 · 따뜻한 발밑 LED 스트립(발광 재질 · 추가 조명 객체 0) · 샴페인 스톤 착지판
    · 재질별 InstancedMesh 1개(단위 박스 1개를 인스턴스 행렬로 스케일) — 4대 합계 draw call 6 · 텍스처 0 → VRAM 1MB 미만
    · 1F 바닥 개구부(웰) 둘레 유리 난간: 서쪽 웰 양옆 / 동쪽 웰 양옆 + 북쪽 낙하구(남쪽은 B1▼ 승강구로 열림)
-   · 간판 8개(유닛별 1F 쪽 1 + 반대층 1): 승차구 ▲ UP/TO 2F · ▼ DOWN/TO B1 · ▼ DOWN/TO 1F · ▲ UP/TO 1F, 하차구 ○○ ARRIVAL · NO ENTRY */
+   · 간판 8개(유닛별 1F 쪽 1 + 반대층 1): 승차구 ▲ UP/TO 2F · ▼ DOWN/TO B1 · ▼ DOWN/TO 1F · ▲ UP/TO 1F, 하차구 ○○ ARRIVAL · EXIT · 출구 */
 function buildEscalatorLux(scene, W, M) {
   const g = new THREE.Group(); g.name = 'escalator-lux-glass'; scene.add(g);
   // 단위 박스 1개를 6개 InstancedMesh 가 공유한다(지오메트리 1개 · 텍스처 0)
@@ -1449,7 +1449,7 @@ function buildEscalatorLux(scene, W, M) {
   W.escalatorLuxInst = inst;
   W.escalatorLux = g;
 
-  // ── 간판 8개 — 방향별 정확 표기(승차구 = 방향·목적지 / 하차구 = ○○ ARRIVAL · NO ENTRY)
+  // ── 간판 8개 — 방향별 정확 표기(승차구 = 방향·목적지 / 하차구 = ○○ ARRIVAL · EXIT · 출구)
   const addSign = (main, sub, x, y, z, faceNorth) => {
     const s = signPlane(2.1, 0.52, main, sub, { tone: 'light', plate: true, glow: 0.82 });
     s.position.set(x, y, z);
@@ -1464,18 +1464,18 @@ function buildEscalatorLux(scene, W, M) {
       // 1F↔2F: 위층 끝 = z1(2F, world y 4.0) · 아래층 끝 = z2(1F, y 0)
       if (S.isUp) {
         addSign('▲ UP', 'TO 2F', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(동쪽)
-        addSign('▲ UP · 2F ARRIVAL', 'NO ENTRY', cx, 6.20, S.z1 + 0.24, true);   // 2F 하차구
+        addSign('▲ UP · 2F ARRIVAL', 'EXIT · 출구', cx, 6.20, S.z1 + 0.24, true);   // 2F 하차구
       } else {
-        addSign('▼ DOWN · 1F ARRIVAL', 'NO ENTRY', cx, 2.30, S.z2 + 0.06, false); // 1F 하차구(서쪽)
+        addSign('▼ DOWN · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z2 + 0.06, false); // 1F 하차구(서쪽)
         addSign('▼ DOWN', 'TO 1F', cx, 6.20, S.z1 + 0.24, true);                 // 2F 승차구
       }
     } else if (S.top === 'z2') {
       // B1▼ 동쪽(1F→B1): 1F 끝 = z2(남) · B1 끝 = z1(북)
       addSign('▼ DOWN', 'TO B1', cx, 2.30, S.z2 + 0.06, false);                  // 1F 승차구(쌍둥이 왼쪽)
-      addSign('▼ DOWN · B1 ARRIVAL', 'NO ENTRY', cx, -0.92, S.z1 - 0.06, true);  // B1 하차구
+      addSign('▼ DOWN · B1 ARRIVAL', 'EXIT · 출구', cx, -0.92, S.z1 - 0.06, true);  // B1 하차구
     } else {
       // B1▲ 서쪽(B1→1F): 1F 끝 = z1(북) · B1 끝 = z2(남)
-      addSign('▲ UP · 1F ARRIVAL', 'NO ENTRY', cx, 2.30, S.z1 - 0.06, true);     // 1F 하차구
+      addSign('▲ UP · 1F ARRIVAL', 'EXIT · 출구', cx, 2.30, S.z1 - 0.06, true);     // 1F 하차구
       addSign('▲ UP', 'TO 1F', cx, -0.92, S.z2 + 0.06, false);                  // B1 승차구
     }
   }
