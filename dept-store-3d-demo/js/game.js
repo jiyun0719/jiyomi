@@ -9208,10 +9208,47 @@ function updateStreet(dt) {
 /* ================= d19: 저사양 최적화 모드 ================= */
 let fullEnvMap;               // 원래 scene.environment (PMREM) — 저사양 OFF 때 복원
 let fullEnvSaved = false;
+let zeroEnvMap = null;        // 저사양 ON 용 '반사 0' 검은 PMREM — fullEnvMap 과 같은 CubeUV 해상도
+let zeroEnvTried = false;
 const LOWSPEC_HEMI_BOOST = 1.9;
 const LOWSPEC_AMB_BOOST = 2.2;
+/* 2027-01-02 MGD-QA-035: 저사양 ON 의 '반사 끄기'를 scene.environment = null 로 하면 three.js(r158) 가
+   setProgram 에서 materialProperties.envMap !== envMap 을 감지해 모든 MeshStandardMaterial 의 프로그램 키
+   (envMap 유무)를 바꾸고 씬 전체를 한 프레임에 재컴파일한다 — 저사양·소프트웨어 GL 에서 수초~10초 멈춤 →
+   GPU 워치독이 WebGL 컨텍스트를 잃는다(webglcontextlost → "그래픽 연결이 끊겼습니다").
+   대신 fullEnvMap 과 mapping(CubeUVReflectionMapping)·image.height 가 같은 검은 PMREM 으로 바꿔 끼우면
+   프로그램 캐시 키(envMap:true · envMapMode · envMapCubeUVHeight)가 그대로라 캐시된 프로그램을 재사용하고,
+   환경광 기여가 0 이 되어 반사가 꺼진 것과 같은 결과가 된다. */
+function buildZeroEnvMap() {
+  if (zeroEnvTried) return zeroEnvMap;
+  zeroEnvTried = true;
+  try {
+    const h = (fullEnvMap && fullEnvMap.image && fullEnvMap.image.height) || 0;
+    if (!h) return null;
+    const cube = h / 4;                        // PMREM 렌더타깃 높이 = 4 × cubeSize
+    const c = document.createElement('canvas');
+    c.width = cube * 4; c.height = cube * 2;    // 2:1 equirect → PMREMGenerator._setSize(width/4) 가 같은 cubeSize 를 고른다
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(renderer);
+    const rt = pm.fromEquirectangular(tex);
+    pm.dispose(); tex.dispose();
+    if (!rt || !rt.texture || !rt.texture.image || rt.texture.image.height !== h) {
+      // 해상도(높이)가 다르면 프로그램 키가 달라져 재컴파일이 일어나므로 쓰지 않는다(기존 null 전환으로 폴백)
+      if (rt) { try { rt.dispose(); } catch (e) {} }
+      return null;
+    }
+    zeroEnvMap = rt.texture;
+    zeroEnvMap.name = 'LowSpec.zeroEnv';
+  } catch (e) { zeroEnvMap = null; }
+  return zeroEnvMap;
+}
 function applyLowSpecVisuals() {
-  // ① 그림자 해상도 1024 → 512 (맵 교체 후 다음 프레임에 다시 굽는다)
+  // ① 그림자 해상도 저사양 256 / 기본 512 (맵이 있을 때만 해제 — 없으면 다음 생성 때 새 크기로 만들어진다)
   if (typeof W !== 'undefined' && W && W.sun && W.sun.shadow) {
     const sm = W.sun.shadow;
     const size = lowSpec ? SHADOW_LOWSPEC : SHADOW_FULL;
@@ -9221,10 +9258,11 @@ function applyLowSpecVisuals() {
       if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
     }
   }
-  // ② 반사(환경맵) — 저사양에서는 PMREM 환경맵 반사를 끄고, 대신 실내 기본광(hemisphere·indoor ambient)을 올려
-  //   밝기 저하(-9.8% 실측)를 보정한다 (P2 저사양 화면 어두움)
+  // ② 반사(환경맵) — 저사양에서는 같은 해상도의 검은 PMREM 으로 바꿔 반사(IBL)만 0 으로 만들고(셰이더 재컴파일 0),
+  //   대신 실내 기본광(hemisphere·indoor ambient)을 올려 밝기 저하(-9.8% 실측)를 보정한다 (P2 저사양 화면 어두움)
   if (!fullEnvSaved) { fullEnvMap = scene.environment; fullEnvSaved = true; }
-  const wantEnv = lowSpec ? null : fullEnvMap;
+  if (!zeroEnvTried) buildZeroEnvMap();        // 첫 전환에서 PMREM 생성 멈춤이 없도록 부팅 시 1회 미리 만든다
+  const wantEnv = lowSpec ? (zeroEnvMap || null) : fullEnvMap;
   if (scene.environment !== wantEnv) scene.environment = wantEnv;
   if (typeof W !== 'undefined' && W && W.hemi) { const _h = hourNow(); W.hemi.intensity = (_h >= 19.6 ? 0.05 : _h >= 18.2 ? 0.12 : 0.2) * (lowSpec ? LOWSPEC_HEMI_BOOST : 1); }
   if (typeof W !== 'undefined' && W && W.indoorAmb) W.indoorAmb.intensity = 0.19 * (lowSpec ? LOWSPEC_AMB_BOOST : 1);
@@ -10496,7 +10534,7 @@ window.__DEPT__ = {
     return {
       on: lowSpec, saved: !!saved, quality, pixelRatio: +renderer.getPixelRatio().toFixed(2),
       shadow: !!renderer.shadowMap.enabled, shadowMap: W.sun && W.sun.shadow ? W.sun.shadow.mapSize.x : null,
-      post: !!usePost, env: !!scene.environment, npcCap: custCap(), walkerCap: walkerCap(),
+      post: !!usePost, env: !!scene.environment && scene.environment !== zeroEnvMap, envMap: (zeroEnvMap && scene.environment === zeroEnvMap) ? 'zero' : (scene.environment ? 'full' : 'none'), npcCap: custCap(), walkerCap: walkerCap(),
       customers: G.customers.length, walkers: (G.walkers || []).length,
       btnLabel: btn ? (btn.querySelector('span') || {}).textContent : null, btnOn: !!(btn && btn.classList.contains('on-air')),
       toggleChecked: !!($('lowSpecToggle') && $('lowSpecToggle').checked),
