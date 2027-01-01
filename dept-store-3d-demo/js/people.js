@@ -261,6 +261,39 @@ export function setPlayerLook(look) {
   playerLook = look ? normalizeLook({ ...look }) : null;
 }
 
+/* ================= MGD-PLAYER-3P-JOINTS-001: 사장 아바타 관절 회전축 =================
+   기존 스키닝 리그(Rocketbox Bip01)의 어깨·팔꿈치·고관절·무릎·발목·척추 본을 그대로 회전 피벗으로 쓴다 — 새 메시·재질 없음(추가 draw call 0).
+   각 항목: [키, 본 이름, 모델 기준 회전축(+X=캐릭터 왼쪽, +Z=정면)] → 부착 시점의 부모 본 로컬 좌표축으로 변환해 둔다.
+   (도형·수치는 js/player_avatar_motion.js 가 계산하고, 이 파일은 축 변환과 쿠터니언 적용만 담당한다.) */
+const JOINT_AXES = [
+  ['hipL', 'Bip01_L_Thigh', [1, 0, 0]], ['hipR', 'Bip01_R_Thigh', [1, 0, 0]],       // 고관절 굴곡(옆축)
+  ['kneeL', 'Bip01_L_Calf', [1, 0, 0]], ['kneeR', 'Bip01_R_Calf', [1, 0, 0]],         // 무릎 굽힘(옆축)
+  ['footL', 'Bip01_L_Foot', [1, 0, 0]], ['footR', 'Bip01_R_Foot', [1, 0, 0]],         // 발목(옆축)
+  ['shoulderL', 'Bip01_L_UpperArm', [1, 0, 0]], ['shoulderR', 'Bip01_R_UpperArm', [1, 0, 0]],   // 어깨 앞뒤 스윙(옆축)
+  ['spreadL', 'Bip01_L_UpperArm', [0, 0, 1]], ['spreadR', 'Bip01_R_UpperArm', [0, 0, 1]],       // 어깨 벌림(정면축)
+  ['elbowL', 'Bip01_L_Forearm', [1, 0, 0]], ['elbowR', 'Bip01_R_Forearm', [1, 0, 0]],           // 팔꿈치 굽힘(옆축)
+  ['clavL', 'Bip01_L_Clavicle', [0, 0, 1]], ['clavR', 'Bip01_R_Clavicle', [0, 0, 1]],           // 쇄골 거상(정면축)
+  ['spine1', 'Bip01_Spine1', [1, 0, 0]], ['spine2', 'Bip01_Spine2', [1, 0, 0]],                 // 상체 숙임·전경(옆축)
+];
+// 부착 직후(클립 재생 전 bind 자세)에 1회 — 각 본의 회전축을 부모 본 로컬 좌표로 기록
+function captureJointAxes(obj) {
+  const byName = {}, modelQuat = {};
+  const walk = (o, q) => {
+    const wq = q.clone().multiply(o.quaternion);
+    if (o.isBone) { byName[o.name] = o; modelQuat[o.name] = wq; }
+    for (const c of o.children) walk(c, wq);
+  };
+  walk(obj, new THREE.Quaternion());
+  const out = {};
+  for (const [key, boneName, wa] of JOINT_AXES) {
+    const b = byName[boneName];
+    if (!b || !b.parent) continue;
+    const pq = (modelQuat[b.parent.name] || new THREE.Quaternion()).clone().invert();
+    out[key] = new THREE.Vector3(wa[0], wa[1], wa[2]).applyQuaternion(pq).normalize();
+  }
+  return out;
+}
+
 /* ================= 부착 ================= */
 function attach(it) {
   try { return attachInner(it); } catch (e) { (window.__PEOPLE_ERR = window.__PEOPLE_ERR || []).push(String(e && e.stack || e).slice(0, 400)); console.warn('[people] attach 실패', e); pending.add(it); return false; }
@@ -291,6 +324,7 @@ function attachInner(it) {
     }
   });
   group.add(obj);
+  const jointAxes = captureJointAxes(obj);   // 클립을 재생하기 전 bind 자세에서 관절 회전축을 잡는다
 
   const clips = model.clips || (lib.anims[MODELS[key].sex === 'f' ? 'f' : 'm']);
   const mixer = new THREE.AnimationMixer(obj);
@@ -317,6 +351,8 @@ function attachInner(it) {
     spine: bones.Bip01_Spine, spine2: bones.Bip01_Spine2, headB: bones.Bip01_Head,
     heightM: model.height, groundY: model.groundY,
     phase: Math.random() * 6.28,
+    jointAxes,                              // MGD-PLAYER-3P-JOINTS-001: 관절 회전축(부모 본 로컬)
+    spine1BaseX: bones.Bip01_Spine1 ? bones.Bip01_Spine1.position.x : 0.153,   // 호흡 상체 상승 기준값
   });
 }
 
@@ -332,7 +368,7 @@ export function setArmDrop(v) { return v; }
 export function setArmSwing(v) { return v; }
 
 /* ================= 포즈 ================= */
-export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
+export function poseSkinned(ud, t, mode, dt, speed = 1.2, maxTimeScale = 1.6) {
   if (!ud.skinned) return false;
   const sit = mode === 'sit';
   const walk = mode === 'walk' ? 1 : 0;
@@ -342,7 +378,7 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
   ud.sitBlend = sitBlend;
   if (ud.walkAct) {
     ud.walkAct.setEffectiveWeight(blend * (1 - sitBlend));
-    ud.walkAct.timeScale = Math.max(0.55, Math.min(1.6, speed / 1.22));
+    ud.walkAct.timeScale = Math.max(0.55, Math.min(maxTimeScale, speed / 1.22));   // 3인칭 사장 아바타는 달리기 템포를 위해 상한을 올려 쓴다(maxTimeScale)
   }
   if (ud.idleAct) ud.idleAct.setEffectiveWeight((1 - blend) * (1 - sitBlend));
   if (ud.sitAct) ud.sitAct.setEffectiveWeight(sitBlend);
@@ -360,6 +396,41 @@ export function poseSkinned(ud, t, mode, dt, speed = 1.2) {
       bend(ud.armLa, -2.0, 0, 0.6); bend(ud.armRa, -1.4, 0, 0.4);
     }
   }
+  return true;
+}
+
+/* ================= MGD-PLAYER-3P-JOINTS-001: 관절 회전 오프셋 적용 =================
+   poseSkinned() 뒤에 호출 — mixer 가 쓴 본 쿠터니언에 회전 오프셋만 곱하고(프리멀티플라이), 골반·Spine1 위치를 살짝 옮긴다.
+   새 메시·재질·지오메트리 없음 = 추가 draw call 0. pose 각도 규약은 js/player_avatar_motion.js 머리말 참고. */
+const _ajQ = new THREE.Quaternion();
+const RAD_DEG = Math.PI / 180;
+function _ajRot(bone, axis, deg) {
+  if (!bone || !axis || !deg) return;
+  _ajQ.setFromAxisAngle(axis, deg * RAD_DEG);
+  bone.quaternion.premultiply(_ajQ);
+}
+export function applyAvatarJoints(ud, pose) {
+  if (!ud || !ud.skinned || !ud.jointAxes || !pose) return false;
+  const B = ud.bones, A = ud.jointAxes;
+  if (!B) return false;
+  // 고관절(+앞) · 무릎(+굽힘) · 발목(+배굴) — 옆축 기준 부호는 실측(scripts 검증)으로 확정
+  _ajRot(B.Bip01_L_Thigh, A.hipL, -pose.hipL); _ajRot(B.Bip01_R_Thigh, A.hipR, -pose.hipR);
+  _ajRot(B.Bip01_L_Calf, A.kneeL, pose.kneeL); _ajRot(B.Bip01_R_Calf, A.kneeR, pose.kneeR);
+  _ajRot(B.Bip01_L_Foot, A.footL, -pose.footL); _ajRot(B.Bip01_R_Foot, A.footR, -pose.footR);
+  // 상체 숙임 — Bip01_Spine 은 고관절(Thigh)의 부모라 회전하면 다리까지 돌아간다 → Spine1·Spine2 에만 적용
+  _ajRot(B.Bip01_Spine1, A.spine1, pose.spine[1]); _ajRot(B.Bip01_Spine2, A.spine2, pose.spine[2]);
+  // 어깨 앞뒤 스윙 · 벌림 · 팔꿈치 · 쇄골(호흡)
+  _ajRot(B.Bip01_L_UpperArm, A.shoulderL, -pose.shoulderL); _ajRot(B.Bip01_R_UpperArm, A.shoulderR, -pose.shoulderR);
+  _ajRot(B.Bip01_L_UpperArm, A.spreadL, pose.spreadL); _ajRot(B.Bip01_R_UpperArm, A.spreadR, -pose.spreadR);
+  _ajRot(B.Bip01_L_Forearm, A.elbowL, -pose.elbowL); _ajRot(B.Bip01_R_Forearm, A.elbowR, -pose.elbowR);
+  _ajRot(B.Bip01_L_Clavicle, A.clavL, pose.clavL); _ajRot(B.Bip01_R_Clavicle, A.clavR, -pose.clavR);
+  // 골반 하강(접지) · 뒤로(무게중심) — mixer 가 쓴 클립 위치 위에 더한다
+  if (B.Bip01_Pelvis) {
+    B.Bip01_Pelvis.position.y -= pose.pelvisDrop || 0;
+    B.Bip01_Pelvis.position.z -= pose.pelvisBack || 0;
+  }
+  // 호흡 상체 상승 — Spine.position 은 다리 뿌리라 Spine1 위치로(상체만 ±0.6cm)
+  if (B.Bip01_Spine1) B.Bip01_Spine1.position.x = ud.spine1BaseX + (pose.chestLift || 0);
   return true;
 }
 
