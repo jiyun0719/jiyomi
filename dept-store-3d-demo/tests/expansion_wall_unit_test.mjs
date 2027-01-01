@@ -1,0 +1,400 @@
+/* MGD-EXPANSION-WALL-001 (Phase 1) — 미해금 가벽 봉쇄 단위 검증 (2027-01-02)
+   실행: node --test dept-store-3d-demo/tests/expansion_wall_unit_test.mjs
+   A. 가벽 포인트 9개(층 6 + 1F 구역 3) 독립 해금 — 서로 따로 열림 · NEXT(다음 해금) 판정
+   B. 새 게임: 1F 외 전 층 잠금 · 잠긴 레이어 게이트 · B1·B2·2F·3F~5F 가벽 콜라이더
+   C. 실제 NavWorld: 새 게임 1F↔B1·광장↔B2·1F↔2F 경로 0 · 해금 즉시 복구 · 게이트 단독 방어 · 잠긴 구역 NPC 목표 거절
+   D. ?master=1 전 층·전 구역 개방(가벽 0 · 게이트 전부 열림 · NEXT 0)
+   E. 구세이브 호환: floors/zones 불일치 보정 · 기본값 · 멱등 · applySave 연결 · SAVE_VERSION 유지
+   F. NPC 방어: elevatorRide·goTo·escapeToFreeNode 잠금 검사 소스 · 잠긴 층 목표는 길찾기 전 거절
+   G. draw call 절감 구조: 1F 가림막 16개 → 2메시(단계 2·4) 병합 · 포인트별 1메시 · 새 게임 1F 가벽 메시 ≤10
+   H. 2F 잠금 시 임시 천장 · B2 경사로 가벽 · 2F·B1 진입구 가벽 정의 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
+
+const here = path.dirname(url.fileURLToPath(import.meta.url));
+const jsDir = path.join(here, '..', 'js');
+const read = (f) => fs.readFileSync(path.join(jsDir, f), 'utf8');
+const layoutSrc = read('layout.js');
+const storeSrc = read('store.js');
+const gameSrc = read('game.js');
+const floorsSrc = read('floors.js');
+const actorsSrc = read('actors.js');
+const pathSrc = read('pathfind.js');
+const expansionSrc = read('expansion_walls.js');
+const Layout = await import(url.pathToFileURL(path.join(jsDir, 'layout.js')).href);
+const PF = await import(url.pathToFileURL(path.join(jsDir, 'pathfind.js')).href);
+const Econ = await import(url.pathToFileURL(path.join(jsDir, 'economy.js')).href);
+
+const P = Layout.EXPANSION_WALL_POINTS;
+const NEW_GAME = {
+  floors: { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, B1: false, B2: false },
+  zones: { starter: true, fashion: false, food: false, floor2: false, floor3: false, floor4: false, floor5: false, b1: false, b2: false },
+  f1Unlocked: 1,
+};
+const ALL_OPEN = {
+  floors: { '1F': true, '2F': true, '3F': true, '4F': true, '5F': true, B1: true, B2: true },
+  zones: { starter: true, fashion: true, food: true, floor2: true, floor3: true, floor4: true, floor5: true, b1: true, b2: true },
+  f1Unlocked: 4,
+};
+
+/* 실제 게임과 같은 방식으로 콜라이더를 세운 NavWorld (확장 가벽 + 1F 단계 가림막 + 2F 게이트) */
+function buildWorld(state, opts = {}) {
+  const cols = [];
+  if (opts.withExpansionColliders !== false) {
+    for (const p of P) {
+      if (Layout.expansionWallOpen(p.id, state)) continue;
+      for (const r of (Layout.EXPANSION_WALL_COLLIDERS[p.id] || [])) cols.push({ ...r, tag: 'expansion-wall-' + p.id, active: true, kind: 'expansion-wall' });
+    }
+  }
+  const f1 = state.f1Unlocked || 1;
+  if (opts.withStageBarriers !== false) {
+    for (const b of Layout.F1_STAGE_BARRIERS) {
+      if (f1 < b.until) cols.push({ x1: b.rect[0], x2: b.rect[1], z1: b.rect[2], z2: b.rect[3], floor: 0, tag: 'f1stage-barrier-' + b.id, active: true });
+    }
+  }
+  if (!Layout.expansionWallOpen('floor:2F', state)) {
+    for (const S of Layout.STAIRS) {
+      cols.push({ x1: S.x1 - 0.02, x2: S.x2 + 0.02, z1: S.z2 - 0.16, z2: S.z2 + 0.16, floor: 0, tag: 'floor2-gate', active: true });
+      cols.push({ x1: S.x1, x2: S.x2, z1: S.z1 - 0.02, z2: S.z1 + 0.22, floor: 1, tag: 'floor2-gate', active: true });
+    }
+  }
+  const nav = new PF.NavWorld({ x1: -26.0, x2: 26.0, z1: -36.0, z2: 40.5 }, 0.5);
+  nav.l0Gate = (x, z) => Layout.f1StageGate(x, z, f1);
+  nav.layerGate = (ly) => Layout.expansionLayerOpen(ly, state);
+  nav.rebuild(cols);
+  return nav;
+}
+const layersOf = (p) => p ? [...new Set(p.map((q) => q.layer))] : null;
+
+/* ================= A. 가벽 포인트 ================= */
+test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(s2·s3·s4) 독립 ID', () => {
+  assert.equal(P.length, 9);
+  assert.equal(new Set(P.map((p) => p.id)).size, 9, '가벽 ID 고유');
+  const floors = P.filter((p) => p.kind === 'floor').map((p) => p.id).sort();
+  assert.deepEqual(floors, ['floor:2F', 'floor:3F', 'floor:4F', 'floor:5F', 'floor:B1', 'floor:B2']);
+  const zones = P.filter((p) => p.kind === 'zone').map((p) => p.id).sort();
+  assert.deepEqual(zones, ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']);
+  for (const p of P) assert.ok(Layout.EXPANSION_WALL_PANELS[p.id], p.id + ' 시각 스펙');
+  // 1F 기존 가림막 16개 보존 — 12개(until 2)=zone:1f-s2 · 4개(until 4)=zone:1f-s4 로 병합 귀속
+  const until2 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2).length;
+  const until4 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 4).length;
+  assert.equal(until2, 12); assert.equal(until4, 4);
+  assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].until, 2);
+  assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].until, 4);
+});
+
+test('A2. 층별 독립 개폐 — B1만 열어도 2F·B2·3F~5F는 잠김 (서로 따로 열림)', () => {
+  const st = { ...NEW_GAME, floors: { ...NEW_GAME.floors, B1: true }, zones: { ...NEW_GAME.zones, b1: true } };
+  const o = (id) => Layout.expansionWallOpen(id, st);
+  assert.equal(o('floor:B1'), true);
+  for (const id of ['floor:B2', 'floor:2F', 'floor:3F', 'floor:4F', 'floor:5F']) assert.equal(o(id), false, id + ' 는 따로 잠김');
+  // 2F만 열기
+  const st2 = { ...NEW_GAME, floors: { ...NEW_GAME.floors, '2F': true }, zones: { ...NEW_GAME.zones, floor2: true }, f1Unlocked: 4 };
+  assert.equal(Layout.expansionWallOpen('floor:2F', st2), true);
+  assert.equal(Layout.expansionWallOpen('floor:B1', st2), false);
+  assert.equal(Layout.expansionWallOpen('floor:3F', st2), false);
+  // 3F → 4F → 5F 체인도 각자 독립 포인트
+  const st3 = { ...ALL_OPEN, floors: { ...ALL_OPEN.floors, '4F': false, '5F': false }, zones: { ...ALL_OPEN.zones, floor4: false, floor5: false } };
+  assert.equal(Layout.expansionWallOpen('floor:3F', st3), true);
+  assert.equal(Layout.expansionWallOpen('floor:4F', st3), false);
+  assert.equal(Layout.expansionWallOpen('floor:5F', st3), false);
+});
+
+test('A3. NEXT(다음 해금) 판정 — 새 게임: 1F 뷰티 확장(s2) + B2, 1단계씩 올라감 · 잠긴 상위 층과 구분', () => {
+  assert.deepEqual(Layout.expansionNextPoints(NEW_GAME), ['zone:1f-s2', 'floor:B2']);
+  const s2 = { ...NEW_GAME, f1Unlocked: 2 };
+  assert.deepEqual(Layout.expansionNextPoints(s2), ['zone:1f-s3', 'floor:B2']);
+  const s3 = { ...NEW_GAME, f1Unlocked: 3 };
+  assert.deepEqual(Layout.expansionNextPoints(s3), ['zone:1f-s4', 'floor:B2']);
+  const s4 = { ...NEW_GAME, f1Unlocked: 4 };   // 1F 완료 → B1(식품관) · 2F(패션) · B2 가 다음 해금
+  assert.deepEqual(Layout.expansionNextPoints(s4).sort(), ['floor:2F', 'floor:B1', 'floor:B2'].sort());
+  // B1 이 열리면 B1 은 다음 목록에서 빠진다
+  const b1 = { ...s4, floors: { ...s4.floors, B1: true }, zones: { ...s4.zones, b1: true } };
+  assert.ok(!Layout.expansionNextPoints(b1).includes('floor:B1'));
+  // 마스터 전부 열림 → NEXT 0
+  assert.deepEqual(Layout.expansionNextPoints(ALL_OPEN), []);
+});
+
+/* ================= B. 새 게임 잠금 + 콜라이더 ================= */
+test('B1. 새 게임 — 1F 외 모든 층 잠금 · 잠긴 레이어 게이트(1·2·7·-1·6·-2·3·4·5)', () => {
+  for (const id of ['floor:B1', 'floor:B2', 'floor:2F', 'floor:3F', 'floor:4F', 'floor:5F']) assert.equal(Layout.expansionWallOpen(id, NEW_GAME), false, id);
+  for (const ly of [1, 2, 7, -1, 6, -2, 3, 4, 5]) assert.equal(Layout.expansionLayerOpen(ly, NEW_GAME), false, 'layer ' + ly);
+  assert.equal(Layout.expansionLayerOpen(0, NEW_GAME), true, '1F 는 항상 열림');
+});
+
+test('B2. 가벽 콜라이더 정의 — B1(입구+램프레이어7+B1하차구) · B2(입구+램프6+착지대) · 2F 엘리베이터 · 3F~5F', () => {
+  const c = Layout.EXPANSION_WALL_COLLIDERS;
+  assert.equal(c['floor:B1'].length, 6, 'B1 1F 입구 2 + 램프(7) 2 + B1 하차구 2');
+  assert.deepEqual(c['floor:B1'].map((r) => r.floor).sort(), [-1, -1, 0, 0, 7, 7]);
+  assert.ok(c['floor:B1'].some((r) => r.floor === 7 && r.x1 === 12.90 && r.x2 === 15.10), '램프 레이어 7 동측 웰');
+  assert.ok(c['floor:B1'].some((r) => r.floor === 7 && r.x1 === -15.10 && r.x2 === -12.90), '램프 레이어 7 서측 웰');
+  assert.equal(c['floor:B2'].length, 3);
+  assert.deepEqual(c['floor:B2'].map((r) => r.floor).sort(), [-2, 0, 6]);
+  assert.ok(c['floor:B2'].some((r) => r.floor === 6 && r.z1 <= 9.2 && r.z2 >= 25.6), 'B2 경사로 전체(9.2~25.6) 막음');
+  assert.deepEqual(c['floor:2F'], [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 1 }]);
+  for (const [f, ly] of [['floor:3F', 3], ['floor:4F', 4], ['floor:5F', 5]]) assert.equal(c[f][0].floor, ly);
+  // 1F 3단계 가벽(빈 틈 2곳) — 3단계 해금 시 철거
+  assert.equal(c['zone:1f-s3'].length, 2);
+  assert.ok(c['zone:1f-s3'].every((r) => r.floor === 0 && Math.abs(r.z1 - 13.46) < 1e-9 && Math.abs(r.z2 - 13.54) < 1e-9));
+});
+
+/* ================= C. 실제 NavWorld 경로 ================= */
+test('C1. 새 게임 — 1F↔B1 · 광장↔B2 · 1F↔2F·B1↔2F 네 방향 모두 경로 0 · 1F 일반 경로 정상', () => {
+  const nav = buildWorld(NEW_GAME);
+  assert.equal(nav.findPath(0, 11, 0, 0, -10, -1), null, '1F→B1');
+  assert.equal(nav.findPath(0, -10, -1, 0, 11, 0), null, 'B1→1F');
+  assert.equal(nav.findPath(0, 20, 0, 0, 7.75, -2), null, '광장→B2');
+  assert.equal(nav.findPath(0, 7.75, -2, 0, 20, 0), null, 'B2→광장');
+  assert.equal(nav.findPath(0, 11, 0, 0, -5, 1), null, '1F→2F');
+  assert.equal(nav.findPath(0, -5, 1, 0, 11, 0), null, '2F→1F');
+  assert.equal(nav.findPath(0, 11, -1, 0, -5, 1), null, 'B1→2F');
+  const ok = nav.findPath(0, 18, 0, -6.75, 14.25, 0);
+  assert.ok(ok && ok.length >= 1, '1F 일반 경로는 유지');
+  assert.ok(nav.pointFree(0, 0, 18.2, 0.3), '1F 로비 통행 유지');
+  // 콜라이더 없이 레이어 게이트만으로도 잠긴 층은 막힌다(이중 방어)
+  const gateOnly = buildWorld(NEW_GAME, { withExpansionColliders: false, withStageBarriers: false });
+  assert.equal(gateOnly.findPath(0, 11, 0, 0, -10, -1), null, '게이트 단독 1F→B1 차단');
+  assert.equal(gateOnly.findPath(0, 20, 0, 0, 7.75, -2), null, '게이트 단독 광장→B2 차단');
+  assert.equal(gateOnly.findPath(0, 11, 0, 0, -5, 1), null, '게이트 단독 1F→2F 차단');
+});
+
+test('C2. 해금 즉시 경로 복구 — B1만 열면 1F↔B1(램프 7 경유) 복구 · 2F는 그대로 잠김', () => {
+  const st = { ...NEW_GAME, floors: { ...NEW_GAME.floors, B1: true }, zones: { ...NEW_GAME.zones, b1: true } };
+  const nav = buildWorld(st);
+  const down = nav.findPath(0, 11, 0, 0, -10, -1);
+  const up = nav.findPath(0, -10, -1, 0, 11, 0);
+  assert.ok(down && down.length && layersOf(down).includes(7), '1F→B1 램프 7 경유');
+  assert.ok(up && up.length && layersOf(up).includes(7), 'B1→1F 램프 7 경유');
+  assert.equal(nav.findPath(0, 11, 0, 0, -5, 1), null, 'B1 해금만으로 2F 는 열리지 않는다');
+  assert.equal(Layout.expansionLayerOpen(1, st), false);
+});
+
+test('C3. 해금 즉시 경로 복구 — 2F만 열면 1F↔2F(램프 2 경유) 복구 · B1·B2는 그대로 잠김', () => {
+  const st = { ...NEW_GAME, f1Unlocked: 4, floors: { ...NEW_GAME.floors, '2F': true }, zones: { ...NEW_GAME.zones, floor2: true } };
+  const nav = buildWorld(st);
+  const up = nav.findPath(0, 11, 0, 0, -5, 1);
+  const down = nav.findPath(0, -5, 1, 0, 11, 0);
+  assert.ok(up && up.length && layersOf(up).includes(2), '1F→2F 램프 2 경유');
+  assert.ok(down && down.length && layersOf(down).includes(2), '2F→1F 램프 2 경유');
+  assert.equal(nav.findPath(0, 11, 0, 0, -10, -1), null, '2F 해금만으로 B1 은 열리지 않는다');
+  assert.equal(nav.findPath(0, 20, 0, 0, 7.75, -2), null);
+});
+
+test('C4. B2만 열면 광장↔B2(경사로 6 경유) 복구 · B1·2F는 그대로 잠김', () => {
+  const st = { ...NEW_GAME, floors: { ...NEW_GAME.floors, B2: true }, zones: { ...NEW_GAME.zones, b2: true } };
+  const nav = buildWorld(st);
+  const down = nav.findPath(20.5, 26.5, 0, 0, 7.75, -2);
+  assert.ok(down && down.length && layersOf(down).includes(6), '광장→B2 경사로 6 경유');
+  const up = nav.findPath(0, 7.75, -2, 20.5, 26.5, 0);
+  assert.ok(up && up.length, 'B2→광장');
+  assert.equal(nav.findPath(0, 11, 0, 0, -10, -1), null);
+  assert.equal(nav.findPath(0, 11, 0, 0, -5, 1), null);
+});
+
+test('C5. 잠긴 구역 NPC 목표 — 미해금 명품관(3,8) 은 가벽 밖 스냅 대신 실패(null), 해금 후에만 도달', () => {
+  const nav = buildWorld(NEW_GAME);
+  assert.equal(nav.findPath(0, 11, 0, 3, 8, 0), null, '잠긴 명품관 서·중앙 목표 거절(가짜 도착 0)');
+  assert.equal(nav.findPath(0, 11, 0, 9.0, 7.0, 0), null, '잠긴 명품관 동측 목표 거절');
+  assert.equal(nav.findPath(0, 11, 0, -14.5, 8.0, 0), null, '잠긴 스타터 확장 목표 거절');
+  const nav3 = buildWorld({ ...NEW_GAME, f1Unlocked: 3 });
+  assert.ok(nav3.findPath(0, 11, 0, 4.45, 10.75, 0), '3단계 해금 후 명품관 서·중앙 도달');
+  assert.equal(nav3.findPath(0, 11, 0, 9.0, 7.0, 0), null, '4단계 전 명품관 동측은 여전히 거절');
+});
+
+test('C6. 1F 3단계 가벽(빈 틈) — 잠금 중 막고, 3단계 해금 시 철거되어 틈으로 통행', () => {
+  const locked = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
+  assert.equal(locked.pointFree(0, 4.6, 13.5, 0.2), false, '잠금 중 틈(4.0~5.2) 막힘');
+  assert.equal(locked.pointFree(0, 6.4, 13.5, 0.2), false, '잠금 중 틈(5.9~7.0) 막힘');
+  const open3 = buildWorld({ ...NEW_GAME, f1Unlocked: 3 });
+  assert.equal(open3.pointFree(0, 4.6, 13.5, 0.2), true, '3단계 해금 후 틈 열림');
+  assert.ok(open3.findPath(4.75, 14.25, 0, 4.45, 10.75, 0), '3단계 틈 경유 경로');
+  // 2단계 해금 시 1단계 가림막 12개는 전부 철거(기존 동작 유지)
+  const open2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
+  assert.equal(open2.pointFree(0, -11.39, 12.0, 0.26), true);
+  assert.equal(open2.pointFree(0, -12.0, 13.6, 0.26), true);
+});
+
+/* ================= D. master 모드 ================= */
+test('D1. ?master=1 전 층·전 구역 개방 — 가벽 전부 열림 · 레이어 게이트 전부 열림 · NEXT 0', () => {
+  for (const p of P) assert.equal(Layout.expansionWallOpen(p.id, ALL_OPEN), true, p.id);
+  for (const ly of [0, 1, 2, 3, 4, 5, 6, 7, -1, -2]) assert.equal(Layout.expansionLayerOpen(ly, ALL_OPEN), true, 'layer ' + ly);
+  assert.deepEqual(Layout.expansionNextPoints(ALL_OPEN), []);
+  const nav = buildWorld(ALL_OPEN);
+  assert.ok(nav.findPath(0, 11, 0, 0, -10, -1), 'B1 열림');
+  assert.ok(nav.findPath(0, 11, 0, 0, -5, 1), '2F 열림');
+  assert.ok(nav.findPath(20.5, 26.5, 0, 0, 7.75, -2), 'B2 열림');
+  // master 새 게임·applyMasterState 가 실제로 전 층/구역 플래그를 세우는지 소스로 확인
+  assert.match(gameSrc, /for \(const k of Object\.keys\(G\.floors\)\) G\.floors\[k\] = true;/);
+  assert.match(gameSrc, /G\.zones\.starter = G\.zones\.fashion = G\.zones\.food = true;\s*\n\s*G\.zones\.floor2 = G\.zones\.floor3 = G\.zones\.floor4 = G\.zones\.floor5 = true;/);
+  assert.match(gameSrc, /G\.zones\.b1 = G\.zones\.b2 = true;/);
+});
+
+/* ================= E. 구세이브 호환 ================= */
+test('E1. floors/zones 없는 구세이브 → 1F 만 열림 · 기본값 안전 보정(예외 0)', () => {
+  const a = Layout.normalizeExpansionFlags({ v: 1, money: 1000 });
+  assert.deepEqual(a.floors, { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, B1: false, B2: false });
+  assert.equal(a.zones.starter, true);
+  assert.equal(a.zones.b1, false);
+  assert.equal(a.zones.food, false, 'B1 계약 전 food 비활성 유지');
+  const b = Layout.normalizeExpansionFlags(null);
+  assert.equal(b.floors['1F'], true);
+});
+
+test('E2. floors↔zones 불일치 보정 — 하나라도 참이면 둘 다 참 (zones.floor2만 참인 세이브 등)', () => {
+  // zones.floor2 만 참 (floors 없음) → floors['2F']·zones.floor2 모두 참
+  const a = Layout.normalizeExpansionFlags({ zones: { floor2: true }, v: 2 });
+  assert.equal(a.floors['2F'], true); assert.equal(a.zones.floor2, true);
+  // floors.B1 만 참 → zones.b1·food 참
+  const b = Layout.normalizeExpansionFlags({ floors: { B1: true } });
+  assert.equal(b.zones.b1, true); assert.equal(b.zones.food, true); assert.equal(b.floors.B1, true);
+  // zones.b1 만 참 → floors.B1 참
+  const c = Layout.normalizeExpansionFlags({ zones: { b1: true } });
+  assert.equal(c.floors.B1, true);
+  // floors['3F'] 만 참 → zones.floor3 참 · 4F/5F 는 잠김 유지
+  const d = Layout.normalizeExpansionFlags({ floors: { '3F': true } });
+  assert.equal(d.zones.floor3, true); assert.equal(d.floors['4F'], false); assert.equal(d.zones.floor4, false);
+  // floors.B2 참 → zones.b2 참
+  const e = Layout.normalizeExpansionFlags({ floors: { B2: true } });
+  assert.equal(e.zones.b2, true); assert.equal(e.floors.B2, true);
+  // 보정 결과로 가벽 상태를 계산하면 2F 게이트가 열리고 B1·B2·상위는 잠김
+  const st = { floors: a.floors, zones: a.zones, f1Unlocked: 2 };
+  assert.equal(Layout.expansionWallOpen('floor:2F', st), true);
+  assert.equal(Layout.expansionWallOpen('floor:B1', st), false);
+});
+
+test('E3. 보정 멱등 · SAVE_VERSION=2 유지 · applySave 가 normalizeExpansionFlags 를 탄다', () => {
+  const d = { floors: { B1: true }, zones: { floor2: true, floor3: true } };
+  const n1 = Layout.normalizeExpansionFlags(d);
+  const n2 = Layout.normalizeExpansionFlags(n1);
+  assert.deepEqual(n2, n1, '멱등');
+  assert.equal(Econ.SAVE_VERSION, 2, 'SAVE_VERSION 유지(새 필드 0)');
+  assert.match(gameSrc, /const _flags = normalizeExpansionFlags\(d\);\s*\n\s*G\.floors = _flags\.floors;\s*\n\s*G\.zones = _flags\.zones;/);
+  assert.match(gameSrc, /syncExpansionWalls\(\{ skipNav: true \}\);\s*\n\s*enforceUnlockedActors\(\);/);
+});
+
+/* ================= F. NPC 방어 ================= */
+test('F1. 길찾기·액터 방어 — 잠긴 층은 탐색 전 거절 · goTo/elevatorRide/escape 잠금 검사', () => {
+  assert.match(pathSrc, /if \(!this\.layerOpen\(aly\) \|\| !this\.layerOpen\(bly\)\) return null;/);
+  assert.match(pathSrc, /if \(!this\.inRegion\(aly, ax, az\) && startOff > 0\.75\) return null;/);
+  assert.match(pathSrc, /if \(!this\.inRegion\(bly, bx, bz\) && goalOff > 0\.75\) return null;/);
+  assert.match(pathSrc, /layerOpen\(ly\) \{ return !this\.layerGate \|\| !!this\.layerGate\(ly\); \}/);
+  // 손님·직원 goTo: 잠긴 목적지 거절(도착 콜백 금지)
+  const goToGuards = (actorsSrc.match(/if \(!_nav\.layerOpen\(_tl\) \|\| !_nav\.layerOpen\(this\.layer\)\)/g) || []).length;
+  assert.ok(goToGuards >= 2, 'Customer·Staff goTo 잠금 가드 2곳');
+  assert.match(actorsSrc, /if \(!nav\.layerOpen\(this\.layer\)\) \{/);
+  // 엘리베이터: 잠긴 층으로는 태우지 않는다
+  assert.match(gameSrc, /typeof nav !== 'undefined' && nav && typeof nav\.layerOpen === 'function' && !nav\.layerOpen\(floor\)/);
+  // applySave: 잠긴 층에 남은 직원은 1F 로
+  assert.match(gameSrc, /function enforceUnlockedActors\(\)/);
+  assert.match(gameSrc, /if \(!a\.escapeToFreeNode\(\)\) \{ a\.layer = 0; a\.pos\.set\(0, 0, 13\.2\);/);
+  // 잠긴 층에 놓였던 상자는 overflow 보관
+  assert.match(gameSrc, /if \(expansionLayerOpen\(fb\.floor \|\| 0, expansionStateNow\(\)\)\) spawnFloorBox/);
+});
+
+test('F2. 액터 스크립트 정적 검사 — 잠긴 레이어 목적지는 NavWorld.findPath 단계에서 null', () => {
+  const nav = buildWorld(NEW_GAME);
+  assert.equal(nav.layerOpen(-1), false);
+  assert.equal(nav.layerOpen(1), false);
+  assert.equal(nav.layerOpen(0), true);
+  assert.equal(nav.findPath(0, 11, 0, 0, -10, -1), null);
+  assert.equal(nav.findPath(0, 11, 0, 0, -5, 1), null);
+});
+
+/* ================= G. draw call 절감 구조 ================= */
+test('G1. 1F 가림막 16개 → 단계 배치(2·4)별 1메시 병합 · 포인트별 가벽 메시 1개(단일 아틀라스 머티리얼)', () => {
+  // store.js: 가림막 16개는 콜라이더·메타만 만들고 시각 메시를 만들지 않는다
+  const f1Start = storeSrc.indexOf('function buildF1Stage(');
+  const f1End = storeSrc.indexOf('// ── 단계 가구 13종', f1Start);
+  const seg = storeSrc.slice(f1Start, f1End);
+  assert.ok(!/addBox\(/.test(seg), '가림막 개별 addBox 메시 0');
+  assert.ok(!/hoardingTex\(/.test(seg), '가림막 개별 텍스처/재질 0');
+  assert.equal((seg.match(/W\.addCollider\(/g) || []).length, 1, '가림막 콜라이더는 loop 1곳에서 16개');
+  // expansion_walls.js: 단일 아틀라스 머티리얼 + mergeGeometries 로 포인트당 1메시
+  assert.match(expansionSrc, /const mat = new THREE\.MeshStandardMaterial\(\{[\s\S]*?name: 'expansion-wall-atlas'/);
+  assert.equal((expansionSrc.match(/mergeGeometries\(/g) || []).length >= 2, true, '병합 경로 존재');
+  assert.match(expansionSrc, /if \(spec\.kind === 'stageBarriers'\)[\s\S]*?for \(const b of F1_STAGE_BARRIERS\)[\s\S]*?if \(b\.until !== spec\.until\) continue;[\s\S]*?addWallGeoms\(geos, b\.rect/);
+  assert.match(expansionSrc, /const mesh = new THREE\.Mesh\(merged, mat\);\s*\n\s*mesh\.name = 'expansion-wall-mesh-' \+ id;/);
+  // 분리 파티션 시각 메시 제거(계단 가벽은 병합 가벽이 그림)
+  const partStart = storeSrc.indexOf('function buildPartitions(');
+  const partEnd = storeSrc.indexOf('/* ================= MGD-006 1F A안', partStart);
+  assert.ok(!/new THREE\.Mesh\(/.test(storeSrc.slice(partStart, partEnd)), '계단 파티션 개별 메시 0');
+});
+
+test('G2. 새 게임 1F 시야 가벽 메시 예산 ≤10콜 — 가림막 2(단계 2·4) + 1F 구역 1 + B1·B2·2F 각 1 + NEXT 배지 1 + 임시 천장 1 = 8', () => {
+  // 새 게임(NEW_GAME)에서 잠겨 1F 에 보이는 포인트
+  const shown1F = P.filter((p) => !Layout.expansionWallOpen(p.id, NEW_GAME) && Layout.EXPANSION_WALL_PANELS[p.id].floor === '1F');
+  assert.deepEqual(shown1F.map((p) => p.id).sort(), ['floor:2F', 'floor:B1', 'floor:B2', 'zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4'].sort());
+  const meshPerPoint = shown1F.length;                               // 포인트당 병합 메시 1개
+  const badges = Layout.expansionNextPoints(NEW_GAME).filter((id) => (Layout.EXPANSION_WALL_PANELS[id].floor || '1F') === '1F').length > 0 ? 1 : 0;
+  const tempCeil = 1;                                                // 2F 잠금 → 임시 천장 마감판 1장
+  const total = meshPerPoint + badges + tempCeil;
+  assert.equal(meshPerPoint, 6);
+  assert.equal(total, 8, '새 게임 1F 가벽 draw call 예산 8 ≤ 10');
+  assert.ok(total <= 10, '≤10콜');
+  // 기존 1F 가림막 단독 118콜 대비: 16개 개별 메시가 2개 배치 메시로 줄어 -116콜(모듈 info 의 기준값과 일치)
+  assert.match(expansionSrc, /stageBarrierDrawBefore: 118/);
+});
+
+/* ================= H. 2F 임시 천장 · B2·B1·2F 가벽 ================= */
+test('H1. 2F 잠금 시 임시 천장 마감판 1장 · 2F 내부(슬래브·난간·천장·라운지) 숨김 배선', () => {
+  // store.js: 2F 내부 마감 호스트 + 임시 천장 1메시(2F 잠금 시에만 표시)
+  assert.match(storeSrc, /W\.floor2Decor = new THREE\.Group\(\);/);
+  assert.match(storeSrc, /const tc = new THREE\.Mesh\(new THREE\.PlaneGeometry\(FW, FD\), new THREE\.MeshStandardMaterial\(\{ name: 'expansion-temp-ceiling'/);
+  assert.match(storeSrc, /W\.floor2TempCeil = tc;/);
+  assert.match(storeSrc, /W\.floorGroups\['2F'\]\.add\(W\.f2ContentGroup\)/);
+  // floors.js: 잠긴 층은 그룹 숨김 · 2F 내부 마감·천장 숨김 · setView 로 임시 천장 토글
+  assert.match(floorsSrc, /const renderable = \(id\) => !W\.floorRenderable \|\| W\.floorRenderable\(id\);/);
+  assert.match(floorsSrc, /const on = \(def\.code === code \|\| pair12 \|\| fromAbove\) && renderable\(def\.id\);/);
+  assert.match(floorsSrc, /if \(W\.floor2Decor\) W\.floor2Decor\.visible = on2F && \(code === 0 \|\| code === 1 \|\| lookDown\);/);
+  assert.match(floorsSrc, /for \(const m of W\.floorCeils\['2F'\] \|\| \[\]\) m\.visible = on2F;/);
+  assert.match(floorsSrc, /W\.expansionWalls\.setView\(code, \{ top: false \}\);/);
+  // expansion_walls.js: 임시 천장은 2F 잠금 + 1F 뷰 + 탑뷰 아님일 때만
+  assert.match(expansionSrc, /if \(tc\) tc\.visible = locked2F && !opts\.top && code === 0;/);
+  // 2F 해금/잠금 전환 시 뷰 재적용 + 계단 파티션 태그(partition-stairsL·R) 접두 일치
+  assert.match(expansionSrc, /String\(c\.tag\)\.indexOf\('partition-stairs'\) === 0/);
+  assert.match(expansionSrc, /if \(prevOpen2F !== null && prevOpen2F !== open2F[\s\S]*?W\.setFloorView\(W\.viewFloor === 2 \? 2 : W\.viewFloor\);/);
+  // B1 근접 표시도 잠금 시 차단
+  assert.match(gameSrc, /const show = b1OpenNow && \(player\.floor === 7 \|\| nearB1Well\);/);
+  assert.match(gameSrc, /const show = b2OpenNow && player\.floor === 6;/);
+});
+
+test('H2. B2 경사로·B1·2F 진입구 가벽 패널 — 1F 그룹에 표시 · 3F~5F 엘리베이터 앞(각 층 그룹)', () => {
+  const pB1 = Layout.EXPANSION_WALL_PANELS['floor:B1'];
+  assert.equal(pB1.rects.length, 2, 'B1 1F 승차구 2곳(동측 13.5 남측 · 서측 2.3 북측)');
+  assert.deepEqual(pB1.rects[1], [12.90, 15.10, 13.36, 13.50]);
+  assert.deepEqual(pB1.rects[0], [-15.10, -12.90, 2.23, 2.37]);
+  const pB2 = Layout.EXPANSION_WALL_PANELS['floor:B2'];
+  assert.equal(pB2.rects.length, 1);
+  assert.ok(pB2.rects[0][0] <= 18.3 && pB2.rects[0][1] >= 22.7, 'B2 경사로 입구 전체 폭(18.3~22.7)');
+  assert.ok(pB2.rects[0][2] >= 25.6 && pB2.rects[0][2] <= 26.0, '경사로 입구 z 25.6 앞');
+  const p2F = Layout.EXPANSION_WALL_PANELS['floor:2F'];
+  assert.equal(p2F.rects.length, 2, '2F 에스컬레이터 승차구 2곳');
+  assert.deepEqual(p2F.rects[0], [-15.02, -12.98, 13.36, 13.50]);
+  assert.deepEqual(p2F.rects[1], [15.18, 17.22, 13.36, 13.50]);
+  for (const id of ['floor:3F', 'floor:4F', 'floor:5F']) {
+    const sp = Layout.EXPANSION_WALL_PANELS[id];
+    assert.equal(sp.floor, id.slice(6));
+    assert.deepEqual(sp.rects[0], [-16.62, -16.48, -3.43, -1.57], id + ' 엘리베이터 문 앞');
+  }
+  // NEXT 배지 — 금색 배지 타일 + 다음 해금 포인트 앵커(1F 표시분)
+  assert.match(expansionSrc, /spacedText\(x, 'NEXT',[\s\S]*?spacedText\(x, 'OPEN SOON'/);
+  assert.ok(pB1.badge && pB2.badge && p2F.badge && Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].badge);
+});
+
+test('H3. game.js 배선 — buyExpansion·unlockFloor·syncFloor2Gate·applySave 가 syncExpansionWalls 를 탄다', () => {
+  const calls = (gameSrc.match(/syncExpansionWalls\(/g) || []).length;
+  assert.ok(calls >= 6, 'syncExpansionWalls 호출부: ' + calls);
+  assert.match(gameSrc, /if \(typeof syncExpansionWalls === 'function'\) syncExpansionWalls\(\{ skipNav: true \}\);/);
+  assert.match(gameSrc, /function syncFloor2Gate\(opts = \{\}\) \{\s*\n\s*\/\/ MGD-EXPANSION-WALL-001: 2F 게이트·파티션·가벽을 통합 가벽 동기화로 처리한다/);
+  assert.match(gameSrc, /syncExpansionWalls\(\{ skipNav: true \}\);\s*\n\s*if \(id === '2F'\) syncFloor2Gate\(\);/);
+  assert.match(gameSrc, /nav\.layerGate = \(ly\) => expansionLayerOpen\(ly, st\);/);
+  assert.match(gameSrc, /if \(W\.applyExpansionWalls\) W\.applyExpansionWalls\(st, \{ animate: !!opts\.animate \}\);/);
+  // 새 게임은 모든 구역을 리셋(이전 판 잔여 플래그로 가벽이 열리지 않게)
+  assert.match(gameSrc, /G\.zones = \{ starter: true, fashion: false, food: false, floor2: false, floor3: false, floor4: false, floor5: false, b1: false, b2: false \};/);
+  // QA 훅
+  assert.match(gameSrc, /expansionWalls\(\) \{ return W\.expansionWalls \? W\.expansionWalls\.info\(\) : null; \},/);
+  assert.match(expansionSrc, /wallMeshes1F: mesh1F/);
+});

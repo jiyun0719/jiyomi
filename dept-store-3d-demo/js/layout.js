@@ -562,3 +562,169 @@ export function resolveF1SaveState(d) {
   return { f1Stage: 1, f1Legacy: 'starter', unlocked: 2, source: 'legacy-starter' };
 }
 
+
+/* ==========================================================================================
+   MGD-EXPANSION-WALL-001 (Phase 1) — 미해금 가벽 포인트 (2027-01-02)
+   · 해금 단위(포인트)마다 독립된 가벽 ID·콜라이더·개폐 상태를 가진다.
+     - floor:*  : 층 잠금 — B1 · B2 · 2F · 3F · 4F · 5F 각각 따로 열린다
+     - zone:*   : 1F 단계 구역 — 뷰티 확장(s2) · 명품관 서·중앙(s3) · 명품관 동측(s4)
+   · 상태는 저장하지 않고 G.floors · G.zones · f1Stage 에서 매번 계산한다(SAVE_VERSION=2 유지 · 새 세이브 필드 0).
+   · 좌표는 월드 m. 렌더(병합 가벽)는 js/expansion_walls.js, 충돌·길찾기 게이트는 여기 정의를 단일 출처로 쓴다. */
+export const EXPANSION_WALL_POINTS = [
+  { id: 'zone:1f-s2', kind: 'zone',  target: '1f-s2', order: 1, name: '1F 뷰티 확장',       title: '1F BEAUTY',       sub: '뷰티 코너 확장',      ownerFloor: '1F' },
+  { id: 'zone:1f-s3', kind: 'zone',  target: '1f-s3', order: 2, name: '1F 명품관 서·중앙',   title: '1F LUXURY WEST',  sub: '명품관 서·중앙',      ownerFloor: '1F' },
+  { id: 'zone:1f-s4', kind: 'zone',  target: '1f-s4', order: 3, name: '1F 명품관 동측',      title: '1F LUXURY EAST',  sub: '명품관 동측',         ownerFloor: '1F' },
+  { id: 'floor:B2',   kind: 'floor', target: 'B2',    order: 4, name: 'B2 지하 주차장',      title: 'B2 PARKING',      sub: '지하 주차장',         ownerFloor: '1F' },
+  { id: 'floor:B1',   kind: 'floor', target: 'B1',    order: 5, name: 'B1 식품관',          title: 'B1 FOOD HALL',    sub: '식품관 · 푸드코트',   ownerFloor: '1F' },
+  { id: 'floor:2F',   kind: 'floor', target: '2F',    order: 6, name: '2F 패션관',          title: '2F FASHION',      sub: '패션관',              ownerFloor: '1F' },
+  { id: 'floor:3F',   kind: 'floor', target: '3F',    order: 7, name: '3F 리빙·가전관',      title: '3F LIVING',       sub: '리빙·가전관',         ownerFloor: '3F' },
+  { id: 'floor:4F',   kind: 'floor', target: '4F',    order: 8, name: '4F 컬처·키즈관',      title: '4F CULTURE',      sub: '컬처·키즈관',         ownerFloor: '4F' },
+  { id: 'floor:5F',   kind: 'floor', target: '5F',    order: 9, name: '5F 영화관·VIP',       title: '5F CINEMA',       sub: '영화관·VIP 라운지',   ownerFloor: '5F' },
+];
+
+/* 선행 해금 포인트 — 모두 열려야 그 포인트가 "다음 해금" 대상이 된다. */
+export const EXPANSION_WALL_REQUIRES = {
+  'zone:1f-s2': [],
+  'zone:1f-s3': ['zone:1f-s2'],
+  'zone:1f-s4': ['zone:1f-s3'],
+  'floor:B2': [],
+  'floor:B1': ['zone:1f-s4'],     // 기존 EXPANSIONS.b1 requires: ['fashion'] = 1F 4단계 완료
+  'floor:2F': ['zone:1f-s4'],     // 기존 EXPANSIONS.floor2 requires: ['fashion']
+  'floor:3F': ['floor:2F'],
+  'floor:4F': ['floor:3F'],
+  'floor:5F': ['floor:4F'],
+};
+
+/* 벽 포인트 하나가 지금 열려 있는가 — state = { floors, zones, f1Unlocked } */
+export function expansionWallOpen(id, state) {
+  const st = state || {};
+  const floors = st.floors || {};
+  const zones = st.zones || {};
+  const f1 = Math.max(1, Math.min(F1_STAGES.length, Math.round(Number(st.f1Unlocked) || 1)));
+  switch (id) {
+    case 'zone:1f-s2': return f1 >= 2;
+    case 'zone:1f-s3': return f1 >= 3;
+    case 'zone:1f-s4': return f1 >= 4;
+    case 'floor:B1': return !!(floors.B1 && zones.b1);
+    case 'floor:B2': return !!(floors.B2 || zones.b2);
+    case 'floor:2F': return !!(floors['2F'] && zones.floor2);
+    case 'floor:3F': return !!(floors['3F'] && zones.floor3);
+    case 'floor:4F': return !!(floors['4F'] && zones.floor4);
+    case 'floor:5F': return !!(floors['5F'] && zones.floor5);
+    default: return true;
+  }
+}
+
+/* 다음에 열 수 있는(잠겨 있고 선행 조건이 모두 충족된) 포인트 ID 목록 */
+export function expansionNextPoints(state) {
+  const open = (id) => expansionWallOpen(id, state);
+  const out = [];
+  for (const p of EXPANSION_WALL_POINTS) {
+    if (open(p.id)) continue;
+    const req = EXPANSION_WALL_REQUIRES[p.id] || [];
+    if (req.every(open)) out.push(p.id);
+  }
+  return out;
+}
+
+/* 길찾기 레이어 ↔ 가벽 포인트 — 잠긴 층은 레이어 전체가 통행 불가(NavWorld.layerGate) */
+export function expansionLayerOpen(ly, state) {
+  if (ly === 0) return true;                                   // 1F — 단계 구역 게이트(l0Gate)가 따로 막는다
+  if (ly === 1 || ly === 2) return expansionWallOpen('floor:2F', state);    // 2F · 1F↔2F 램프
+  if (ly === -1 || ly === 7) return expansionWallOpen('floor:B1', state);   // B1 · 1F↔B1 램프
+  if (ly === -2 || ly === 6) return expansionWallOpen('floor:B2', state);   // B2 · 야외↔B2 경사로
+  if (ly === 3) return expansionWallOpen('floor:3F', state);
+  if (ly === 4) return expansionWallOpen('floor:4F', state);
+  if (ly === 5) return expansionWallOpen('floor:5F', state);
+  return true;
+}
+
+/* 미해금 가벽 콜라이더 (월드 m · x 좌우 대칭).
+   · B1: 1F 양쪽 웰 승강구 + 램프(레이어 7) 전체 + B1 양쪽 웰 하차구 — 입구만 막으면 램프 레이어가 뚫린다
+   · B2: 광장 쪽 경사로 입구(1F 레이어 0) + 경사로(레이어 6) 전체 + B2 착지대(레이어 -2)
+   · 2F: 1F 승차구·2F 하차구 게이트는 buildShaft 의 W.floor2Gate(4개)가 막고, 여기엔 2F 엘리베이터 문 앞만 둔다
+   · 3F~5F: 엘리베이터 문 앞(그 층 자체가 잠겨 있어 진입로가 없다 — 논리 포인트·게이트 완결용)
+   · zone:1f-s3: z=13.5 전면의 열린 틈 2곳(4.0~5.2 · 5.9~7.0) — 3단계 해금 시 철거
+     (s2·s4 의 가림막 콜라이더는 F1_STAGE_BARRIERS 의 until 값으로 buildF1Stage 가 만든다) */
+export const EXPANSION_WALL_COLLIDERS = {
+  'floor:B1': [
+    { x1: -15.10, x2: -12.90, z1: 1.54, z2: 2.85, floor: 0 },
+    { x1: 12.90, x2: 15.10, z1: 12.95, z2: 14.31, floor: 0 },
+    { x1: -15.10, x2: -12.90, z1: 1.55, z2: 14.30, floor: 7 },
+    { x1: 12.90, x2: 15.10, z1: 1.55, z2: 14.30, floor: 7 },
+    { x1: -15.10, x2: -12.90, z1: 12.95, z2: 14.31, floor: -1 },
+    { x1: 12.90, x2: 15.10, z1: 1.54, z2: 2.85, floor: -1 },
+  ],
+  'floor:B2': [
+    { x1: 18.25, x2: 22.90, z1: 25.50, z2: 26.70, floor: 0 },
+    { x1: 18.00, x2: 23.00, z1: 8.90, z2: 25.90, floor: 6 },
+    { x1: 17.00, x2: 22.80, z1: 8.85, z2: 9.75, floor: -2 },
+  ],
+  'floor:2F': [
+    { x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 1 },
+  ],
+  'floor:3F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 3 }],
+  'floor:4F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 4 }],
+  'floor:5F': [{ x1: -16.70, x2: -16.20, z1: -3.45, z2: -1.55, floor: 5 }],
+  'zone:1f-s3': [
+    { x1: 4.0, x2: 5.2, z1: 13.46, z2: 13.54, floor: 0 },
+    { x1: 5.9, x2: 7.0, z1: 13.46, z2: 13.54, floor: 0 },
+  ],
+};
+
+/* 가벽 시각 스펙 — rect [x1,x2,z1,z2] (두께 = 짧은 변), floor = 붙는 층 그룹, h = 높이, y0 = 바닥 기준.
+   kind:'stageBarriers' 는 F1_STAGE_BARRIERS 중 until 이 같은 가림막을 그 포인트로 병합한다.
+   badge = 그 포인트가 "다음 해금(NEXT · OPEN SOON)"일 때 띄우는 금색 배지 앵커(월드 m · +z 면).
+   · 2027-01-02 밝은 천장까지 가벽 업그레이드: 1F 구역(s2·s3·s4)은 1F 로비 천장(임시 천장 7.70 · 2F 천장 7.75)까지
+     꽉 차는 웜화이트 석고 외벽(H1F_CEIL = 7.70)으로 올린다. 에스컬레이터·B2 경사로 입구 가벽은 기존 높이를 유지한다.
+   · plaques = 벽면에 붙는 작은 안내판(가로:세로 2:1 · w = 가로 폭 m · ry = 면 방향, 0=+z · π/2=+x · -π/2=-x · π=-z).
+     큰 COMING SOON 패널을 없애고 포인트마다 1~3개의 미니멀 명판만 둔다. */
+export const EXPANSION_WALL_H1F_CEIL = 7.70;
+export const EXPANSION_WALL_PANELS = {
+  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.70, badge: { x: -8.825, y: 2.17, z: 13.56 },
+    plaques: [{ x: -8.825, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: -5.598, y: 1.42, z: 7.9, ry: Math.PI / 2, w: 1.3 }, { x: -9.23, y: 1.42, z: 4.298, ry: Math.PI, w: 1.3 }] },
+  'zone:1f-s3': { rects: [[4.0, 5.2, 13.46, 13.54], [5.9, 7.0, 13.46, 13.54]], floor: '1F', h: 7.70, badge: { x: 4.6, y: 2.17, z: 13.56 },
+    plaques: [{ x: 4.6, y: 1.42, z: 13.552, ry: 0, w: 0.95 }] },
+  'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', h: 7.70, badge: { x: 2.4, y: 2.17, z: 13.56 },
+    plaques: [{ x: 2.4, y: 1.42, z: 13.552, ry: 0, w: 1.3 }, { x: 6.908, y: 1.42, z: 8.2, ry: -Math.PI / 2, w: 1.3 }] },
+  'floor:B1': { rects: [[-15.10, -12.90, 2.23, 2.37], [12.90, 15.10, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 14.0, y: 2.28, z: 13.58 },
+    plaques: [{ x: 14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.382, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 2.218, ry: Math.PI, w: 1.05 }] },
+  'floor:B2': { rects: [[18.25, 22.75, 25.66, 25.80]], floor: '1F', h: 3.66, badge: { x: 20.5, y: 2.86, z: 25.88 },
+    plaques: [{ x: 20.5, y: 1.55, z: 25.812, ry: 0, w: 1.05 }] },
+  'floor:2F': { rects: [[-15.02, -12.98, 13.36, 13.50], [15.18, 17.22, 13.36, 13.50]], floor: '1F', h: 2.75, badge: { x: 16.2, y: 2.28, z: 13.58 },
+    plaques: [{ x: 16.2, y: 1.42, z: 13.512, ry: 0, w: 1.05 }, { x: -14.0, y: 1.42, z: 13.512, ry: 0, w: 1.05 }] },
+  'floor:3F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '3F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
+  'floor:4F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '4F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
+  'floor:5F': { rects: [[-16.62, -16.48, -3.43, -1.57]], floor: '5F', h: 2.55, badge: null,
+    plaques: [{ x: -16.468, y: 1.42, z: -2.5, ry: Math.PI / 2, w: 0.9 }] },
+};
+
+/* 구세이브 호환 — floors/zones 가 없는 세이브도 기본값으로 안전 보정.
+   · 1F 는 항상 열림. 나머지 층은 floors 또는 대응 zones 중 하나라도 참이면 둘 다 참으로 맞춘다(불일치 보정).
+   · B1 이 열려 있지 않으면 food 구역(false) — 기존 P0 추가발견 B(B1 계약 전 food 비활성) 유지.
+   · 반환값의 zones.fashion 은 자리표시(false) — 실제 값은 applySave 의 f1DeriveZones() 가 f1Stage 로 채운다. */
+export function normalizeExpansionFlags(d) {
+  const f = (d && d.floors && typeof d.floors === 'object') ? d.floors : {};
+  const z = (d && d.zones && typeof d.zones === 'object') ? d.zones : {};
+  const floors = {
+    '1F': true,
+    '2F': !!(f['2F'] || z.floor2),
+    '3F': !!(f['3F'] || z.floor3),
+    '4F': !!(f['4F'] || z.floor4),
+    '5F': !!(f['5F'] || z.floor5),
+    'B1': !!(f.B1 || z.b1),
+    'B2': !!(f.B2 || z.b2),
+  };
+  const b1 = floors.B1;
+  const zones = {
+    starter: z.starter !== false,
+    fashion: false,
+    food: b1,
+    floor2: floors['2F'], floor3: floors['3F'], floor4: floors['4F'], floor5: floors['5F'],
+    b1,
+    b2: floors.B2,
+  };
+  return { floors, zones };
+}

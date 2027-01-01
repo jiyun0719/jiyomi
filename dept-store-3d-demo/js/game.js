@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
 import { createAvatarState, resetAvatarState, stepAvatarMotion, CARRY_BOX } from './player_mocap_motion.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState, expansionLayerOpen, expansionWallOpen, expansionNextPoints, normalizeExpansionFlags, EXPANSION_WALL_POINTS } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -424,6 +424,9 @@ function f1ApplyWorld(opts) {
   return st;
 }
 nav.l0Gate = (x, z) => f1StageGate(x, z, f1UnlockedStage());
+/* MGD-EXPANSION-WALL-001 — 잠긴 층은 길찾기 레이어 전체를 막는다(해금 단위별 독립: B1·B2·2F·3F~5F) */
+nav.layerGate = (ly) => expansionLayerOpen(ly, { floors: G.floors, zones: G.zones, f1Unlocked: f1UnlockedStage() });
+if (W.applyExpansionWalls) W.applyExpansionWalls({ floors: G.floors, zones: G.zones, f1Unlocked: f1UnlockedStage() }, { animate: false });
 nav.rebuild(W.colliders);
 const STATS_TEMPLATE = JSON.parse(JSON.stringify(G.stats));
 
@@ -1067,6 +1070,30 @@ function f1GateNotice(x, z) {
   if (audio.error) audio.error();
 }
 
+/* ================= 미해금 가벽(확장 포인트) 동기화 — MGD-EXPANSION-WALL-001 =================
+   해금 상태(floors·zones·f1Stage)에서 가벽·콜라이더·길찾기 레이어 게이트를 매번 계산한다(세이브 새 필드 0).
+   호출: buyExpansion · buyF1Stage(f1ApplyWorld 내부) · syncFloor2Gate · applySave · newGame · applyMasterState · unlockFloor */
+function expansionStateNow() { return { floors: G.floors, zones: G.zones, f1Unlocked: f1UnlockedStage() }; }
+function syncExpansionWalls(opts = {}) {
+  const st = expansionStateNow();
+  if (W.applyExpansionWalls) W.applyExpansionWalls(st, { animate: !!opts.animate });
+  nav.layerGate = (ly) => expansionLayerOpen(ly, st);
+  if (!opts || !opts.skipNav) rebuildNav();
+  return st;
+}
+/* 불러오기 시 잠긴 층·구역에 남은 NPC(직원)를 1F 로비로 꺼낸다 — 가벽은 다시 닫지 않으므로 검사는 여기서만 */
+function enforceUnlockedActors() {
+  const list = [];
+  if (G.staff && G.staff.stocker) list.push(G.staff.stocker);
+  for (const k of Object.keys(G.boothStaff || {})) { const s = G.boothStaff[k]; if (s && s.actor) list.push(s.actor); }
+  let moved = 0;
+  for (const a of list) {
+    if (!a || a.layer === undefined || nav.layerOpen(a.layer)) continue;
+    if (!a.escapeToFreeNode()) { a.layer = 0; a.pos.set(0, 0, 13.2); a.path = []; a.moving = false; a.dest = null; }
+    moved++;
+  }
+  return moved;
+}
 /* ================= 2F 잠금 게이트 ================= */
 function floor2Open() { return !!(G.floors['2F'] && G.zones.floor2); }
 // 상층부(3F·4F·5F) 외관 높이 — 해금된 층수만큼 타워가 올라간다
@@ -1074,6 +1101,7 @@ function syncTower() {
   if (W && W.setTowerHeight) W.setTowerHeight(['3F', '4F', '5F'].filter((id) => G.floors[id]).length);
 }
 let lastF2Notice = -99;
+let lastExpNotice = -99;   // MGD-EXPANSION-WALL-001 — 잠긴 B1·B2 가벽 안내 스로틀
 function floor2LockedNotice() {
   if (G.time - lastF2Notice < 5) return;
   lastF2Notice = G.time;
@@ -1089,13 +1117,10 @@ function ejectFromStair() {
   player.floor = 0;
 }
 function syncFloor2Gate(opts = {}) {
+  // MGD-EXPANSION-WALL-001: 2F 게이트·파티션·가벽을 통합 가벽 동기화로 처리한다(기존 호출부 호환 유지)
   const open = floor2Open();
-  // 2F 가 열려 있으면 에스컬레이터 입구 가벽(좌·우)을 실제로 연다
-  if (open && W.openPartition) { W.openPartition('stairsL'); W.openPartition('stairsR'); }
-  if (W.floor2Gate) for (const c of W.floor2Gate) c.active = !open;
-  // 2F 계약 전에 계단 입구를 막던 파티션 콜라이더도 함께 푼다(에스컬레이터 램프에 갇히지 않게)
-  for (const c of W.colliders) if (c.tag === 'partition-stairs') c.active = !open;
-  for (const p2 of W.partitions || []) if (p2.id && p2.id.indexOf('stairs') === 0) for (const g2 of p2.groups) g2.visible = !open;
+  syncExpansionWalls({ skipNav: true });
+  if (open && W.setFloor2Lights) W.setFloor2Lights(true);
   if (!opts || !opts.skipNav) rebuildNav();
 }
 /* MGD-PLAYER-MOTION-001 — 1인칭 사장 모션 안전장치
@@ -1169,38 +1194,53 @@ function updatePlayer(dt) {
   // ── 1F ↔ B1 푸드코트 에스컬레이터 램프 — 걸어서 오르내린다
   //   MGD-ESCALATOR-TWIN-001: B1 쌍은 유닛마다 1F 쪽 끝(top)이 다르다 — 서쪽 B1▲ top=z1(북) · 동쪽 B1▼ top=z2(남, 경사 반대).
   //   들어가는 곳은 1F = 그 유닛의 top 끝, B1 = 반대쪽(bot) 끝 뿐이다(경사가 반대인 동쪽은 north 가 B1 끝).
+  //   MGD-EXPANSION-WALL-001: B1 미해금이면 램프(레이어 7)·B1(레이어 -1) 진입을 코드에서도 막는다(콜라이더 이중 방어).
+  const b1OpenNow = expansionLayerOpen(-1, expansionStateNow());
   if (player.floor === 0 || player.floor === -1 || player.floor === 7) {
     const inB = inB1Ramp(player.pos.x, player.pos.z);
     const S = nearestB1Stair(player.pos.x, player.pos.z);
     const topZ = S.top === 'z1' ? S.z1 : S.z2;      // 1F 쪽 끝
     const botZ = S.top === 'z1' ? S.z2 : S.z1;      // B1 쪽 끝
-    const canEnter = player.floor === 7
+    const canEnter = b1OpenNow && (player.floor === 7
       || (player.floor === 0 && Math.abs(player.pos.z - topZ) < 0.55)
-      || (player.floor === -1 && Math.abs(player.pos.z - botZ) < 0.6);
+      || (player.floor === -1 && Math.abs(player.pos.z - botZ) < 0.6));
     if (inB && canEnter) {
       player.floor = 7;
+    } else if (!b1OpenNow && (player.floor === 7 || player.floor === -1)) {
+      // 잠긴 B1 — 1F 로비로 안전 복귀
+      const safe = [0, 13.2];
+      if (nav.pointFree(0, safe[0], safe[1], 0.3)) { player.pos.set(safe[0], 0, safe[1]); }
+      player.floor = 0;
     } else if (player.floor === 7 && !inB) {
       player.floor = Math.abs(player.pos.z - botZ) < 1.0 ? -1 : 0;
     }
   }
   // B1 램프를 오르내리는 동안 B1 내부가 보이게 (층은 7 로 남아 있으므로 직접 켠다)
+  //   MGD-EXPANSION-WALL-001: 미해금 B1 은 근접해도 보여 주지 않는다(잠금 시 가벽 뒤는 숨김)
   if (W.floorGroups && W.floorGroups['B1'] && player.floor !== -1) {
     // 1F 에서도 에스컬레이터 웰 근처에 서면 B1 내부를 보여 준다 — 개구부로 밤하늘이 보이던 문제
     const nearB1Well = player.floor === 0 && Math.abs(player.pos.x) > 10.6 && player.pos.z > -1.0 && player.pos.z < 16.0;
-    const show = player.floor === 7 || nearB1Well;
+    const show = b1OpenNow && (player.floor === 7 || nearB1Well);
     if (W.floorGroups['B1'].visible !== show && currentFloorId() !== 'B1') {
       W.floorGroups['B1'].visible = show;
       for (const l of W.floorLights['B1'] || []) l.visible = show;
     }
   }
   // ── 지하주차장 경사로 — 광장 ↔ B2 를 걸어서 오간다 (d35: B2 안에서도 경사로로 올라가게)
+  const b2OpenNow = expansionLayerOpen(-2, expansionStateNow());
   if (player.floor === 0 || player.floor === 6 || player.floor === -2) {
-    if (inPRamp(player.pos.x, player.pos.z)) player.floor = 6;
+    if (!b2OpenNow) {
+      if (player.floor === 6 || player.floor === -2) {
+        // 잠긴 B2 — 광장(램프 입구 앞)으로 안전 복귀
+        if (nav.pointFree(0, 16.6, 24.6, 0.3)) player.pos.set(16.6, 0, 24.6);
+        player.floor = 0;
+      }
+    } else if (inPRamp(player.pos.x, player.pos.z)) player.floor = 6;
     else if (player.floor === 6) player.floor = player.pos.z < PRAMP.zBot + 0.45 ? -2 : 0;
   }
   // 경사로를 내려가는 동안 B2 내부가 보이게 (층은 1F 로 남아 있으므로 직접 켠다)
   if (W.floorGroups && W.floorGroups['B2'] && player.floor !== -2) {
-    const show = player.floor === 6;
+    const show = b2OpenNow && player.floor === 6;
     if (W.floorGroups['B2'].visible !== show && currentFloorId() !== 'B2') {
       W.floorGroups['B2'].visible = show;
       for (const l of W.floorLights['B2'] || []) l.visible = show;
@@ -1211,6 +1251,17 @@ function updatePlayer(dt) {
     for (const S of STAIRS) {
       if (player.pos.z > S.z2 - 0.2 && player.pos.z < S.z2 + 1.4
         && player.pos.x > S.x1 - 1.2 && player.pos.x < S.x2 + 1.2) floor2LockedNotice();
+    }
+  }
+  // 잠긴 B1·B2 가벽 앞에 다가가면 안내(5초 스로틀)
+  if (player.floor === 0 && (!b1OpenNow || !b2OpenNow)) {
+    const nearB1Gate = !b1OpenNow && ((player.pos.x > 12.0 && player.pos.x < 15.8 && player.pos.z > 12.2 && player.pos.z < 15.2)
+      || (player.pos.x > -15.8 && player.pos.x < -12.0 && player.pos.z > 0.9 && player.pos.z < 4.0));
+    const nearB2Gate = !b2OpenNow && player.pos.x > 17.0 && player.pos.x < 24.0 && player.pos.z > 24.4 && player.pos.z < 27.6;
+    if ((nearB1Gate || nearB2Gate) && G.time - lastExpNotice > 5) {
+      lastExpNotice = G.time;
+      toast(nearB1Gate ? '<b>B1 식품관</b> — 아직 잠겨 있습니다. 태블릿 &gt; 확장에서 계약하세요' : '<b>B2 지하 주차장</b> — 아직 잠겨 있습니다. 태블릿 &gt; 확장에서 계약하세요', 'warn');
+      if (audio.error) audio.error();
     }
   }
   // 점프 — 수직 속도 + 중력 + 바닥 착지
@@ -3868,6 +3919,12 @@ function elevatorRide(c, floor, cb, onFail = null, allowLeaving = false) {
   const p = W.elevatorPad || { x: -16.56, z: -2.5 };
   const cur = c.layer;
   if (cur === floor) { cb && cb(); return true; }
+  // MGD-EXPANSION-WALL-001: 잠긴 층으로는 엘리베이터를 태우지 않는다(도착 콜백 대신 실패 복귀)
+  if (typeof nav !== 'undefined' && nav && typeof nav.layerOpen === 'function' && !nav.layerOpen(floor)) {
+    if (c.state === 'elevator') c.state = 'walk';
+    if (c.alive && (allowLeaving || !c._leaving) && typeof onFail === 'function') onFail();
+    return false;
+  }
   // 경로·승강구 실패 — 도착 콜백(cb)을 부르지 않고 호출자의 실패 처리(onFail)로 안전하게 복귀한다
   //   allowLeaving: 퇴장(leaveStore) 중에는 _leaving=true 라서 도착·실패 콜백이 막히면 안 된다(P1-1)
   const fail = () => {
@@ -5245,6 +5302,8 @@ function buyExpansion(id) {
     if (id === 'fashion') { W.openPartition('fashionW'); W.openPartition('fashionS'); W.openPartition('fashionN'); }
     W.setZoneLights(ex.zone, true);
     syncTower();
+    // MGD-EXPANSION-WALL-001: 해금된 층/구역 포인트의 가벽만 독립적으로 철거 + 길찾기 게이트 해제
+    if (typeof syncExpansionWalls === 'function') syncExpansionWalls({ skipNav: true });
     // MGD-009: 2F 확장 직후 잠금 게이트(floor2-gate)를 즉시 해제하고 내비를 1회만 동기화한다.
     //   예전엔 openPartition 만 부르고 syncFloor2Gate 를 부르지 않아 리로드 전까지 1F↔2F 경로가 막혀 있었다.
     if (ex.floor === '2F' || id === 'floor2') syncFloor2Gate({ skipNav: true });
@@ -6729,9 +6788,8 @@ function startGame(resume) {
   calmMotion(player.motion); player.bob = 0; player.jumpY = 0; player.vy = 0; player.grounded = true; G.lastLandImpact = 0;
   resetAvatarState(player.avatar);   // 3인칭 모캡 모션 상태 초기화 — 새 게임·불러오기 시 이전 판 공중/착지 상태가 남지 않게
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
-  // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — 새 게임 일반 모드에서는 B1 계약 전 food 구역을 활성화하지 않는다
-  G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
-  if (!MASTER) G.zones.food = false;
+  // P0 추가발견 B + MGD-EXPANSION-WALL-001: 새 게임은 모든 구역을 잠금으로 되돌린다(이전 판·저장의 잔여 플래그 제거)
+  G.zones = { starter: true, fashion: false, food: false, floor2: false, floor3: false, floor4: false, floor5: false, b1: false, b2: false };
   // MGD-006 1F A안: 새 게임 일반 모드는 1단계(55.45㎡·0원)부터 시작, 마스터 확인 모드는 4단계 전체 개방
   G.f1Stage = MASTER ? 4 : 1; G.f1Legacy = null; G.f1LastTx = null;
   if (MASTER) {
@@ -8614,10 +8672,14 @@ function applySave(d) {
     G.timers = (G.timers || []).filter((t) => t && (t.epoch == null || t.epoch === _curEp));
     G.staleTimersDropped = (G.staleTimersDropped || 0) + (_tBefore - G.timers.length);
   }
-  // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — B1 계약 전에는 food 구역을 활성화하지 않는다
-  const _b1Open = !!(d.floors && d.floors['B1']);
-  G.zones = { starter: true, fashion: false, food: _b1Open, floor2: !!d.zones?.floor2, floor3: !!d.zones?.floor3, floor4: !!d.zones?.floor4, floor5: !!d.zones?.floor5, b1: !!d.zones?.b1 };
-  if (d.floors) G.floors = { '1F': true, '2F': !!d.floors['2F'], '3F': !!d.floors['3F'], '4F': !!d.floors['4F'], '5F': !!d.floors['5F'], 'B1': !!d.floors['B1'], 'B2': !!d.floors['B2'] };
+  // P0 추가발견 B + MGD-EXPANSION-WALL-001: floors/zones 불일치 보정(둘 중 하나라도 참이면 둘 다 참) + 구세이브 기본값 보정.
+  //   B1 이 열려 있지 않으면 food 구역(false) — B1 계약 전에는 food 구역을 활성화하지 않는다.
+  {
+    const _flags = normalizeExpansionFlags(d);
+    G.floors = _flags.floors;
+    G.zones = _flags.zones;
+  }
+  const _b1Open = !!G.floors.B1;
   // ── MGD-006 1F A안: 1F 단계 상태 복원(단일 권위) + 구세이브 이관
   //   · 새 세이브(f1Stage 필드) → 저장된 단계/legacy 그대로
   //   · 구세이브 fashion=true(35,000원 결제) → stage4 완료권 무상 인정(추가 청구 0·재구매 0·중복 차감 0)
@@ -8675,6 +8737,7 @@ function applySave(d) {
   //   setFloorView 안의 shadowProxy.refresh('view') 가 최종 옥상 위치로 대리 메시를 만들게 —
   //   뒤에서 syncTower 가 옥상 16개 메시를 옮겨 held 스냅샷이 어긋나던 것(isFresh=false → 그림자 재빌드) 제거.
   syncTower();
+  if (!nav.layerOpen(player.floor)) { player.floor = 0; player.pos.set(0, 0, 18.2); }
   if (G.floors['1F']) W.setFloorView(player.floor === 2 ? 2 : player.floor);
   applyTheme(d.theme || 'cream');
   // 진열 재고 복원 — 구세이브 변형(매대 ID 변경·칸 축소·비활성 매대·미등록 상품 ID)에서도 상품을 버리지 않는다:
@@ -8751,8 +8814,11 @@ function applySave(d) {
   syncBoothStaff();
   // P0-05: 직원 운반 중이던 상자 — 상품을 잃지 않게 직원 위치에 바닥 박스로 보존(직원이 다시 집어 진열)
   if (d.stockerCarry && d.stockerCarry.productId && d.stockerCarry.units > 0) {
-    if (BY_ID[d.stockerCarry.productId]) spawnFloorBox(d.stockerCarry.productId, d.stockerCarry.units, d.stockerCarry.x || -9.3, d.stockerCarry.z || 8.7, d.stockerCarry.floor || 0);
-    else Econ.overflowAdd(G, d.stockerCarry.productId, d.stockerCarry.units);
+    if (BY_ID[d.stockerCarry.productId]) {
+      // MGD-EXPANSION-WALL-001: 잠긴 층(계약 전 B1·B2 등)에 놓였던 상자는 overflow 로 보관(유실 0)
+      if (expansionLayerOpen(d.stockerCarry.floor || 0, expansionStateNow())) spawnFloorBox(d.stockerCarry.productId, d.stockerCarry.units, d.stockerCarry.x || -9.3, d.stockerCarry.z || 8.7, d.stockerCarry.floor || 0);
+      else Econ.overflowAdd(G, d.stockerCarry.productId, d.stockerCarry.units);
+    } else Econ.overflowAdd(G, d.stockerCarry.productId, d.stockerCarry.units);
   }
   // P0-05: 발주 대기 — 남은 시간 그대로 재예약 (저장/새로고침 시 돈만 나가고 상품 소실 방지)
   // P0 R2: 재시도 횟수(retry)도 함께 보존 — 입고 실패 재시도가 저장/로드를 거쳐도 상한 유지
@@ -8764,8 +8830,11 @@ function applySave(d) {
   // P0-05: 바닥 박스(booth=null) 보존
   for (const fb of d.floorBoxes || []) {
     if (!fb || !fb.productId) continue;
-    if (BY_ID[fb.productId]) spawnFloorBox(fb.productId, Math.max(1, fb.units | 0), Number(fb.x) || 0, Number(fb.z) || 0, fb.floor || 0);
-    else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
+    if (BY_ID[fb.productId]) {
+      // MGD-EXPANSION-WALL-001: 잠긴 층(계약 전 B1·B2 등)에 둔 상자는 overflow 로 보관(유실 0)
+      if (expansionLayerOpen(fb.floor || 0, expansionStateNow())) spawnFloorBox(fb.productId, Math.max(1, fb.units | 0), Number(fb.x) || 0, Number(fb.z) || 0, fb.floor || 0);
+      else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
+    } else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
   }
   // P0 R2: 미결제 상품(고객 장바구니·계산대 벨트) — uid 기준 1회만 반환, 원 매대 → 원 부스 → overflow 순서로 복원
   //   (이미 hydrate 한 G.inv/G.stats 위에 기록하므로 반환·통계 증가분이 저장값으로 덮이지 않는다)
@@ -8855,6 +8924,9 @@ function applySave(d) {
   }
   setStoreName(d.name || 'MAISON LUMIÈRE');
   $('storeNameInput').value = G.storeName;
+  // MGD-EXPANSION-WALL-001: 보정된 해금 상태로 가벽·길찾기 게이트를 다시 맞추고, 잠긴 층에 남은 직원을 1F 로 꺼낸다
+  syncExpansionWalls({ skipNav: true });
+  enforceUnlockedActors();
   rebuildNav();
   syncTower();
   for (const reg of G.registers) if (reg.world.pos) refreshPOS(reg);
@@ -10232,7 +10304,8 @@ window.__DEPT__ = {
     if (f && f.theme === 'cinema') G.zones.floor5 = true;
     if (id === '2F') G.zones.floor2 = true;
     restState(id);
-    // 2F 해금 시에도 실제 게이트·내비를 동일하게 동기화한다(buyExpansion 과 같은 함수)
+    // 해금 포인트(가벽·게이트·내비)를 실제 플레이와 같은 함수로 동기화한다
+    syncExpansionWalls({ skipNav: true });
     if (id === '2F') syncFloor2Gate();
     renderFloorRail();
     updateHUD(true);
@@ -10565,6 +10638,10 @@ window.__DEPT__ = {
   trafficInfo() { return (G.traffic || []).slice(0, 3).map((v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2), dir: v.dir })); },
   setCarsN(n) { return G.cars.length; },
   navInfo() { return { bounds: nav.b, colliders: W.colliders.filter(c => c.active !== false).length }; },
+  /* MGD-EXPANSION-WALL-001 QA — 가벽 포인트(독립 개폐)·콜라이더·병합 메시·NEXT 배지·임시 천장·레이어 게이트 */
+  expansionWalls() { return W.expansionWalls ? W.expansionWalls.info() : null; },
+  expansionSync() { syncExpansionWalls(); return W.expansionWalls ? W.expansionWalls.info() : null; },
+  expansionLayer(ly) { return nav.layerOpen(ly); },
   // S1 QA: 창고 상자 월드 좌표·수량·거리 (집기 테스트용)
   boxInfo() {
     const v = new THREE.Vector3();

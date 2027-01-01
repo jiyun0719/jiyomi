@@ -236,11 +236,13 @@ export function buildFloors(scene, W) {
     // P2 Step1: 층 전환 전에 정적 그림자 대리 메시를 풀고 원본 castShadow 를 원래 의도(_c0)로 되돌린다.
     if (W.shadowProxy) W.shadowProxy.prepareView();
     const lookDown = code === 3 || code === 4 || code === 5;
+    // MGD-EXPANSION-WALL-001: 잠긴 층(2F·3F~5F·B1·B2)은 그룹을 아예 그리지 않는다 — W.floorRenderable 은 expansion_walls 가 관리
+    const renderable = (id) => !W.floorRenderable || W.floorRenderable(id);
     for (const def of FLOORS) {
       const pair12 = (code === 0 || code === 1) && (def.code === 0 || def.code === 1);
       // 4F·5F 난간에서 내려다볼 때 아래층(1F·2F·3F…) 바닥이 모두 보이게 — 3F 가 숨겨져 아트리움 둘레가 검은 허공으로 보이던 문제
       const fromAbove = lookDown && def.code < code && def.code >= 0 && def.code !== 2;
-      const on = def.code === code || pair12 || fromAbove;
+      const on = (def.code === code || pair12 || fromAbove) && renderable(def.id);
       const g = W.floorGroups[def.id];
       if (g) g.visible = on;
       for (const l of W.floorLights[def.id] || []) l.visible = on;
@@ -259,6 +261,11 @@ export function buildFloors(scene, W) {
         }
       }
     }
+    // 2F 잠금 시 2F 천장·2F 내부 마감(슬래브·난간·라운지)을 숨긴다 — 아트리움·열린 로비 위는 임시 천장 마감판이 덮는다
+    const on2F = renderable('2F');
+    if (W.floor2Decor) W.floor2Decor.visible = on2F && (code === 0 || code === 1 || lookDown);
+    for (const m of W.floorCeils['2F'] || []) m.visible = on2F;
+    if (W.expansionWalls && W.expansionWalls.setView) W.expansionWalls.setView(code, { top: false });
     // 1F·2F 부스/계산대/화장실은 그룹으로 옮겨 두었으므로 그룹 visible 로 함께 꺼진다
     if (W.setFloor2Lights) W.setFloor2Lights(code === 1 || code === 2);
     // 1F/2F 존 조명은 지하(B1·B2) 뷰에서 끈다 — 셰이더 조명 루프에서 제외(P1 최적화)
@@ -282,7 +289,7 @@ export function buildFloors(scene, W) {
     for (const def of FLOORS) {
       for (const m of W.floorCeils[def.id] || []) m.visible = !on;
       const g = W.floorGroups[def.id];
-      if (g && on) g.visible = !(def.y > baseY + 0.01);
+      if (g && on) g.visible = (!W.floorRenderable || W.floorRenderable(def.id)) && !(def.y > baseY + 0.01);
     }
     // 2F 슬래브(층간 바닥)는 1F·B1 탑뷰에서는 가림막이지만, 2F 이상 탑뷰에서는 지금 내려다보는 바닥이라 남긴다
     for (const m of W.topBlockers || []) m.visible = !(on && baseY < floorY(1) - 0.01);
@@ -292,6 +299,7 @@ export function buildFloors(scene, W) {
       else { W.tower.group.visible = true; if (W.setTowerHeight) W.setTowerHeight(W.towerCount || 0); }
     }
     if (!on) W.setFloorView(c === 2 ? 2 : (c == null ? 0 : c));
+    else if (W.expansionWalls && W.expansionWalls.setView) W.expansionWalls.setView(c === 2 ? 2 : (c == null ? 0 : c), { top: true });
   };
 
   W.setFloorView(0);

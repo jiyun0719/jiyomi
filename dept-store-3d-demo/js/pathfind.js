@@ -40,7 +40,12 @@ export class NavWorld {
     // MGD-006 1F A안 — 1F(layer 0) 단계 게이트(x,z)=>통행 가능 여부. game.js 가 단계 상태로 주입한다.
     //   null 이면 기존과 동일(게이트 없음). 잠긴 단계 구역은 격자·pointFree·clearDist 모두에서 통행 불가.
     this.l0Gate = null;
+    // MGD-EXPANSION-WALL-001 — 잠긴 층(레이어) 게이트(ly)=>통행 가능 여부. game.js 가 해금 상태로 주입한다.
+    //   잠긴 층의 격자 전체가 막히고 pointFree·clearDist·findPath 가 모두 거졸한다.
+    this.layerGate = null;
   }
+
+  layerOpen(ly) { return !this.layerGate || !!this.layerGate(ly); }
 
   /* ---------- 좌표 ---------- */
   cx(i) { return this.b.x1 + (i + 0.5) * this.cell; }
@@ -57,6 +62,8 @@ export class NavWorld {
   }
 
   inRegion(ly, x, z) {
+    // MGD-EXPANSION-WALL-001: 잠긴 층(미해금 가벽 뒤)은 통행 불가
+    if (!this.layerOpen(ly)) return false;
     // MGD-006 1F A안: 1F(layer 0)만 단계 게이트를 먼저 적용 — 잠긴 단계 구역은 통행 불가
     if (ly === 0 && this.l0Gate && !this.l0Gate(x, z)) return false;
     // 엘리베이터 카 내부(d20) — 서벽에 매립된 카 안까지 걸어 들어갈 수 있게 허용.
@@ -277,9 +284,18 @@ export class NavWorld {
 
   /* ---------- A* ---------- */
   findPath(ax, az, aly, bx, bz, bly) {
+    // MGD-EXPANSION-WALL-001: 잠긴 층은 탐색 전에 거절(막힌 길 탐색 7~19ms 낭비 방지)
+    if (!this.layerOpen(aly) || !this.layerOpen(bly)) return null;
     const s = this.nearestFree(aly, ax, az);
     const g = this.nearestFree(bly, bx, bz);
     if (!s || !g) return null;
+    // MGD-EXPANSION-WALL-001: 목표(또는 출발)가 잠긴 구역·영역 밖이라 0.75m 넘게 스냅되면 가짜 도착 대신 실패.
+    //   (잠긴 명품관 (3,8) 목표가 가벽 밖 (0.75, 5.75)로 스냅돼 "도착"으로 오판되던 문제 — 클로드 CTO #248)
+    //   ※ 적법한 영역 안의 집기 콜라이더에 걸린 목표(예: B1 소파 위 좌표)는 기존처럼 가장 가까운 빈 칸으로 스냅해 허용한다.
+    const startOff = Math.hypot(this.cx(s.i) - ax, this.cz(s.j) - az);
+    const goalOff = Math.hypot(this.cx(g.i) - bx, this.cz(g.j) - bz);
+    if (!this.inRegion(aly, ax, az) && startOff > 0.75) return null;
+    if (!this.inRegion(bly, bx, bz) && goalOff > 0.75) return null;
     const n = this.nx * this.nz;
     const key = (ly, i, j) => ly * n + this.idx(i, j);
     const start = key(aly, s.i, s.j), goal = key(bly, g.i, g.j);
