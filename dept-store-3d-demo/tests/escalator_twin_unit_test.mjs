@@ -9,7 +9,7 @@
    B. pathfind 4방향 실제 콜라이더(런타임 덤프 fixture)로 연결 · 램프 레이어(2·7) 경유
    C. 2F 잠금(floor2-gate 활성) 시 1F→2F 경로 0 · 1F→B1 경로 유지(게이트는 램프만 막는다)
    D. 콜라이더 단일 출처: 동쪽 2F▲ 1F 몸체(escalator-ramp) · 동쪽 B1 웰 콜라이더 경사 반영(z 2.9~8.45)
-   E. 간판 8개 방향별 정확 표기(승차구 ▲ UP/TO 2F · ▼ DOWN/TO B1 · ▼ DOWN/TO 1F · ▲ UP/TO 1F + 하차구 NO ENTRY) · 빈 베이지 헤더 제거 · GLB 제외 · 강제 덮어쓰기 제거
+   E. 간판 8개 방향별 정확 표기(승차구 ▲ UP/TO 2F · ▼ DOWN/TO B1 · ▼ DOWN/TO 1F · ▲ UP/TO 1F + 하차구 EXIT · 출구) · 빈 베이지 헤더 제거 · GLB 제외 · 강제 덮어쓰기 제거
    F. B1 계산대 8곳 기본 대기열 24칸 — 실제 콜라이더(r 0.26/0.30) 충돌 0 · 로비 화분 plant1 이 새 동쪽 램프 밖 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -186,8 +186,13 @@ test('E7. 간판 8개 방향별 정확 표기 · 빈 베이지 헤더 제거 · 
   assert.match(storeSrc, /addSign\('▼ DOWN', 'TO B1'/);
   assert.match(storeSrc, /addSign\('▼ DOWN', 'TO 1F'/);
   assert.match(storeSrc, /addSign\('▲ UP', 'TO 1F'/);
-  // 하차구 4개 — NO ENTRY
-  assert.equal((storeSrc.match(/NO ENTRY/g) || []).length >= 4, true, '하차구 NO ENTRY 4개');
+  // 하차구 4개 — EXIT · 출구 (2027-01-01: NO ENTRY → EXIT · 출구 교체)
+  assert.equal((storeSrc.match(/NO ENTRY/g) || []).length, 0, '하차구 NO ENTRY 잔존');
+  assert.equal((storeSrc.match(/addSign\('[^']+', 'EXIT · 출구'/g) || []).length, 4, '하차구 EXIT · 출구 4개');
+  assert.match(storeSrc, /addSign\('▲ UP · 2F ARRIVAL', 'EXIT · 출구'/);
+  assert.match(storeSrc, /addSign\('▼ DOWN · 1F ARRIVAL', 'EXIT · 출구'/);
+  assert.match(storeSrc, /addSign\('▼ DOWN · B1 ARRIVAL', 'EXIT · 출구'/);
+  assert.match(storeSrc, /addSign\('▲ UP · 1F ARRIVAL', 'EXIT · 출구'/);
   // 빈 베이지 헤더 판자 · 원통 유리 · 옛 코드 메쉬/빛줄기 제거
   assert.ok(!/headY = 3\.55/.test(storeSrc), '상단 빈 베이지 헤더 판자 잔존');
   assert.ok(!/mountEscalatorsGLB/.test(storeSrc), '옛 에스컬레이터 GLB 마운트 잔존');
