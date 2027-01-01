@@ -6,6 +6,7 @@ import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMes
 import { mountGLB, onGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
 import { buildExpansionWalls } from './expansion_walls.js';
+import { buildWarehouseWorld } from './warehouse_world.js';
 import { buildCarModel } from './carmodel.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { GONDOLA, GONDOLA_PRODUCTS, nextColFor, stockAt, sellFront, freeForPid, totalFree, gondolaColFromPoint, exportStacks } from './stocking_rules.js';
@@ -504,6 +505,8 @@ export function buildStore(scene, renderer) {
   buildF1Stage(scene, W, M);
   // MGD-EXPANSION-WALL-001 — 해금 포인트별 미해금 가벽(COMING SOON)·콜라이더·NEXT 배지·2F 임시 천장
   buildExpansionWalls(scene, W, M);
+  // MGD-WAREHOUSE-001 Phase 1 — 1F 서측 하역장 마킹·간판·재활용 압축함 + 입고 상자 InstancedMesh 렌더러(W.warehouse)
+  buildWarehouseWorld(scene, W, M);
   // 2F 잠금 시 아트리움·열린 로비 위를 덮는 임시 천장 마감판 1장 (표시는 expansion_walls.setView 가 관리)
   {
     const FW = L.floor.x2 - L.floor.x1, FD = L.floor.z2 - L.floor.z1;

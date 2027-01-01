@@ -728,3 +728,62 @@ export function normalizeExpansionFlags(d) {
   };
   return { floors, zones };
 }
+
+/* ================= MGD-WAREHOUSE-001 Phase 1 — 1F 서측 하역장 · 층별 공용 창고 =================
+   단일 좌표 권위: pathfind.js(inRegion 1F 서측 확장) · warehouse.js(슬롯·상태) · warehouse_world.js(외관·InstancedMesh) · 테스트.
+   · 1F 하역장(dock): 기존 포장광장 서측 (-12.0, 22.5) — 12자리(4열×3행), 데크 윗면 surfaceY 0.16m(파렛트 데크 기준).
+   · Claude CTO #255: 기존 보행 영역이 x -9.3 에서 끝나 그 자리(0/12)를 걸어갈 수 없었다 → walk 확장.
+     동쪽 끝을 -8.8 로 두어 정문 앞 보도 띠(x > -9.3)와 0.5m 겹친다 — 격자·연속 이동 모두 실제로 연결된다.
+     (남벽·화분·정문 볼라드·압축함은 콜라이더가 막는다.)
+   · 층별 공용 창고(depot): 1F·2F·B1·3F·4F·5F 각 1곳 — Phase 1 은 1F 하역장만 월드·배송 활성(activeP1),
+     나머지 층은 상태 슬롯·직배송 훅(Phase 2 월드·운반 직원)까지 데이터로만 관리한다. */
+export const LOADING_DOCK = Object.freeze({
+  id: 'dock-1F', floor: 0, floorId: '1F',
+  cx: -12.0, cz: 22.5,
+  surfaceY: 0.16,                    // 야외 석재 데크(두께 0.16) 윗면 = loading_pallet 데크 상면(0.160m)과 같은 기준
+  walk: Object.freeze({ x1: -14.4, x2: -8.8, z1: 20.45, z2: 24.4 }),
+  cols: 4, rows: 3, pitchX: 0.76, pitchZ: 0.70, capacity: 12,
+  // 빈 박스 재활용 압축함 — 하역장 북측(건물 남벽 옆) 수거 거점
+  recycler: Object.freeze({
+    x: -13.75, z: 21.0, w: 0.9, d: 0.88,
+    collider: Object.freeze({ x1: -14.2, x2: -13.3, z1: 20.56, z2: 21.44 }),
+    stand: Object.freeze({ x: -13.1, z: 21.95 }),
+  }),
+});
+
+export const FLOOR_DEPOTS = Object.freeze({
+  0: Object.freeze({ floor: 0, floorId: '1F', id: 'dock-1F', kind: 'dock', cx: LOADING_DOCK.cx, cz: LOADING_DOCK.cz,
+    surfaceY: LOADING_DOCK.surfaceY, cols: LOADING_DOCK.cols, rows: LOADING_DOCK.rows, pitchX: LOADING_DOCK.pitchX, pitchZ: LOADING_DOCK.pitchZ,
+    capacity: 12, activeP1: true }),
+  1: Object.freeze({ floor: 1, floorId: '2F', id: 'depot-2F', kind: 'depot', cx: -15.0, cz: 0.0,
+    surfaceY: floorY(1), cols: 3, rows: 2, pitchX: 0.70, pitchZ: 0.72, capacity: 6, activeP1: false }),
+  '-1': Object.freeze({ floor: -1, floorId: 'B1', id: 'depot-B1', kind: 'depot', cx: -9.0, cz: -2.5,
+    surfaceY: floorY(-1), cols: 3, rows: 2, pitchX: 0.70, pitchZ: 0.72, capacity: 6, activeP1: false }),
+  3: Object.freeze({ floor: 3, floorId: '3F', id: 'depot-3F', kind: 'depot', cx: -14.5, cz: -5.0,
+    surfaceY: floorY(3), cols: 3, rows: 2, pitchX: 0.70, pitchZ: 0.72, capacity: 6, activeP1: false }),
+  4: Object.freeze({ floor: 4, floorId: '4F', id: 'depot-4F', kind: 'depot', cx: -15.0, cz: 0.5,
+    surfaceY: floorY(4), cols: 3, rows: 2, pitchX: 0.70, pitchZ: 0.72, capacity: 6, activeP1: false }),
+  5: Object.freeze({ floor: 5, floorId: '5F', id: 'depot-5F', kind: 'depot', cx: -14.0, cz: -0.5,
+    surfaceY: floorY(5), cols: 3, rows: 2, pitchX: 0.70, pitchZ: 0.72, capacity: 6, activeP1: false }),
+});
+export const DEPOT_FLOORS = Object.keys(FLOOR_DEPOTS).map(Number);
+export function depotDef(floor) { return FLOOR_DEPOTS[floor] || FLOOR_DEPOTS[0]; }
+export function depotByFloorId(floorId) {
+  for (const k of DEPOT_FLOORS) if (FLOOR_DEPOTS[k].floorId === floorId) return FLOOR_DEPOTS[k];
+  return FLOOR_DEPOTS[0];
+}
+export function inLoadingDockWalk(x, z) {
+  const w = LOADING_DOCK.walk;
+  return x > w.x1 && x < w.x2 && z > w.z1 && z < w.z2;
+}
+/* 슬롯 인덱스 → 월드 좌표 (y = 데크·바닥 윗면 surfaceY). 행 우선(row-major): index = row*cols + col */
+export function depotSlotWorld(floor, index) {
+  const d = depotDef(floor);
+  const i = Math.max(0, Math.min(d.capacity - 1, index | 0));
+  const col = i % d.cols, row = Math.floor(i / d.cols);
+  return {
+    x: +(d.cx + (col - (d.cols - 1) / 2) * d.pitchX).toFixed(3),
+    z: +(d.cz + (row - (d.rows - 1) / 2) * d.pitchZ).toFixed(3),
+    y: d.surfaceY,
+  };
+}

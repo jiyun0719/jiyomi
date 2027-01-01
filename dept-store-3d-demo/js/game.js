@@ -17,6 +17,7 @@ import { WeatherFX, SEASONS, WEATHER, seasonInfo, weatherOf, demandMul, SEASON_P
 import { buildRestroomUnit as buildRestroomUnitPublic } from './floors.js';
 import { createShadowProxy } from './shadowproxy.js';
 import * as Econ from './economy.js';
+import { createWarehouseState, serializeWarehouse, restoreWarehouse, listDeliveryBoxes, findDeliveryBox, placeDeliveryBox, takeDeliveryBox, moveBox as warehouseMoveBox, arrivalDepotFloor, depotDef, depotSlotWorld, recycleEmptyAdd, compactEmptyBoxes, miniStockCapacity, miniStockSummary, boxSpawnY, warehouseSummary } from './warehouse.js';
 import { GONDOLA, restoreStacks, exportStacks } from './stocking_rules.js';
 import { EffectComposer } from '../vendor/EffectComposer.js';
 import { RenderPass } from '../vendor/RenderPass.js';
@@ -362,6 +363,8 @@ const G = {
   customers: [],
   cars: [],
   boxes: [],
+  // MGD-WAREHOUSE-001 Phase 1 — 층별 공용 창고(depots)·빈 박스 압축함 카운터. G.boxes(부스 랙·바닥)와 분리.
+  warehouse: createWarehouseState(),
   orders: [],
   timers: [],
   sale: { active: false, until: 0, usedDay: 0 },
@@ -1418,10 +1421,11 @@ function boxLineClear(obj) {
 function boxOnPlayerFloor(obj) {
   const b = obj.userData && obj.userData.box;
   if (!b) return false;
-  const bf = b.booth ? (b.booth.floor === undefined ? 0 : b.booth.floor) : 0;
+  const bf = b.booth ? (b.booth.floor === undefined ? 0 : b.booth.floor) : (b.floor === undefined ? 0 : (b.floor | 0));
   return bf === player.floor || ((player.floor === 2 || player.floor === 7) && bf === 0);
 }
 // 관대한 상자 조준 — 정중앙 광선이 살짝 빗나가도 시야 10° 안의 가장 잘 보이는 상자를 잡는다
+//   (MGD-WAREHOUSE-001 Phase 1: 하역장 delivery_box(InstancedMesh)도 같은 조준 보조에 포함)
 function findBoxAimAssist() {
   const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
   const cam = camera.position;
@@ -1440,7 +1444,11 @@ function findBoxAimAssist() {
     if (dot < 0.985) continue;   // 약 10° 이내
     if (!boxLineClear(o)) continue;
     const score = dot - d * 0.02;
-    if (score > bestScore) { bestScore = score; best = { object: o, distance: d, point: v.clone() }; }
+    if (score > bestScore) { bestScore = score; best = { kind: 'box', ud, object: o, box: ud.box, point: v.clone(), dist: d, distance: d }; }
+  }
+  const wh = warehouseBoxAim();
+  if (wh && (!best || wh.distance < best.dist)) {
+    best = { kind: 'box', ud: { kind: 'box', box: wh.box }, object: wh.object, box: wh.box, point: wh.point, dist: wh.distance, distance: wh.distance, whBox: true };
   }
   return best;
 }
@@ -1563,6 +1571,16 @@ function pickInteractableAt(nx, ny) {
       ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
       : h.distance <= 3.6;
   });
+  // MGD-WAREHOUSE-001 Phase 1: 하역장 delivery_box(InstancedMesh) 라이캐스트 — instanceId → 슬롯 박스
+  let whHit = null;
+  if (W.warehouse) {
+    const r = W.warehouse.raycast(raycaster);
+    if (r && r.hit && r.hit.distance <= BOX_PICK_RANGE && r.box && warehouseBoxOnFloor(r.box.floor)) whHit = r;
+  }
+  if (whHit && (!first || whHit.hit.distance < first.distance)) {
+    const b = whHit.box;
+    return { kind: 'box', ud: { kind: 'box', box: b }, object: W.warehouse.boxMesh, box: b, point: whHit.hit.point, dist: whHit.hit.distance, whBox: true, instanceId: whHit.instanceId };
+  }
   if (!first) return null;
   const ud = first.object.userData;
   return { kind: ud.kind, ud, object: first.object, shelf: ud.shelf, reg: ud.reg, box: ud.box, point: first.point, dist: first.distance };
@@ -1586,7 +1604,7 @@ function pickHover() {
   // 빈손으로 진열대 하단(캐비닛 상자)을 내려다볼 때, 진열대의 투명 조준판이 상자보다 먼저 잡히면 상자를 우선한다
   if (first && first.kind === 'shelf' && !G.holding) {
     const ab = findBoxAimAssist();
-    if (ab && ab.distance <= first.dist + 0.9) first = { kind: 'box', ud: ab.object.userData, object: ab.object, box: ab.object.userData.box, point: ab.point, dist: ab.distance };
+    if (ab && ab.dist <= first.dist + 0.9) first = ab;
   }
   G.hover = first || null;
 }
@@ -1650,6 +1668,7 @@ function interact() {
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
   if (h.kind === 'kiosk') return openFloorGuide();
+  if (h.kind === 'recycle') return useRecycler();   // MGD-WAREHOUSE-001 Phase 1 — 빈 박스 재활용 압축함
   if (h.kind === 'lost') {
     const rec = G.lostItems.find((r) => r.target === h.object);
     if (rec) pickupLostItem(rec);
@@ -1925,6 +1944,7 @@ function updateHoverUI() {
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
   else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
   else if (h.kind === 'kiosk') { action = '층별 안내도'; note = 'E / 클릭 · B2~5F 매장 안내'; }
+  else if (h.kind === 'recycle') { action = '빈 박스 재활용 압축함'; note = `E / 클릭 · 대기 ${G.warehouse ? G.warehouse.recycle.pending : 0}개 · 누적 ${G.warehouse ? G.warehouse.recycle.count : 0}개`; }
   $('hoverAction').textContent = action;
   $('hoverNote').textContent = note;
   tag.classList.remove('hidden'); cross.classList.add('hot');
@@ -1963,6 +1983,7 @@ function updateHintText(h) {
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'kiosk') hint = 'E 또는 클릭 — 층별 안내도 (B2~5F 매장 안내)';
+    else if (h.kind === 'recycle') hint = 'E 또는 클릭 — 빈 박스 재활용 압축 (하역장 수거함)';
   }
   setText('hintText', hint);
 }
@@ -2214,13 +2235,122 @@ function orderBox(pid, silent, confirmed) {
   const paid = Econ.applyCash(G, 'order', -cost, `${p.short} 발주`, oid, { epoch: oEpoch });
   if (!paid) return false;
   statsAdd('daySpend', cost); statsAdd('dayCashExpense', cost); statsAdd('cashExpense', cost);
-  G.orders.push({ id: oid, productId: pid, boothId: booth.id, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
+  // MGD-WAREHOUSE-001 Phase 1 — 발주 목적지(Phase 1 은 ActiveP1 공용 창고 = 1F 하역장). 주문에 dest 를 남긴다.
+  let _destDef = null;
+  try { if (typeof depotDef === 'function' && typeof arrivalDepotFloor === 'function') _destDef = depotDef(arrivalDepotFloor(booth.floor === undefined ? 0 : booth.floor)); } catch (e) { _destDef = null; }
+  const _destId = _destDef ? _destDef.floorId : null;
+  G.orders.push({ id: oid, productId: pid, boothId: booth.id, dest: _destId, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
   audio.confirm();
-  if (!silent) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
+  if (!silent) toast(_destDef ? `<b>${p.short}</b> ${p.qty}개입 발주 — 12초 뒤 ${_destId === '1F' ? '1F 하역장' : _destId + ' 공용 창고'}로 입고` : `<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
   markSave();
   return true;
+}
+/* ================= MGD-WAREHOUSE-001 Phase 1 — 하역장·공용 창고 상자 루프 =================
+   · 발주 상자(delivery_box)는 1F 서측 하역장(-12.0, 22.5 · surfaceY 0.16m)에 도착 → 플레이어가 직접 들어
+     매장 미니 재고함(부스 랙)에 놓는다. G.boxes 와 분리된 G.warehouse.depots 에 산다(진열 직원 오픽업 방지).
+   · 렌더는 W.warehouse (InstancedMesh 1개 · +1 draw call). */
+function syncWarehouseBoxes() {
+  if (!G.warehouse) G.warehouse = createWarehouseState();
+  if (!W.warehouse) return 0;
+  const list = listDeliveryBoxes(G.warehouse).map((b) => {
+    const p = BY_ID[b.productId];
+    return { ...b, color: p && p.color ? p.color : '#d8b98a' };
+  });
+  return W.warehouse.sync(list);
+}
+function warehouseBoxOnFloor(floor) {
+  return floor === player.floor || ((player.floor === 2 || player.floor === 7) && floor === 0);
+}
+/* 조준 보조(시야 10° 안) — InstancedMesh 라이캐스트가 빗나가도 하역장 상자를 잡는다. */
+function warehouseBoxAim() {
+  if (!G.warehouse || !W.warehouse) return null;
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  const cam = camera.position;
+  let best = null, bestScore = -1;
+  for (const b of listDeliveryBoxes(G.warehouse)) {
+    if (!warehouseBoxOnFloor(b.floor)) continue;
+    const dx = b.x - cam.x, dy = (b.y + 0.18) - cam.y, dz = b.z - cam.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > BOX_PICK_RANGE || d < 0.05) continue;
+    const dot = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / d;
+    if (dot < 0.985) continue;
+    const score = dot - d * 0.02;
+    if (score > bestScore) { bestScore = score; best = { object: W.warehouse.boxMesh, box: b, distance: d, point: new THREE.Vector3(b.x, b.y + 0.18, b.z) }; }
+  }
+  return best;
+}
+/* 하역장·창고 상자를 손에 든다(슬롯 비움 + 원장 1건 + 인스턴스 갱신). */
+function takeWarehouseBoxToHand(box) {
+  if (!box || !box.id) return false;
+  const rec = takeDeliveryBox(G.warehouse, box.id);
+  if (!rec) return false;
+  G.holding = { productId: rec.productId, units: rec.units };
+  Econ.logMove(G, { pid: rec.productId, qty: rec.units, from: 'dock:' + depotDef(rec.floor).floorId, to: 'holding' });
+  syncWarehouseBoxes();
+  return true;
+}
+/* 빈 박스 수거 — 상자를 다 비우면 압축함 대기열(pending)로 쌓이고, 압축함에서 E 로 압축한다. */
+function warehouseEmptyAdd(n = 1) {
+  if (!G.warehouse) G.warehouse = createWarehouseState();
+  return recycleEmptyAdd(G.warehouse, n);
+}
+function useRecycler() {
+  if (!G.warehouse) G.warehouse = createWarehouseState();
+  const r = compactEmptyBoxes(G.warehouse);
+  if (r.compacted > 0) {
+    toast(`♻ 빈 박스 <b>${r.compacted}개</b> 압축 — 누적 <b>${r.total}개</b>`, 'ok');
+    audio.confirm && audio.confirm();
+    markSave();
+  } else {
+    toast(`빈 박스 재활용 압축함 — 대기 0개 · 누적 ${r.total}개`, 'info');
+  }
+  return r;
+}
+/* P2 결함 수정: overflow 에 보관된 상품을 매장 미니 재고함(부스 랙)으로 회수한다(Econ.overflowTake 첫 호출부).
+   · 1회 최대 limit건 · 상품별 1상자(또는 같은 상품 상자에 합산) · 랙 자리가 없으면 다음 기회로 미룬다.
+   · overflowTake 로 차감 → 부스에 추가 → 원장 1건(from:'overflow', to:'booth:<id>'). 중간 실패 시 overflow 로 되돌린다. */
+function reclaimOverflow(limit = 2) {
+  ensureInv();
+  const ov = (G.inv && G.inv.overflow) || {};
+  const moved = [];
+  for (const pid of Object.keys(ov)) {
+    if (moved.length >= limit) break;
+    const have = ov[pid] | 0;
+    if (have <= 0 || !BY_ID[pid]) continue;
+    const b = boothForProduct(pid);
+    if (!b || !b.rack || !b.group || !b.group.visible) continue;
+    const prevBox = b.rack.boxes.find((x) => x.productId === pid) || null;
+    const cap = miniStockCapacity(b);
+    if (!prevBox && b.rack.boxes.length >= cap) continue;
+    const want = Math.min(have, prevBox ? have : (BY_ID[pid].qty || 1));
+    if (want <= 0) continue;
+    let took = 0, added = null;
+    try {
+      took = Econ.overflowTake(G, pid, want);
+      if (!took) continue;
+      try {
+        if (prevBox) { prevBox.units += took; }
+        else { added = addBoxToBooth(b, pid, took); }
+        Econ.logMove(G, { pid, qty: took, from: 'overflow', to: 'booth:' + b.id, reason: 'overflow_reclaim' });
+      } catch (e) {
+        // 물리 추가·원장 실패 → 방금 차감한 overflow 를 되돌린다(총량 보존)
+        if (added && added.booth) {
+          added.booth.group.remove(added.group);
+          added.booth.rack.boxes = added.booth.rack.boxes.filter((x) => x !== added);
+          W.interactables = W.interactables.filter((o) => o !== added.mesh);
+          G.boxes = G.boxes.filter((x) => x !== added);
+        } else if (prevBox) prevBox.units = Math.max(0, prevBox.units - took);
+        Econ.overflowAdd(G, pid, took);
+        console.warn('[warehouse] overflow 회수 실패 — 되돌림', pid, e);
+        continue;
+      }
+      moved.push({ pid, qty: took, booth: b.id });
+    } catch (e) { console.warn('[warehouse] overflow 회수 예외', pid, e); }
+  }
+  if (moved.length) markSave();
+  return { moved, count: moved.length, qty: moved.reduce((s, m) => s + m.qty, 0) };
 }
 function makeBoxMesh(p) {
   const g = new THREE.Group();
@@ -2279,18 +2409,34 @@ function deliverBox(boothId, pid, orderId = null) {
     b = (alt && alt.group && alt.group.visible) ? alt : null;
   }
   if (!b) { return null; }
-  const box = addBoxToBooth(b, pid);
-  Econ.logMove(G, { pid, qty: box.units, tx: orderId, from: 'order', to: 'booth:' + b.id });
+  // MGD-WAREHOUSE-001 Phase 1 — 입고 박스는 부스 창고 직행이 아니라 층별 공용 창고(Phase 1 = 1F 하역장)에 delivery_box 로 도착한다.
+  //   플레이어가 하역장에서 상자를 들어 매장 미니 재고함(부스 랙)에 놓는 직접 운반 루프. 슬롯이 가득 차면 null → 재시도→overflow(유실 0).
+  const destFloor = arrivalDepotFloor(b.floor === undefined ? 0 : b.floor);
+  const res = placeDeliveryBox(G.warehouse, destFloor, { productId: pid, units: p.qty, txId: orderId, boothId: b.id, day: G.day });
+  if (!res.ok) return null;
+  const dd = res.depot;
+  Econ.logMove(G, { pid, qty: res.box.units, tx: orderId, from: 'order', to: 'dock:' + dd.floorId });
+  syncWarehouseBoxes();
   audio.delivery();
-  toast(`<b>${p.short}</b> 입고 — ${brandName(b.brand)} 부스 창고`);
+  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 하역장' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
   // P1-4: 태블릿 발주 탭을 열어 둔 채 입고되면 '창고 N개'가 즉시 갱신되게 한다
-  //   (예전에는 renderTablet 재호출이 없어 배송 후에도 '창고 0개'로 그대로 남았다)
   if (G.phase === 'tablet' && tabletTab === 'order') { try { renderTablet(); } catch (e) { console.warn(e); } }
-  return box;
+  // 하역장 입고 직후 — overflow 에 쌓인 상품을 매장 미니 재고함으로 회수 시도(남은 자리가 있으면)
+  try { reclaimOverflow(1); } catch (e) { console.warn(e); }
+  return res.box;
 }
 function pickupBox(box) {
   if (!box) return;
   if (G.holding) { toast('이미 상자를 들고 있습니다 (Q로 내려놓기)', 'warn'); audio.error(); return; }
+  // MGD-WAREHOUSE-001 Phase 1 — 하역장·공용 창고 delivery_box(InstancedMesh 인스턴스). 슬롯을 비우고 손에 든다.
+  if (box.type === 'delivery_box' || box.whBox) {
+    if (!takeWarehouseBoxToHand(box)) { toast('이미 옮겨진 상자입니다', 'warn'); return; }
+    audio.pick();
+    heldBox.visible = true;
+    updateCarry();
+    toast(`<b>${BY_ID[box.productId].short}</b> 상자 ${box.units}개 — 매장 미니 재고함(부스 창고)에 놓거나 진열대에 채우세요`);
+    return;
+  }
   G.holding = { productId: box.productId, units: box.units };
   if (box.booth) {
     box.booth.group.remove(box.group);
@@ -2309,18 +2455,25 @@ function dropHeld() {
   if (!G.holding) return;
   const { productId, units } = G.holding;
   G.holding = null; heldBox.visible = false; audio.thud();
-  // 가까운 부스 창고에 넣는다
+  // 가까운 부스의 매장 미니 재고함(랙)에 넣는다 — 랙 자리(미니 재고함 용량)가 남은 곳만
+  //   매대의 productId 는 진열 전(null)이라 tier·slotPid·accepts 도 함께 본다(빈 매장에서도 하역장 상자를 매장 재고함에 넣을 수 있게).
+  const pid0 = BY_ID[productId];
+  const acceptsPid = (b) => (b.shelves || []).some((sh) => sh && (sh.productId === productId || sh.tier === productId || (Array.isArray(sh.slotPid) && sh.slotPid.includes(productId)) || (typeof sh.accepts === 'function' && sh.accepts(productId))));
+  let pool = W.booths.filter((b) => b.group.visible && acceptsPid(b));
+  if (!pool.length && pid0) pool = W.booths.filter((b) => b.group.visible && b.brand === pid0.brand);   // 같은 브랜드 부스(신상품) 폴백
   let best = null, bd = 5.0;
-  for (const b of W.booths) {
-    if (!b.group.visible) continue;
-    if (!b.shelves.some((sh) => sh.productId === productId)) continue;
+  for (const b of pool) {
+    if (b.rack && b.rack.boxes.length >= miniStockCapacity(b)) continue;   // 미니 재고함 가득 찼으면 다음 매장/바닥으로
     const d = Math.hypot(player.pos.x - b.x, player.pos.z - b.z);
     if (d < bd) { bd = d; best = b; }
   }
   if (best) {
     addBoxToBooth(best, productId, units);
-    toast(`<b>${brandName(best.brand)}</b> 부스 창고에 상자를 넣었습니다`);
+    Econ.logMove(G, { pid: productId, qty: units, from: 'holding', to: 'booth:' + best.id, reason: 'mini_stock' });
+    toast(`<b>${brandName(best.brand)}</b> 미니 재고함에 상자를 넣었습니다`);
+    try { reclaimOverflow(2); } catch (e) { console.warn(e); }
     updateCarry();
+    markSave();
     return;
   }
   spawnFloorBox(productId, units, player.pos.x, player.pos.z, player.floor);
@@ -2497,7 +2650,9 @@ function spawnFloorBox(pid, units, x, z, floor = 0) {
   const g = new THREE.Group();
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), W.M.walnut || W.M.cardboard);
   m.position.y = 0.15; m.castShadow = true; g.add(m);
-  g.position.set(x, 0, z);
+  // P2 결함 수정(Claude CTO #255): 예전에는 높이를 항상 0 으로 두어 비 1F 층에서 상자가 바닥보다 파묻히거나(B1 은 바닥보다 4m 위) 떴다.
+  //   boxSpawnY = layout.surfaceY(층 높이·램프) + 1F 하역장 데크 위면 0.16m.
+  g.position.set(x, boxSpawnY(x, z, floor), z);
   scene.add(g);
   const box = { group: g, mesh: m, productId: pid, units, label: BY_ID[pid] ? BY_ID[pid].name : pid, booth: null, floor, stand: { x: x + 0.6, z } };
   m.userData = { kind: 'box', box };
@@ -2510,12 +2665,14 @@ function inventorySnapshot() {
   const rows = {};
   const add = (pid, n, bucket) => {
     if (!pid || !(n > 0)) return;
-    const r = rows[pid] || (rows[pid] = { total: 0, shelves: 0, booth: 0, floorBoxes: 0, holding: 0, orders: 0, baskets: 0, belts: 0, stocker: 0, overflow: 0 });
+    const r = rows[pid] || (rows[pid] = { total: 0, shelves: 0, booth: 0, floorBoxes: 0, warehouse: 0, holding: 0, orders: 0, baskets: 0, belts: 0, stocker: 0, overflow: 0 });
     r.total += n; r[bucket] = (r[bucket] || 0) + n;
   };
   for (const s of W.shelves) if (s.active) for (const m of s.items) add(m.userData.pid, 1, 'shelves');
   for (const b of W.booths) if (b.rack && b.group && b.group.visible) for (const box of b.rack.boxes) add(box.productId, box.units, 'booth');
   for (const box of G.boxes) if (!box.booth) add(box.productId, box.units, 'floorBoxes');
+  // MGD-WAREHOUSE-001 Phase 1 — 하역장·공용 창고 delivery_box(G.warehouse)도 재고 총량에 포함(유실·복제 감사)
+  if (G.warehouse) for (const wb of listDeliveryBoxes(G.warehouse)) add(wb.productId, wb.units, 'warehouse');
   if (G.holding) add(G.holding.productId, G.holding.units, 'holding');
   for (const o of G.orders) { const p = BY_ID[o.productId]; if (p) add(o.productId, p.qty, 'orders'); }
   for (const c of G.customers) if (c.basket) for (const it of c.basket) add(it.pid, 1, 'baskets');
@@ -2771,7 +2928,11 @@ function processFill() {
     if (t.shelf.addItem(true, t.pid, t.slot)) {
       G.holding.units -= 1;
       if (t.first) audio.place(); else audio.fill();
-      if (G.holding.units <= 0) { G.holding = null; heldBox.visible = false; audio.thud(); }
+      if (G.holding.units <= 0) {
+        G.holding = null; heldBox.visible = false; audio.thud();
+        if (typeof warehouseEmptyAdd === 'function') warehouseEmptyAdd(1);            // 다 비운 상자 1개 → 하역장 재활용 압축함 대기
+        if (typeof reclaimOverflow === 'function') { try { reclaimOverflow(2); } catch (e) { console.warn(e); } }   // 랙 자리가 비었을 수 있음 — overflow 회수
+      }
       if (t.shelf.free() <= 0) audio.confirm();   // 매대가 꿉 찼을 때 짧은 확인음
       updateCarry();
     }
@@ -4719,11 +4880,13 @@ function updateStocker(dt) {
         s.units -= 1;
         audio.fill();
         if (s.units <= 0) {
-          // 마지막 단위까지 진열 완료 — 이제 상자 소모 완료 (잔량 0)
+          // 마지막 단위까지 진열 완료 — 이제 상자 소모 완료 (잔량 0) · 빈 박스 1개 압축함 대기
           s.setCarry(null);
           s.state = 'idle';
           s.targetShelf = null;
           s.boxPid = null; s.boxFromBooth = null; s.boxBoothId = null;
+          warehouseEmptyAdd(1);
+          try { reclaimOverflow(1); } catch (e) { console.warn(e); }
         } else if (sh.free() <= 0) {
           // 이번 진열로 매대가 가득 참 — 남은 단위는 폐기하지 않고 안전 복귀·보존(FB-009-FIX-01)
           stockerAbortTask(s, true, 'stocker_full');
@@ -6757,6 +6920,9 @@ function clearAllStock() {
   G.boxes = [];
   G.holding = null;
   G.fillTasks = [];
+  // MGD-WAREHOUSE-001 Phase 1 — 새 게임: 하역장·공용 창고 비우기 + 압축함 카운터 0
+  G.warehouse = createWarehouseState();
+  syncWarehouseBoxes();
   if (typeof heldBox !== 'undefined' && heldBox) heldBox.visible = false;
 }
 function startGame(resume) {
@@ -6785,6 +6951,7 @@ function startGame(resume) {
   applyRegion(G.region);
   // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
   if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = MOTION.STAND_EYE; }
+  else { G.warehouse = createWarehouseState(); syncWarehouseBoxes(); }
   calmMotion(player.motion); player.bob = 0; player.jumpY = 0; player.vy = 0; player.grounded = true; G.lastLandImpact = 0;
   resetAvatarState(player.avatar);   // 3인칭 모캡 모션 상태 초기화 — 새 게임·불러오기 시 이전 판 공중/착지 상태가 남지 않게
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
@@ -8511,9 +8678,11 @@ function saveGame(manual) {
       } : null,
       character: { ...playerLook },
       // P0-05: 발주 대기 · 운반 중 · 바닥 박스 · 미결제 상품 · 진행 중 VIP 보존
-      orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0, epoch: o.epoch != null ? o.epoch : null })),
+      orders: G.orders.map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, dest: o.dest || null, remaining: Math.max(0, +(o.at - G.time).toFixed(1)), retry: o.retry || 0, epoch: o.epoch != null ? o.epoch : null })),
       holding: G.holding ? { productId: G.holding.productId, units: G.holding.units } : null,
       floorBoxes: G.boxes.filter((b) => !b.booth).map((b) => ({ productId: b.productId, units: b.units, x: +b.group.position.x.toFixed(2), z: +b.group.position.z.toFixed(2), floor: b.floor !== undefined ? b.floor : 0 })),
+      // MGD-WAREHOUSE-001 Phase 1 — 선택 필드(SAVE_VERSION=2 유지): 층별 공용 창고 delivery_box 슬롯·압축함 카운터. 구세이브는 기본값.
+      ...((typeof serializeWarehouse === 'function' && G.warehouse) ? { warehouse: serializeWarehouse(G.warehouse) } : {}),
       stockerCarry: (G.staff.stocker && G.staff.stocker.boxPid && G.staff.stocker.units > 0) ? { productId: G.staff.stocker.boxPid, units: G.staff.stocker.units, x: +G.staff.stocker.pos.x.toFixed(2), z: +G.staff.stocker.pos.z.toFixed(2), floor: G.staff.stocker.layer !== undefined ? G.staff.stocker.layer : 0 } : null,
       unpaid: collectUnpaid(),
       vipShopper: serializeVipShopper(),
@@ -8833,7 +9002,7 @@ function applySave(d) {
   }
   // P0-05: 발주 대기 — 남은 시간 그대로 재예약 (저장/새로고침 시 돈만 나가고 상품 소실 방지)
   // P0 R2: 재시도 횟수(retry)도 함께 보존 — 입고 실패 재시도가 저장/로드를 거쳐도 상한 유지
-  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, orderedAt: G.time, retry: Number(o.retry) || 0, epoch: o.epoch != null ? Number(o.epoch) : Econ.currentRecoveryEpoch(G), at: G.time + Math.max(0, Number(o.remaining) || 0) }));
+  G.orders = (d.orders || []).filter((o) => o && BY_ID[o.productId]).map((o) => ({ id: o.id || null, productId: o.productId, boothId: o.boothId, dest: o.dest || null, orderedAt: G.time, retry: Number(o.retry) || 0, epoch: o.epoch != null ? Number(o.epoch) : Econ.currentRecoveryEpoch(G), at: G.time + Math.max(0, Number(o.remaining) || 0) }));
   // P0-05: 플레이어가 운반 중인 박스
   G.holding = (d.holding && BY_ID[d.holding.productId] && d.holding.units > 0) ? { productId: d.holding.productId, units: d.holding.units } : null;
   if (typeof heldBox !== 'undefined' && heldBox) heldBox.visible = !!G.holding;
@@ -8847,6 +9016,21 @@ function applySave(d) {
       else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
     } else Econ.overflowAdd(G, fb.productId, Math.max(1, fb.units | 0));
   }
+  // MGD-WAREHOUSE-001 Phase 1 — 층별 공용 창고 복원(구세이브는 빈 슬롯 기본값). 슬롯 용량 밖·미등록·잠긴 층 상자는 버리지 않고 overflow 보관(유실 0).
+  G.warehouse = restoreWarehouse(d.warehouse);
+  for (const spill of (G.warehouse.spill || [])) {
+    if (spill && spill.record && spill.record.productId) Econ.overflowAdd(G, spill.record.productId, spill.record.units);
+  }
+  for (const wb of listDeliveryBoxes(G.warehouse)) {
+    if (!BY_ID[wb.productId]) { takeDeliveryBox(G.warehouse, wb.id); Econ.overflowAdd(G, wb.productId, wb.units); }
+    else if (!expansionLayerOpen(wb.floor, expansionStateNow())) {
+      takeDeliveryBox(G.warehouse, wb.id);
+      Econ.overflowAdd(G, wb.productId, wb.units);
+      Econ.logMove(G, { pid: wb.productId, qty: wb.units, from: 'dock:' + depotDef(wb.floor).floorId, to: 'overflow', reason: 'load_locked_depot' });
+    }
+  }
+  delete G.warehouse.spill;
+  syncWarehouseBoxes();
   // P0 R2: 미결제 상품(고객 장바구니·계산대 벨트) — uid 기준 1회만 반환, 원 매대 → 원 부스 → overflow 순서로 복원
   //   (이미 hydrate 한 G.inv/G.stats 위에 기록하므로 반환·통계 증가분이 저장값으로 덮이지 않는다)
   const _unpaid = d.unpaid || {};
@@ -10690,6 +10874,29 @@ window.__DEPT__ = {
   /* MGD-EXPANSION-WALL-001 QA — 가벽 포인트(독립 개폐)·콜라이더·병합 메시·NEXT 배지·임시 천장·레이어 게이트 */
   expansionWalls() { return W.expansionWalls ? W.expansionWalls.info() : null; },
   expansionSync() { syncExpansionWalls(); return W.expansionWalls ? W.expansionWalls.info() : null; },
+  /* MGD-WAREHOUSE-001 Phase 1 — 하역장·층별 공용 창고·미니 재고함·압축함·InstancedMesh 진단 */
+  warehouseInfo() {
+    const sum = warehouseSummary(G.warehouse, { booths: W.booths });
+    return { ...sum, renderer: W.warehouse ? W.warehouse.info() : null, overflow: { ...((G.inv && G.inv.overflow) || {}) } };
+  },
+  warehouseSync() { const n = syncWarehouseBoxes(); return { synced: n, ...this.warehouseInfo() }; },
+  warehousePreview(n = 32) { const k = W.warehouse ? W.warehouse.preview(n) : 0; return { synced: k, info: W.warehouse ? W.warehouse.info() : null }; },
+  warehousePreviewOff() { if (W.warehouse) W.warehouse.preview(0); return W.warehouse ? W.warehouse.info() : null; },
+  warehouseRecycle(compact) { if (compact) return useRecycler(); return { ...G.warehouse.recycle }; },
+  warehouseReclaim(limit = 4) { return reclaimOverflow(limit); },
+  warehouseOverflowAdd(pid, units = 1) { ensureInv(); Econ.overflowAdd(G, pid, Math.max(1, units | 0)); return { ...G.inv.overflow }; },
+  warehouseTake(id) { const b = listDeliveryBoxes(G.warehouse).find((x) => x.id === id); if (!b) return false; pickupBox(b); return !!G.holding; },
+  warehouseDrop() { const had = !!G.holding; if (had) dropHeld(); return { had, holding: !!G.holding, held: G.holding ? { ...G.holding } : null }; },
+  warehouseMove(id, floor) { const r = warehouseMoveBox(G.warehouse, id, floor); if (r.ok && r.moved) { Econ.logMove(G, { pid: r.box.productId, qty: r.box.units, from: 'dock:' + depotDef(r.fromFloor).floorId, to: 'dock:' + depotDef(r.toFloor).floorId, reason: 'warehouse_move' }); syncWarehouseBoxes(); markSave(); } return r; },
+  warehouseHover() { const h = G.hover; return h ? { kind: h.kind, pid: h.box ? h.box.productId : null, units: h.box ? h.box.units : null, whBox: !!h.whBox, dist: h.dist != null ? +h.dist.toFixed(2) : null } : null; },
+  warehouseAimDebug() {
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+    const cam = camera.position;
+    const boxes = listDeliveryBoxes(G.warehouse).map((b) => { const dx = b.x - cam.x, dy = b.y + 0.18 - cam.y, dz = b.z - cam.z; const d = Math.hypot(dx, dy, dz); const dot = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / d; return { pid: b.productId, slot: b.slot, d: +d.toFixed(2), dot: +dot.toFixed(3), onFloor: warehouseBoxOnFloor(b.floor) }; });
+    const aim = warehouseBoxAim();
+    return { cam: [+cam.x.toFixed(2), +cam.y.toFixed(2), +cam.z.toFixed(2)], fwd: [+fwd.x.toFixed(2), +fwd.y.toFixed(2), +fwd.z.toFixed(2)], yaw: +player.yaw.toFixed(2), pitch: +player.pitch.toFixed(2), player: [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2)], aim: aim ? { pid: aim.box.productId, d: +aim.distance.toFixed(2) } : null, hover: this.warehouseHover(), boxes };
+  },
+  renderStats() { const r = renderer.info; return { calls: r.render.calls, triangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures, points: r.render.points, lines: r.render.lines }; },
   expansionLayer(ly) { return nav.layerOpen(ly); },
   // S1 QA: 창고 상자 월드 좌표·수량·거리 (집기 테스트용)
   boxInfo() {

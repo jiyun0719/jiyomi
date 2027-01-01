@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB, inRestBlock } from './layout.js';
+import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB, inRestBlock, inLoadingDockWalk } from './layout.js';
 
 // 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
 // 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
@@ -101,6 +101,10 @@ export class NavWorld {
       //   경사로 구덩이(x 18.3~22.7 · z 9.2~25.6)를 피해 서쪽으로 돌아 남쪽 입구로 나간다
       if (z > L.floor.z2 + 0.2 && z < 26.6 && x > 9.0 && x < 18.25) return true;
       if (z >= 25.55 && z < 26.6 && x >= 18.25 && x < 22.9) return true;
+      // MGD-WAREHOUSE-001 Phase 1: 1F 서측 하역장 보행 확장 — (-12.0, 22.5) 12자리(Claude CTO #255: 기존 0/12)
+      //   기존 보행 영역(x -9.3 끝) 밖이던 서측 포장광장을 x -14.4~-8.8 · z 20.45~24.4 로 연다.
+      //   동쪽 끝 -8.8 은 정문 앞 보도 띠(x > -9.3)와 겹쳐 실제 보행이 끊기지 않는다. 남벽·화분·볼라드·압축함은 콜라이더 담당.
+      if (inLoadingDockWalk(x, z)) return true;
       return false;
     }
     // 7 : 1F↔B1 푸드홀 에스컬레이터 램프 위 (승강구 앞 0.65m 완충 — 한 걸음에 레이어가 넘어가게)
