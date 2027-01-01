@@ -1,6 +1,7 @@
 /* 1F 간판·태블릿·B1 바 코너 마감 수정 단위 검증 — 격리 브랜치 fix/mgd-polish-batch-20261230
    실행: node --test dept-store-3d-demo/tests/polish_batch_unit_test.mjs
-   A. 1F f3_counter2·f3_counter3 간판 — 가방/가죽 존(3단계) 카운터는 LEATHER (기존 PERFUME 오기 수정), 나머지 가구 문구 유지
+   A. 1F 가방 전시 간판 — 가방/가죽 존(3단계·4단계 가방 진열)은 LEATHER (기존 PERFUME 오기 수정), 나머지 가구 문구 유지
+      ※ MGD-1F-CLEANUP-001 (2027-01-01): 중복 장식 LEATHER 카운터2·3(f3_counter2·f3_counter3)과 장식 CHECKOUT(구 f3_checkoutF)은 제거되어 그 간판 검사를 가방 진열(f3_bag1·f3_bag2)으로 대체했다.
    B. consultation_desk 태블릿 화면(pos_screen) UV 보정 — GLB 원본 무손상, 런타임 remap 으로 1/16 → 전체 [0,1]²·방향 유지
    C. npcStuckTick — 벽 모서리 조향 락 순환(이동량은 있으나 경유지 진전 0)을 스턱으로 판정 (B1 바 코너 정지 원인) */
 import test from 'node:test';
@@ -17,22 +18,24 @@ const actorsSrc = fs.readFileSync(path.join(jsDir, 'actors.js'), 'utf8');
 const Layout = await import(url.pathToFileURL(path.join(jsDir, 'layout.js')).href);
 
 /* ================= A. 1F 간판 문구 ================= */
-test('A1. f3_counter2·f3_counter3 간판은 LEATHER — 가방/가죽 존(3단계) 카운터', () => {
+test('A1. 1F 가방 진열(f3_bag1·f3_bag2·f4_bag3) 간판은 LEATHER — 가방/가죽 존 · 장식 3개(카운터2·3·CHECKOUT)는 제거됨', () => {
   const m = storeSrc.match(/const title = ([^;]+);/);
   assert.ok(m, 'store.js buildF1Stage title 규칙 추출 실패');
   const titleOf = new Function('f', `return (${m[1]});`);
   const byId = Object.fromEntries(Layout.F1_STAGE_FURNITURE.map((f) => [f.id, f]));
-  assert.equal(titleOf(byId.f3_counter2), 'LEATHER', 'f3_counter2 간판');
-  assert.equal(titleOf(byId.f3_counter3), 'LEATHER', 'f3_counter3 간판');
-  // 기존 규칙 유지 — 2단계 뷰티 존 카운터·향수/가방 진열·계산대·상담
+  assert.equal(titleOf(byId.f3_bag1), 'LEATHER', 'f3_bag1 간판');
+  assert.equal(titleOf(byId.f3_bag2), 'LEATHER', 'f3_bag2 간판');
+  assert.equal(titleOf(byId.f4_bag3), 'LEATHER', 'f4_bag3 간판');
+  // MGD-1F-CLEANUP-001 — 중복 장식 3개(LEATHER 카운터2·3 · 장식 CHECKOUT)는 단계 가구 목록에서 제거됨
+  for (const id of ['f3_counter2', 'f3_counter3', 'f3_checkoutF']) assert.equal(byId[id], undefined, id + ' 제거');
+  assert.equal(Layout.F1_STAGE_FURNITURE.some((f) => f.kind === 'checkout'), false, '장식 CHECKOUT 제거');
+  // 기존 규칙 유지 — 2단계 뷰티 존 카운터·향수 진열·상담
   assert.equal(titleOf(byId.f2_counter1), 'PERFUME');
   assert.equal(titleOf(byId.f2_perfume1), 'PERFUME');
-  assert.equal(titleOf(byId.f3_bag1), 'LEATHER');
-  assert.equal(titleOf(byId.f4_bag3), 'LEATHER');
-  assert.equal(titleOf(byId.f3_checkoutF), 'CHECKOUT');
   assert.equal(titleOf(byId.f2_desk1), 'CONSULTING');
   assert.equal(titleOf(byId.f4_desk2), 'CONSULTING');
-  // 1F 단계 가구 16개 전부 문구가 비어있지 않다
+  // 1F 단계 가구 13개 전부 문구가 비어있지 않다
+  assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
   for (const f of Layout.F1_STAGE_FURNITURE) assert.ok(typeof titleOf(f) === 'string' && titleOf(f).length > 0, f.id);
 });
 

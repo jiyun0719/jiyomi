@@ -5,7 +5,7 @@
    - js/game.js 원문에서 spendCash·buyF1Stage·f1UnlockedStage·f1DeriveZones·f1ApplyWorld·f1NextStage·f1StageDef·
      hasExpansion 만 추출해 가짜 세계(env)로 실행한다(기존 MGD-012 테스트와 같은 방식).
    - 검증 범위:
-     A. 1F A안 v2 권위값(면적·비용·가림막 16·가구 16·보존 자산)
+     A. 1F A안 v2 권위값(면적·비용·가림막 16·가구 13(MGD-1F-CLEANUP-001 장식 3개 제거 후)·보존 자산)
      B. 단계 게이트(f1StageAt/f1StageGate) + 세이브 이관(resolveF1SaveState) 정책
      C. 실제 NavWorld + 단계 게이트 + 1단계/3단계 A* (v2 통과 경로 재현) + 2단계 철거(비차단 2번)
      D. 확장 거래: 순차 구매(10k/15k/10k=35k)·중복 차감 0·재구매 0·잔고 부족 거절·실패 시 롤백
@@ -76,24 +76,31 @@ check('A4_nonblocking2_stage2_tears_down_corridor_sidewalls_and_z13.5_front',
   s1BarrierIds);
 
 // v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
+//   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
+//   LEATHER 카운터2 (1.95, 11.33) · 결제 불가 CHECKOUT (5.30, 11.28))를 제거해 구 v2 16종 → 13종(2단계 7 · 3단계 3 · 4단계 3).
 const V2_FURN = [
   ['향수1', 2, [-11.5, -9.1, 2.5, 2.95]], ['향수2', 2, [-8.9, -6.5, 2.5, 2.95]], ['카운터1', 2, [-6.3, -4.8, 2.5, 3.15]],
   ['테스터1', 2, [-16.99, -16.09, 5.0, 6.8]], ['쇼케이스1', 2, [-12.81, -12.26, 11.65, 12.85]], ['상담1', 2, [-9.9, -8.7, 11.6, 13.2]],
   ['테스터2', 2, [-5.55, -4.65, 7.0, 8.8]],
   ['가방1', 3, [1.2, 3.6, 2.5, 3.0]], ['가방2', 3, [3.8, 6.2, 2.5, 3.0]], ['테스터3', 3, [3.0, 4.8, 5.0, 5.9]],
-  ['카운터3', 3, [0.95, 2.45, 5.0, 5.65]], ['카운터2', 3, [1.2, 2.7, 11.0, 11.65]], ['계산대F', 3, [4.9, 5.7, 10.3, 12.25]],
   ['가방3', 4, [7.4, 9.8, 2.5, 3.0]], ['쇼케이스2', 4, [8.0, 9.2, 4.65, 5.2]], ['상담2', 4, [8.8, 10.4, 11.0, 12.2]],
 ];
 const furnMatch = V2_FURN.every(([name, stage, body]) => {
   const f = FURN.find((x) => x.name === name);
   return f && f.stage === stage && f.body.every((v, i) => near(v, body[i]));
 });
-check('A5_furniture_16_coords_match_v2_7_6_3', FURN.length === 16 && furnMatch
-  && FURN.filter((f) => f.stage === 2).length === 7 && FURN.filter((f) => f.stage === 3).length === 6 && FURN.filter((f) => f.stage === 4).length === 3,
+check('A5_furniture_13_coords_match_v2_7_3_3', FURN.length === 13 && furnMatch
+  && FURN.filter((f) => f.stage === 2).length === 7 && FURN.filter((f) => f.stage === 3).length === 3 && FURN.filter((f) => f.stage === 4).length === 3,
   FURN.map((f) => [f.name, f.stage, f.body]));
 
-const cf = FURN.find((f) => f.name === '계산대F');
-check('A6_checkoutF_access_and_staff_band', cf && cf.access[0].join(',') === '4,4.9,10.3,12.25' && cf.staff && cf.staff.join(',') === '5.7,6.6,10.3,12.25', cf && { access: cf.access, staff: cf.staff });
+// MGD-1F-CLEANUP-001 — 중복 장식 매대 3개 제거 확인(판매 기능 없는 장식만 빠졌는지 · 가방 1~3은 유지)
+const removedIds = ['f3_counter3', 'f3_counter2', 'f3_checkoutF'];
+const removedNames = ['카운터2', '카운터3', '계산대F'];
+check('A6_cleanup_decorative_3_removed_bags_kept',
+  removedIds.every((id) => !FURN.some((f) => f.id === id)) && removedNames.every((n) => !FURN.some((f) => f.name === n))
+  && !FURN.some((f) => f.kind === 'checkout')
+  && ['가방1', '가방2', '가방3'].every((n) => FURN.some((f) => f.name === n && f.kind === 'display')),
+  { ids: FURN.map((f) => f.id) });
 
 /* =========================================================================================
    B. 단계 게이트 + 세이브 이관 정책

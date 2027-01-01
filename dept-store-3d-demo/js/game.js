@@ -3329,7 +3329,8 @@ function drawPOSLocal(pos, info) {
   if (!pos || !pos.ctx) return;
   const TEX = W.texModule;
   if (!TEX) return;
-  TEX.drawPOS(pos.ctx, 512, 320, info);
+  // MGD-1F-CLEANUP-001 — POS 캔버스가 세로형(352×448)으로 바뀌어 캔버스 실제 크기로 그린다(drawPOS 가 h>w 면 세로 배치).
+  TEX.drawPOS(pos.ctx, pos.canvas.width, pos.canvas.height, info);
   pos.tex.needsUpdate = true;
 }
 

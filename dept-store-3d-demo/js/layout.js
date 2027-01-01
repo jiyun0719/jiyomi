@@ -469,7 +469,7 @@ export const F1_STAGES = [
     desc: '스타터 코너 나머지(62.07㎡)와 향수·카운터·테스터·쇼케이스·상담 가구 7종. 1단계 가림막을 전부 철거합니다.' },
   { stage: 3, cost: 15000, area: 70.06, areaDoc: 70.06, cumDoc: 187.58,
     label: '1F 3단계 · 명품관 서·중앙',
-    desc: '명품관 서·중앙(70.06㎡)과 카운터·계산대 F·테스터·가방 가구 6종. bo_atelier 예약구역은 보존(비활성)됩니다.' },
+    desc: '명품관 서·중앙(70.06㎡)과 테스터·가방 가구 3종. bo_atelier 예약구역은 보존(비활성)됩니다.' },
   { stage: 4, cost: 10000, area: 47.46, areaDoc: 47.46, cumDoc: 235.04,
     label: '1F 4단계 · 명품관 동측',
     desc: '명품관 동측(47.46㎡) 개방 — 가방·쇼케이스·상담 가구 3종과 bo_atelier(명품 브랜드 입점). 3단계 가림막을 철거합니다.' },
@@ -499,8 +499,12 @@ export const F1_STAGE_BARRIERS = [
   { id: 'front3-c',   section: 'z=13.5 전면(3단계 구간)', until: 4, rect: [7.0, 7.1, 13.46, 13.54] },
 ];
 
-/* 단계 가구 16종 — body(본체 AABB, 콜라이더) · access(접근 공간, 비충돌) · staff(계산대F 직원 띠, 비충돌)
-   좌표는 v2 §4 가구 좌표표 그대로. 신규 3D 모델 없이 기존 프리미티브로만 렌더한다. */
+/* 단계 가구 13종 — body(본체 AABB, 콜라이더) · access(접근 공간, 비충돌)
+   좌표는 v2 §4 가구 좌표표 그대로. 신규 3D 모델 없이 기존 프리미티브로만 렌더한다.
+   ※ MGD-1F-CLEANUP-001 (2027-01-01) — 1F 로비 최소 정돈: 판매 기능 없는 중복 장식 매대 3개를 제거했다.
+     · LEATHER 카운터3 (1.70, 5.33) = 구 f3_counter3 · LEATHER 카운터2 (1.95, 11.33) = 구 f3_counter2
+     · CHECKOUT (5.30, 11.28) = 구 f3_checkoutF — 결제 불가 장식인데 실제 DIORR 계산대 (4.16, 9.52) 바로 옆이라 계산대가 둘로 보였다.
+     가방 1~3은 이미 z 2.5~3.0 한 줄이라 유지하고, 안내 키오스크 (4.95, 14.9)도 유지한다. 16종 → 13종(2단계 7 · 3단계 3 · 4단계 3). */
 export const F1_STAGE_FURNITURE = [
   // 2단계 (7종)
   { id: 'f2_perfume1',  stage: 2, name: '향수1',     kind: 'display',  body: [-11.5, -9.1, 2.5, 2.95],   access: [[-11.5, -9.1, 2.95, 3.85]] },
@@ -514,9 +518,6 @@ export const F1_STAGE_FURNITURE = [
   { id: 'f3_bag1',      stage: 3, name: '가방1',     kind: 'display',  body: [1.2, 3.6, 2.5, 3.0],      access: [[1.2, 3.6, 3.0, 3.9]] },
   { id: 'f3_bag2',      stage: 3, name: '가방2',     kind: 'display',  body: [3.8, 6.2, 2.5, 3.0],      access: [[3.8, 6.2, 3.0, 3.9]] },
   { id: 'f3_tester3',   stage: 3, name: '테스터3',   kind: 'tester',   body: [3.0, 4.8, 5.0, 5.9],      access: [[3.0, 4.8, 4.1, 5.0], [3.0, 4.8, 5.9, 6.8]] },
-  { id: 'f3_counter3',  stage: 3, name: '카운터3',   kind: 'counter',  body: [0.95, 2.45, 5.0, 5.65],   access: [[0.95, 2.45, 5.65, 6.55]] },
-  { id: 'f3_counter2',  stage: 3, name: '카운터2',   kind: 'counter',  body: [1.2, 2.7, 11.0, 11.65],   access: [[1.2, 2.7, 11.65, 12.55]] },
-  { id: 'f3_checkoutF', stage: 3, name: '계산대F',   kind: 'checkout', body: [4.9, 5.7, 10.3, 12.25],   access: [[4.0, 4.9, 10.3, 12.25]], staff: [5.7, 6.6, 10.3, 12.25] },
   // 4단계 (3종)
   { id: 'f4_bag3',      stage: 4, name: '가방3',     kind: 'display',  body: [7.4, 9.8, 2.5, 3.0],      access: [[7.4, 9.8, 3.0, 3.9]] },
   { id: 'f4_showcase2', stage: 4, name: '쇼케이스2', kind: 'showcase', body: [8.0, 9.2, 4.65, 5.2],     access: [[8.0, 9.2, 5.2, 6.1]] },
