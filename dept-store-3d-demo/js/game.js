@@ -376,7 +376,9 @@ const G = {
   stats: { served: 0, lost: 0, sales: 0, gift: 0, vip: 0, food: 0, caught: 0, stolen: 0, stolenLoss: 0, pt: 0, tips: 0, dayPt: 0, daySales: 0, dayServed: 0, dayGift: 0, dayCaught: 0, dayStolen: 0, dayStolenLoss: 0, dayGoods: 0, dayFloorSales: 0, dayGiftTip: 0, dayPopBonus: 0, dayVipPay: 0, dayOpenRunServed: 0, dayOpenRunBonus: 0, dayOpenRunQty: 0, openRunServed: 0, openRunBonus: 0, openRunQty: 0,
     // P0-02 판매 통계 분리 — 누적/일간 (기존 sales 금액·건수 혼용은 legacy.salesMixed 로 보존)
     payCount: 0, itemQty: 0, servedCustomers: 0, goodsSales: 0, autoSalesCount: 0, autoSalesAmount: 0, vipGoodsSales: 0, vipBonusSales: 0, vipServiceCount: 0, otherIncome: 0, cashExpense: 0, cogs: 0, inventoryLoss: 0, cashLoss: 0, stolenItems: 0, returns: 0,
-    dayPayCount: 0, dayItemQty: 0, dayServedCustomers: 0, dayAutoCount: 0, dayAutoAmount: 0, dayVipGoods: 0, dayVipBonus: 0, dayVipServiceCount: 0, dayOtherIncome: 0, dayCashExpense: 0, dayCogs: 0, dayInventoryLoss: 0, dayCashLoss: 0, dayStolenItems: 0, dayReturns: 0, dayReturnsOverflow: 0, dayWages: 0, dayPopFee: 0 },
+    dayPayCount: 0, dayItemQty: 0, dayServedCustomers: 0, dayAutoCount: 0, dayAutoAmount: 0, dayVipGoods: 0, dayVipBonus: 0, dayVipServiceCount: 0, dayOtherIncome: 0, dayCashExpense: 0, dayCogs: 0, dayInventoryLoss: 0, dayCashLoss: 0, dayStolenItems: 0, dayReturns: 0, dayReturnsOverflow: 0, dayWages: 0, dayPopFee: 0,
+    // MGD-TABLET-UX-001 현황 탭 '인기 품목' — 오늘 상품별 판매 수량 (pid -> 개수) · resetDailyStats에서 초기화
+    dayItemSales: {} },
   // P0-05: 마감 완료한 날 — 같은 날 마감(인건비·보상) 중복 처리 금지
   dayClosed: 0,
   // P0-02: 구버전 오염 값 보존 (legacy.salesMixed 등) — 근거 없이 복원하지 않음
@@ -3396,6 +3398,10 @@ function payRegister(reg, method, byStaff = false) {
     _payStats('goodsSales', total);
     _payStats('dayPayCount', 1); _payStats('payCount', 1);
     _payStats('dayItemQty', qty); _payStats('itemQty', qty);
+    _payTry(() => {
+      G.stats.dayItemSales = G.stats.dayItemSales || {};
+      for (const b of _paySold) if (b && b.productId) G.stats.dayItemSales[b.productId] = (G.stats.dayItemSales[b.productId] || 0) + 1;
+    });
     _payStats('dayServedCustomers', 1); _payStats('servedCustomers', 1);
     _payStats('dayCogs', cogs); _payStats('cogs', cogs);
     if (tip) _payTry(() => { G.stats.dayGiftTip = (G.stats.dayGiftTip || 0) + tip; });
@@ -6009,6 +6015,8 @@ function autoSalesForFloor(def, opts = {}) {
   statsAdd('dayFloorSales', unitPrice);
   statsAdd('dayAutoAmount', unitPrice); statsAdd('dayAutoCount', 1);
   statsAdd('autoSalesAmount', unitPrice); statsAdd('autoSalesCount', 1);
+  G.stats.dayItemSales = G.stats.dayItemSales || {};
+  G.stats.dayItemSales[got] = (G.stats.dayItemSales[got] || 0) + 1;
   const _p = BY_ID[got]; if (_p) { statsAdd('dayCogs', _p.cost || 0); statsAdd('cogs', _p.cost || 0); }
   // 자동매출과 실고객 판매를 별도 거래로 기록 (동시 발생을 중복으로 단정하지 않는다)
   const rec = { id: tx, type: 'auto_sale', floor: def.id, shelf: s.id, pid: got, qty: 1, unitPrice, amount: unitPrice };
@@ -6153,6 +6161,45 @@ function viewPromo() {
   <div class="note">행사를 켜면 손님이 더 많이 구매하지만, 상품권 비용과 재고 소진이 빨라집니다. 별점·평판도 소폭 상승합니다.</div>`;
 }
 
+/* ================= 태블릿 4탭 (MGD-TABLET-UX-001) =================
+   주문 · 확장 · 직원 · 현황 — 4개 기본 탭 안에 기존의 모든 하위 화면을 보존한다.
+   tabletTab 값은 기존 화면 id(order/unify/expand/brand/restroom/place/staff/stats/review/promo/decor/owner)를 유지하고
+   primaryOfTab()/subOfTab() 이 4탭 · 보조탭 위치를 계산한다. */
+const TAB_PRIMARY = {
+  order: 'order', unify: 'order',
+  expand: 'expand', brand: 'expand', restroom: 'expand', place: 'expand',
+  staff: 'staff',
+  stats: 'stats', review: 'stats', promo: 'stats', decor: 'stats', owner: 'stats',
+};
+const TAB_DEFAULT = { order: 'order', expand: 'expand', staff: 'staff', stats: 'stats' };
+const TAB_SUBS = {
+  order: [{ id: 'order', label: '발주' }, { id: 'unify', label: '진열대 통일' }],
+  expand: [{ id: 'expand', label: '확장 보드' }, { id: 'brand', label: '브랜드 입점' }, { id: 'restroom', label: '화장실·설치' }],
+  staff: [],
+  stats: [{ id: 'stats', label: '요약' }, { id: 'review', label: '리뷰·별점' }, { id: 'promo', label: '프로모션' }, { id: 'decor', label: '꾸미기·보안' }, { id: 'owner', label: '사장님' }],
+};
+function primaryOfTab(t) { return TAB_PRIMARY[t] || 'order'; }
+function subOfTab(t) {
+  const p = primaryOfTab(t);
+  if (t === 'place' || t === 'restroom') return 'restroom';
+  return (TAB_SUBS[p] || []).some((s) => s.id === t) ? t : TAB_DEFAULT[p];
+}
+let _tabViewKey = '';
+let expSel = null;                 // 확장 보드에서 선택한 타일 key
+const orderCart = new Map();       // pid -> 장바구니 상자 수량 (0~9)
+const ORDER_CART_MAX = 9;
+
+/* 라인 아이콘 — 한 세트(24 그리드 · 1.6~1.7 stroke)만 사용한다 */
+const TP_PATH = {
+  check: '<path d="M5 12.6l4.3 4.3L19 6.8"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/>',
+  box: '<path d="M3.8 8 12 3.6 20.2 8v8L12 20.4 3.8 16V8Z"/><path d="M3.8 8 12 12.4 20.2 8"/><path d="M12 12.4v8"/>',
+  arrow: '<path d="M5 12h13.5M13 6.5l5.5 5.5-5.5 5.5"/>',
+};
+function tpIcon(name, size = 16) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TP_PATH[name] || ''}</svg>`;
+}
+
 function renderTablet() {
   if (G.phase !== 'tablet') return;
   unmountStage();
@@ -6160,80 +6207,197 @@ function renderTablet() {
   $('tabPt').textContent = Math.round(G.pt) + ' PT';
   $('tabPrestige').textContent = '★ ' + prestigeLevel();
   $('tabSecurity').textContent = securityPct() + '%';
-  document.querySelectorAll('#tabletTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabletTab));
+  const primary = primaryOfTab(tabletTab);
+  const sub = subOfTab(tabletTab);
+  document.querySelectorAll('#tabletTabs [role="tab"]').forEach((b) => {
+    const on = b.dataset.tab === primary;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const when = $('tabWhen');
+  if (when) when.textContent = `DAY ${G.day} · ${clockHHMM(hourNow())} · ${G.open ? (G.closing ? '마감 중' : '영업 중') : '영업 전'}`;
+  updateTabBadges();
   const body = $('tabBody');
-  if (tabletTab === 'order') body.innerHTML = viewOrder() + viewShelfUnify();
-  else if (tabletTab === 'expand') body.innerHTML = viewPlan('expand') + viewExpand();
-  else if (tabletTab === 'brand') body.innerHTML = viewPlan('brand') + viewBrands();
-  else if (tabletTab === 'staff') body.innerHTML = viewStaff() + viewSecurity();
-  else if (tabletTab === 'restroom') body.innerHTML = viewRestrooms();
-  else if (tabletTab === 'place') body.innerHTML = viewPlace();
-  else if (tabletTab === 'review') body.innerHTML = viewReviews();
-  else if (tabletTab === 'promo') body.innerHTML = viewPromo();
-  else if (tabletTab === 'owner') { body.innerHTML = viewOwner(); mountOwnerTab(); }
-  else body.innerHTML = viewDecor();
-  if (tabletTab === 'expand' || tabletTab === 'brand') { drawPlan(tabletTab); }
+  const viewKey = primary + '/' + sub;
+  const keepScroll = viewKey === _tabViewKey ? body.scrollTop : 0;
+  if (sub === 'expand') ensureExpSel();
+  let html = renderSubNav(primary, sub);
+  if (sub === 'order') html += viewOrderBoard() + viewOrderCartBar();
+  else if (sub === 'unify') html += viewShelfUnify();
+  else if (sub === 'expand') html += viewExpandBoard();
+  else if (sub === 'brand') html += viewBrands() + `<details class="exp-plan"><summary>평면도에서 빈 부스 보기 <span>빈 부스를 클릭하면 브랜드 입점으로 이동합니다</span></summary><div class="exp-plan-body">${viewPlan('brand')}</div></details>`;
+  else if (sub === 'restroom') html += viewRestrooms() + viewPlace();
+  else if (sub === 'staff') html += viewStaff() + viewSecurity();
+  else if (sub === 'stats') html += viewStats();
+  else if (sub === 'review') html += viewReviews();
+  else if (sub === 'promo') html += viewPromo();
+  else if (sub === 'decor') html += viewDecor();
+  else if (sub === 'owner') html += viewOwner();
+  else html += viewStats();
+  body.className = 'tab-body tp-body tp-' + primary;
+  body.innerHTML = html;
+  if (sub === 'expand' || sub === 'brand') drawPlan(sub);
+  if (sub === 'owner') mountOwnerTab();
   bindTabBody();
+  _tabViewKey = viewKey;
+  body.scrollTop = keepScroll;
 }
+
+function renderSubNav(primary, sub) {
+  const subs = TAB_SUBS[primary] || [];
+  if (subs.length < 2) return '';
+  const label = { order: '주문 도구', expand: '확장 도구', stats: '현황 도구' }[primary] || '하위 메뉴';
+  return `<div class="tp-subnav" role="tablist" aria-label="${label}">${subs.map((s) => `<button type="button" role="tab" class="tp-sub ${s.id === sub ? 'active' : ''}" data-subtab="${s.id}" aria-selected="${s.id === sub ? 'true' : 'false'}">${s.label}</button>`).join('')}</div>`;
+}
+
+function updateTabBadges() {
+  const set = (tab, txt, cls) => {
+    const el = document.querySelector(`#tabletTabs [data-tab="${tab}"] [data-tabcount]`);
+    if (!el) return;
+    el.textContent = txt || '';
+    el.className = 'tp-count' + (cls ? ' ' + cls : '');
+    el.hidden = !txt;
+  };
+  const cart = orderCartCount();
+  set('order', cart ? String(cart) : '', '');
+  set('expand', String(expNextCount() || ''), 'next');
+  set('stats', String(stockAlerts().length || ''), 'warn');
+  set('staff', '', '');
+}
+
+/* ---------- 주문 탭: 카테고리별 묶음 발주 + 장바구니 ---------- */
 let orderBrandId = null;
-function viewOrder() {
+function orderCartQty(pid) { return orderCart.get(pid) || 0; }
+function orderCartCount() { let n = 0; for (const q of orderCart.values()) n += q; return n; }
+function orderCartTotal() { let t = 0; for (const [pid, q] of orderCart) t += boxPriceOf(pid) * q; return t; }
+function orderCartChange(pid, d) {
+  const p = BY_ID[pid];
+  if (!p || !G.brands.has(p.brand)) return;
+  const q = Math.max(0, Math.min(ORDER_CART_MAX, (orderCart.get(pid) || 0) + d));
+  if (q <= 0) orderCart.delete(pid); else orderCart.set(pid, q);
+}
+function orderCartAddBrand(bid) {
+  const items = PRODUCTS.filter((p) => p.brand === bid && G.brands.has(p.brand));
+  let n = 0;
+  for (const p of items) { orderCart.set(p.id, Math.min(ORDER_CART_MAX, (orderCart.get(p.id) || 0) + 1)); n++; }
+  if (n) toast(`<b>${brandName(bid)}</b> ${n}종을 장바구니에 담았습니다 — 수량을 조정한 뒤 발주하세요`, 'info');
+}
+function orderCartPrune() {
+  for (const pid of [...orderCart.keys()]) {
+    const p = BY_ID[pid];
+    if (!p || !G.brands.has(p.brand)) orderCart.delete(pid);
+  }
+}
+function orderCartClear() { orderCart.clear(); }
+/* 장바구니 일괄 발주 — 저장 실패 확인 1회 · 상자마다 기존 orderBox(pid, silent, confirmed) 그대로 탄다 */
+function orderCartCheckout() {
+  orderCartPrune();
+  const lines = [...orderCart.entries()].filter(([pid, q]) => q > 0 && BY_ID[pid]);
+  if (!lines.length) return false;
+  const total = orderCartTotal();
+  if (G.money < total) { toast('잔고가 부족합니다', 'warn'); audio.error(); return false; }
+  if (!confirmSaveBlocked('장바구니 발주')) return false;
+  let boxes = 0, spent = 0, short = 0, noBooth = 0;
+  const boughtPids = new Set();
+  for (const [pid, q] of lines) {
+    for (let i = 0; i < q; i++) {
+      if (!boothForProduct(pid)) { noBooth++; break; }
+      if (G.money < boxPriceOf(pid)) { short++; break; }
+      if (orderBox(pid, true, true)) { boxes++; spent += boxPriceOf(pid); boughtPids.add(pid); } else { short++; break; }
+    }
+  }
+  for (const pid of boughtPids) orderCart.delete(pid);
+  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 12초 뒤 각 부스 창고로 입고`, 'ok');
+  if (short) toast('잔고가 부족해 일부 상자는 발주하지 못했습니다', 'warn');
+  if (noBooth) toast('납품할 부스가 없는 상품이 있습니다', 'warn');
+  updateHUD(true);
+  return boxes > 0;
+}
+
+function viewOrderBoard() {
+  orderCartPrune();
   const admitted = BRANDS.filter((b) => G.brands.has(b.id));
   if (!admitted.length) {
-    return `<div class="sec-title">발주 <span>입점 브랜드 0개</span></div><div class="empty">입점한 브랜드가 없습니다</div>`;
+    return `<div class="empty">입점한 브랜드가 없습니다. <b>확장</b> 탭의 브랜드 입점에서 첫 브랜드를 계약하세요.</div>`;
   }
   if (!orderBrandId || !G.brands.has(orderBrandId)) orderBrandId = admitted[0].id;
   const brand = BRAND_BY_ID[orderBrandId];
   const items = PRODUCTS.filter((p) => p.brand === orderBrandId);
-  const booth = W.booths.find((b) => b.brand === orderBrandId && b.group.visible)
-    || W.booths.find((b) => b.brand === orderBrandId);
-  const tabBtn = (b) => {
+  const booth = W.booths.find((b) => b.brand === orderBrandId && b.group.visible) || W.booths.find((b) => b.brand === orderBrandId);
+  const st = booth ? boothStock(booth.id) : { boxes: 0, items: {} };
+  const stList = Object.keys(st.items).filter((pid) => st.items[pid] > 0).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
+  const catBtn = (b) => {
     const n = PRODUCTS.filter((p) => p.brand === b.id).length;
     const fid = BRAND_ZONE_FLOOR[b.zone] || '1F';
-    return `<button data-obrand="${b.id}" class="order-brand-tab ${b.id === orderBrandId ? 'on' : ''}"><b>${b.name}</b><span>${n}</span><em>${fid}</em></button>`;
+    return `<button type="button" class="ord-cat ${b.id === orderBrandId ? 'on' : ''}" data-obrand="${b.id}" aria-pressed="${b.id === orderBrandId ? 'true' : 'false'}"><b>${b.name}</b><span>${n}종</span><em>${fid}</em></button>`;
   };
-  const stockLine = (p) => {
-    const b = boothForProduct(p.id);
-    if (!b) return '';
-    const st = boothStock(b.id);
-    const n = st.items[p.id] || 0;
-    return `<span class="stock-line ${n <= 0 ? 'empty' : ''}">창고 ${n}개</span>`;
-  };
-  const totalAll = items.reduce((s, p) => s + boxPriceOf(p.id), 0);
-  const st = booth ? boothStock(booth.id) : { boxes: 0, items: {} };
-  const stList = Object.keys(st.items).map((pid) => `${BY_ID[pid].short} ${st.items[pid]}`).join(' · ') || '비어 있음';
   const reliefBox = reliefEligible()
-    ? `<div class="relief-box"><b>🆘 긴급 운영 지원금</b><span>잔고가 최소 발주 금액(${fmt(cheapestBoxPrice())})보다 적습니다 · 오늘 1회 ${fmt(RELIEF_AMOUNT)} 지급</span><button data-relief="1" class="mini-btn">${fmt(RELIEF_AMOUNT)} 받기</button></div>`
+    ? `<div class="relief-box"><b>긴급 운영 지원금</b><span>잔고가 최소 발주 금액(${fmt(cheapestBoxPrice())})보다 적습니다 · 오늘 1회 ${fmt(RELIEF_AMOUNT)} 지급</span><button type="button" data-relief="1" class="ord-relief-btn">${fmt(RELIEF_AMOUNT)} 받기</button></div>`
     : '';
-  return `
-  <div class="sec-title">발주 <span>입점 브랜드 ${G.brands.size}개 · ${PRODUCTS.filter((p) => G.brands.has(p.brand)).length}개 상품</span></div>
-  ${reliefBox}
-  <div class="order-brand-tabs">${admitted.map(tabBtn).join('')}</div>
-  <div class="order-brand-head">
-    <div><b>${brand.name}</b><span>${brand.kor} · ${brand.desc} · ${items.length}종</span></div>
-    <button data-orderall="${brand.id}" class="order-all" ${totalAll > G.money ? 'disabled' : ''}>
-      ${brand.name} 전체 구매 <em>${fmt(totalAll)}</em>
-    </button>
-  </div>
-  <div class="order-list">${items.map((p) => `
-    <div class="order-row">
-      <img src="${productThumb(p)}" alt="${p.name}" />
-      <div class="order-info"><b>${p.name}</b><span>${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</span>
-        ${stockLine(p)}
+  const row = (p) => {
+    const q = orderCartQty(p.id);
+    const bb = boothForProduct(p.id);
+    const stock = bb ? (boothStock(bb.id).items[p.id] || 0) : 0;
+    const boxP = boxPriceOf(p.id);
+    const deal = wholesaleOf(p.id) ? `<span class="ord-deal">오늘의 특가 −${Math.round(wholesaleOf(p.id) * 100)}%</span>` : '';
+    const ratio = Math.round(priceOf(p.id) / p.price * 100);
+    return `<article class="ord-row ${q ? 'in' : ''}">
+      <img class="ord-thumb" src="${productThumb(p)}" alt="" />
+      <div class="ord-main">
+        <div class="ord-title"><b>${p.name}</b>${deal}</div>
+        <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
+        <div class="ord-tags"><span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span></div>
         <div class="price-edit"><span>판매가</span>
-          <button data-pminus="${p.id}" class="step">−</button>
-          <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" />
-          <button data-pplus="${p.id}" class="step">+</button>
-          <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${Math.round(priceOf(p.id) / p.price * 100)}%</em>
+          <button type="button" data-pminus="${p.id}" class="step" aria-label="판매가 내리기">−</button>
+          <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" aria-label="${p.name} 판매가" />
+          <button type="button" data-pplus="${p.id}" class="step" aria-label="판매가 올리기">+</button>
+          <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${ratio}%</em>
         </div>
       </div>
-      <div class="order-buy">${wholesaleOf(p.id) ? `<span class="deal">오늘의 특가 -${Math.round(wholesaleOf(p.id) * 100)}%</span>` : ''}<span class="price">${fmt(boxPriceOf(p.id))}</span>
-        <button data-order="${p.id}" ${G.money < boxPriceOf(p.id) ? 'disabled' : ''}>발주</button></div>
-    </div>`).join('')}</div>
-  <div class="sec-title">${brand.name} 부스 창고 <span>이 브랜드 상자는 해당 부스 창고로 입고됩니다</span></div>
-  <div class="warehouse"><div class="wh-row"><b>${brand.name}</b><span>${stList}</span><em>상자 ${st.boxes}/${booth && booth.rack ? booth.rack.slots.length : 0}</em></div></div>
-  <div class="note">발주한 상자는 12초 뒤 <b>그 상품을 파는 부스의 전용 창고 랙</b>에 도착합니다. 부스 창고에서 상자를 집어 진열대에 채우세요.</div>
-  <div class="note">가격을 권장가보다 <b>20% 이상</b> 올리면 손님이 "너무 비싸다"며 구매를 포기합니다. <b>10% 이상</b> 낮추면 더 많이 사서 빨리 완판됩니다.</div>`;
+      <div class="ord-buy">
+        <div class="ord-cost"><span>상자당</span><b>${fmt(boxP)}</b>${q ? `<em>×${q} = ${fmt(boxP * q)}</em>` : ''}</div>
+        <div class="ord-step" role="group" aria-label="${p.name} 상자 수량">
+          <button type="button" class="ord-minus" data-cartminus="${p.id}" aria-label="${p.name} 한 상자 빼기" ${q <= 0 ? 'disabled' : ''}>−</button>
+          <output class="ord-qty ${q ? 'on' : ''}">${q}</output>
+          <button type="button" class="ord-plus" data-cartplus="${p.id}" aria-label="${p.name} 한 상자 담기">+</button>
+        </div>
+      </div>
+    </article>`;
+  };
+  return `${reliefBox}
+  <div class="ord-cats" role="group" aria-label="입점 브랜드">${admitted.map(catBtn).join('')}</div>
+  <div class="ord-brand-head">
+    <div class="obh-id"><b>${brand.name}</b><span>${brand.kor} · ${brand.desc} · ${items.length}종</span></div>
+    <div class="obh-act">
+      <span class="obh-stock">창고 ${stList} · 상자 ${st.boxes}/${booth && booth.rack ? booth.rack.slots.length : 0}</span>
+      <button type="button" class="obh-all" data-cartall="${brand.id}">${brand.name} 전체 담기</button>
+    </div>
+  </div>
+  <div class="ord-list">${items.map(row).join('')}</div>
+  <p class="ord-note">발주한 상자는 12초 뒤 그 상품을 파는 부스의 전용 창고로 입고됩니다. 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
 }
+
+function viewOrderCartBar() {
+  const n = orderCartCount();
+  const bids = new Set([...orderCart.keys()].map((pid) => BY_ID[pid] && BY_ID[pid].brand).filter(Boolean));
+  const dest = bids.size === 1 ? `${brandName([...bids][0])} 부스 창고` : bids.size > 1 ? `부스 창고 ${bids.size}곳` : '';
+  const total = orderCartTotal();
+  const short = Math.max(0, total - G.money);
+  const pending = G.orders.length;
+  return `<div class="ord-cart ${n ? 'has' : ''}" aria-live="polite">
+    <div class="oc-info">
+      <b class="oc-n">장바구니 ${n}상자</b>
+      <span class="oc-dest">${n ? `배송지 · ${dest} · 발주 12초 후 입고` : '상품의 ＋ 를 눌러 장바구니에 담으세요'}</span>
+      ${pending ? `<em class="oc-pending">입고 대기 ${pending}상자</em>` : ''}
+    </div>
+    <div class="oc-total"><span>합계</span><b>${fmt(total)}</b>${n && short ? `<em>잔고 부족 ${fmt(short)}</em>` : ''}</div>
+    <div class="oc-act">
+      <button type="button" class="oc-clear" data-cartclear ${n ? '' : 'disabled'}>비우기</button>
+      <button type="button" class="oc-buy" data-cartbuy ${!n || short ? 'disabled' : ''}>발주하기</button>
+    </div>
+  </div>`;
+}
+
 /* 브랜드 구역 → 기본 표시 층 (탭의 층 배지) */
 const BRAND_ZONE_FLOOR = { starter: '1F', fashion: '1F', food: 'B1', floor2: '2F', floor3: '3F', floor4: '4F', b1: 'B1' };
 function orderBrandAll(bid) {
@@ -6252,64 +6416,229 @@ function orderBrandAll(bid) {
   if (noBooth) toast(`${noBooth}종은 납품할 부스가 없습니다`, 'warn');
   updateHUD(true);
 }
-function f1StageCards() {
-  // MGD-006 1F A안 — 1~4단계 카드(1: 기본 오픈 / 구세이브 권리는 '기존 권리 보존'으로 표기)
+
+/* ---------- 확장 탭: 슈퍼마켓 투게더식 격자 타일 보드 ---------- */
+const EXP_1F_ORDER = ['fac:atrium', 'fac:entrance', 'fac:rest1', 'fac:esc', 'fac:ele',
+  'f1:2', 'f1:3', 'f1:4', 'plan:1', 'plan:2',
+  'wh:dock', 'plan:3', 'plan:4', 'plan:5', 'plan:6'];
+const EXP_FLOORS = [
+  { id: 'b2', floorId: 'B2', expId: 'b2', ord: 1, name: 'B2 주차장', sub: '지하 주차 16면' },
+  { id: 'floor2', floorId: '2F', expId: 'floor2', ord: 2, name: '2F 패션', sub: '패션관 · 계단 개방' },
+  { id: 'b1', floorId: 'B1', expId: 'b1', ord: 3, name: 'B1 식품관', sub: '베이커리·델리·그로서·스시' },
+  { id: 'floor3', floorId: '3F', expId: 'floor3', ord: 4, name: '3F 리빙·가전', sub: '리빙·가전관' },
+  { id: 'floor4', floorId: '4F', expId: 'floor4', ord: 5, name: '4F 북·토이', sub: '컬처·키즈관' },
+  { id: 'floor5', floorId: '5F', expId: 'floor5', ord: 6, name: '5F 영화관·VIP', sub: '영화관·VIP 라운지' },
+];
+const EXP_FLOOR_ORDER = EXP_FLOORS.map((f) => 'fl:' + f.id);
+const EXP_REQ_LABEL = { fashion: '1F 4단계 (명품관 동측)', floor2: '2F 패션', floor3: '3F 리빙·가전', floor4: '4F 북·토이', parking2: '주차장 8면' };
+function expCost(id) { return EXPANSIONS[id] ? EXPANSIONS[id].price : 0; }
+function f1StageShort(def) { return String(def.label || '').split(' · ').slice(1).join(' · ').replace(/ 확장$/, '') || def.label; }
+function f1AreaText(def) { return (Number(def.areaDoc != null ? def.areaDoc : def.area) || 0).toFixed(1) + '㎡'; }
+function deltaText(d) { return d === 0 ? '' : `${d > 0 ? '+' : '−'}₩${Math.abs(d).toLocaleString('ko-KR')}`; }
+function reqOkList(ex) { return !ex || !ex.requires || ex.requires.every((r) => hasExpansion(r)); }
+function reqTextList(ex) { return ex && ex.requires ? ex.requires.map((r) => EXP_REQ_LABEL[r] || r).join(' · ') : ''; }
+
+function expFloorInfo(key) {
+  const def = EXP_FLOORS.find((f) => 'fl:' + f.id === key);
+  if (!def) return null;
+  const ex = EXPANSIONS[def.expId];
+  const open = hasExpansion(def.expId), ok = reqOkList(ex);
+  const reqTxt = reqTextList(ex);
+  const facts = [['가격', fmt(ex.price)], ['선행 조건', !ex.requires ? '없음' : open ? `${reqTxt} ✓` : ok ? `${reqTxt} ✓` : `${reqTxt} 필요`]];
+  if (open) facts.push(['화장실', restState(def.floorId).open ? '영업 중' : '휴무 (유료 개방)']);
+  const desc = def.expId === 'b1' ? `${ex.desc} B1 공용 창고(물류 Phase 1)가 이 층에 마련됩니다.` : ex.desc;
+  const reqKey = open || ok ? null
+    : def.expId === 'floor3' ? 'fl:floor2' : def.expId === 'floor4' ? 'fl:floor3' : def.expId === 'floor5' ? 'fl:floor4'
+    : (def.expId === 'floor2' || def.expId === 'b1') ? 'f1:4' : null;
+  return { key, state: open ? 'open' : ok ? 'next' : 'lock', ord: `${def.ord}차`, name: def.name, sub: def.sub, title: ex.label, desc,
+    price: ex.price, facts, expId: def.expId, floorId: def.floorId, open, reqKey, b1Wh: def.expId === 'b1' };
+}
+
+function expTileInfo(key) {
+  if (key === 'f1:1') {
+    const d = F1_STAGES[0];
+    return { key, state: 'open', ord: '기본', name: '기본', sub: 'LUMIÈRE 인클레이브 · 입구', title: `기본 · ${f1StageShort(d)}`, desc: d.desc,
+      facts: [['가격', '기본 개방'], ['면적', f1AreaText(d)], ['위치', '1F 1단계']], expId: null, stage: 1, infoOnly: true };
+  }
+  if (key.startsWith('f1:')) {
+    const un = f1UnlockedStage();
+    const st = Number(key.slice(3)), d = F1_STAGES[st - 1], prev = F1_STAGES[st - 2];
+    if (!d) return null;
+    const open = un >= st, next = !open && un === st - 1;
+    const diff = prev ? d.cost - prev.cost : 0;
+    const facts = [['가격', fmt(d.cost)], ['면적', f1AreaText(d)],
+      ['선행 조건', open ? `${st - 1}단계 완료` : next ? `${st - 1}단계 완료 ✓` : `${st - 1}단계 확장 필요`]];
+    if (prev) facts.push(['가격 단계', `${st - 1}차 대비 ${deltaText(diff)}`]);
+    return { key, state: open ? 'open' : next ? 'next' : 'lock', ord: `${st - 1}차`, name: f1StageShort(d), sub: f1AreaText(d),
+      title: `${st - 1}차 확장 · ${f1StageShort(d)}`, desc: d.desc, price: d.cost, facts, expId: `f1:${st}`,
+      reqKey: (!open && !next) ? `f1:${st - 1}` : null, stage: st };
+  }
+  if (key === 'fac:atrium') {
+    return { key, state: 'open', ord: 'OPEN', name: '아트리움', sub: '중앙 광장', title: '아트리움', desc: '1F 중앙에 2F까지 뚫린 광장형 아트리움입니다. 상시 개방 구역입니다.', facts: [['상태', '상시 개방'], ['위치', '1F 중앙']], expId: null, infoOnly: true };
+  }
+  if (key === 'fac:entrance') {
+    return { key, state: 'open', ord: 'OPEN', name: '정문 입구', sub: '대기 회랑', title: '정문 입구 · 대기 회랑', desc: '손님이 들어오는 1F 정문과 대기 회랑입니다. 상시 개방 구역입니다.', facts: [['상태', '상시 개방'], ['위치', '1F 남측']], expId: null, infoOnly: true };
+  }
+  if (key === 'fac:rest1') {
+    const r = restState('1F'); const open = !!r.open;
+    return { key, state: open ? 'open' : 'next', ord: open ? 'OPEN' : 'NEXT', name: '1F 화장실', sub: open ? restSummary('1F') : '유료 개방',
+      title: '1F 화장실', desc: open ? '1F 화장실이 영업 중입니다. 변기·비데·파우더룸·수유실은 화장실·설치에서 확장합니다.' : '유료로 개방하면 남/여 변기 1칸과 세면대 1개씩 영업합니다.',
+      price: open ? 0 : REST_PRICE.open, facts: [['상태', open ? '영업 중' : '휴무'], ['확장', '화장실·설치 탭']], expId: null, restId: open ? null : '1F', subJump: open ? 'restroom' : null };
+  }
+  if (key === 'fac:esc' || key === 'fac:ele') {
+    const eid = key === 'fac:esc' ? 'escalator' : 'elevator';
+    const ex = EXPANSIONS[eid];
+    const open = hasExpansion(eid), ok = reqOkList(ex);
+    return { key, state: open ? 'open' : ok ? 'next' : 'lock', ord: open ? 'OPEN' : ok ? 'NEXT' : 'LOCK', name: eid === 'escalator' ? '에스컬레이터' : '엘리베이터',
+      sub: eid === 'escalator' ? '2F 이동 +45%' : 'B2~5F 즉시 이동', title: ex.label, desc: ex.desc, price: ex.price,
+      facts: [['가격', fmt(ex.price)], ['선행 조건', open || ok ? `${reqTextList(ex)} ✓` : `${reqTextList(ex)} 필요`]], expId: eid, reqKey: ok ? null : 'fl:floor2' };
+  }
+  if (key === 'wh:dock') {
+    return { key, state: 'wh', ord: '창고', name: '서측 하역장', sub: '창고·하역', title: '서측 하역장 (창고·하역)', desc: '1F 서쪽 하역장입니다. 물류 Phase 1이 열리면 발주 상자가 먼저 이곳에 도착해 층별 창고와 매장 미니 재고함으로 옮겨집니다.', facts: [['용도', '창고·하역'], ['상태', '물류 Phase 1 준비 중']], expId: null, infoOnly: true };
+  }
+  if (key.startsWith('plan:')) {
+    return { key, state: 'plan', ord: 'LOCK', name: '예정', sub: '준비 중', title: '예정 구역', desc: '아직 공개되지 않은 1F 구역입니다. 다음 확장에서 열립니다.', facts: [['상태', '예정']], expId: null, infoOnly: true };
+  }
+  if (key.startsWith('fl:')) return expFloorInfo(key);
+  return null;
+}
+
+function expTileLabel(info) {
+  if (info.state === 'open') return `열림 · ${info.name}`;
+  if (info.state === 'next') return `확장 가능 · ${info.name} ${fmt(info.price)}`;
+  if (info.state === 'wh') return `창고·하역 · ${info.name}`;
+  if (info.state === 'plan') return '예정 구역';
+  return `잠김 · ${info.name}`;
+}
+function expTileBtn(key, extraCls = '') {
+  const info = expTileInfo(key);
+  if (!info) return '';
+  const ic = info.state === 'open' ? 'check' : info.state === 'wh' ? 'box' : info.state === 'next' ? 'arrow' : 'lock';
+  const foot = info.state === 'open' ? '열림' : info.state === 'next' ? fmt(info.price) : info.state === 'wh' ? '물류 구역' : info.state === 'plan' ? '예정' : (info.price ? fmt(info.price) : '잠김');
+  const sel = key === expSel;
+  const now = (info.floorId && info.floorId === currentFloorId() && info.state === 'open') ? '<span class="tl-now">현재 층</span>' : '';
+  const whTag = info.b1Wh ? `<span class="tl-wh">${tpIcon('box', 12)}B1 창고</span>` : '';
+  return `<button type="button" class="exp-tile st-${info.state} ${sel ? 'sel' : ''} ${extraCls}" data-exptile="${key}" aria-pressed="${sel ? 'true' : 'false'}" aria-label="${expTileLabel(info)}">
+    <span class="tl-top"><span class="tl-ord">${info.ord}</span>${info.state === 'next' ? '<span class="tl-next">NEXT</span>' : ''}<span class="tl-ic">${tpIcon(ic, 16)}</span></span>
+    <span class="tl-name">${info.name}</span>
+    ${extraCls ? `<span class="tl-sub">${info.sub || ''}</span>` : ''}
+    <span class="tl-foot"><b>${foot}</b>${now}${whTag}</span>
+  </button>`;
+}
+
+function expF1LadderHTML() {
   const un = f1UnlockedStage();
-  return F1_STAGES.map((def) => {
-    const st = def.stage;
-    const here = st <= un;
-    let badge = '';
-    let action = '';
-    if (st === 1) badge = '<span class="badge ok">기본 오픈</span>';
-    else if (here) badge = `<span class="badge ok">${(G.f1Legacy === 'starter' && st === 2) ? '기존 권리 보존' : '오픈'}</span>`;
-    else if (st === un + 1) {
-      badge = '<span class="badge">잠금</span>';
-      action = `<button data-exp="f1:${st}" ${G.money < def.cost ? 'disabled' : ''}>${fmt(def.cost)} · 계약</button>`;
-    } else {
-      badge = '<span class="badge">잠금</span>';
-      action = '<button disabled>이전 단계 먼저</button>';
+  const parts = [0, 1, 2].map((i) => {
+    const d = F1_STAGES[i + 1], prev = F1_STAGES[i];
+    const done = un >= i + 2, next = !done && un === i + 1;
+    const diff = d.cost - prev.cost;
+    return `<span class="el-step ${done ? 'done' : next ? 'next' : ''}"><em>${i + 1}차</em><b>${fmt(d.cost)}</b>${diff ? `<i class="${diff > 0 ? 'up' : 'down'}">${deltaText(diff)}</i>` : ''}</span>`;
+  }).join('<span class="el-arrow" aria-hidden="true">→</span>');
+  return `<div class="exp-ladder"><span class="el-title">1F 단계별 가격</span>${parts}<span class="el-note">단계가 올라갈수록 다음 확장 가격이 바뀝니다</span></div>`;
+}
+
+function expandDetailInner(key) {
+  const info = expTileInfo(key);
+  if (!info) return '';
+  const stateTxt = { open: 'OPEN · 열림', next: 'NEXT · 지금 확장 가능', lock: 'LOCK · 선행 조건 필요', wh: '창고·하역', plan: '예정' }[info.state] || '';
+  const facts = (info.facts || []).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  let btn = '';
+  if (info.state === 'next') {
+    if (info.expId) {
+      const lack = Math.max(0, (info.price || 0) - G.money);
+      btn = `<button type="button" class="ed-buy" data-exp="${info.expId}" ${lack ? 'disabled' : ''}>${lack ? '잔고 부족' : `${fmt(info.price)} · 확장하기`}</button>${lack ? `<span class="ed-note">${fmt(lack)} 더 필요 · 잔고 ${fmt(G.money)}</span>` : `<span class="ed-note">잔고 ${fmt(G.money)}</span>`}`;
+    } else if (info.restId) {
+      const lack = Math.max(0, (info.price || 0) - G.money);
+      btn = `<button type="button" class="ed-buy" data-restopen="${info.restId}" ${lack ? 'disabled' : ''}>${lack ? '잔고 부족' : `${fmt(info.price)} · 개방하기`}</button>${lack ? `<span class="ed-note">${fmt(lack)} 더 필요</span>` : ''}`;
     }
-    return `
-    <div class="card ${here ? 'done' : ''}">
-      <div class="card-top"><b>${def.label}</b>${badge}</div>
-      <p>${def.desc}</p>
-      ${action}
-    </div>`;
+  } else if (info.state === 'open') {
+    if (info.floorId) btn = `<button type="button" class="ed-move" data-gotofloor="${info.floorId}">이 층으로 이동</button>`;
+    else if (info.subJump) btn = `<button type="button" class="ed-move" data-setsub="${info.subJump}">화장실·설치 열기</button>`;
+    else btn = `<button type="button" class="ed-done" disabled>개방 완료</button>`;
+  } else if (info.state === 'lock') {
+    btn = `<button type="button" class="ed-locked" disabled>${tpIcon('lock', 14)} 선행 조건 필요</button>`;
+  } else if (info.state === 'wh') {
+    btn = `<button type="button" class="ed-locked" disabled>${tpIcon('box', 14)} 물류 준비 중</button>`;
+  } else {
+    btn = `<button type="button" class="ed-locked" disabled>${tpIcon('lock', 14)} 예정</button>`;
+  }
+  const jump = (info.state === 'lock' && info.reqKey) ? `<button type="button" class="ed-jump" data-expsel="${info.reqKey}">선행 구역 보기 ${tpIcon('arrow', 14)}</button>` : '';
+  let parking = '';
+  if (key === 'fl:b2') {
+    const nextPark = G.parkingCap >= 12 ? null : (G.parkingCap >= 8 ? 'parking3' : 'parking2');
+    const pEx = nextPark ? EXPANSIONS[nextPark] : null;
+    parking = `<div class="ed-parking"><dt>주차면 확장</dt><dd>현재 ${G.parkingCap}면${pEx ? ` · 다음 ${pEx.cap}면 ${fmt(pEx.price)}` : ' · 최대 12면'}</dd>${pEx ? `<button type="button" class="ed-park-btn" data-exp="${nextPark}" ${G.money < pEx.price ? 'disabled' : ''}>${fmt(pEx.price)} · ${pEx.cap}면으로 확장</button>` : ''}</div>`;
+  }
+  return `<div class="ed-main">
+      <span class="ed-state st-${info.state}">${stateTxt}</span>
+      <h3>${info.title}</h3>
+      <p class="ed-desc">${info.desc}</p>
+      <dl class="ed-facts">${facts}${parking}</dl>
+    </div>
+    <div class="ed-act">${jump}${btn}</div>`;
+}
+
+function viewExpandBoard() {
+  return `<div class="exp-wrap">
+    <div class="exp-head">
+      <h3>1F 평면 격자 맵</h3>
+      <ul class="exp-legend" aria-label="타일 상태 범례">
+        <li><i class="lg lg-open"></i>열림</li>
+        <li><i class="lg lg-next"></i>확장 가능</li>
+        <li><i class="lg lg-wh"></i>창고·하역</li>
+        <li><i class="lg lg-lock"></i>잠김</li>
+      </ul>
+    </div>
+    <div class="exp-board-scroll">
+      <div class="exp-1f" role="group" aria-label="1F 확장 격자 맵">${expTileBtn('f1:1', 'exp-base')}${EXP_1F_ORDER.map((k) => expTileBtn(k)).join('')}</div>
+    </div>
+    ${expF1LadderHTML()}
+    <div class="exp-head exp-head-floors">
+      <h3>층별 확장</h3>
+      <span class="exp-head-sub">가격 순서 1차 ${fmt(expCost('b2'))} → ${EXP_FLOORS.length}차 ${fmt(expCost('floor5'))}</span>
+    </div>
+    <div class="exp-floors">${EXP_FLOOR_ORDER.map((k) => expTileBtn(k, 'exp-fl')).join('')}</div>
+    <div class="exp-detail" id="expDetail" aria-live="polite">${expandDetailInner(expSel)}</div>
+    <details class="exp-plan">
+      <summary>평면도에서 직접 계약하기 <span>잠긴 구역을 클릭하면 바로 계약됩니다</span></summary>
+      <div class="exp-plan-body">${viewPlan('expand')}</div>
+    </details>
+  </div>`;
+}
+
+function selectExpTile(key) {
+  if (!expTileInfo(key)) return;
+  expSel = key;
+  const body = $('tabBody');
+  if (!body) return;
+  body.querySelectorAll('[data-exptile]').forEach((b) => {
+    const on = b.dataset.exptile === key;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+  const d = body.querySelector('#expDetail');
+  if (d) { d.innerHTML = expandDetailInner(key); bindExpandDetail(d); }
 }
-function viewExpand() {
-  const rows = [];
-  const zoneRow = (id, label, on, desc) => `
-    <div class="card ${on ? 'done' : ''}">
-      <div class="card-top"><b>${EXPANSIONS[id].label || label}</b><span class="badge ${on ? 'ok' : ''}">${on ? '오픈' : '잠김'}</span></div>
-      <p>${desc}</p>
-      ${on ? '' : `<button data-exp="${id}" ${G.money < EXPANSIONS[id].price ? 'disabled' : ''}>${fmt(EXPANSIONS[id].price)} · 계약</button>`}
-    </div>`;
-  rows.push(...f1StageCards());   // MGD-006: 1F 명품관은 1~4단계로 분할 계약(0/10k/15k/10k=35,000원 잠정)
-  rows.push(zoneRow('floor2', '2F 패션관', G.zones.floor2, EXPANSIONS.floor2.desc));
-  rows.push(zoneRow('floor3', '3F 리빙·가전관', G.zones.floor3, EXPANSIONS.floor3.desc));
-  rows.push(zoneRow('floor4', '4F 컬처·키즈관', G.zones.floor4, EXPANSIONS.floor4.desc));
-  rows.push(zoneRow('floor5', '5F 영화관·VIP', G.zones.floor5, EXPANSIONS.floor5.desc));
-  rows.push(zoneRow('b1', 'B1 푸드코트·식품관', G.zones.b1, EXPANSIONS.b1.desc));
-  rows.push(zoneRow('b2', 'B2 지하 주차장', !!G.floors.B2, EXPANSIONS.b2.desc));
-  const park = G.parkingCap >= 12 ? null : (G.parkingCap >= 8 ? 'parking3' : 'parking2');
-  rows.push(park ? `<div class="card"><div class="card-top"><b>주차장</b><span class="badge">${G.parkingCap}면</span></div>
-      <p>${EXPANSIONS[park].desc}</p><button data-exp="${park}" ${G.money < EXPANSIONS[park].price ? 'disabled' : ''}>${fmt(EXPANSIONS[park].price)} · 확장</button></div>`
-    : `<div class="card done"><div class="card-top"><b>주차장</b><span class="badge ok">12면</span></div><p>최대 확장 완료</p></div>`);
-  rows.push(`<div class="card ${G.transport.escalator ? 'done' : ''}"><div class="card-top"><b>에스컬레이터</b><span class="badge ${G.transport.escalator ? 'ok' : ''}">${G.transport.escalator ? '설치' : '미설치'}</span></div>
-    <p>${EXPANSIONS.escalator.desc}</p>${G.transport.escalator ? '' : `<button data-exp="escalator" ${G.money < 60000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(60000)} · 설치</button>`}</div>`);
-  rows.push(`<div class="card ${G.transport.elevator ? 'done' : ''}"><div class="card-top"><b>엘리베이터 (B2~5F)</b><span class="badge ${G.transport.elevator ? 'ok' : ''}">${G.transport.elevator ? '설치' : '미설치'}</span></div>
-    <p>${EXPANSIONS.elevator.desc}</p>${G.transport.elevator ? '' : `<button data-exp="elevator" ${G.money < 90000 || !G.zones.floor2 ? 'disabled' : ''}>${fmt(90000)} · 설치</button>`}</div>`);
-  const floorRows = FLOORS.map((f) => `<div class="fh-row ${floorUnlocked(f.id) ? 'on' : ''}">
-      <b>${f.id}</b><span>${f.icon} ${f.kr}</span><em>${floorUnlocked(f.id) ? (restState(f.id).open ? '화장실 영업' : '화장실 휴무') : '잠김'}</em>
-      ${floorUnlocked(f.id) ? `<button class="mini-btn" data-gotofloor="${f.id}">이동</button>` : ''}</div>`).join('');
-  return `<div class="sec-title">구역 · 층 확장 <span>돈으로 면적을 넓힙니다</span></div>
-    <div class="plan-hint">도면에서 잠긴 구역을 클릭해 바로 계약할 수 있습니다 · 1F/2F 전환</div>
-    <div class="cards">${rows.join('')}</div>
-    <div class="sec-title">7개 층 현황 <span>엘리베이터 · 층 선택 패널</span></div>
-    <div class="floor-list">${floorRows}</div>
-    <div class="note">엘리베이터를 설치하면 E키나 오른쪽 층 레일로 B2~5F를 오갑니다. 새 층을 열면 그 층 화장실은 <b>태블릿 &gt; 화장실</b>에서 유료로 개방합니다.</div>`;
+function bindExpandDetail(root) {
+  if (!root) return;
+  root.querySelectorAll('button[data-exp]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); buyExpansion(b.dataset.exp); renderTablet(); }));
+  root.querySelectorAll('button[data-restopen]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); buyRestroomOpen(b.dataset.restopen); renderTablet(); }));
+  root.querySelectorAll('button[data-gotofloor]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); closeTablet(); gotoFloor(b.dataset.gotofloor); }));
+  root.querySelectorAll('button[data-expsel]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); selectExpTile(b.dataset.expsel); }));
+  root.querySelectorAll('button[data-setsub]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); tabletTab = b.dataset.setsub; renderTablet(); }));
 }
+function ensureExpSel() {
+  const valid = new Set([...EXP_1F_ORDER, 'f1:1', ...EXP_FLOOR_ORDER]);
+  if (expSel && valid.has(expSel)) return;
+  const stageNext = ['f1:2', 'f1:3', 'f1:4'].find((k) => expTileInfo(k).state === 'next');
+  expSel = stageNext || EXP_FLOOR_ORDER.find((k) => expTileInfo(k).state === 'next') || EXP_1F_ORDER.find((k) => expTileInfo(k).state === 'next') || 'f1:1';
+}
+function expNextCount() {
+  let n = 0;
+  for (const k of [...EXP_1F_ORDER, ...EXP_FLOOR_ORDER]) { const t = expTileInfo(k); if (t && t.state === 'next' && t.expId) n++; }
+  return n;
+}
+
 function viewBrands() {
   const cards = BRANDS.map((b) => {
     const on = G.brands.has(b.id);
@@ -6327,61 +6656,139 @@ function viewBrands() {
 }
 
 function viewSecurity() {
-  return `
-  <div class="sec-title">보안요원 <span>${G.security ? '고용 중 Lv.' + G.security + ' · 매장 보안 ' + securityPct() + '%' : '미고용'}</span></div>
-  <div class="card ${G.security ? 'done' : ''}">
-    <div class="card-top"><b>매장 보안요원</b><span class="badge ${G.security ? 'ok' : ''}">${G.security ? '자동 출동' : '미고용'}</span></div>
-    <p>진상 손님이 나타나면 자동으로 출동해 처리합니다. 처리 시 평판·별점이 함께 오릅니다. (미고용 시 플레이어가 직접 <b>E</b>로 제지)</p>
-    ${G.security ? '' : `<button data-sechire="1" ${G.money < 45000 ? 'disabled' : ''}>${fmt(45000)} · 고용 (Lv.1)</button>`}
-    ${G.security === 1 ? `<button data-sechire="2" ${G.money < 80000 ? 'disabled' : ''}>${fmt(80000)} · Lv.2 업그레이드</button>` : ''}
-    ${G.security ? `<button class="mini-btn" data-secfire="1">해고</button>` : ''}
-  </div>`;
+  return `<section class="st-block st-sec">
+    <header class="st-block-head"><h3>보안요원</h3><span>${G.security ? `고용 중 Lv.${G.security} · 매장 보안 ${securityPct()}%` : `미고용 · 매장 보안 ${securityPct()}%`}</span></header>
+    <p class="st-hint">진상 손님이 나타나면 자동으로 출동해 처리합니다. 처리 시 평판·별점이 함께 오릅니다. 미고용 시 플레이어가 직접 <b>E</b>로 제지합니다.</p>
+    <div class="st-sec-act">
+      ${G.security ? '' : `<button type="button" class="st-hire" data-sechire="1" ${G.money < 45000 ? 'disabled' : ''}>${fmt(45000)} · 고용 (Lv.1)</button>`}
+      ${G.security === 1 ? `<button type="button" class="st-hire" data-sechire="2" ${G.money < 80000 ? 'disabled' : ''}>${fmt(80000)} · Lv.2 업그레이드</button>` : ''}
+      ${G.security ? '<button type="button" class="st-fire" data-secfire="1">해고</button>' : ''}
+    </div>
+  </section>`;
 }
+
 function viewStaff() {
   const ZL = { starter: '1F 스타터 뷰티', fashion: '1F 패션·잡화관', food: '1F 푸드코트', floor2: '2F 리빙·가전관' };
   const regs = G.registers.filter((r) => r.active);
   const byZone = {};
   for (const r of regs) (byZone[r.def.zone] = byZone[r.def.zone] || []).push(r);
+  const stocker = G.staff.stocker;
+  const stockerSpec = stocker ? STAFF_SPEC.stocker[stocker.grade - 1] : null;
+  const hiredBooths = regs.filter((r) => G.boothStaff[r.def.boothId]).length;
+  const wages = (typeof boothWages === 'function' ? boothWages() : 0) + (stocker ? STAFF_SPEC.stocker[stocker.grade - 1].wage : 0);
   const boothRow = (r) => {
     const st = G.boothStaff[r.def.boothId];
+    const curSpec = st ? BOOTH_STAFF[st.grade - 1] : null;
     const btns = BOOTH_STAFF.map((sp) => {
       const owned = st && st.grade >= sp.grade;
       const price = boothStaffCost(r.def.boothId, sp.grade);
       const can = !owned && (!st || st.grade === sp.grade - 1);
-      return `<button class="mini-btn" data-booth="${r.def.boothId}:${sp.grade}" ${!can || G.money < price ? 'disabled' : ''}>${owned ? '★'.repeat(sp.grade) : `${'★'.repeat(sp.grade)} ${fmt(price)}`}</button>`;
+      return `<button type="button" class="st-gbtn ${owned ? 'owned' : ''}" data-booth="${r.def.boothId}:${sp.grade}" ${(!can || G.money < price) ? 'disabled' : ''} title="${sp.name} · ${sp.desc} · 일급 ${fmt(sp.wage)}"><span>${'★'.repeat(sp.grade)}</span><em>${owned ? '보유' : fmt(price)}</em></button>`;
     }).join('');
-    return `<div class="booth-row">
-      <div class="booth-name"><b>${brandName(r.def.brand)}</b><span>${r.def.label.replace(brandName(r.def.brand) + ' ', '')} · ${st ? BOOTH_STAFF[st.grade - 1].name + ' (' + '★'.repeat(st.grade) + ')' : '미고용'}</span></div>
-      <div class="booth-btns">${btns}${st ? `<button class="mini-btn fire-btn" data-firebooth="${r.def.boothId}">해고</button>` : ''}</div></div>`;
+    return `<div class="st-row ${st ? 'on' : ''}">
+      <div class="st-row-id"><b>${brandName(r.def.brand)}</b><span>${r.def.label.replace(brandName(r.def.brand) + ' ', '')} · ${curSpec ? `${curSpec.name} (${'★'.repeat(st.grade)})` : '미고용'}</span></div>
+      <div class="st-row-act">${btns}${st ? `<button type="button" class="st-fire" data-firebooth="${r.def.boothId}">해고</button>` : ''}</div>
+    </div>`;
   };
-  const zoneBlocks = Object.keys(byZone).map((z) => `
-    <div class="staff-block">
-      <div class="staff-head"><b>${ZL[z] || z}</b><span>${byZone[z].length}개 부스</span></div>
+  const zoneBlocks = Object.keys(byZone).map((z) => `<section class="st-block">
+      <header class="st-block-head"><h3>${ZL[z] || z}</h3><span>${byZone[z].length}개 부스</span></header>
       ${byZone[z].map(boothRow).join('')}
-      <div class="note">부스마다 전용 캐셔를 배치하면 그 카운터에서 자동 결제합니다. 2등급부터 선물 포장까지 처리합니다.</div>
-    </div>`).join('') || '<div class="empty">입점한 브랜드가 없습니다 — 브랜드 탭에서 계약하세요</div>';
-  const roleCard = (role, title) => {
+    </section>`).join('') || '<div class="empty">입점한 브랜드가 없습니다 — 확장 탭의 브랜드 입점에서 계약하세요.</div>';
+  const roleCard = (role, title, hint) => {
     const cur = G.staff[role];
-    return `<div class="staff-block"><div class="staff-head"><b>${title}</b><span>${cur ? '현재 ' + STAFF_SPEC[role][cur.grade - 1].name + ' (' + '★'.repeat(cur.grade) + ')' : '미고용'}${cur ? ` <button class="mini-btn fire-btn" data-firestaff="${role}">해고</button>` : ''}</span></div>
-    <div class="grade-table">${STAFF_SPEC[role].map((sp) => {
+    const curSpec = cur ? STAFF_SPEC[role][cur.grade - 1] : null;
+    return `<section class="st-block"><header class="st-block-head"><h3>${title}</h3><span>${cur ? `${curSpec.name} (${'★'.repeat(cur.grade)}) <button type="button" class="st-fire" data-firestaff="${role}">해고</button>` : '미고용'}</span></header>
+    ${hint ? `<p class="st-hint">${hint}</p>` : ''}
+    <div class="st-grades">${STAFF_SPEC[role].map((sp) => {
       const owned = cur && cur.grade >= sp.grade;
       const canUp = cur && cur.grade === sp.grade - 1;
       const canHire = !cur && sp.grade === 1;
       const price = canUp ? sp.cost - STAFF_SPEC[role][cur.grade - 1].cost : sp.cost;
-      return `<div class="grade-row ${owned ? 'owned' : ''}">
-        <span class="g-badge g${sp.grade}">${'★'.repeat(sp.grade)}</span>
-        <div class="g-info"><b>${sp.grade}등급 · ${sp.name}</b><span>${sp.desc}</span>
-          <em>일급 ${fmt(sp.wage)} · 처리 ${sp.speed.toFixed(2)}초/개</em></div>
-        ${owned ? '<span class="owned-tag">보유</span>' : (canHire || canUp ? `<button data-staff="${role}:${sp.grade}" ${G.money < price ? 'disabled' : ''}>${canHire ? '고용' : '승급'} ${fmt(price)}</button>` : '<span class="locked-tag">이전 등급 필요</span>')}
+      return `<div class="st-grow ${owned ? 'owned' : ''}">
+        <div class="st-ginfo"><b><span class="st-stars">${'★'.repeat(sp.grade)}</span> ${sp.grade}등급 · ${sp.name}</b><span>${sp.desc}</span><em>일급 ${fmt(sp.wage)} · 처리 ${sp.speed.toFixed(2)}초/개</em></div>
+        ${owned ? '<span class="st-tag-owned">보유</span>' : (canHire || canUp ? `<button type="button" class="st-hire" data-staff="${role}:${sp.grade}" ${G.money < price ? 'disabled' : ''}>${canHire ? '고용' : '승급'} ${fmt(price)}</button>` : '<span class="st-tag-lock">이전 등급 필요</span>')}
       </div>`;
-    }).join('')}</div></div>`;
+    }).join('')}</div></section>`;
   };
-  return `<div class="sec-title">직원 <span>부스 전용 캐셔 · 진열 직원</span></div>
+  return `<div class="st-sum">
+      <div class="st-kpi"><span>부스 캐셔</span><b>${hiredBooths}<em> / ${regs.length}부스</em></b><p>고용한 부스 카운터에서 자동 결제</p></div>
+      <div class="st-kpi"><span>진열·재고 직원</span><b>${stocker ? `${stocker.grade}등급 ${stockerSpec.name}` : '미고용'}</b><p>${stocker ? `${stockerSpec.speed.toFixed(2)}초/개 · 일급 ${fmt(stockerSpec.wage)}` : '창고 상자를 매대로 옮겨 줍니다'}</p></div>
+      <div class="st-kpi"><span>보안요원</span><b>${G.security ? 'Lv.' + G.security : '미고용'}</b><p>매장 보안 ${securityPct()}%</p></div>
+      <div class="st-kpi"><span>오늘 예상 일급</span><b>${fmt(wages)}</b><p>영업 마감 때 정산</p></div>
+    </div>
+    <h3 class="tph">부스 캐셔 <span>부스마다 전용 캐셔를 배치하면 그 카운터에서 자동 결제합니다 · 2등급부터 선물 포장</span></h3>
     ${zoneBlocks}
-    ${roleCard('stocker', '진열·재고 직원 (전 부스 창고 담당)')}
-    ${G.staff.stocker && !G.boxes.length ? '<div class="note">진열 직원은 창고에 쌓인 상자를 매대로 옮기는 역할입니다 — 지금 상자가 없으니 <b>발주 탭</b>에서 상품을 발주하세요.</div>' : ''}
-    <div class="note">일급은 하루 영업이 끝날 때 정산됩니다. 부스 캐셔는 고용한 부스 카운터에 상주하며 자동 결제합니다.</div>`;
+    ${roleCard('stocker', '진열·재고 직원', '창고에 쌓인 상자를 매대로 옮겨 진열합니다.')}
+    ${G.staff.stocker && !G.boxes.length ? '<p class="st-hint">진열 직원은 창고에 쌓인 상자를 매대로 옮기는 역할입니다 — 지금 상자가 없으니 <b>주문</b> 탭에서 상품을 발주하세요.</p>' : ''}`;
 }
+
+/* ---------- 현황 탭: 오늘 매출 · 인기 품목 · 재고 경고 ---------- */
+function stockAlerts() {
+  const out = [];
+  for (const s of W.shelves) {
+    if (!s.active) continue;
+    const cap = s.isGondola ? Math.max(1, (s.max || 1) * (s.depth || 1)) : Math.max(1, s.max || 1);
+    const n = s.items.length;
+    const nm = `${brandName(s.brand)} ${s.isGondola ? '곤돌라' : (s.level + 1) + '단'}`;
+    if (s.everStocked && n === 0) out.push({ sev: 'out', nm, n, cap });
+    else if (s.everStocked && n <= Math.floor(cap * 0.3)) out.push({ sev: 'low', nm, n, cap });
+  }
+  out.sort((a, b) => (a.sev === b.sev ? a.n - b.n : (a.sev === 'out' ? -1 : 1)));
+  return out;
+}
+function viewStats() {
+  const st = G.stats;
+  const sales = Math.round(st.daySales || 0);
+  const payCount = st.dayPayCount || 0, qty = st.dayItemQty || 0;
+  const served = st.dayServedCustomers || 0;
+  const autoCount = st.dayAutoCount || 0, autoAmt = Math.round(st.dayAutoAmount || 0);
+  const spend = Math.round(st.dayCashExpense || 0);
+  const wages = (typeof boothWages === 'function' ? boothWages() : 0) + (G.staff.stocker ? STAFF_SPEC.stocker[G.staff.stocker.grade - 1].wage : 0);
+  const shelves = W.shelves.filter((s) => s.active);
+  const alerts = stockAlerts();
+  const outN = alerts.filter((a) => a.sev === 'out').length, lowN = alerts.filter((a) => a.sev === 'low').length;
+  const idleN = shelves.filter((s) => !s.everStocked && s.items.length === 0).length;
+  const boothBoxes = (W.booths || []).reduce((n, b) => n + ((b.rack && b.rack.boxes) ? b.rack.boxes.length : 0), 0);
+  const alertHTML = alerts.length
+    ? `<ul class="sa-list">${alerts.slice(0, 5).map((a) => `<li class="sa-${a.sev}"><span class="sa-tag">${a.sev === 'out' ? '품절' : '부족'}</span><b>${a.nm}</b><span class="sa-n">${a.n}/${a.cap}</span></li>`).join('')}</ul>${alerts.length > 5 ? `<p class="sa-more">외 ${alerts.length - 5}곳</p>` : ''}`
+    : `<p class="sa-ok">${tpIcon('check', 16)} 진열대 재고가 충분합니다${idleN ? ` · 진열 전 ${idleN}곳` : ''}</p>`;
+  const itemsSold = Object.entries(st.dayItemSales || {}).filter(([pid, n]) => BY_ID[pid] && n > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxQ = itemsSold.length ? itemsSold[0][1] : 1;
+  const itemHTML = itemsSold.length
+    ? `<ol class="stat-rank">${itemsSold.map(([pid, n], i) => {
+        const p = BY_ID[pid];
+        return `<li><em class="sr-i">${i + 1}</em><img src="${productThumb(p)}" alt="" /><div class="sr-m"><b>${p.name}</b><span>${brandName(p.brand)}</span><i class="sr-bar"><i style="width:${Math.max(8, Math.round(n / maxQ * 100))}%"></i></i></div><div class="sr-v"><b>${n}개</b><span>${fmt(n * priceOf(pid))}</span></div></li>`;
+      }).join('')}</ol>`
+    : '<p class="sc-empty">아직 오늘 판매 기록이 없습니다. 영업을 시작하면 팔린 수량 순서로 여기에 쌓입니다.</p>';
+  const brandSold = Object.entries(st.brandSales || {}).filter(([bid, v]) => v > 0 && BRAND_BY_ID[bid]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxB = brandSold.length ? brandSold[0][1] : 1;
+  const brandHTML = brandSold.length
+    ? `<ol class="stat-rank stat-brank">${brandSold.map(([bid, v], i) => `<li><em class="sr-i">${i + 1}</em><div class="sr-m"><b>${brandName(bid)}</b><i class="sr-bar"><i style="width:${Math.max(8, Math.round(v / maxB * 100))}%"></i></i></div><div class="sr-v"><b>${fmt(v)}</b></div></li>`).join('')}</ol>`
+    : '<p class="sc-empty">브랜드별 매출은 첫 결제가 들어오면 표시됩니다.</p>';
+  return `<section class="stat-alert ${alerts.length ? 'has' : 'calm'}">
+      <div class="sa-head"><h3>${alerts.length ? '재고 경고' : '재고 상태'}</h3><span>${alerts.length ? `품절 ${outN}곳 · 부족 ${lowN}곳` : '경고 없음'}</span></div>
+      ${alertHTML}
+      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 발주 후 12초 뒤 각 부스 창고에 도착</p>` : ''}
+    </section>
+    <section class="stat-kpis">
+      <div class="sk sk-main"><span>오늘 매출</span><b>${fmt(sales)}</b><p>결제 ${payCount}건 · ${qty}개${autoCount ? ` · 자동매출 ${autoCount}건 ${fmt(autoAmt)}` : ''}</p></div>
+      <div class="sk"><span>손님 응대</span><b>${served}<em>명</em></b><p>${G.open ? (G.closing ? '마감 중' : '영업 중') : '영업 전'} · DAY ${G.day}</p></div>
+      <div class="sk"><span>잔고</span><b>${fmt(G.money)}</b><p>오늘 지출 ${fmt(spend)} · 예상 일급 ${fmt(wages)}</p></div>
+      <div class="sk"><span>진열대</span><b>${shelves.length}<em>곳</em></b><p>품절 ${outN} · 부족 ${lowN} · 진열 전 ${idleN}</p></div>
+    </section>
+    <section class="stat-split">
+      <div class="stat-card">
+        <div class="sc-head"><h3>인기 품목</h3><span>오늘 판매 수량</span></div>
+        ${itemHTML}
+      </div>
+      <div class="stat-card">
+        <div class="sc-head"><h3>브랜드별 매출</h3><span>오늘</span></div>
+        ${brandHTML}
+        <div class="sc-foot">부스 창고 상자 ${boothBoxes}개 · 입고 대기 ${G.orders.length}상자 · 직원 ${Object.keys(G.boothStaff).length + (G.staff.stocker ? 1 : 0) + (G.security ? 1 : 0)}명</div>
+      </div>
+    </section>`;
+}
+
 function viewDecor() {
   const decor = DECOR.map((d) => `<div class="card ${G.decor.has(d.id) ? 'done' : ''}">
     <div class="card-top"><b>${d.name}</b><span class="badge ${G.decor.has(d.id) ? 'ok' : ''}">${G.decor.has(d.id) ? '설치됨' : fmt(d.price)}</span></div>
@@ -6841,7 +7248,7 @@ function bindTabBody() {
     inp.addEventListener('change', apply);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
   });
-  body.querySelectorAll('button[data-exp]').forEach((b) => b.addEventListener('click', () => { buyExpansion(b.dataset.exp); renderTablet(); }));
+  body.querySelectorAll('button[data-exp]').forEach((b) => { if (b.closest('#expDetail')) return; b.addEventListener('click', () => { buyExpansion(b.dataset.exp); renderTablet(); }); });
   body.querySelectorAll('button[data-brand]').forEach((b) => b.addEventListener('click', () => { admitBrand(b.dataset.brand); renderTablet(); }));
   body.querySelectorAll('button[data-staff]').forEach((b) => b.addEventListener('click', () => {
     const [role, g] = b.dataset.staff.split(':');
@@ -6882,12 +7289,23 @@ function bindTabBody() {
     toast('브랜드 스타일을 바꿨습니다');
   }));
   body.querySelectorAll('button[data-popup]').forEach((b) => b.addEventListener('click', () => { contractPopup(b.dataset.popup); renderTablet(); }));
-  body.querySelectorAll('button[data-gotofloor]').forEach((b) => b.addEventListener('click', () => { closeTablet(); gotoFloor(b.dataset.gotofloor); }));
-  body.querySelectorAll('button[data-restopen]').forEach((b) => b.addEventListener('click', () => { buyRestroomOpen(b.dataset.restopen); renderTablet(); }));
+  body.querySelectorAll('button[data-gotofloor]').forEach((b) => { if (b.closest('#expDetail')) return; b.addEventListener('click', () => { closeTablet(); gotoFloor(b.dataset.gotofloor); }); });
+  body.querySelectorAll('button[data-restopen]').forEach((b) => { if (b.closest('#expDetail')) return; b.addEventListener('click', () => { buyRestroomOpen(b.dataset.restopen); renderTablet(); }); });
   body.querySelectorAll('button[data-place]').forEach((b) => b.addEventListener('click', () => { startPlacement(b.dataset.place); }));
   const cv = document.getElementById('planCanvas');
   if (cv) cv.addEventListener('click', planClick);
   body.querySelectorAll('button[data-planfloor]').forEach((b) => b.addEventListener('click', () => { planFloor = b.dataset.planfloor; renderTablet(); }));
+  // MGD-TABLET-UX-001 — 보조 탭 · 장바구니 스테퍼 · 확장 격자 타일 선택
+  body.querySelectorAll('button[data-subtab]').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.subtab; renderTablet(); }));
+  body.querySelectorAll('button[data-cartplus]').forEach((b) => b.addEventListener('click', () => { orderCartChange(b.dataset.cartplus, 1); renderTablet(); }));
+  body.querySelectorAll('button[data-cartminus]').forEach((b) => b.addEventListener('click', () => { orderCartChange(b.dataset.cartminus, -1); renderTablet(); }));
+  body.querySelectorAll('button[data-cartall]').forEach((b) => b.addEventListener('click', () => { orderCartAddBrand(b.dataset.cartall); renderTablet(); }));
+  const _ccb = body.querySelector('button[data-cartclear]');
+  if (_ccb) _ccb.addEventListener('click', () => { orderCartClear(); renderTablet(); });
+  const _cbb = body.querySelector('button[data-cartbuy]');
+  if (_cbb) _cbb.addEventListener('click', () => { orderCartCheckout(); if (G.phase === 'tablet') renderTablet(); });
+  body.querySelectorAll('button[data-exptile]').forEach((b) => b.addEventListener('click', () => selectExpTile(b.dataset.exptile)));
+  bindExpandDetail(document.getElementById('expDetail'));
 }
 function viewPlan(mode) {
   const fid = FLOOR_BY_ID[planFloor] ? planFloor : '1F';
@@ -8245,6 +8663,8 @@ function deliverToVipShopper() {
   statsAdd('dayVipPay', pay);
   statsAdd('goodsSales', goods);
   statsAdd('dayItemQty', got.length); statsAdd('itemQty', got.length);
+  G.stats.dayItemSales = G.stats.dayItemSales || {};
+  for (const w of got) G.stats.dayItemSales[w.pid] = (G.stats.dayItemSales[w.pid] || 0) + 1;
   let cogsV = 0;
   for (const w of got) {
     const bp = BY_ID[w.pid];
