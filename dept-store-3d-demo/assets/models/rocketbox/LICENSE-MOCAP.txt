@@ -1,0 +1,20 @@
+rocketbox-mocap.glb — 3인칭 사장 캐릭터 모션(모캡) 클립 모음
+================================================================
+이 파일에는 메시·스킨·텍스처가 없다. Rocketbox 사장 모델(Bip01 스켈레톤)에 이름으로 바인딩되는
+애니메이션 클립(뼈 회전 + 골반 위치 트랙)만 들어 있다.
+
+애니메이션 원본 (CC0 1.0 · 퍼블릭 도메인 · 출처 표기 불필요 · 상업/Steam 판매 가능):
+  - Quaternius — Universal Animation Library 1 (Standard)   https://quaternius.itch.io/universal-animation-library
+      UAL1_Standard.glb  sha256 69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997
+  - Quaternius — Universal Animation Library 2 (Standard)   https://quaternius.com/packs/universalanimationlibrary.html
+      UAL2_Standard.glb  sha256 8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8
+  License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/) · Models by @Quaternius
+
+리타깃 대상 리그:
+  - Microsoft Rocketbox 아바타 16종 공용 스켈레톤 `Bip01` (MIT License — LICENSE-ROCKETBOX.md)
+  - T-포즈(UAL) → A-포즈(Rocketbox) rest 정렬 보정 포함. 굽는 방법은 tools/mocap/README.md 참고.
+
+들어 있는 클립 (12):
+  Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Crouch_Idle_Loop, Crouch_Fwd_Loop,
+  Fixing_Kneeling, Kneel_Fix_Loop(파생 — Fixing_Kneeling 의 꿇고 정리하는 구간 1.08~3.74s 루프),
+  Jump_Start, Jump_Loop, Jump_Land, Walk_Carry_Loop

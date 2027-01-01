@@ -1,0 +1,352 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>MGD mocap offline bake — UAL1/UAL2 → Rocketbox Bip01</title>
+<style>html,body{margin:0;background:#111;color:#ccc;font:12px monospace}</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.js" } }</script>
+</head><body>
+<pre id="log">loading...</pre>
+<script type="module">
+/* MGD-PLAYER-3P-MOCAP-001 — 오프라인 베이크 페이지 (브라우저 전용 계산, 파일 쓰기는 bake_mocap_glb.mjs 가 한다)
+   Quaternius UAL1/UAL2(CC0, T-포즈 rest) → Microsoft Rocketbox Business_Male_01(Bip01, A-포즈 rest) 리타깃.
+   rest 정렬: 본이 가리키는 '뼈 방향'(월드)을 목표 rest → 소스 rest 로 옮기는 최소 회전 A(b) 를 구해
+      targetWorld(t) = (srcWorld(t) × inv(srcRestWorld)) × A(b) × tgtRestWorld
+   로 적용한다. (A(b) 없이 rest-delta 만 쓰면 A-포즈↔T-포즈 44° 차이 때문에 팔이 몸통 뒤로 더 돌아간다.)
+   페이지는 계산 결과(키프레임 Float32 → base64)를 window.__BAKE_RESULT__ 에 넣고, Node 스크립트가 GLB 로 쓴다. */
+import * as THREE from 'three';
+import { GLTFLoader } from '../../vendor/GLTFLoader.js';
+import { MeshoptDecoder } from '../../vendor/meshopt_decoder.module.js';
+
+const out = window.__BAKE_OUT__ = { ok: false, log: [] };
+const logEl = document.getElementById('log');
+const log = (m) => { out.log.push(String(m)); logEl.textContent = out.log.join('\n'); };
+const params = new URLSearchParams(location.search);
+const UAL1_URL = params.get('ual1') || '/__src__/ual1.glb';
+const UAL2_URL = params.get('ual2') || '/__src__/ual2.glb';
+const MODEL_URL = params.get('model') || '../../assets/models/rocketbox/Business_Male_01.low.glb';
+const ALIGN = params.get('align') || 'arc';           // arc(기본) | none | full
+const NOALIGN = new Set((params.get('noalign') || '').split(',').map((s) => s.trim()).filter(Boolean));
+const NOFINGER = params.get('nofinger') !== '0';   // 기본: 손가락 뿌리 본은 리타깃에서 뺄다 (Rocketbox 의 자연스러운 휴지 손가락 유지 — 손가락을 옮기면 손가락이 굳은 갈고리 모양이 된다, 실사 비교 확인)
+const WANT = (params.get('clips') || [
+  'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop',
+  'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Fixing_Kneeling', 'Walk_Carry_Loop',
+].join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+const FPS = 30;
+// 접지 보정 모드 — none: 그대로 · float: 클립 전체가 8mm 넘게 뜨면 가장 낮은 프레임이 지면에 닿도록 전체를 내림(이동 클립) ·
+//   lift: 발끝이 3mm 넘게 파고드는 프레임만 그만큼 올림 · ground: 전체가 뜬 클립은 내리고, 파고드는 프레임은 올림
+//   Jump 3종은 공중 동작(게임이 jumpY 로 띄운다) → 보정 없음.
+const GROUND_MODE = {
+  Idle_Loop: 'float', Walk_Loop: 'float', Jog_Fwd_Loop: 'float', Sprint_Loop: 'float',
+  Crouch_Idle_Loop: 'ground', Crouch_Fwd_Loop: 'ground', Fixing_Kneeling: 'lift',
+  Jump_Start: 'none', Jump_Loop: 'none', Jump_Land: 'none', Walk_Carry_Loop: 'ground',
+};
+// 파생 클립 — 원본 클립의 구간을 잘라 이음매를 다듬은 루프 (게임 '앉기' = 한쪽 무릎 꿇고 정리하는 자세 유지)
+//   Fixing_Kneeling 은 서기→꿇기→정리→일어서기 5.2s 일회성 → 꿇고 정리하는 1.08~3.74s 구간이 시작/끝 자세 거리 1.6cm 로 루프에 적합(실측).
+const DERIVED = [
+  { name: 'Kneel_Fix_Loop', source: 'Fixing_Kneeling', t0: 1.08, t1: 3.74, blendFrames: 10 },
+];
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+const NAMES = {
+  Bip01_Pelvis: 'pelvis', Bip01_Spine: 'spine_01', Bip01_Spine1: 'spine_02', Bip01_Spine2: 'spine_03',
+  Bip01_Neck: 'neck_01', Bip01_Head: 'Head',
+  Bip01_L_Clavicle: 'clavicle_l', Bip01_L_UpperArm: 'upperarm_l', Bip01_L_Forearm: 'lowerarm_l', Bip01_L_Hand: 'hand_l',
+  Bip01_R_Clavicle: 'clavicle_r', Bip01_R_UpperArm: 'upperarm_r', Bip01_R_Forearm: 'lowerarm_r', Bip01_R_Hand: 'hand_r',
+  Bip01_L_Thigh: 'thigh_l', Bip01_L_Calf: 'calf_l', Bip01_L_Foot: 'foot_l', Bip01_L_Toe0: 'ball_l',
+  Bip01_R_Thigh: 'thigh_r', Bip01_R_Calf: 'calf_r', Bip01_R_Foot: 'foot_r', Bip01_R_Toe0: 'ball_r',
+  Bip01_L_Finger0: 'index_01_l', Bip01_L_Finger1: 'middle_01_l', Bip01_L_Finger2: 'ring_01_l', Bip01_L_Finger3: 'pinky_01_l', Bip01_L_Finger4: 'thumb_01_l',
+  Bip01_R_Finger0: 'index_01_r', Bip01_R_Finger1: 'middle_01_r', Bip01_R_Finger2: 'ring_01_r', Bip01_R_Finger3: 'pinky_01_r', Bip01_R_Finger4: 'thumb_01_r',
+};
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+
+function bonesOf(root) { const o = {}; root.traverse((x) => { if (x.isBone) o[x.name] = x; }); return o; }
+// 뼈 방향 기준 자식 — Rocketbox 는 Spine 의 첫 자식이 Thigh 라서 '첫 자식' 휴리스틱을 쓰면 엉뚱한 방향이 나온다 → 사슬을 명시한다.
+const T_CHILD = {
+  Bip01_Pelvis: 'Bip01_Spine', Bip01_Spine: 'Bip01_Spine1', Bip01_Spine1: 'Bip01_Spine2', Bip01_Spine2: 'Bip01_Neck', Bip01_Neck: 'Bip01_Head',
+  Bip01_L_Clavicle: 'Bip01_L_UpperArm', Bip01_L_UpperArm: 'Bip01_L_Forearm', Bip01_L_Forearm: 'Bip01_L_Hand', Bip01_L_Hand: 'Bip01_L_Finger1',
+  Bip01_R_Clavicle: 'Bip01_R_UpperArm', Bip01_R_UpperArm: 'Bip01_R_Forearm', Bip01_R_Forearm: 'Bip01_R_Hand', Bip01_R_Hand: 'Bip01_R_Finger1',
+  Bip01_L_Thigh: 'Bip01_L_Calf', Bip01_L_Calf: 'Bip01_L_Foot', Bip01_L_Foot: 'Bip01_L_Toe0',
+  Bip01_R_Thigh: 'Bip01_R_Calf', Bip01_R_Calf: 'Bip01_R_Foot', Bip01_R_Foot: 'Bip01_R_Toe0',
+  Bip01_L_Finger0: 'Bip01_L_Finger01', Bip01_L_Finger1: 'Bip01_L_Finger11', Bip01_L_Finger2: 'Bip01_L_Finger21', Bip01_L_Finger3: 'Bip01_L_Finger31', Bip01_L_Finger4: 'Bip01_L_Finger41',
+  Bip01_R_Finger0: 'Bip01_R_Finger01', Bip01_R_Finger1: 'Bip01_R_Finger11', Bip01_R_Finger2: 'Bip01_R_Finger21', Bip01_R_Finger3: 'Bip01_R_Finger31', Bip01_R_Finger4: 'Bip01_R_Finger41',
+};
+const S_CHILD = {
+  pelvis: 'spine_01', spine_01: 'spine_02', spine_02: 'spine_03', spine_03: 'neck_01', neck_01: 'Head',
+  clavicle_l: 'upperarm_l', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', hand_l: 'middle_01_l',
+  clavicle_r: 'upperarm_r', upperarm_r: 'lowerarm_r', lowerarm_r: 'hand_r', hand_r: 'middle_01_r',
+  thigh_l: 'calf_l', calf_l: 'foot_l', foot_l: 'ball_l', thigh_r: 'calf_r', calf_r: 'foot_r', foot_r: 'ball_r',
+  index_01_l: 'index_02_l', middle_01_l: 'middle_02_l', ring_01_l: 'ring_02_l', pinky_01_l: 'pinky_02_l', thumb_01_l: 'thumb_02_l',
+  index_01_r: 'index_02_r', middle_01_r: 'middle_02_r', ring_01_r: 'ring_02_r', pinky_01_r: 'pinky_02_r', thumb_01_r: 'thumb_02_r',
+};
+function dirToChild(bones, name, childName) {
+  const b = bones[name], c = childName ? bones[childName] : null;
+  if (!b || !c) return null;
+  b.getWorldPosition(_v); c.getWorldPosition(_v2); _v2.sub(_v);
+  return _v2.lengthSq() > 1e-12 ? _v2.clone().normalize() : null;
+}
+function toBase64(f32) {
+  const u8 = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let s = ''; const CH = 0x8000;
+  for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+  return btoa(s);
+}
+
+async function main() {
+  log('loading target model ' + MODEL_URL);
+  const [bossGltf, ual1, ual2] = await Promise.all([
+    loader.loadAsync(MODEL_URL),
+    loader.loadAsync(UAL1_URL),
+    loader.loadAsync(UAL2_URL).catch((e) => { log('UAL2 미로드(선택): ' + (e && e.message || e)); return null; }),
+  ]);
+  log('loaded · UAL1 clips ' + (ual1.animations || []).length + ' · UAL2 clips ' + ((ual2 && ual2.animations) || []).length);
+
+  /* ---------- target (Rocketbox Bip01, A-pose rest) ---------- */
+  const boss = bossGltf.scene;
+  boss.updateMatrixWorld(true);
+  const bossBones = bonesOf(boss);
+  const boneOrder = []; boss.traverse((o) => { if (o.isBone) boneOrder.push(o); });
+  const tgtRestW = {}, tgtRestLocalQ = {}, tgtRestLocalP = {}, tgtRestPos = {};
+  for (const b of boneOrder) {
+    tgtRestW[b.name] = b.getWorldQuaternion(new THREE.Quaternion()).clone();
+    tgtRestLocalQ[b.name] = b.quaternion.clone();
+    tgtRestLocalP[b.name] = b.position.clone();
+    tgtRestPos[b.name] = b.getWorldPosition(new THREE.Vector3()).clone();
+  }
+  const parentName = {};
+  for (const b of boneOrder) parentName[b.name] = (b.parent && b.parent.isBone) ? b.parent.name : null;
+
+  /* ---------- source rigs (UAL1 + UAL2, 동일 65관절 T-포즈) ---------- */
+  const srcRigs = [];
+  for (const g of [ual1, ual2]) {
+    if (!g) continue;
+    const root = g.scene; root.visible = false;
+    root.updateMatrixWorld(true);
+    const bones = bonesOf(root);
+    const restW = {}, restPos = {};
+    for (const [n, b] of Object.entries(bones)) { restW[n] = b.getWorldQuaternion(new THREE.Quaternion()).clone(); restPos[n] = b.getWorldPosition(new THREE.Vector3()).clone(); }
+    srcRigs.push({ root, bones, restW, restPos, clips: new Map((g.animations || []).map((c) => [c.name, c])) });
+  }
+  const src = srcRigs[0];
+
+  /* ---------- rest 방향 & A(b) 정렬 회전 ---------- */
+  const alignQ = {}; const alignDiff = {};
+  for (const b of boneOrder) {
+    const nm = b.name, sn = NAMES[nm];
+    if (!sn || !src.bones[sn]) continue;
+    const td = dirToChild(bossBones, nm, T_CHILD[nm]), sd = dirToChild(src.bones, sn, S_CHILD[sn]);
+    let q = new THREE.Quaternion();
+    if (NOALIGN.has(nm)) { /* A=I */ }
+    else if (ALIGN === 'arc') {
+      if (td && sd) q.setFromUnitVectors(td, sd);
+      else { const pn = parentName[nm]; q.copy(alignQ[pn] || new THREE.Quaternion()); }
+    } else if (ALIGN === 'full') {
+      q.copy(src.restW[sn]).multiply(tgtRestW[nm].clone().invert());
+    }
+    alignQ[nm] = q;
+    const ax = new THREE.Vector3(q.x, q.y, q.z); const l = ax.length(); if (l > 1e-6) ax.multiplyScalar(1 / l);
+    alignDiff[nm] = { td: td ? td.toArray().map((x) => +x.toFixed(3)) : null, sd: sd ? sd.toArray().map((x) => +x.toFixed(3)) : null, angleDeg: +(2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI).toFixed(2), axis: l > 1e-6 ? ax.toArray().map((x) => +x.toFixed(3)) : [0, 0, 0] };
+  }
+  out.alignDiff = alignDiff;
+
+  /* ---------- leg scale ---------- */
+  const srcLeg = src.restPos.thigh_l.distanceTo(src.restPos.foot_l);
+  const tgtLeg = tgtRestPos.Bip01_L_Thigh.distanceTo(tgtRestPos.Bip01_L_Foot);
+  const HIP_SCALE = tgtLeg / srcLeg;
+  const groundRef = +Math.min(tgtRestPos.Bip01_L_Toe0.y, tgtRestPos.Bip01_R_Toe0.y).toFixed(4);
+  out.restInfo = {
+    srcLeg: +srcLeg.toFixed(4), tgtLeg: +tgtLeg.toFixed(4), hipScale: +HIP_SCALE.toFixed(4),
+    srcRestPelvis: src.restPos.pelvis.toArray().map((x) => +x.toFixed(4)), tgtRestPelvis: tgtRestPos.Bip01_Pelvis.toArray().map((x) => +x.toFixed(4)),
+    tgtRestToeY: groundRef, align: ALIGN,
+  };
+  out.rig = {
+    nodes: boneOrder.map((b) => ({ name: b.name, parent: parentName[b.name], translation: tgtRestLocalP[b.name].toArray().map((x) => +x.toFixed(6)), rotation: tgtRestLocalQ[b.name].toArray().map((x) => +x.toFixed(6)) })),
+    mapped: Object.keys(NAMES).filter((k) => bossBones[k]),
+  };
+
+  const MAP = Object.keys(NAMES).filter((k) => bossBones[k] && src.bones[NAMES[k]] && !(NOFINGER && /Finger/.test(k)));
+  const srcRestInv = {}; for (const k of MAP) srcRestInv[k] = src.restW[NAMES[k]].clone().invert();
+  const animParentWorld = (nm, worldNow) => { let pn = parentName[nm]; while (pn) { if (worldNow[pn]) return worldNow[pn]; pn = parentName[pn]; } return new THREE.Quaternion(); };
+  const pelParent = bossBones.Bip01_Pelvis.parent;
+  const pelParentInv = new THREE.Matrix4();
+  if (pelParent) { pelParent.updateWorldMatrix(true, false); pelParentInv.copy(pelParent.matrixWorld).invert(); }
+  const toPelvisLocal = (pelvisW, n) => {
+    const pelvisL = new Float32Array(n * 3);
+    for (let f = 0; f < n; f++) { _v.set(pelvisW[f * 3], pelvisW[f * 3 + 1], pelvisW[f * 3 + 2]).applyMatrix4(pelParentInv); pelvisL[f * 3] = _v.x; pelvisL[f * 3 + 1] = _v.y; pelvisL[f * 3 + 2] = _v.z; }
+    return pelvisL;
+  };
+  const R4 = (x) => +x.toFixed(4);
+
+  /* ---------- 1) 리타깃 ---------- */
+  const raw = {};   // name -> { times, quats: {bone: f32}, pelvisW, duration, nFrames }
+  for (const name of WANT) {
+    const rig = srcRigs.find((r) => r.clips.has(name));
+    if (!rig) { log('MISSING clip ' + name); continue; }
+    const clip = rig.clips.get(name);
+    const nFrames = Math.max(2, Math.round(clip.duration * FPS) + 1);
+    const dtF = clip.duration / (nFrames - 1);
+    const times = new Float32Array(nFrames);
+    const quats = {}; for (const k of MAP) quats[k] = new Float32Array(nFrames * 4);
+    const pelvisW = new Float32Array(nFrames * 3);
+    const srcDiag = new Float32Array(nFrames * 4);
+    const mixer = new THREE.AnimationMixer(rig.root);
+    const action = mixer.clipAction(clip); action.play();
+    for (let f = 0; f < nFrames; f++) {
+      const t = f * dtF; times[f] = t;
+      mixer.setTime(t); rig.root.updateMatrixWorld(true);
+      const worldNow = {};
+      for (const nm of MAP) {
+        rig.bones[NAMES[nm]].getWorldQuaternion(_q);
+        _q2.copy(_q).multiply(srcRestInv[nm]).multiply(alignQ[nm]).multiply(tgtRestW[nm]);
+        worldNow[nm] = _q2.clone();
+        animParentWorld(nm, worldNow).clone().invert().multiply(_q2).toArray(quats[nm], f * 4);
+      }
+      rig.bones.pelvis.getWorldPosition(_v).sub(rig.restPos.pelvis).multiplyScalar(HIP_SCALE).add(tgtRestPos.Bip01_Pelvis);
+      pelvisW[f * 3] = _v.x; pelvisW[f * 3 + 1] = _v.y; pelvisW[f * 3 + 2] = _v.z;
+      rig.bones.pelvis.getWorldPosition(_v3); srcDiag[f * 4] = _v3.y;
+      rig.bones.ball_l.getWorldPosition(_v3); rig.bones.ball_r.getWorldPosition(_v2); srcDiag[f * 4 + 1] = Math.min(_v3.y, _v2.y);
+      rig.bones.foot_l.getWorldPosition(_v3); rig.bones.foot_r.getWorldPosition(_v2); srcDiag[f * 4 + 2] = Math.min(_v3.y, _v2.y);
+      rig.bones.Head.getWorldPosition(_v3); srcDiag[f * 4 + 3] = _v3.y;
+    }
+    mixer.stopAllAction(); mixer.uncacheAction(clip);
+    raw[name] = { name, duration: clip.duration, nFrames, times, quats, pelvisW, srcDiag };
+    log('retargeted ' + name + ' · ' + nFrames + ' keys');
+  }
+
+  /* ---------- FK 실측 도우미 (타깃 모델에 임시 클립을 물려 발끝·머리·손 위치) ---------- */
+  function fkMeasure(c, pelvisL) {
+    const tracks = [];
+    for (const k of MAP) tracks.push(new THREE.QuaternionKeyframeTrack(k + '.quaternion', c.times, c.quats[k]));
+    tracks.push(new THREE.VectorKeyframeTrack('Bip01_Pelvis.position', c.times, pelvisL));
+    const tmp = new THREE.AnimationClip('tmp', c.duration, tracks);
+    const mx = new THREE.AnimationMixer(boss); const act = mx.clipAction(tmp); act.play();
+    const toe = new Float32Array(c.nFrames);
+    const m = { minToe: 1e9, maxToe: -1e9, minFoot: 1e9, pelY: [1e9, -1e9], headY: [1e9, -1e9], handY: [1e9, -1e9], handZ: [1e9, -1e9], footZ: [1e9, -1e9], pelZ: [1e9, -1e9], pelX: [1e9, -1e9] };
+    for (let f = 0; f < c.nFrames; f++) {
+      mx.setTime(c.times[f]); boss.updateMatrixWorld(true);
+      bossBones.Bip01_L_Toe0.getWorldPosition(_v); bossBones.Bip01_R_Toe0.getWorldPosition(_v2);
+      toe[f] = Math.min(_v.y, _v2.y); m.minToe = Math.min(m.minToe, toe[f]); m.maxToe = Math.max(m.maxToe, toe[f]);
+      bossBones.Bip01_L_Foot.getWorldPosition(_v); bossBones.Bip01_R_Foot.getWorldPosition(_v2); m.minFoot = Math.min(m.minFoot, _v.y, _v2.y);
+      m.footZ = [Math.min(m.footZ[0], _v.z, _v2.z), Math.max(m.footZ[1], _v.z, _v2.z)];
+      bossBones.Bip01_Pelvis.getWorldPosition(_v); m.pelY = [Math.min(m.pelY[0], _v.y), Math.max(m.pelY[1], _v.y)]; m.pelZ = [Math.min(m.pelZ[0], _v.z), Math.max(m.pelZ[1], _v.z)]; m.pelX = [Math.min(m.pelX[0], _v.x), Math.max(m.pelX[1], _v.x)];
+      bossBones.Bip01_Head.getWorldPosition(_v); m.headY = [Math.min(m.headY[0], _v.y), Math.max(m.headY[1], _v.y)];
+      bossBones.Bip01_L_Hand.getWorldPosition(_v); bossBones.Bip01_R_Hand.getWorldPosition(_v2);
+      m.handY = [Math.min(m.handY[0], _v.y, _v2.y), Math.max(m.handY[1], _v.y, _v2.y)];
+      m.handZ = [Math.min(m.handZ[0], _v.z, _v2.z), Math.max(m.handZ[1], _v.z, _v2.z)];
+    }
+    mx.stopAllAction(); mx.uncacheAction(tmp);
+    return { toe, m };
+  }
+  const roundM = (m) => ({ minToe: R4(m.minToe), maxToe: R4(m.maxToe), minFoot: R4(m.minFoot), pelY: m.pelY.map(R4), headY: m.headY.map(R4), handY: m.handY.map(R4), handZ: m.handZ.map(R4), pelZ: m.pelZ.map(R4), pelX: m.pelX.map(R4) });
+
+  /* ---------- 2) 접지 보정 ---------- */
+  for (const name of Object.keys(raw)) {
+    const c = raw[name];
+    let pelvisL = toPelvisLocal(c.pelvisW, c.nFrames);
+    const before = fkMeasure(c, pelvisL);
+    c.before = before.m; c.toeTrace = before.toe;
+    const mode = GROUND_MODE[name] || 'none';
+    const dy = new Float32Array(c.nFrames);
+    let baseShift = 0;
+    if (mode === 'float') {
+      // 이동 클립 — 클립 전체 최저 발끝이 지면보다 8mm 넘게 높으면 그만큼만 내림 (구간별 보정 없음: 비행 구간이 있는 달리기에서 골반이 출렁이지 않게)
+      let minToe = 1e9; for (let f = 0; f < c.nFrames; f++) minToe = Math.min(minToe, before.toe[f]);
+      if (minToe > groundRef + 0.008) { baseShift = groundRef - minToe; for (let f = 0; f < c.nFrames; f++) { dy[f] = baseShift; c.pelvisW[f * 3 + 1] += dy[f]; } pelvisL = toPelvisLocal(c.pelvisW, c.nFrames); }
+    } else if (mode !== 'none') {
+      const rawPen = new Float32Array(c.nFrames);   // + 파고듦 · − 뜸
+      let minRaw = 1e9, sumRaw = 0;
+      for (let f = 0; f < c.nFrames; f++) { rawPen[f] = groundRef - before.toe[f]; minRaw = Math.min(minRaw, rawPen[f]); sumRaw += rawPen[f]; }
+      const floats = mode === 'ground' && minRaw < -0.01;
+      baseShift = floats ? sumRaw / c.nFrames : 0;
+      for (let f = 0; f < c.nFrames; f++) dy[f] = baseShift;
+      for (let f = 0; f < c.nFrames; f++) if (rawPen[f] - baseShift > 0.003) dy[f] = rawPen[f];   // 이동 후 3mm 넘게 파고드는 프레임은 지면에 정확히 닿게
+      for (let f = 0; f < c.nFrames; f++) c.pelvisW[f * 3 + 1] += dy[f];
+      pelvisL = toPelvisLocal(c.pelvisW, c.nFrames);
+    }
+    const after = fkMeasure(c, pelvisL);
+    c.after = after.m; c.pelvisL = pelvisL;
+    let dyMin = 0, dyMax = 0; for (let f = 0; f < c.nFrames; f++) { dyMin = Math.min(dyMin, dy[f]); dyMax = Math.max(dyMax, dy[f]); }
+    c.groundMode = mode; c.baseShift = baseShift; c.dyRange = [dyMin, dyMax];
+    // 쿼터니언 부호 연속성 (q[f]·q[f-1] < 0 이면 −q)
+    for (const k of MAP) {
+      const q = c.quats[k];
+      for (let f = 1; f < c.nFrames; f++) {
+        const dot = q[(f - 1) * 4] * q[f * 4] + q[(f - 1) * 4 + 1] * q[f * 4 + 1] + q[(f - 1) * 4 + 2] * q[f * 4 + 2] + q[(f - 1) * 4 + 3] * q[f * 4 + 3];
+        if (dot < 0) for (let j = 0; j < 4; j++) q[f * 4 + j] = -q[f * 4 + j];
+      }
+    }
+    log('baked ' + name + ' · ' + c.nFrames + ' keys · toe ' + R4(before.m.minToe) + '→' + R4(after.m.minToe) + ' · dy ' + R4(dyMin) + '..' + R4(dyMax));
+  }
+
+  /* ---------- 3) 파생 루프 클립 ---------- */
+  for (const d of DERIVED) {
+    const s = raw[d.source];
+    if (!s) { log('DERIVED source 없음 ' + d.source); continue; }
+    const dur = d.t1 - d.t0;
+    const nFrames = Math.max(2, Math.round(dur * FPS) + 1);
+    const dtF = dur / (nFrames - 1);
+    const times = new Float32Array(nFrames);
+    const quats = {}; for (const k of MAP) quats[k] = new Float32Array(nFrames * 4);
+    const pelvisW = new Float32Array(nFrames * 3);
+    const sampleAt = (arr, stride, t, outArr, off) => {
+      const x = Math.min(Math.max((t - s.times[0]) / (s.duration / (s.nFrames - 1)), 0), s.nFrames - 1);
+      const i = Math.floor(x), j = Math.min(s.nFrames - 1, i + 1), a = x - i;
+      for (let k = 0; k < stride; k++) outArr[off + k] = arr[i * stride + k] * (1 - a) + arr[j * stride + k] * a;
+    };
+    for (let f = 0; f < nFrames; f++) {
+      const t = d.t0 + f * dtF; times[f] = f * dtF;
+      for (const k of MAP) {
+        // slerp
+        const x = Math.min(Math.max((t - s.times[0]) / (s.duration / (s.nFrames - 1)), 0), s.nFrames - 1);
+        const i = Math.floor(x), j = Math.min(s.nFrames - 1, i + 1), a = x - i;
+        _qa.fromArray(s.quats[k], i * 4); _qb.fromArray(s.quats[k], j * 4); _qa.slerp(_qb, a); _qa.toArray(quats[k], f * 4);
+      }
+      sampleAt(s.pelvisW, 3, t, pelvisW, f * 3);
+    }
+    // 이음매 다듬기 — 뒤쪽 blendFrames 프레임을 첫 프레임 자세로 수렴시켜 루프 경계 불연속 제거 (smoothstep)
+    const nb = Math.min(d.blendFrames, nFrames - 1);
+    for (let f = nFrames - nb; f < nFrames; f++) {
+      const u = (f - (nFrames - nb) + 1) / (nb + 1);   // 0..1
+      const w = u * u * (3 - 2 * u);
+      for (const k of MAP) {
+        _qa.fromArray(quats[k], f * 4); _qb.fromArray(quats[k], 0); _qa.slerp(_qb, w); _qa.toArray(quats[k], f * 4);
+      }
+      for (let q = 0; q < 3; q++) pelvisW[f * 3 + q] = pelvisW[f * 3 + q] * (1 - w) + pelvisW[q] * w;
+    }
+    let seam = 0; for (const k of MAP) { const a = new THREE.Quaternion().fromArray(quats[k], 0), b = new THREE.Quaternion().fromArray(quats[k], (nFrames - 1) * 4); seam = Math.max(seam, a.angleTo(b)); }
+    const c = { name: d.name, duration: dur, nFrames, times, quats, pelvisW, srcDiag: new Float32Array(nFrames * 4) };
+    c.pelvisL = toPelvisLocal(pelvisW, nFrames);
+    const after = fkMeasure(c, c.pelvisL);
+    c.before = after.m; c.after = after.m; c.toeTrace = after.toe;
+    c.groundMode = 'derived'; c.baseShift = 0; c.dyRange = [0, 0];
+    raw[d.name] = c;
+    log('derived ' + d.name + ' ← ' + d.source + ' [' + d.t0 + '..' + d.t1 + '] · ' + nFrames + ' keys · seam ' + (seam * 180 / Math.PI).toFixed(3) + '° · toe ' + R4(after.m.minToe));
+  }
+
+  /* ---------- 4) 내보내기 ---------- */
+  const clipsOut = {}; const stats = {};
+  for (const name of Object.keys(raw)) {
+    const c = raw[name];
+    stats[name] = {
+      duration: +c.duration.toFixed(4), nFrames: c.nFrames, keys: c.nFrames, groundMode: c.groundMode, baseShift: R4(c.baseShift), dyRange: c.dyRange.map(R4),
+      before: { minToe: R4(c.before.minToe), maxToe: R4(c.before.maxToe), pelY: c.before.pelY, headY: c.before.headY, handY: c.before.handY, handZ: c.before.handZ, pelZ: c.before.pelZ, pelX: c.before.pelX },
+      after: { minToe: R4(c.after.minToe), maxToe: R4(c.after.maxToe), minFoot: R4(c.after.minFoot), pelY: c.after.pelY, headY: c.after.headY, handY: c.after.handY, handZ: c.after.handZ },
+      toeTrace: Array.from(c.toeTrace).map(R4),
+      srcDiag: Array.from(c.srcDiag).map(R4),
+    };
+    clipsOut[name] = { name, duration: +c.duration.toFixed(6), nFrames: c.nFrames, timesB64: toBase64(c.times), pelvisB64: toBase64(c.pelvisL), quatsB64: Object.fromEntries(MAP.map((k) => [k, toBase64(c.quats[k])])) };
+  }
+
+  out.rigDump = (() => { const o = {}; for (const b of boneOrder) o[b.name] = { parent: parentName[b.name] }; return o; })();
+  out.restDir = (() => { const o = {}; for (const [nm, sn] of Object.entries(NAMES)) if (bossBones[nm] && src.bones[sn]) o[nm] = { tgt: (dirToChild(bossBones, nm, T_CHILD[nm]) || new THREE.Vector3()).toArray().map((x) => +x.toFixed(3)), src: (dirToChild(src.bones, sn, S_CHILD[sn]) || new THREE.Vector3()).toArray().map((x) => +x.toFixed(3)) }; return o; })();
+  out.srcDump = (() => { const o = {}; for (const [n, b] of Object.entries(src.bones)) { let pn = b.parent; while (pn && !pn.isBone) pn = pn.parent; o[n] = { parent: pn ? pn.name : null, pos: b.getWorldPosition(new THREE.Vector3()).toArray().map((x) => +x.toFixed(3)) }; } return o; })();
+  window.__BAKE_RESULT__ = { restInfo: out.restInfo, rig: out.rig, clips: clipsOut, stats, alignDiff: out.alignDiff, restDir: out.restDir, rigDump: out.rigDump, srcDump: out.srcDump };
+  out.stats = stats;
+  out.ok = true;
+  window.__BAKE_READY__ = true;
+  log('READY');
+}
+main().catch((e) => { out.error = String(e && e.stack || e); log('ERROR ' + out.error); window.__BAKE_READY__ = true; });
+</script>
+</body></html>
