@@ -1,7 +1,7 @@
 마이 그랜드 디파트먼트 (My Grand Department) — 효과음 라이선스 고지
 ======================================================================
 
-이 폴더(dept-store-3d-demo/assets/sfx/)의 OGG 효과음 9개는 모두
+이 폴더(dept-store-3d-demo/assets/sfx/)의 OGG 효과음 10개는 모두
 **CC0 1.0 Universal (Public Domain Dedication)** 로 공개된 소리입니다.
 - 라이선스 원문: https://creativecommons.org/publicdomain/zero/1.0/legalcode
 - 상업 이용·수정·재배포 허용 · 저작자 표기(크레딧) 의무 없음.
@@ -9,11 +9,13 @@
 
 파일별 출처
 -----------
-1. footstep_01.ogg · footstep_02.ogg · footstep_03.ogg
-   - 제작자: GboxMikeFozzy — "Footsteps" (OpenGameArt, 2022-04-14)
-   - 원본 페이지: https://opengameart.org/content/footsteps-0
-   - 라이선스 표기: License(s): CC0 (http://creativecommons.org/publicdomain/zero/1.0/)
-   - 원본 파일: 01-footstep.ogg / 02-footstep.ogg / 03-footstep.ogg (무수정 복사 · vorbis 48kHz 모노)
+1. footstep_leather_1.ogg · footstep_leather_2.ogg · footstep_leather_3.ogg · footstep_leather_4.ogg
+   - 제작자: HaelDB — "Footsteps Leather, Cloth, Armor" (OpenGameArt, 2011-12-02)
+   - 원본 페이지: https://opengameart.org/content/footsteps-leather-cloth-armor
+   - 라이선스 표기: License(s): OGA-BY 3.0, CC0 → CC0 선택 (http://creativecommons.org/publicdomain/zero/1.0/)
+   - 원본 파일: step_lth1.ogg → footstep_leather_1.ogg / step_lth2.ogg → footstep_leather_2.ogg /
+     step_lth33.ogg → footstep_leather_3.ogg / step_lth4.ogg → footstep_leather_4.ogg
+     (무수정 복사 · vorbis 44.1kHz 스테레오 · 가죽(leather) 4스텝만 수록 · 동봉 cloth/metal 스텝은 미수록)
 
 2. scanner_beep.ogg
    - 제작자: kalisemorrison — "scanner beep.wav" (Freesound #202530)
@@ -53,7 +55,7 @@
 
 게임 내 사용 · 음량(gain, master 0.75 앞단)
 -------------------------------------------
-- 발소리(랜덤 3종)  : footstep_01/02/03.ogg · gain 4.2 / 3.9 / 4.2   (원본 피크 −22.0 / −21.2 / −22.0 dBFS)
+- 발소리(랜덤 4종)  : footstep_leather_1~4.ogg · gain 3.09 / 2.99 / 3.20 / 3.09   (원본 피크 −26.3 / −26.0 / −26.6 / −26.3 dBFS → 최종 ≈ −19.0 dBFS · 은은한 가죽 구두 발소리)
 - 바코드 스캔 '띠링': scanner_beep.ogg     · gain 3.5                (원본 피크 −18.8 dBFS)
 - 계산대 결제 '찰칵': cash_register_fake.ogg · gain 0.75              (원본 피크 −4.2 dBFS)
 - 엘리베이터 '딩'   : elevator_ding.ogg     · gain 0.45              (원본 피크 −4.3 dBFS · −13.6 LUFS)
@@ -62,4 +64,4 @@
 - 영업 오픈 벨      : point_bell.ogg        · gain 4.5               (원본 피크 −21.7 dBFS)
 
 원본 후보 수집 기록: /workspace/downloads/sfx-cc0-candidates/CATALOG.md · SOURCES_LICENSES/
-합계: OGG 9개 · 109,025 bytes (약 106.5 KB)
+합계: OGG 10개 · 111,492 bytes (약 108.9 KB)

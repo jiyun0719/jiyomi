@@ -1,7 +1,8 @@
 /* CC0 효과음 베스트 7종 단위 검증 — feat/cc0-sfx-best7-20270102
+   + feat/sfx-leather-footsteps-20270102: 발소리를 은은한 가죽 구두 4종(footstep_leather_1~4)으로 교체
    실행: node --test dept-store-3d-demo/tests/sfx_cc0_unit_test.mjs
-   A. 에셋 — assets/sfx OGG 9개 · OggS 매직 · 총 용량(~150KB 이내) · LICENSE-SFX.txt CC0 출처
-   B. 매니페스트 — 7종/9파일 매핑 · 개별 gain 범위 · 실측 피크 기반 출력 피크(무클리핑·밸런스)
+   A. 에셋 — assets/sfx OGG 10개 · OggS 매직 · 총 용량(~150KB 이내) · LICENSE-SFX.txt CC0 출처
+   B. 매니페스트 — 7종/10파일 매핑 · 개별 gain 범위 · 실측 피크 기반 출력 피크(무클리핑·밸런스)
    C. 연결 — game.js 이벤트(발소리·스캔·결제·엘리베이터·상자·클릭·영업 오픈 벨) + audio.js 프리로드/폴백
    D. 무에러 — 무컨텍스트(Node) · fetch 실패/디코드 실패 → 합성음 폴백 · 샘플 재생 gain · 음소거 토글 연동 */
 import test from 'node:test';
@@ -18,17 +19,19 @@ const audioSrc = fs.readFileSync(path.join(root, 'js', 'audio.js'), 'utf8');
 const gameSrc = fs.readFileSync(path.join(root, 'js', 'game.js'), 'utf8');
 
 const EXPECTED = [
-  'footstep_01.ogg', 'footstep_02.ogg', 'footstep_03.ogg',
+  'footstep_leather_1.ogg', 'footstep_leather_2.ogg', 'footstep_leather_3.ogg', 'footstep_leather_4.ogg',
   'scanner_beep.ogg', 'cash_register_fake.ogg', 'elevator_ding.ogg',
   'impact_02.ogg', 'click_001.ogg', 'point_bell.ogg',
 ];
 /* 원본 파일 ffmpeg volumedetect 실측 피크(dBFS) — assets/sfx 복사본과 동일(무수정, point_bell만 OGG 인코딩) */
 const PEAK_DBFS = {
-  'footstep_01.ogg': -22.0, 'footstep_02.ogg': -21.2, 'footstep_03.ogg': -22.0,
+  'footstep_leather_1.ogg': -26.3, 'footstep_leather_2.ogg': -26.0, 'footstep_leather_3.ogg': -26.6, 'footstep_leather_4.ogg': -26.3,
   'scanner_beep.ogg': -18.8, 'cash_register_fake.ogg': -4.2, 'elevator_ding.ogg': -4.3,
   'impact_02.ogg': 0.0, 'click_001.ogg': -1.4, 'point_bell.ogg': -21.7,
 };
-const GAIN_RANGE = { step: [3.5, 4.5], beep: [2.5, 4.5], cash: [0.5, 1.0], elevator: [0.3, 0.6], thud: [0.55, 0.85], click: [0.2, 0.5], bell: [3.5, 5.5] };
+const GAIN_RANGE = { step: [2.5, 3.5], beep: [2.5, 4.5], cash: [0.5, 1.0], elevator: [0.3, 0.6], thud: [0.55, 0.85], click: [0.2, 0.5], bell: [3.5, 5.5] };
+/* 출력 피크(마스터 0.75 적용 후) 허용 범위(dBFS) — 발소리는 은은하게 −18~−20, 나머지는 −15~−4.5 */
+const OUT_DB_RANGE = { step: [-20.0, -18.0], default: [-15, -4.5] };
 const MASTER = 0.75;
 const db = (v) => 20 * Math.log10(v);
 const lin = (d) => Math.pow(10, d / 20);
@@ -41,10 +44,10 @@ function topFn(src, name) {
 }
 
 /* ================= A. 에셋 · 라이선스 ================= */
-test('A1. assets/sfx — CC0 OGG 9개 정확히 존재 · OggS 매직 · 총 용량 150KB 이내', () => {
+test('A1. assets/sfx — CC0 OGG 10개 정확히 존재 · OggS 매직 · 총 용량 150KB 이내', () => {
   assert.ok(fs.existsSync(sfxDir), 'assets/sfx 폴더 없음');
   const files = fs.readdirSync(sfxDir).filter((f) => f.endsWith('.ogg')).sort();
-  assert.deepEqual(files, [...EXPECTED].sort(), 'OGG 9개 구성 일치');
+  assert.deepEqual(files, [...EXPECTED].sort(), 'OGG 10개 구성 일치');
   let total = 0;
   for (const f of EXPECTED) {
     const p = path.join(sfxDir, f);
@@ -54,21 +57,22 @@ test('A1. assets/sfx — CC0 OGG 9개 정확히 존재 · OggS 매직 · 총 용
     total += buf.length;
   }
   assert.ok(total <= 150 * 1024, `총 용량 ${total} bytes > 153,600 (150KB)`);
-  assert.ok(total >= 90 * 1024, `총 용량 ${total} bytes — 9개 파일치고 너무 작음`);
+  assert.ok(total >= 90 * 1024, `총 용량 ${total} bytes — 10개 파일치고 너무 작음`);
 });
 
-test('A2. LICENSE-SFX.txt — CC0 1.0 원문 링크 · 9개 파일 출처 · 제작자 7인 표기', () => {
+test('A2. LICENSE-SFX.txt — CC0 1.0 원문 링크 · 10개 파일 출처 · 제작자 6인 표기', () => {
   const p = path.join(sfxDir, 'LICENSE-SFX.txt');
   assert.ok(fs.existsSync(p), 'LICENSE-SFX.txt 없음');
   const txt = fs.readFileSync(p, 'utf8');
   assert.match(txt, /CC0 1\.0 Universal/);
   assert.match(txt, /creativecommons\.org\/publicdomain\/zero\/1\.0\/legalcode/);
   for (const f of EXPECTED) assert.ok(txt.includes(f), `${f} 출처 누락`);
-  for (const creator of ['GboxMikeFozzy', 'kalisemorrison', 'CapsLok', 'fvcalderan', 'StarNinjas', 'Kenney', 'HaelDB']) {
+  for (const creator of ['HaelDB', 'kalisemorrison', 'CapsLok', 'fvcalderan', 'StarNinjas', 'Kenney']) {
     assert.ok(txt.includes(creator), `${creator} 제작자 표기 누락`);
   }
+  assert.equal(txt.includes('GboxMikeFozzy'), false, '삭제된 지하철 발소리 출처(GboxMikeFozzy) 잔존');
   for (const src of [
-    'opengameart.org/content/footsteps-0',
+    'opengameart.org/content/footsteps-leather-cloth-armor',
     'freesound.org/people/kalisemorrison/sounds/202530',
     'freesound.org/people/CapsLok/sounds/184438',
     'opengameart.org/content/elevator-ding',
@@ -79,9 +83,9 @@ test('A2. LICENSE-SFX.txt — CC0 1.0 원문 링크 · 9개 파일 출처 · 제
 });
 
 /* ================= B. 매니페스트 · gain 밸런스 ================= */
-test('B1. SFX_MANIFEST — 7종/9파일 1:1 매핑 · 발소리 랜덤 3종 · 나머지 단일 파일', () => {
+test('B1. SFX_MANIFEST — 7종/10파일 1:1 매핑 · 발소리 랜덤 4종 · 나머지 단일 파일', () => {
   assert.deepEqual(Object.keys(SFX_MANIFEST).sort(), ['beep', 'bell', 'cash', 'click', 'elevator', 'step', 'thud']);
-  assert.deepEqual(SFX_MANIFEST.step.files.map((f) => f.file), ['footstep_01.ogg', 'footstep_02.ogg', 'footstep_03.ogg']);
+  assert.deepEqual(SFX_MANIFEST.step.files.map((f) => f.file), ['footstep_leather_1.ogg', 'footstep_leather_2.ogg', 'footstep_leather_3.ogg', 'footstep_leather_4.ogg']);
   const seen = [];
   for (const [key, def] of Object.entries(SFX_MANIFEST)) {
     assert.ok(Array.isArray(def.files) && def.files.length >= 1, `${key} files 누락`);
@@ -90,12 +94,12 @@ test('B1. SFX_MANIFEST — 7종/9파일 1:1 매핑 · 발소리 랜덤 3종 · �
       seen.push(e.file);
     }
   }
-  assert.deepEqual(seen.sort(), [...EXPECTED].sort(), '9개 파일 정확히 1:1 매핑');
+  assert.deepEqual(seen.sort(), [...EXPECTED].sort(), '10개 파일 정확히 1:1 매핑');
   for (const k of ['beep', 'cash', 'elevator', 'thud', 'click', 'bell']) assert.equal(SFX_MANIFEST[k].files.length, 1, `${k} 단일 파일`);
   assert.match(SFX_BASE_URL, /\/assets\/sfx\/$/);
 });
 
-test('B2. 개별 gain 범위 · 실측 피크 기준 출력 피크(마스터 0.75) 무클리핑 · 발소리 3종 피크 균일', () => {
+test('B2. 개별 gain 범위 · 실측 피크 기준 출력 피크(마스터 0.75) 무클리핑 · 발소리 4종 피크 균일(−19 dBFS 은은)', () => {
   for (const [key, def] of Object.entries(SFX_MANIFEST)) {
     for (const e of def.files) {
       const [lo, hi] = GAIN_RANGE[key];
@@ -104,16 +108,22 @@ test('B2. 개별 gain 범위 · 실측 피크 기준 출력 피크(마스터 0.7
       const outPeak = lin(PEAK_DBFS[e.file]) * e.gain * MASTER;
       const outDb = db(outPeak);
       assert.ok(outPeak < 0.7, `${e.file} 출력 피크 ${outDb.toFixed(1)} dBFS — 클리핑 위험`);
-      assert.ok(outDb >= -15 && outDb <= -4.5, `${e.file} 출력 피크 ${outDb.toFixed(1)} dBFS ∉ [−15, −4.5] dBFS`);
+      const [oLo, oHi] = OUT_DB_RANGE[key] || OUT_DB_RANGE.default;
+      assert.ok(outDb >= oLo && outDb <= oHi, `${e.file} 출력 피크 ${outDb.toFixed(1)} dBFS ∉ [${oLo}, ${oHi}] dBFS`);
     }
   }
   const stepDb = SFX_MANIFEST.step.files.map((e) => db(lin(PEAK_DBFS[e.file]) * e.gain * MASTER));
-  assert.ok(Math.max(...stepDb) - Math.min(...stepDb) <= 0.3, `발소리 3종 피크 편차 ${(Math.max(...stepDb) - Math.min(...stepDb)).toFixed(2)} dB > 0.3`);
+  assert.ok(Math.max(...stepDb) - Math.min(...stepDb) <= 0.3, `발소리 4종 피크 편차 ${(Math.max(...stepDb) - Math.min(...stepDb)).toFixed(2)} dB > 0.3`);
   // impact_02: 원본 피크 0.0 dBFS → gain 0.70(−3.1 dB) 조절
   const impactGain = SFX_MANIFEST.thud.files[0].gain;
   assert.ok(Math.abs(db(impactGain) + 3.1) < 0.2, `impact gain ${db(impactGain).toFixed(2)} dB ≠ −3.1 dB`);
-  // 발소리는 원본(−22 dBFS) 대비 +12 dB 이상 부스트
-  for (const e of SFX_MANIFEST.step.files) assert.ok(db(e.gain) >= 11.5, `발소리 gain ${db(e.gain).toFixed(1)} dB 부족`);
+  // 발소리: 원본 −26 dBFS대 → 은은한 최종 −19 dBFS 목표(+9.3~+10.3 dB 부스트)
+  for (const e of SFX_MANIFEST.step.files) {
+    const gDb = db(e.gain);
+    assert.ok(gDb >= 9.3 && gDb <= 10.3, `발소리 gain ${gDb.toFixed(1)} dB ∉ [9.3, 10.3]`);
+    const outDb = db(lin(PEAK_DBFS[e.file]) * e.gain * MASTER);
+    assert.ok(Math.abs(outDb + 19.0) <= 0.2, `발소리 ${e.file} 최종 피크 ${outDb.toFixed(2)} dBFS ≠ −19.0±0.2`);
+  }
 });
 
 /* ================= C. 게임 연결 · 프리로드/폴백 구조 ================= */
@@ -232,10 +242,10 @@ test('D2. 프리로드 404(fetch ok:false) → 무에러 · 합성음 폴백 실
     const a = new GameAudio();
     assert.doesNotThrow(() => a.init());
     const st = await a.preloadSfx();
-    assert.equal(st.requested, 9);
+    assert.equal(st.requested, 10);
     assert.equal(st.loaded, 0);
-    assert.equal(st.failed, 9);
-    assert.equal(a.samples.step.length, 3);
+    assert.equal(st.failed, 10);
+    assert.equal(a.samples.step.length, 4);
     assert.ok(a.samples.step.every((s) => s === null));
     const osc0 = log.oscs.length;
     assert.doesNotThrow(() => { a.step(); a.thud(); a.pick(); a.beep(); a.cash(); a.click(); a.elevator(); a.bell(); });
@@ -252,7 +262,7 @@ test('D3. fetch 네트워크 예외 · decodeAudioData 거부 → 무에러 · �
     a.init();
     const st = await a.preloadSfx();
     assert.equal(st.loaded, 0);
-    assert.equal(st.failed, 9);
+    assert.equal(st.failed, 10);
     assert.equal(a._playSample('beep'), false);
   });
   class BadDecode extends makeMockAC().AC {}
@@ -262,27 +272,27 @@ test('D3. fetch 네트워크 예외 · decodeAudioData 거부 → 무에러 · �
     a.init();
     const st = await a.preloadSfx();
     assert.equal(st.loaded, 0);
-    assert.equal(st.failed, 9);
+    assert.equal(st.failed, 10);
     assert.equal(a._playSample('cash'), false);
     assert.doesNotThrow(() => a.cash());
   });
 });
 
-test('D4. 프리로드 성공 → 샘플 재생 · 개별 gain · 발소리 3종 랜덤 · 음소거 토글 연동', async () => {
+test('D4. 프리로드 성공 → 샘플 재생 · 개별 gain · 발소리 4종 랜덤 · 음소거 토글 연동', async () => {
   const { AC, log } = makeMockAC();
   const fetched = [];
   await withEnv({ windowVal: { AudioContext: AC }, fetchVal: async (u) => { fetched.push(u); return { ok: true, arrayBuffer: async () => new ArrayBuffer(16) }; } }, async () => {
     const a = new GameAudio();
     a.init();
     const st = await a.preloadSfx();
-    assert.equal(st.requested, 9);
-    assert.equal(st.loaded, 9);
+    assert.equal(st.requested, 10);
+    assert.equal(st.loaded, 10);
     assert.equal(st.failed, 0);
     assert.equal(a.preloadSfx(), a._sfxPromise, '프리로드 1회만');
-    assert.equal(fetched.length, 9);
+    assert.equal(fetched.length, 10);
     for (const u of fetched) assert.ok(u.startsWith(SFX_BASE_URL), `URL 기준 경로 이탈: ${u}`);
     for (const f of EXPECTED) assert.ok(fetched.some((u) => u.endsWith('/' + f)), `fetch 누락: ${f}`);
-    for (let i = 0; i < 3; i++) assert.ok(a.samples.step[i], `footstep 슬롯 ${i} 로드`);
+    for (let i = 0; i < 4; i++) assert.ok(a.samples.step[i], `footstep 슬롯 ${i} 로드`);
     const osc0 = log.oscs.length;
 
     const last = () => log.sources[log.sources.length - 1];
@@ -307,24 +317,24 @@ test('D4. 프리로드 성공 → 샘플 재생 · 개별 gain · 발소리 3종
     played(() => a.click(), 0.35);
     played(() => a.bell(), 4.5);
     assert.equal(log.oscs.length, osc0, '샘플 재생 시 합성음 0');
-    assert.equal(a.samples.step.length, 3, '발소리 3종 슬롯');
+    assert.equal(a.samples.step.length, 4, '발소리 4종 슬롯');
 
-    // 발소리: Math.random 스텁으로 3종 모두 선택 확인 + 슬롯별 gain(4.2/3.9/4.2)
+    // 발소리: Math.random 스텁으로 4종 모두 선택 확인 + 슬롯별 gain(3.09/2.99/3.20/3.09)
     const origRandom = Math.random;
     try {
-      const seq = [0.0, 0.5, 0.99];
+      const seq = [0.0, 0.25, 0.5, 0.99];
       let si = 0;
       Math.random = () => seq[si++ % seq.length];
       const picks = [];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const n0 = log.sources.length;
         a.step();
         assert.equal(log.sources.length, n0 + 1);
         const s = last();
         picks.push({ buf: s.buffer, gain: s.connections[0].gain.value });
       }
-      assert.equal(new Set(picks.map((p) => p.buf)).size, 3, '발소리 3종 모두 랜덤 선택');
-      assert.deepEqual(picks.map((p) => p.gain), [4.2, 3.9, 4.2], '발소리 슬롯별 gain');
+      assert.equal(new Set(picks.map((p) => p.buf)).size, 4, '발소리 4종 모두 랜덤 선택');
+      assert.deepEqual(picks.map((p) => p.gain), [3.09, 2.99, 3.20, 3.09], '발소리 슬롯별 gain');
     } finally { Math.random = origRandom; }
     assert.equal(log.oscs.length, osc0, '발소리 샘플 경로에서 합성음 0');
 
@@ -370,7 +380,7 @@ test('D5. 샘플 재생 중 예외 → 조용히 합성음 폴백 (무에러) ·
     const a = new GameAudio();
     a.init();
     const st = await a.preloadSfx();
-    assert.equal(st.loaded, 9);
+    assert.equal(st.loaded, 10);
     assert.equal(st.failed, 0);
     assert.equal(a.samples.click[0].buffer.cb, true);
   });
