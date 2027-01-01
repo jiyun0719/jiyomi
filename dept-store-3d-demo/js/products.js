@@ -879,6 +879,56 @@ export function buildItemMesh(p) {
       break;
     }
     case 'crate': {
+      // B1 고메이494 리스킨 — 달걀·치즈는 과일·채소 크레이트(빨강·초록·노랑 공)를 쓰지 않는다. (나머지 과일·채소는 기존 유지)
+      if (p.id === 'eggs') {
+        // 받침(#8c8172) + 10구 계란판(2줄×5구) + 자연 갈색란(#c99f74) — 재질 2개(곤돌라 InstancedMesh 2콜)
+        const pulp = plain('#8c8172', 0.82);
+        const eggM = plain('#c99f74', 0.52);
+        const baseH = h0 * 0.14;
+        const base = add(new THREE.Mesh(new THREE.BoxGeometry(w0, baseH, d0), pulp));
+        base.position.y = baseH / 2;                                   // 받침
+        const trayH = h0 * 0.40;
+        const tray = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, trayH, d0 * 0.92), pulp));
+        tray.position.y = baseH + trayH / 2;                           // 10구 계란판 몸통
+        const lipH = h0 * 0.10;
+        for (const sz of [-1, 1]) {
+          const lip = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.94, lipH, d0 * 0.06), pulp));
+          lip.position.set(0, baseH + trayH + lipH / 2, sz * d0 * 0.43);   // 앞뒤 낮은 턱
+        }
+        const eggR = Math.min(w0 * 0.082, d0 * 0.20);
+        const eggY = baseH + trayH + eggR * 0.35;
+        for (let row = 0; row < 2; row++) {
+          for (let col = 0; col < 5; col++) {
+            const egg = add(new THREE.Mesh(new THREE.SphereGeometry(eggR, 10, 8), eggM));
+            egg.scale.set(1, 1.15, 1);
+            egg.position.set((col - 2) * w0 * 0.168, eggY, (row === 0 ? -1 : 1) * d0 * 0.205);
+          }
+        }
+        break;
+      }
+      if (p.id === 'cheese') {
+        // 도마(#5a4030) + 웨지(부채꼴 조각)·큐브 치즈(#d3a852) — 재질 2개(곤돌라 InstancedMesh 2콜)
+        const boardM = plain('#5a4030', 0.72);
+        const cheeseM = plain('#d3a852', 0.46);
+        const boardH = h0 * 0.24;
+        const board = add(new THREE.Mesh(new THREE.BoxGeometry(w0, boardH, d0), boardM));
+        board.position.y = boardH / 2;                                 // 도마
+        const handle = add(new THREE.Mesh(new THREE.CylinderGeometry(boardH * 0.32, boardH * 0.32, w0 * 0.12, 10), boardM));
+        handle.rotation.z = Math.PI / 2;
+        handle.position.set(w0 * 0.44, boardH / 2, 0);                 // 도마 손잡이(발자국 안)
+        // 웨지 1 — 부채꼴(반지름 w0*0.34 · 두께 h0*0.38)
+        const wedge1 = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.34, w0 * 0.34, h0 * 0.38, 14, 1, false, 0, Math.PI * 0.42), cheeseM));
+        wedge1.position.set(-w0 * 0.14, boardH + h0 * 0.19, d0 * 0.03); wedge1.rotation.y = 0.55;
+        // 웨지 2 — 작은 부채꼴을 웨지 1 위에 살짝 얹는다
+        const wedge2 = add(new THREE.Mesh(new THREE.CylinderGeometry(w0 * 0.24, w0 * 0.24, h0 * 0.26, 12, 1, false, 0, Math.PI * 0.36), cheeseM));
+        wedge2.position.set(-w0 * 0.05, boardH + h0 * 0.52, -d0 * 0.02); wedge2.rotation.y = -0.7;
+        // 다진 치즈 큐브 3개
+        for (const [cx2, cz2, cy2, ry2] of [[w0 * 0.30, d0 * 0.16, h0 * 0.19, 0.35], [w0 * 0.14, d0 * 0.24, h0 * 0.19, -0.2], [w0 * 0.34, -d0 * 0.16, h0 * 0.19, 0.8]]) {
+          const cube = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 0.17, h0 * 0.30, w0 * 0.17), cheeseM));
+          cube.position.set(cx2, boardH + cy2, cz2); cube.rotation.y = ry2;
+        }
+        break;
+      }
       const body = add(new THREE.Mesh(new THREE.BoxGeometry(w0, h0 * 0.7, d0), plain('#b08a5a', 0.85)));
       body.position.y = h0 * 0.35;
       const rim = add(new THREE.Mesh(new THREE.BoxGeometry(w0 * 1.02, h0 * 0.12, d0 * 1.02), plain('#8a6a40', 0.8)));

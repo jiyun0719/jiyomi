@@ -29,7 +29,8 @@ export const GONDOLA = Object.freeze({
   // 손님·직원이 서는 자리(곤돌라 남쪽 정면 중앙, 콜라이더 밖) — yaw π = 북쪽(곤돌라)을 바라봄
   stand: Object.freeze({ x: 1.15, z: -13.80, yaw: Math.PI }),
   // 상품별 진열 배율(칸 폭 0.38 · 단 간격 0.46 안에 들어가고 눈에 잘 띄는 크기)
-  itemScale: Object.freeze({ eggs: 1.25, milk: 1.6, cheese: 1.2, yogurt: 2.0, butter: 2.2 }),
+  // 2027-01-01 고메이494 리뉴얼 — 유제품 과노출·과대 톤다운: milk 1.6→1.35 · yogurt 2.0→1.7 · butter 2.2→1.9
+  itemScale: Object.freeze({ eggs: 1.25, milk: 1.35, cheese: 1.2, yogurt: 1.7, butter: 1.9 }),
   // 면별 지정 상품 plan[24] — 인덱스 = tier(0=아래·1=가운데·2=위) * 8 + face(서→동)
   plan: Object.freeze([
     // 0단(아래): 달걀·우유·치즈·버터

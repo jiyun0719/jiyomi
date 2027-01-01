@@ -114,13 +114,14 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   const cnt = (s, re) => (s.match(re) || []).length;
   // B1 직접 채우기(2026-12-31)로 늘어난 개체는 아래 +값만큼이다(그 외 구조 유지):
   //   · store.js Mesh 157→163 (+6: 곤돌라 유리 스트립·LED 통합 1·가격표 레일 1·조준 타겟 1·외과 하이라이트 1·칸 하이라이트 1)
+  //   · store.js Mesh 163→164 (+1: MGD-B1-RENEWAL-001 고메이494 아치 게이트 보우 TorusGeometry 1개 — 프레임·기둥·살대는 addBox 병합)
   //   · store.js InstancedMesh 0→1 (상품·재질별 곤돌라 진열 인스턴스 — 1개 문장이 상품별로 돌며 생성)
   //   · store.js CanvasTexture 4→5 (가격표 레일 캔버스 1) · game.js Mesh 45→46 · CanvasTexture 0→1 (든 박스 흰 라벨 ×N)
   assert.equal(cnt(floorsSrc, /new THREE\.InstancedMesh\(/g), 11);
   assert.equal(cnt(floorsSrc, /new THREE\.PointLight\(/g), 10);
   assert.equal(cnt(floorsSrc, /new THREE\.Mesh\(/g), 171);
   assert.equal(cnt(storeSrc, /new THREE\.PointLight\(/g), 12);
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 163);
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 164);
   assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 1);
   assert.equal(cnt(gameSrc, /new THREE\.PointLight\(/g), 1);
   assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 46);
