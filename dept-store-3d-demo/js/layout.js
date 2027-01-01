@@ -78,10 +78,13 @@ export const L = {
   breakRoom: { x1: -17.0, x2: -11.9, z1: 13.8, z2: 19.7 },
 };
 
-// 두 대의 에스컬레이터 — 좌(서)·우(동) 대칭
+// 두 대의 에스컬레이터(1F↔2F) — MGD-ESCALATOR-TWIN-001(2027-01-01) 1F 동측 쌍둥이 배치
+//   1F 에서 북쪽(-z)을 볼 때 오른쪽(동) x 15.2~17.2 = 2F▲ UP · 왼쪽(서) x -15~-13 = 2F▼ DOWN.
+//   동쪽 유닛은 옛 B1 웰(x 13~15) 밖으로 나와 1F 바닥 위에 서고, 새 바닥 구멍은 없다.
+//   top = 위층(2F)과 닿는 끝 — 두 유닛 모두 북쪽 z1. (램프 높이 rampY 는 z1=4.0 · z2=0 그대로)
 export const STAIRS = [
-  { ...L.stair, x1: -L.stair.x2, x2: -L.stair.x1, side: 'L', isUp: true },   // 좌측 = 1F→2F 상행(UP)
-  { ...L.stair, side: 'R', isUp: false },                                      // 우측 = 2F→1F 하행(DOWN)
+  { ...L.stair, x1: -L.stair.x2, x2: -L.stair.x1, side: 'L', isUp: false, top: 'z1' },   // 서쪽 = 2F→1F 하행(DOWN)
+  { ...L.stair, x1: 15.2, x2: 17.2, side: 'R', isUp: true, top: 'z1' },                   // 동쪽 = 1F→2F 상행(UP) · 쌍둥이
 ];
 
 /* ================= 천장 개구부 ================= */
@@ -89,7 +92,7 @@ export const STAIRS = [
 //   아트리움 보이드 · 계단(에스컬레이터) 개구부 — 모든 층 공통 좌표.
 export const CEIL_HOLES = [
   { x1: -5.67, x2: 3.78, z1: -11.88, z2: -2.70 },     // 1F 아트리움(2F까지 뚫린 보이드)
-  ...STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 })),  // 좌·우 에스컬레이터 개구부
+  ...STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 })),  // 서·동 에스컬레이터 개구부
 ];
 
 // 축 방향 선(axis 'x' = 가로, 'z' = 세로)에서 개구부와 겹치는 구간을 빼고 남은 구간들을 돌려준다.
@@ -222,16 +225,16 @@ export function nearestStair(x, z) {
   return best;
 }
 /* ================= 1F ↔ B1 푸드홀 에스컬레이터 (걸어서 오르내리는 통로) =================
-   d37: 실제 백화점처럼 **양쪽 1F↔2F 에스컬레이터 바로 아래 웰**에 나란히 둔다(복도에 따로 튀어나오던
-   옛 동북쪽 구조물은 없앴다). 위 램프와 반대 경사로 엇갈려 지나간다.
-   · 서쪽 웰(x -15~-13): 1F 북쪽(z1=2.35)에서 타서 남쪽(z2=13.5) B1 도착 — 1F→B1 하행(DOWN)
-   · 동쪽 웰(x 13~15):   B1 남쪽(z2=13.5)에서 타서 북쪽(z1=2.35) 1F 도착 — B1→1F 상행(UP)
-   z1(북) = 1F 쪽 승강구, z2(남) = B1 쪽 승강구. b1RampY 는 z1에서 0(1F), z2에서 -4(B1).
+   MGD-ESCALATOR-TWIN-001(2027-01-01): 1F 동측에 B1▼(x 13~15) 와 2F▲(x 15.2~17.2) 를 나란히 세운 쌍둥이 배치.
+   · 서쪽 웰(x -15~-13): 2F→1F▼(STAIRS) 아래 B1→1F▲ — 기존 경사 그대로(북 z1=2.35 1F → 남 z2=13.5 B1)
+   · 동쪽 웰(x 13~15):  1F→B1▼ — 경사 반대(남 z2=13.5 1F → 북 z1=2.35 B1). B1 쌍은 우측통행 예외(확정): B1▲ 는 서쪽에 남는다.
+   · top = 1F 쪽(위층) 끝 — 서쪽 'z1'(1F 북) · 동쪽 'z2'(1F 남). b1RampY(z, x) 가 x 로 유닛을 가른다.
+   · 1F 바닥·B1 천장 개구부(B1_HOLES) x·z 범위는 그대로 — 새로 뚫는 구멍 0.
    레이어 7 = B1 램프 위. */
 export const B1_STAIR = { x1: 13.0, x2: 15.0, z1: 2.35, z2: 13.5, rise: 4.0, width: 2.0, layer: 7 };
 export const B1_STAIRS = [
-  { ...B1_STAIR, x1: -15.0, x2: -13.0, side: 'L', isUp: false },   // 서쪽 = 1F→B1 하행(DOWN)
-  { ...B1_STAIR, side: 'R', isUp: true },                          // 동쪽 = B1→1F 상행(UP)
+  { ...B1_STAIR, x1: -15.0, x2: -13.0, side: 'L', isUp: true, top: 'z1' },    // 서쪽 = B1→1F 상행(UP) · 1F 북(z1) 도착
+  { ...B1_STAIR, side: 'R', isUp: false, top: 'z2' },                        // 동쪽 = 1F→B1 하행(DOWN) · 1F 남(z2) 출발
 ];
 // 1F 바닥·B1 천장의 개구부 — 두 웰 각각
 export const B1_HOLES = B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 }));
@@ -240,7 +243,8 @@ export const B1_HOLE = { x1: -15.0, x2: 15.0, z1: B1_STAIR.z1, z2: B1_STAIR.z2 }
 /* ================= B1↔1F 에스컬레이터 개구부 경계 — 단일 출처 (B1 V4 정정 #1) =================
    문서의 "개구부 44.60㎡(2.0×11.15×2)"는 램프 본체 풋프린트다. 실제 코드 경계는 서로 다르다.
    · 천장 홀 (floors.js buildFloor B1): x ±0.08 · z1-0.12 · z2+0.05 → 2.16×11.32×2 = 48.9024㎡
-   · B1 바닥 웰 콜라이더 (store.js buildB1Escalator): x ±0.05 · z1+5.05 ~ z2-0.55 → 2.10×5.55×2 = 23.31㎡
+   · B1 바닥 웰 콜라이더 (store.js buildB1Escalator): x ±0.05 · 낮은 구간 5.55m → 2.10×5.55×2 = 23.31㎡
+       서쪽(top z1)=남쪽 절반 z1+5.05 ~ z2-0.55 / 동쪽(top z2, 경사 반대)=북쪽 절반 z1+0.55 ~ z2-5.05
    · 램프 본체 폭 2.0m · 풋프린트 2.0×11.15×2 = 44.60㎡ (구 '개구부' 표기값)
    floors.js · store.js · game.js QA 훅이 모두 이 상수를 쓴다. */
 export const B1_ESC_PAD = Object.freeze({
@@ -250,7 +254,12 @@ export const B1_ESC_PAD = Object.freeze({
 });
 export const B1_ESC_OPENING = (() => {
   const ceilHoles = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.ceilX, x2: s.x2 + B1_ESC_PAD.ceilX, z1: s.z1 - B1_ESC_PAD.ceilZ1, z2: s.z2 + B1_ESC_PAD.ceilZ2 }));
-  const wells = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.wellX, x2: s.x2 + B1_ESC_PAD.wellX, z1: s.z1 + B1_ESC_PAD.wellZ1, z2: s.z2 - B1_ESC_PAD.wellZ2 }));
+  // 바닥 웰(낮은 구간): 1F 쪽 끝(top) 반대편 절반 — top='z1' 이면 남쪽 절반, top='z2'(경사 반대)이면 북쪽 절반
+  //   좌표는 소수 셋째 자리로 반듯하게 (2.35+0.55=2.9000000000000004 방지)
+  const r3 = (v) => +v.toFixed(3);
+  const wells = B1_STAIRS.map((s) => (s.top === 'z1'
+    ? { x1: r3(s.x1 - B1_ESC_PAD.wellX), x2: r3(s.x2 + B1_ESC_PAD.wellX), z1: r3(s.z1 + B1_ESC_PAD.wellZ1), z2: r3(s.z2 - B1_ESC_PAD.wellZ2) }
+    : { x1: r3(s.x1 - B1_ESC_PAD.wellX), x2: r3(s.x2 + B1_ESC_PAD.wellX), z1: r3(s.z1 + B1_ESC_PAD.wellZ2), z2: r3(s.z2 - B1_ESC_PAD.wellZ1) }));
   const floor1Holes = B1_STAIRS.map((s) => ({ x1: s.x1 - B1_ESC_PAD.floor1X, x2: s.x2 + B1_ESC_PAD.floor1X, z1: s.z1, z2: s.z2 }));
   const foot = B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2 }));
   const area = (r) => (r.x2 - r.x1) * (r.z2 - r.z1);
@@ -300,9 +309,11 @@ export function nearestB1Stair(x, z) {
   }
   return best;
 }
-export function b1RampY(z) {
-  // z1(북)=1F(y 0) 에서 z2(남)=B1(y -4) 로 내려간다
-  const t = (z - B1_STAIR.z1) / (B1_STAIR.z2 - B1_STAIR.z1);
+export function b1RampY(z, x) {
+  // 유닛별 경사(2027-01-01 쌍둥이): 서쪽(x<0, B1▲) = 북 z1 1F(0) → 남 z2 B1(-4) · 동쪽(x≥0, B1▼) = 남 z2 1F(0) → 북 z1 B1(-4)
+  const t = x >= 0
+    ? (B1_STAIR.z2 - z) / (B1_STAIR.z2 - B1_STAIR.z1)
+    : (z - B1_STAIR.z1) / (B1_STAIR.z2 - B1_STAIR.z1);
   return -B1_STAIR.rise * Math.max(0, Math.min(1, t));
 }
 /* 야외(1F 남측 앞 광장) 포장 윗면 높이 — 2026-12-31 Mega-Batch(외부 NPC 발 접지):
@@ -327,7 +338,7 @@ export function outdoorY(x, z) {
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
   if (c === 6) return pRampY(z);
-  if (c === 7) return b1RampY(z);
+  if (c === 7) return b1RampY(z, x);
   if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
   if (c === 0) { const oy = outdoorY(x, z); if (oy !== null) return oy; }   // 1F 바깥 광장 포장 높이
   return floorY(c);

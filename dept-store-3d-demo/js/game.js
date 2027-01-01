@@ -1141,17 +1141,21 @@ function updatePlayer(dt) {
       player.floor = player.pos.z < L.stair.z1 + 1.2 ? 1 : 0;
     }
   }
-  // ── 1F ↔ B1 푸드코트 에스컬레이터 램프 — 걸어서 오르내린다 (d37: 양쪽 웰 아래, z1=북 1F · z2=남 B1)
-  //   들어가는 곳은 1F는 북쪽(z1) 입구, B1은 남쪽(z2) 입구 뿐이다(같은 웰의 반대쪽 끝은 1F↔2F 승강구).
+  // ── 1F ↔ B1 푸드코트 에스컬레이터 램프 — 걸어서 오르내린다
+  //   MGD-ESCALATOR-TWIN-001: B1 쌍은 유닛마다 1F 쪽 끝(top)이 다르다 — 서쪽 B1▲ top=z1(북) · 동쪽 B1▼ top=z2(남, 경사 반대).
+  //   들어가는 곳은 1F = 그 유닛의 top 끝, B1 = 반대쪽(bot) 끝 뿐이다(경사가 반대인 동쪽은 north 가 B1 끝).
   if (player.floor === 0 || player.floor === -1 || player.floor === 7) {
     const inB = inB1Ramp(player.pos.x, player.pos.z);
+    const S = nearestB1Stair(player.pos.x, player.pos.z);
+    const topZ = S.top === 'z1' ? S.z1 : S.z2;      // 1F 쪽 끝
+    const botZ = S.top === 'z1' ? S.z2 : S.z1;      // B1 쪽 끝
     const canEnter = player.floor === 7
-      || (player.floor === 0 && player.pos.z < B1_STAIR.z1 + 0.5)
-      || (player.floor === -1 && player.pos.z > B1_STAIR.z2 - 0.6);
+      || (player.floor === 0 && Math.abs(player.pos.z - topZ) < 0.55)
+      || (player.floor === -1 && Math.abs(player.pos.z - botZ) < 0.6);
     if (inB && canEnter) {
       player.floor = 7;
     } else if (player.floor === 7 && !inB) {
-      player.floor = player.pos.z > B1_STAIR.z2 - 0.45 ? -1 : 0;
+      player.floor = Math.abs(player.pos.z - botZ) < 1.0 ? -1 : 0;
     }
   }
   // B1 램프를 오르내리는 동안 B1 내부가 보이게 (층은 7 로 남아 있으므로 직접 켠다)
@@ -6373,7 +6377,9 @@ function drawPlan(mode) {
     for (const S of B1_STAIRS) {
       const zz1 = Math.max(S.z1, b.z1 + 0.4), zz2 = Math.min(S.z2, b.z2 - 0.2);
       if (zz2 - zz1 < 0.2) continue;
-      tag(S.isUp ? '▲B1' : '▼B1', (S.x1 + S.x2) / 2, zz2 - 0.5, S.isUp ? 'rgba(185,240,200,0.95)' : 'rgba(250,200,190,0.95)', 7);
+      // 1F 승강구(top) 쪽에 방향 태그 — 서쪽 B1▲는 북, 동쪽 B1▼는 남(경사 반대)
+      const tz = S.top === 'z1' ? zz1 + 0.6 : zz2 - 0.5;
+      tag(S.isUp ? '▲B1' : '▼B1', (S.x1 + S.x2) / 2, tz, S.isUp ? 'rgba(185,240,200,0.95)' : 'rgba(250,200,190,0.95)', 7);
     }
   }
   if (G.transport.elevator) rect(-12.6, -10.5, -3.3, -1.7, 'rgba(120,150,180,0.4)', 'rgba(160,200,230,0.6)', 'E/V', '');
@@ -11179,19 +11185,22 @@ window.__DEPT__ = {
       overlayHidden: $('ctxLost') ? $('ctxLost').classList.contains('hidden') : null,
       title: $('ctxTitle') ? $('ctxTitle').textContent : null, msg: $('ctxMsg') ? $('ctxMsg').textContent : null };
   },
-  // g5 검수: 실사형 에스컬레이터 GLB 4대(1F↔2F 2 · 1F↔B1 2) 배치·폴백 상태
+  // MGD-ESCALATOR-TWIN-001: 럭셔리 유리 에스컬레이터(코드 제작 A안 · InstancedMesh 6콜) 배치·상태
   escalatorInfo() {
-    const st = W.escalatorGLB || { total: 0, mounted: 0, applied: false, holders: [] };
+    const inst = W.escalatorLuxInst || {};
+    const pick = (S, isB1) => ({ isB1, x1: S.x1, x2: S.x2, z1: S.z1, z2: S.z2, isUp: !!S.isUp, top: S.top, cx: (S.x1 + S.x2) / 2 });
+    const triOf = (g) => Math.round((g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3);
+    const meshes = Object.entries(inst).map(([k, im]) => ({ name: im.name, mat: im.material && im.material.name, count: im.count,
+      tris: triOf(im.geometry) * im.count, visible: im.visible,
+      vertexBytes: Object.values(im.geometry.attributes).reduce((s, a) => s + a.array.byteLength, 0) + (im.geometry.index ? im.geometry.index.array.byteLength : 0),
+      matrixBytes: im.instanceMatrix ? im.instanceMatrix.array.byteLength : 0 }));
+    let signs = 0;
+    if (W.escalatorLux) W.escalatorLux.traverse((o) => { if (o.isMesh && o.userData && o.userData.sign) signs++; });
     return {
-      key: 'escalator-realistic', loaded: glbStats().loaded.includes('escalator-realistic'), failed: glbStats().failed.includes('escalator-realistic'),
-      total: st.total, mounted: st.mounted, applied: !!st.applied,
-      codeVisible: { stairs: !!(W.stairs && W.stairs.visible), escalator: !!(W.escalator && W.escalator.visible), b1Escalator: !!(W.b1Escalator && W.b1Escalator.visible) },
-      units: (st.holders || []).map((h) => ({
-        applied: !!h.userData.glbApplied, parent: h.parent === scene, pos: [+h.position.x.toFixed(2), +h.position.y.toFixed(3), +h.position.z.toFixed(3)],
-        dims: h.userData.escalator ? Object.fromEntries(Object.entries(h.userData.escalator).map(([k, v]) => [k, +v.toFixed(3)])) : null,
-        children: h.children.length, visible: h.visible,
-      })),
-      treads: { esc: (W.escalatorTreads || []).length, b1: (W.b1Treads || []).length },
+      key: 'escalator-lux-glass', installed: !!W.escOn, applied: !!W.escalatorLux, drawCalls: meshes.length, signs,
+      units: [...STAIRS.map((S) => pick(S, false)), ...B1_STAIRS.map((S) => pick(S, true))],
+      instanced: meshes,
+      tris: meshes.reduce((s, m) => s + m.tris, 0), vramBytes: meshes.reduce((s, m) => s + m.matrixBytes, 0) + meshes.reduce((s, m) => s + m.vertexBytes, 0),
     };
   },
   nav: {
