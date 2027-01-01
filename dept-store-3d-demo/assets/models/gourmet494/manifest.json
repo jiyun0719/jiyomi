@@ -1,0 +1,133 @@
+{
+ "schema": "mgd-gourmet494-manifest-v1",
+ "generated": "2027-01-01",
+ "assetDir": "assets/models/gourmet494/",
+ "assets": [
+  {
+   "key": "b1-gourmet-fridge-showcase",
+   "file": "fridge_showcase_v2.1_meshopt.glb",
+   "asset": "fridge_showcase",
+   "version": "v2.1",
+   "sourceFile": "MGD_B1_FURN_fridge_showcase_v2_meshopt.glb",
+   "bytes": 180860,
+   "sha256": "36e9fe2216f764e538d6d157ac705fa645f8ac5e5ec66e58e105531fcbf9a4d7",
+   "tris": 2240,
+   "vertices": 1746,
+   "drawCalls": 7,
+   "materials": 7,
+   "textures": 3,
+   "estimatedVramBytes": 2752512,
+   "dims": [
+    1.84,
+    1.81,
+    0.776
+   ],
+   "minY": 0,
+   "front": "+Z",
+   "pivot": "bottom-center",
+   "extensions": [
+    "EXT_meshopt_compression",
+    "EXT_texture_webp",
+    "KHR_materials_emissive_strength"
+   ],
+   "generator": "glTF-Transform v4.5.1",
+   "license": "self-made (MGD B1 고메이494 · 꿀뚱이(뮤즈) 절차적 제작, 외부 라이선스 없음)"
+  },
+  {
+   "key": "b1-gourmet-commercial-chiller",
+   "file": "commercial_chiller_v2.1_meshopt.glb",
+   "asset": "commercial_chiller",
+   "version": "v2.1",
+   "sourceFile": "MGD_B1_FURN_commercial_chiller_v2_meshopt.glb",
+   "bytes": 195872,
+   "sha256": "97041d81e8cbb1adf79b994521efcab78dcc007da5a29c8e13195fa1d90e24cd",
+   "tris": 3072,
+   "vertices": 2384,
+   "drawCalls": 9,
+   "materials": 9,
+   "textures": 3,
+   "estimatedVramBytes": 2752512,
+   "dims": [
+    1.84,
+    1.88,
+    0.822
+   ],
+   "minY": 0,
+   "front": "+Z",
+   "pivot": "bottom-center",
+   "extensions": [
+    "EXT_meshopt_compression",
+    "EXT_texture_webp",
+    "KHR_materials_emissive_strength"
+   ],
+   "generator": "glTF-Transform v4.5.1",
+   "license": "self-made (MGD B1 고메이494 · 꿀뚱이(뮤즈) 절차적 제작, 외부 라이선스 없음)"
+  },
+  {
+   "key": "b1-gourmet-glass-fridge",
+   "file": "glass_fridge_v1.1.1_meshopt.glb",
+   "asset": "glass_fridge",
+   "version": "v1.1.1",
+   "sourceFile": "MGD_B1_FURN_glass_fridge_v1_1_1_meshopt.glb",
+   "bytes": 108936,
+   "sha256": "24760b06fd20838ed23d2522bc854ebf38f15d653459f79155b5a718593349c0",
+   "tris": 5776,
+   "vertices": 4034,
+   "drawCalls": 8,
+   "materials": 8,
+   "textures": 1,
+   "estimatedVramBytes": 98304,
+   "dims": [
+    1.2,
+    2,
+    0.746
+   ],
+   "minY": 0,
+   "front": "+Z",
+   "pivot": "bottom-center",
+   "extensions": [
+    "EXT_meshopt_compression",
+    "EXT_texture_webp",
+    "KHR_materials_emissive_strength"
+   ],
+   "generator": "glTF-Transform v4.5.1",
+   "license": "self-made (MGD B1 고메이494 · 꿀뚱이(뮤즈) 절차적 제작, 외부 라이선스 없음)"
+  },
+  {
+   "key": "gourmet-island-showcase",
+   "file": "island_showcase_v2.1_meshopt.glb",
+   "asset": "island_showcase",
+   "version": "v2.1",
+   "sourceFile": "MGD_1F_FURN_island_showcase_v2_meshopt.glb",
+   "bytes": 199632,
+   "sha256": "e5457b1a3e23a42c53996ec5540755555ed8e2d212d3c2ef56438523618ff54c",
+   "tris": 4160,
+   "vertices": 2990,
+   "drawCalls": 7,
+   "materials": 7,
+   "textures": 2,
+   "estimatedVramBytes": 2097152,
+   "dims": [
+    1.84,
+    1.051,
+    0.84
+   ],
+   "minY": 0,
+   "front": "+Z",
+   "pivot": "bottom-center",
+   "extensions": [
+    "EXT_meshopt_compression",
+    "EXT_texture_webp",
+    "KHR_materials_emissive_strength"
+   ],
+   "generator": "glTF-Transform v4.5.1",
+   "license": "self-made (MGD B1 고메이494 · 꿀뚱이(뮤즈) 절차적 제작, 외부 라이선스 없음)"
+  }
+ ],
+ "totals": {
+  "bytes": 685300,
+  "tris": 15248,
+  "drawCalls": 31,
+  "estimatedVramBytes": 7700480
+ }
+}

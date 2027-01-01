@@ -1471,8 +1471,18 @@ function buildB1Modern(scene, W, def, M, T, H_) {
       ['bread-display-bay', 19.55, [1.06, 1.52, 0.56], 1.06],
       ['wicker-basket-display', 20.5, [0.9, 1.1, 0.48], 0.9],
     ];
-    for (const [key, z, size, maxW] of row) mountGLB(g, key, { position: [wx + (key === 'pastry-case' ? 0.04 : 0), 0, z], yaw: ry, size, mode: 'height', maxW, castShadow: false, receiveShadow: false });
-    addBox(g, 0.03, 0.04, 6.5, ledWarm, -16.26, 0.10, 17.7, flat);
+    const rowLegacy = [];
+    for (const [key, z, size, maxW] of row) {
+      const h = mountGLB(g, key, { position: [wx + (key === 'pastry-case' ? 0.04 : 0), 0, z], yaw: ry, size, mode: 'height', maxW, castShadow: false, receiveShadow: false });
+      if (key === 'pastry-case' || key === 'cake-showcase') rowLegacy.push(h);
+    }
+    // 고메이494 (2027-01-01) — 서벽 BAKERY 쇼케이스 열의 구 pastry-case(z 17.35)·cake-showcase(z 18.52) 2대를
+    //   냉장·디저트 쇼케이스 fridge_showcase v2.1 1대(1.84×1.81×0.776 · DESSERT / GRAND GOURMET)로 교체.
+    //   · 중심 z 17.935 = 구 2대의 중앙 · 앞면 +X(yaw π/2) · 벽면 x -16.72(앞면 -16.33) · 기존 bakery-wall 콜라이더 안(새 콜라이더 0)
+    //   · 앞·뒤 이웃 bread-shelf-bakery(z≤16.6)·bread-display-bay(z≥19.02)와 간섭 0 · 옛 GLB 2대는 적용 시 숨김(폴백 유지)
+    mountGLB(g, 'b1-gourmet-fridge-showcase', { position: [-16.72, 0, 17.935], yaw: ry, size: [1.84, 1.81, 0.776], mode: 'contain', castShadow: false, receiveShadow: false,
+      onApplied: () => { for (const h of rowLegacy) h.visible = false; } });
+    addBox(g, 0.03, 0.04, 6.5, ledWarm, -16.31, 0.10, 17.7, flat);
     // 서벽 상단 BAKERY 백라이트 간판
     const sg = addSign(3.9, 0.56, 'BAKERY', 'FRESH BREAD · DAILY', { glow: 0.9 });
     sg.position.set(-17.0, 2.62, 17.6); sg.rotation.y = Math.PI / 2; g.add(sg);
@@ -1639,8 +1649,15 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     //   전부 +Z 0.35m 남쪽으로 이동(layout.js B1_BEVERAGE_ROW 단일 출처). 4+1 구성 유지.
     const BR = B1_BEVERAGE_ROW;
     const fridgeOpts = { yaw: -Math.PI / 2, size: [0.95, 2.06, 0.92], mode: 'height', maxW: 0.98, castShadow: false, receiveShadow: false };
-    mountGLBInstanced(g, 'upright-freezer', BR.uprightZ.map((z) => ({ position: [BR.x, 0, z] })), fridgeOpts);
-    mountGLB(g, 'drink-cooler-outdoor', { ...fridgeOpts, position: [BR.x, 0, BR.coolerZ] });
+    const bevLegacyUp = mountGLBInstanced(g, 'upright-freezer', BR.uprightZ.map((z) => ({ position: [BR.x, 0, z] })), fridgeOpts);
+    const bevLegacyCooler = mountGLB(g, 'drink-cooler-outdoor', { ...fridgeOpts, position: [BR.x, 0, BR.coolerZ] });
+    // 고메이494 (2027-01-01) — 구 흰 통박스 냉장고 5대(4+1)를 양문 블랙 유리 음료 냉장고 glass_fridge v1.1.1 ×4 로 교체.
+    //   · 크기 1.20×2.00×0.746(원본 비율 유지) · 정면 -X(홀 안쪽) · 피치 1.24m · B1_BEVERAGE_ROW.glassFridgeZ 단일 출처
+    //   · 위치·콜라이더(BR.wall 16.1~17.15 × 14.25~19.35)·받침·간판·LED 레일은 그대로(새 콜라이더 0)
+    //   · glass_fridge GLB 적용 순간에만 구 홀더 2개를 숨긴다(로드 전·실패 시 구 냉장고가 그대로 폴백).
+    const glassFridgeOpts = { yaw: -Math.PI / 2, size: [1.20, 2.00, 0.746], mode: 'contain', castShadow: false, receiveShadow: false,
+      onApplied: () => { bevLegacyUp.visible = false; bevLegacyCooler.visible = false; } };
+    mountGLBInstanced(g, 'b1-gourmet-glass-fridge', BR.glassFridgeZ.map((z) => ({ position: [BR.x, 0, z] })), glassFridgeOpts);
     // 냉장고 하단 받침 · LED 라인
     addBox(g, 0.9, 0.08, 4.9, blackSteel, 16.62, 0.04, BR.centerZ, flat);
     addBox(g, 0.035, 0.035, 4.7, ledWarm, 16.15, 0.115, BR.centerZ, flat);
@@ -1756,9 +1773,13 @@ function buildB1Modern(scene, W, def, M, T, H_) {
      8) 신선·델리 아일랜드 — 델리 카운터(실사형) · 오픈 칠러(유제품)
      ============================================================ */
   {
-    // bo_deli 앞 델리 카운터 (실사형 GLB · 3.02×1.61)
-    mountGLB(g, 'deli-counter', { position: [-6.4, 0, -15.4], size: [2.9, 1.56, 0.9], mode: 'height', maxW: 2.9, castShadow: false, receiveShadow: false });
-    addBox(g, 2.9, 0.03, 0.03, ledWarm, -6.4, 0.10, -14.93, flat);
+    // bo_deli 앞 델리 카운터 자리 — 구 deli-counter(분홍 몸통 glass 쇼케이스)는 고메이494 업소용 오픈 칠러 commercial_chiller v2.1 로 교체.
+    //   · 크기 1.84×1.88×0.822(원본 1:1) · 정면 +Z · 중심 (-6.4, -15.4) · 기존 deli-island 콜라이더 안(새 콜라이더 0)
+    //   · 칠러 자체 내장 웜 LED·간판(CHILLER / GRAND GOURMET)이 있어 구 카운터 앞 LED 띠는 뺐다.
+    //   · 구 deli-counter 는 적용 시 숨김(로드 전·실패 시 폴백).
+    const deliLegacy = mountGLB(g, 'deli-counter', { position: [-6.4, 0, -15.4], size: [2.9, 1.56, 0.9], mode: 'height', maxW: 2.9, castShadow: false, receiveShadow: false });
+    mountGLB(g, 'b1-gourmet-commercial-chiller', { position: [-6.4, 0, -15.4], size: [1.84, 1.88, 0.822], mode: 'contain', castShadow: false, receiveShadow: false,
+      onApplied: () => { deliLegacy.visible = false; } });
     const DI = B1_ISLAND_COLLIDERS.deliIsland;
     col(DI.x1, DI.x2, DI.z1, DI.z2, 'deli-island');
     // bo_grocer 앞 72칸 냉장 곤돌라(3단×8면×깊이3) — 예전 장식용 refrigerated-display GLB 2대를 이 자리(충돌 영역 그대로)에
@@ -1766,6 +1787,18 @@ function buildB1Modern(scene, W, def, M, T, H_) {
     //   충돌 영역 chillerIsland 는 그대로 유지한다.
     const CH = B1_ISLAND_COLLIDERS.chillerIsland;
     col(CH.x1, CH.x2, CH.z1, CH.z2, 'chiller-island');
+  }
+
+  /* ============================================================
+     8-b) 고메이494 중앙 아일랜드 쇼케이스 — 갤러리아풍 (island_showcase v2.1 · 2027-01-01)
+     · B1 중앙 광장(0, 6.9) = 식당 테이블 북단(z 5.08)과 FOOD COURT 바(z 8.45) 사이, 좌우 메뉴판(±3.3, 6.9)과 같은 줄.
+     · 1.84×1.051×0.84 · 샴페인 골드 플루티드 기둥 + 다크월넛 + 유리 케이스 + 웜 LED(2.2) · 정면 +Z.
+     · 새 콜라이더 1개(±0.98 × 6.42~7.38) — 좌우 메뉴판·테이블·바와 간격 ≥1.07m, 대기열 후보 칸과 무관(동선 영향 0).
+     ============================================================ */
+  {
+    const ISX = 0.0, ISZ = 6.9;
+    mountGLB(g, 'gourmet-island-showcase', { position: [ISX, 0, ISZ], size: [1.84, 1.051, 0.84], mode: 'contain', castShadow: false, receiveShadow: false });
+    col(ISX - 0.98, ISX + 0.98, ISZ - 0.48, ISZ + 0.48, 'gourmet-island-showcase');
   }
 
   /* ============================================================

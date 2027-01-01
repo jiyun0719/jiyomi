@@ -278,6 +278,8 @@ export const B1_BEVERAGE_ROW = Object.freeze({
   x: 16.58,                                                  // 냉장고 5대 중심 x (고정)
   uprightZ: Object.freeze([14.77, 15.77, 16.77, 18.83]),     // upright-freezer ×4 (구 14.42/15.42/16.42/18.48 + 0.35)
   coolerZ: 17.81,                                            // drink-cooler-outdoor ×1 (구 17.46 + 0.35)
+  // 고메이494 glass_fridge v1.1.1 ×4 (1.20 폭 × 1.24 피치) — 적용 시 구 냉장고 5대(4+1)를 숨긴다. wall z 14.25~19.35 안에 들어간다(14.27~19.19).
+  glassFridgeZ: Object.freeze([14.87, 16.11, 17.35, 18.59]),
   centerZ: 16.8,                                             // 받침·LED·간판 중심 z (구 16.45 + 0.35)
   railX: 15.9,                                               // 천장 조명 레일 x (고정)
   wall: Object.freeze({ x1: 16.1, x2: 17.15, z1: 14.25, z2: 19.35 }),   // beverage-wall 콜라이더 (구 13.90~19.00)

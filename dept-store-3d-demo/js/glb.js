@@ -9,8 +9,10 @@ import * as SkeletonUtils from '../vendor/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 const BASE = './assets/glb/';
+const GOURMET494 = './assets/models/gourmet494/';
 
-/* key = assets/glb/{key}.glb — src = 원본 바운딩박스(m) 근사치(로드 전 크기 계산용, 로드 후 실측값으로 대체) */
+/* key = assets/glb/{key}.glb — src = 원본 바운딩박스(m) 근사치(로드 전 크기 계산용, 로드 후 실측값으로 대체)
+   url 을 지정한 항목은 assets/glb 밖의 정돈된 폴더(예: assets/models/gourmet494/)에서 받는다. */
 export const GLB = {
   // ── 에스컬레이터 (g5 실사형 교체 — 1F↔2F 2대 · 1F↔B1 2대 공용 · 먼저 로드)
   //   원본 grab3d Escalator(CC0)를 게임 램프 규격에 맞게 가공: 폭 1.0 · 디딤판 상승 1.0(아래 착지판 0, 위 착지판 1) ·
@@ -149,6 +151,15 @@ export const GLB = {
   'b1-food-waffle': { file: 'b1-food-waffle.glb', src: [0.27, 0.033, 0.27], fixture: true },
   'b1-food-strawberry-cake': { file: 'b1-food-strawberry-cake.glb', src: [0.24, 0.133, 0.24], fixture: true },
   'b1-food-coffee-cup': { file: 'b1-food-coffee-cup.glb', src: [0.0995, 0.14, 0.10], fixture: true },
+  // ── B1 고메이494 가구 4종 (2027-01-01 경현 팀 · 꿀뚱이(뮤즈) 합격본 meshopt · assets/models/gourmet494/ · CREDITS.md/LICENSES.md/manifest.json)
+  //   ※ arch_gate v2.3 은 제외 — B1 입구는 기존 코드 아치(store.js buildB1GourmetArch) 유지
+  //   scale 1.0(1unit=1m) · 바닥 중앙 피벗(minY 0) · 정면 +Z · led_warm KHR_materials_emissive_strength 2.2 유지
+  //   texMax 1024: 간판 텍스처(1024×160) 글자가 512 축소로 뭉개지지 않게 원본 유지(fabric/walnut 512² 는 그대로)
+  //   fridge_showcase 7prims(2,240 tris) · commercial_chiller 9prims(3,072) · glass_fridge 8prims(5,776) · island_showcase 7prims(4,160)
+  'b1-gourmet-fridge-showcase': { file: 'fridge_showcase_v2.1_meshopt.glb', url: GOURMET494 + 'fridge_showcase_v2.1_meshopt.glb', src: [1.84, 1.81, 0.776], fixture: true, texMax: 1024 },
+  'b1-gourmet-commercial-chiller': { file: 'commercial_chiller_v2.1_meshopt.glb', url: GOURMET494 + 'commercial_chiller_v2.1_meshopt.glb', src: [1.84, 1.88, 0.822], fixture: true, texMax: 1024 },
+  'b1-gourmet-glass-fridge': { file: 'glass_fridge_v1.1.1_meshopt.glb', url: GOURMET494 + 'glass_fridge_v1.1.1_meshopt.glb', src: [1.20, 2.00, 0.746], fixture: true },
+  'gourmet-island-showcase': { file: 'island_showcase_v2.1_meshopt.glb', url: GOURMET494 + 'island_showcase_v2.1_meshopt.glb', src: [1.84, 1.051, 0.84], fixture: true },
   // B1 주류·선물 상품 (실사형 GLB)
   'glass-whiskey-bottle': { file: 'glass-whiskey-bottle.glb', src: [1.017, 1.887, 0.803] },
   'brown-beer-bottle': { file: 'brown-beer-bottle.glb', src: [0.492, 1.897, 0.491] },
@@ -264,7 +275,7 @@ export function loadGLB(key) {
   const def = GLB[key];
   const p = new Promise((resolve) => {
     getLoader().load(
-      BASE + def.file,
+      def.url || (BASE + def.file),
       (gltf) => {
         try {
           const scene = gltf.scene;
