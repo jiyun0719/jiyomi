@@ -5,6 +5,7 @@ import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
 import { preloadPeople, attachPerson, poseSkinned, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
+import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
 import { FloatingFX, ComboMeter } from './fx.js';
 import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
@@ -34,7 +35,11 @@ const IS_MOBILE = (typeof matchMedia === 'function' && matchMedia('(pointer: coa
 const SETTINGS_KEY = 'grand-dept-settings-v1';
 // P1 최적화(2026-12-31): 데스크톱 기본 화질 high → mid — 기본 high 는 EffectComposer(4× MSAA RT) + UnrealBloom 전면 후처리라
 //   저사양·일반 노트북 첫 프레임이 무거웠다. mid(후처리 OFF·픽셀비 0.85·그림자 ON)를 기본으로 두고, 원하는 사용자는 설정에서 high 선택.
-const settings = { quality: AUTOMATED ? 'low' : 'mid', sens: 1, volume: 0.75, muted: false, hudFold: false, lowSpec: false, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
+// MGD-PLAYER-MOTION-001: 카메라 흔들림(헤드밥·달리기 FOV·착지 쿠션) ON/OFF — OS 의 prefers-reduced-motion 이 켜져 있으면 항상 OFF.
+const REDUCED_MOTION_MQ = (typeof matchMedia === 'function') ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+let reducedMotion = !!(REDUCED_MOTION_MQ && REDUCED_MOTION_MQ.matches);
+if (REDUCED_MOTION_MQ && REDUCED_MOTION_MQ.addEventListener) REDUCED_MOTION_MQ.addEventListener('change', (e) => { reducedMotion = !!e.matches; applySettings(); });
+const settings = { quality: AUTOMATED ? 'low' : 'mid', sens: 1, volume: 0.75, muted: false, hudFold: false, lowSpec: false, motion: !reducedMotion, lang: ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en') };
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
@@ -495,6 +500,7 @@ const player = {
   jumpY: 0, vy: 0, grounded: true,
   third: false,
   crouch: false, eyeCur: 1.63,
+  motion: createMotionState(),   // 1인칭 사장 모션 — 헤드밥·달리기 FOV·착지 쿠션 (js/player_motion.js)
 };
 
 
@@ -1089,6 +1095,22 @@ function syncFloor2Gate(opts = {}) {
   for (const p2 of W.partitions || []) if (p2.id && p2.id.indexOf('stairs') === 0) for (const g2 of p2.groups) g2.visible = !open;
   if (!opts || !opts.skipNav) rebuildNav();
 }
+/* MGD-PLAYER-MOTION-001 — 1인칭 사장 모션 안전장치
+   · motionShakeOn(): 설정 '카메라 흔들림'(settings.motion) ON 이고 OS prefers-reduced-motion 이 OFF 일 때만 true
+   · playerMotionAllowed(): 탈 것(엘리베이터)·UI(태블릿·설정·층 선택)·배치 모드에서는 헤드밥/FOV 0 고정 */
+function motionShakeOn() { return settings.motion !== false && !reducedMotion; }
+function inElevatorCab(x, z) {
+  return x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25 && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05;
+}
+function playerMotionAllowed() {
+  if (G.phase !== 'play' || G.placing || PF.active) return false;                  // 태블릿·모달·일시정지·배치
+  if (player.third) return false;                                                    // 3인칭은 별도 카메라
+  const fp = $('floorPicker'); if (fp && !fp.classList.contains('hidden')) return false;   // 층 선택(엘리베이터) 패널
+  const sp = $('settingsPanel'); if (sp && !sp.classList.contains('hidden')) return false;  // 설정 패널
+  if (performance.now() < (G.elevRideUntil || 0)) return false;                      // 엘리베이터 이동 직후(플래시) 구간
+  if (inElevatorCab(player.pos.x, player.pos.z)) return false;                       // 엘리베이터 카 안 = 탑승 중
+  return true;
+}
 function updatePlayer(dt) {
   let ix = 0, iz = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
@@ -1099,11 +1121,11 @@ function updatePlayer(dt) {
   if (keys.has('ArrowRight')) player.yaw -= dt * 1.7;
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const speed = player.crouch ? 1.9 : (sprint ? 5.6 : 3.6);
-  // 앉기: 카메라 눈높이를 부드럽게 내린다 (1.63 → 0.90). d34: 바닥면(0)에 닿거나 뚫지 않도록
+  // 앉기: 카메라 눈높이를 부드럽게 내린다 (1.63 → 0.90) — 스냅 없이 지수 감쇠(ease). d34: 바닥면(0)에 닿거나 뚫지 않도록
   //   floorY + CROUCH_EYE(0.90) 위로 항상 유지한다 — 바닥/천장 면을 뚫고 아래층이 보이는 일을 막는다.
-  const CROUCH_EYE = 0.90;
-  const eyeTarget = player.crouch ? CROUCH_EYE : 1.63;
-  player.eyeCur = player.eyeCur === undefined ? 1.63 : player.eyeCur + (eyeTarget - player.eyeCur) * Math.min(1, dt * 10);
+  const CROUCH_EYE = MOTION.CROUCH_EYE;
+  const eyeTarget = crouchEyeTarget(player.crouch);
+  player.eyeCur = player.eyeCur === undefined ? MOTION.STAND_EYE : damp(player.eyeCur, eyeTarget, MOTION.CROUCH_RATE, dt);
   if (player.eyeCur < CROUCH_EYE - 0.001) player.eyeCur = CROUCH_EYE;
   const len = Math.hypot(ix, iz);
   let moving = false;
@@ -1121,7 +1143,7 @@ function updatePlayer(dt) {
     if (player.floor === 0 && (!f1StageGate(nx, player.pos.z, f1UnlockedStage()) || !f1StageGate(player.pos.x, nz, f1UnlockedStage()))) f1GateNotice(nx, nz);
     player.walkPhase += dt * speed * 2.4;
     player.stepAcc += dt * speed;
-    if (player.stepAcc > (sprint ? 0.95 : 0.75)) { player.stepAcc = 0; audio.step(); }
+    if (player.stepAcc > stepStride(player.crouch, sprint)) { player.stepAcc = 0; audio.step(); }   // MGD-PLAYER-MOTION-001: 달리기 보폭 계수 0.84 → 발소리 템포↑
   } else player.walkPhase += dt * 1.4;
   // 층 판정 (1F↔2F 계단 램프만) — 3F 이상·지하는 엘리베이터로만 이동한다.
   // 2F가 잠겨 있으면 램프·2F 레이어로는 절대 올라가지 않는다 (예전엔 계단 뒤 틈에서 2F로 튕겼다)
@@ -1188,10 +1210,21 @@ function updatePlayer(dt) {
   if (!player.grounded || player.vy !== 0) {
     player.vy -= 13.5 * dt;
     player.jumpY += player.vy * dt;
-    if (player.jumpY <= 0) { player.jumpY = 0; player.vy = 0; player.grounded = true; }
+    if (player.jumpY <= 0) {
+      const impact = -player.vy;            // 착지 직전 낙하 속도 (m/s) — 착지 쿠션 강도의 근거
+      player.jumpY = 0; player.vy = 0; player.grounded = true;
+      // MGD-PLAYER-MOTION-001: 낙하 속도에 비례한 스프링 쿠션 (스페이스 점프 만점 ≈ 4.4m/s → 약 5cm 눌렸다 복귀)
+      landPlayerMotion(player.motion, impact, motionShakeOn() && playerMotionAllowed());
+      G.lastLandImpact = +impact.toFixed(2);
+    }
   }
-  const targetBob = moving ? Math.sin(player.walkPhase * 2) * (sprint ? 0.032 : 0.024) : 0;
-  player.bob += (targetBob - player.bob) * Math.min(1, dt * 10);
+  // MGD-PLAYER-MOTION-001: 1인칭 사장 모션 상태 갱신 (헤드밥 8자 · 달리기 FOV · 착지 스프링)
+  //   엘리베이터 탑승 중·층 선택/태블릿/설정 패널·배치 모드에서는 헤드밥·FOV 를 0(기본 FOV)으로 고정한다.
+  stepPlayerMotion(player.motion, dt, {
+    moving, sprint, walkPhase: player.walkPhase,
+    allowed: playerMotionAllowed(), shakeOn: motionShakeOn(),
+  });
+  player.bob = player.motion.bobY;   // 기존 뷰모델(손에 든 상자·스캐너)이 쓰는 세로 헤드밥 값과 동기화
   player.moving = moving; player.sprint = sprint;
 }
 function playerY() { return surfaceY(player.pos.x, player.pos.z, player.floor); }
@@ -1241,7 +1274,7 @@ function camCeilY(floor, x, z, baseY) {
 function applyThirdPersonCamera() {
   const baseY = playerY();
   const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
-  const eyeY = baseY + eyeOff + player.bob + player.jumpY;
+  const eyeY = baseY + eyeOff + player.bob + player.jumpY + (player.motion ? player.motion.dip : 0);
   const dx = Math.sin(player.yaw), dz = Math.cos(player.yaw);
   let dist = CAM3.dist;
   for (const c of camCollidersFor(player.floor, player.pos.x, player.pos.z)) {
@@ -1258,11 +1291,14 @@ function applyThirdPersonCamera() {
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch * 0.75 - 0.06;
   camera.rotation.z = 0;
+  // 3인칭은 FOV 확장 없음 — 1인칭 달리기 FOV 가 남아 있으면 기본값으로 되돌린다
+  if (Math.abs(camera.fov - MOTION.BASE_FOV) > 0.001) { camera.fov = MOTION.BASE_FOV; camera.updateProjectionMatrix(); }
 }
 function applyFirstPersonCamera() {
   const baseY = playerY();
   const eyeOff = Math.max(0.85, player.eyeCur || player.eye);
-  let cy = baseY + eyeOff + player.bob + player.jumpY;
+  // MGD-PLAYER-MOTION-001: 세로 헤드밥 + 착지 쿠션(dip ≤ 0) — 바닥 클램프(0.35)보다 위에서만 적용된다
+  let cy = baseY + eyeOff + player.bob + player.jumpY + (player.motion ? player.motion.dip : 0);
   let cx = player.pos.x, cz = player.pos.z;
   // d34: 앉아도 시선 높이는 항상 현재 층 바닥(floorY) 위로 0.85m 이상 확보
   const R = CAM3.radius;
@@ -1278,10 +1314,15 @@ function applyFirstPersonCamera() {
   }
   const ceilY = camCeilY(player.floor, cx, cz, baseY) - 0.15;
   if (cy > ceilY) cy = Math.max(baseY + 0.35, ceilY);
+  // 수평 헤드밥 — 카메라 오른쪽 벡터(cos yaw, -sin yaw) 방향으로 미세한 좌우 흔들림(수직과 합쳐 8자 궤적)
+  if (player.motion && player.motion.bobX !== 0) { const o = bobOffsetWorld(player.motion, player.yaw); cx += o.x; cz += o.z; }
   camera.position.set(cx, cy, cz);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
-  camera.rotation.z = Math.sin(player.walkPhase) * 0.004 * (player.moving ? 1 : 0.2);
+  camera.rotation.z = player.motion ? player.motion.roll : 0;
+  // 달리기 FOV 확장분 반영 — 값이 바뀐 프레임에만 투영행렬을 갱신한다
+  const f = player.motion ? player.motion.fov : MOTION.BASE_FOV;
+  if (Math.abs(camera.fov - f) > 0.001) { camera.fov = f; camera.updateProjectionMatrix(); }
 }
 
 /* ================= 상호작용 ================= */
@@ -5278,6 +5319,8 @@ function gotoFloor(id, opts = {}) {
   }
   if (G.placing) cancelPlacement();
   if (PF.active) cancelFreePlace(true);
+  G.elevRideUntil = performance.now() + 420;   // MGD-PLAYER-MOTION-001: 엘리베이터 이동 중(0.42초)은 헤드밥·FOV 0 고정
+  calmMotion(player.motion); player.bob = 0;
   player.floor = def.code;
   // 도착 지점 — 벽·엘리베이터 코어·기둥·부스에 코를 박지 않게, 통로가 트인 자리를 골라 북쪽(매장 안)을 본다
   //   B2: d35 — 램프 입구 정면 진입 차로(z 7.75)는 기둥·주차차량이 없는 빈 통로
@@ -6672,7 +6715,8 @@ function startGame(resume) {
   setStoreName('MAISON LUMIÈRE');
   applyRegion(G.region);
   // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
-  if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = 1.63; }
+  if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = MOTION.STAND_EYE; }
+  calmMotion(player.motion); player.bob = 0; player.jumpY = 0; player.vy = 0; player.grounded = true; G.lastLandImpact = 0;
   G.floors = { '1F': true, '2F': false, '3F': false, '4F': false, '5F': false, 'B1': false, 'B2': false };
   // P0 추가발견 B: B1 잠금 상태와 zones.food 일치 — 새 게임 일반 모드에서는 B1 계약 전 food 구역을 활성화하지 않는다
   G.zones.floor3 = G.zones.floor4 = G.zones.floor5 = G.zones.b1 = false;
@@ -9125,6 +9169,9 @@ function applySettings() {
   if (sr) { sr.value = settings.sens; $('sensVal').textContent = Number(settings.sens).toFixed(1) + '×'; }
   if (vr) { vr.value = settings.volume; $('volVal').textContent = Math.round(settings.volume * 100) + '%'; }
   if (mt) mt.checked = !!settings.muted;
+  // 카메라 흔들림 토글 — OS prefers-reduced-motion 이 켜지면 항상 OFF 로 잠금
+  const mtn = $('motionToggle');
+  if (mtn) { mtn.checked = settings.motion !== false && !reducedMotion; mtn.disabled = reducedMotion; }
   const sl = $('soundLabel');
   if (sl) sl.textContent = settings.muted ? '소리 OFF' : '소리 ON';   // 저장된 음소거 상태를 HUD에도 반영
   syncLowSpecUI();
@@ -9414,6 +9461,7 @@ function animate() {
   if (G.phase === 'play' || G.phase === 'tablet') { drainRepath(2); stepSim(dt, simTimeExtra(rawDt, dt)); }
   }
   if (G.phase === 'play') updatePlayer(dt);
+  else { calmMotion(player.motion); player.bob = 0; }   // MGD-PLAYER-MOTION-001: 태블릿·모달·일시정지·타이틀에서는 헤드밥·FOV 0 고정
   for (const c of G.customers) if (!c.moving) c.update(0.0001, G.time * 0.001);
   // 카메라
   if (QA_CAM) {
@@ -9880,6 +9928,7 @@ $('qualitySeg').addEventListener('click', (e) => {
   saveSettings();
 });
 $('lowSpecToggle')?.addEventListener('change', (e) => { setLowSpec(e.target.checked); });
+$('motionToggle')?.addEventListener('change', (e) => { settings.motion = !!e.target.checked; saveSettings(); });
 $('sensRange').addEventListener('input', (e) => {
   settings.sens = Number(e.target.value);
   $('sensVal').textContent = settings.sens.toFixed(1) + '×';
@@ -10362,6 +10411,22 @@ window.__DEPT__ = {
   },
   navFree(x, z, floor = 0) { return nav.pointFree(floor, x, z, 0.29); },
   crouch() { return !!player.crouch; },
+  /* MGD-PLAYER-MOTION-001 — 1인칭 사장 모션 실측값 (Playwright·단위 검증용) */
+  motionInfo() {
+    const m = player.motion;
+    return {
+      bobY: +m.bobY.toFixed(4), bobX: +m.bobX.toFixed(4), roll: +m.roll.toFixed(5), dip: +m.dip.toFixed(4),
+      fov: +m.fov.toFixed(3), camFov: +camera.fov.toFixed(3),
+      camY: +camera.position.y.toFixed(4), camX: +camera.position.x.toFixed(4), camZ: +camera.position.z.toFixed(4),
+      eyeCur: +(player.eyeCur || 0).toFixed(4), eyeTarget: crouchEyeTarget(player.crouch), crouch: !!player.crouch,
+      moveK: +m.moveK.toFixed(3), sprintK: +m.sprintK.toFixed(3),
+      shakeOn: motionShakeOn(), allowed: playerMotionAllowed(),
+      reducedMotion: !!reducedMotion, settingMotion: settings.motion !== false,
+      lastImpact: m.lastImpact, peakDip: +m.peakDip.toFixed(4), lastLandImpact: G.lastLandImpact || 0,
+      moving: !!player.moving, sprint: !!player.sprint, grounded: !!player.grounded, jumpY: +player.jumpY.toFixed(4),
+      third: !!player.third, phase: G.phase,
+    };
+  },
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },
   navPath(x0, z0, l0, x1, z1, l1) { const p = nav.findPath(x0, z0, l0, x1, z1, l1); return p ? p.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2), l: q.layer })) : null; },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
