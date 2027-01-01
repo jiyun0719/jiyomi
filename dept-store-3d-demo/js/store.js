@@ -3273,8 +3273,20 @@ function buildStockRack(group, M, mod, cfg, is2F, W) {
   return rack;
 }
 
+/* 이어하기 렉 해결(2027-01-01): 상품 메시 원형(프로토타입) 캐시.
+   buildItemMesh 는 호출마다 지오메트리·일부 재질·캔버스 라벨을 새로 만들어, 이어하기(applySave) 때 진열 상품 수천 개를
+   다시 지으면서 수 초가 걸렸다. 같은 p.id 는 원형을 1회만 만들고 clone(true) 로 복제한다(지오메트리·재질은 공유 — 같은 파일의
+   재질 캐시 plain/labelMat 과 같은 공유 방식이며, 호출자 addItem 은 위치·회전·스케일·userData 만 바꾸고 재질·지오메트리는 건드리지 않는다).
+   p.id 가 없거나 buildItemMesh 가 예외를 던지면 캐시하지 않고 기존처럼 빈 Group 으로 폴백한다. */
+const _itemProtoCache = new Map();
 function buildItemMeshSafe(p) {
-  try { return buildItemMesh(p); } catch (e) { return new THREE.Group(); }
+  if (!p || !p.id) { try { return buildItemMesh(p); } catch (e) { return new THREE.Group(); } }
+  let proto = _itemProtoCache.get(p.id);
+  if (!proto) {
+    try { proto = buildItemMesh(p); } catch (e) { return new THREE.Group(); }
+    _itemProtoCache.set(p.id, proto);
+  }
+  return proto.clone(true);
 }
 
 function makeMannequin(M, variant = 'tailored') {
