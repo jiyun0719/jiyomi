@@ -11538,6 +11538,8 @@ window.__DEPT__ = {
   /* PR #48 자유 배치 QA — 상태·후보 평가·초기화 */
   placementState() { return PL ? PL.stateInfo() : null; },
   placementEvaluate(x, z, rot, unitId) { return PL ? PL.evaluateAt(x, z, rot, unitId) : null; },
+  /* PR #49 카운터 존 / 매대 설치 구역 QA — 구역 좌표·바닥 오버레이 틴트·격자 상태 */
+  placementZones() { return PL ? PL.zoneInfo() : null; },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
   b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES, openings: B1_ESC_OPENING }; },
   /* B1 식품관 V4 정정 3건 QA — ESC 개구부 수치 · 대기열/동선 콜라이더 충돌 · 냉장고 인스턴싱 스탯 */

@@ -4,7 +4,17 @@
    · 초록(가능)/빨강(불가) 고스트: 해금 1F 구역 안 + 벽·가구·화분·정문 겹침 0 + 정문 매트(0, 19.6) ↔
      계산대(=손님·캐셔·대기열 자리)·매대(스탠드) 격자 길찾기 열림(nav.blocked[0] 기준 BFS).
    · 이 파일의 순수 함수(스냅·회전·겹침·구역·격자 BFS·세이브 해석)는 THREE 없이 Node 단위 테스트에서 바로 쓴다.
-     런타임 시스템(createPlacementSystem)은 game.js 가 만든 ctx(THREE·scene·W·nav·G…)를 받아 동작한다. */
+     런타임 시스템(createPlacementSystem)은 game.js 가 만든 ctx(THREE·scene·W·nav·G…)를 받아 동작한다.
+
+   PR #49 — 1F 스타터룸(LUMIÈRE) 카운터 존 vs 매대 설치 구역 분리 (2027-01-02 · 지윤 님 승인: "슈퍼마켓 투게더처럼
+   카운터랑 설치구역 나누면 좋을듯" → 바닥 톤/테두리선 구분 + 구역별 배치 제한)
+   · 스타터룸 실내 바닥 = x [-17.00, -4.90] · z [4.35, 13.50] (서벽 내면 · 동벽 내면 · 북벽 내면 · 남측 열린 전면).
+     - 카운터 존(앞쪽 · z 10.0~13.5 · 12.1m × 3.5m = 42.35㎡): 기본 계산대 c_bo_lum(-10.825, 11.01)·손님 대기열 쪽. 계산대(register) 전용.
+     - 설치 구역(안쪽 · z 4.35~10.0 · 12.1m × 5.65m = 68.365㎡): 기본 아일랜드 매대 bo_lum_island(-8.6, 7.42)와 회전·이동 여유. 매대(shelf) 전용.
+     두 구역은 경계 z=10.0 에서 맞닿기만 하고 겹침 0(면적 합 = 실내 110.715㎡ 그대로).
+   · 평소: 바닥 톤(카운터=차분한 웜 그레이 타일 / 설치 구역=따뜻한 아이보리·샌드) + 얇은 테두리선(황동/브론즈), polygonOffset 으로 z-fighting 0.
+   · B 배치 모드에서 유닛을 들면: 허용 구역만 초록 틴트 + 0.25m 격자선(지연 생성), 금지 구역은 붉은 틴트. 구역 밖 후보는 SUBZONE 으로 거절.
+   · 구역 밖 저장값(구세이브)은 복원 시 기본 자리(home)로 폴백하고 안내 토스트를 띄운다(resolvePlacementSave report). */
 import { F1_STAGE_ZONES, F1_STAGE_SPLIT_X } from './layout.js';
 
 export const PLACE_VERSION = 1;
@@ -18,11 +28,53 @@ export const PLACE_HINT_MAIN = '배치 모드 · 클릭/E 들기·놓기 · R �
 export const PLACE_REASON = Object.freeze({
   BOUNDS: '매장 밖',
   ZONE: '잠긴 구역·매장 밖',
+  SUBZONE: '허용 구역 밖',
   OVERLAP: '벽·가구와 겹침',
   ANCHOR: '손님·직원 자리 막힘',
   PATH: '통로를 막아 길찾기 끊김',
   FLOOR: '바닥을 조준하세요',
 });
+
+/* ================= PR #49 카운터 존 / 매대 설치 구역 (단일 소스) ================= */
+export const PLACE_ZONE_SPLIT_Z = 10.0;   // 카운터 존(앞쪽, z>=10) / 설치 구역(안쪽, z<10) 경계
+export const PLACE_ZONES = Object.freeze({
+  counter: Object.freeze({ id: 'counter', name: '카운터 존', side: '앞쪽', x1: -17.0, x2: -4.9, z1: PLACE_ZONE_SPLIT_Z, z2: 13.5 }),
+  display: Object.freeze({ id: 'display', name: '설치 구역', side: '안쪽', x1: -17.0, x2: -4.9, z1: 4.35, z2: PLACE_ZONE_SPLIT_Z }),
+});
+export const PLACE_SUBZONE = Object.freeze({
+  register: Object.freeze({
+    kind: 'register', zone: 'counter', name: '카운터 존(앞쪽)',
+    label: '계산대는 카운터 존(앞쪽)에 놓을 수 있어요',
+    reject: '계산대는 앞쪽 카운터 존에 배치할 수 있어요',
+  }),
+  shelf: Object.freeze({
+    kind: 'shelf', zone: 'display', name: '설치 구역(안쪽)',
+    label: '매대는 설치 구역(안쪽)에 놓을 수 있어요',
+    reject: '매대는 안쪽 설치 구역에 배치할 수 있어요',
+  }),
+});
+/* 유닛 종류(register/shelf) → 필수 구역 사양(구역 rect 포함). 배치 대상이 아니면 null */
+export function subzoneSpecForKind(kind) {
+  const s = PLACE_SUBZONE[kind];
+  return s ? { ...s, rect: PLACE_ZONES[s.zone] } : null;
+}
+export function zoneForKind(kind) {
+  const s = PLACE_SUBZONE[kind];
+  return s ? PLACE_ZONES[s.zone] : null;
+}
+/* 후보 발자국(x,z,w,d,rot)이 그 유닛의 허용 구역 안에 있는가 */
+export function inSubzone(kind, x, z, rot, w, d) {
+  const rect = zoneForKind(kind);
+  if (!rect) return true;
+  return rectInsideRect(footprintAABB(x, z, w, d, rot), rect, PLACE_ZONE_PAD);
+}
+/* 배치 모드에서 들고 있는 유닛 종류 → 구역별 틴트 상태(순수) — allowed 존은 초록+격자, 나머지는 붉은 틴트 */
+export function zoneTintState(heldKind) {
+  const s = PLACE_SUBZONE[heldKind];
+  if (!s) return { allowed: null, counter: 'normal', display: 'normal' };
+  const other = s.zone === 'counter' ? 'display' : 'counter';
+  return { allowed: s.zone, [s.zone]: 'allowed', [other]: 'forbidden' };
+}
 
 /* ================= 순수 기하 ================= */
 export function snapToGrid(x, z, step = PLACE_GRID) {
@@ -160,16 +212,21 @@ export function reachableNear(visited, grid, x, z, snap = PLACE_REACH_SNAP) {
 /* ================= 후보 평가(순수) =================
    opts = { unit:{w,d}, x, z, rot, colliders:[AABB…](이동 대상 자신의 콜라이더 제외), zones:[rect…], grid:{nx,nz,x1,z1,cell},
             radius, blocked:Uint8Array(이동 대상 콜라이더를 뺀 baseline), anchors:[{x,z}](이동 대상 필수 자리),
-            otherAnchors:[{x,z}](다른 배치 대상 자리), door:{x,z} }
+            otherAnchors:[{x,z}](다른 배치 대상 자리), door:{x,z},
+            [PR #49] subzone:rect(필수 구역 — 계산대=카운터 존 / 매대=설치 구역), subzoneReason:string }
    → { valid, code, reason, rect } */
 export function evaluatePlacement(opts) {
-  const { unit, x, z, rot, colliders, zones, grid, radius, blocked, anchors = [], otherAnchors = [], door } = opts;
+  const { unit, x, z, rot, colliders, zones, grid, radius, blocked, anchors = [], otherAnchors = [], door, subzone, subzoneReason } = opts;
   if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 40 || Math.abs(z) > 40) {
     return { valid: false, code: 'BOUNDS', reason: PLACE_REASON.BOUNDS, rect: null };
   }
   const fp = footprintAABB(x, z, unit.w, unit.d, rot);
   if (!(zones || []).some((r) => rectInsideRect(fp, r, PLACE_ZONE_PAD))) {
     return { valid: false, code: 'ZONE', reason: PLACE_REASON.ZONE, rect: fp };
+  }
+  // PR #49 구역별 배치 제한 — 계산대는 카운터 존(앞쪽), 매대는 설치 구역(안쪽) 안에서만
+  if (subzone && !rectInsideRect(fp, subzone, PLACE_ZONE_PAD)) {
+    return { valid: false, code: 'SUBZONE', reason: subzoneReason || PLACE_REASON.SUBZONE, rect: fp };
   }
   for (const c of (colliders || [])) {
     if (rectsOverlap(fp, c, PLACE_MARGIN)) return { valid: false, code: 'OVERLAP', reason: PLACE_REASON.OVERLAP, rect: fp };
@@ -200,8 +257,10 @@ export function evaluatePlacement(opts) {
 /* ================= 세이브 해석(순수) =================
    기존 세이브(placement 없음) → 모든 유닛 home(기본 배치) 그대로. 값이 깨졌으면 그 유닛만 home.
    저장값은 반올림 없이 그대로 복원한다 — 기본 배치 좌표(-10.825 등)는 0.25 격자에 딱 맞지 않으므로
-   격자로 다시 스냅하면 움직이지 않은 기본 배치도 몇 cm 씩 밀린다(PR #48 자체 검증에서 발견). */
-export function resolvePlacementSave(data, defs) {
+   격자로 다시 스냅하면 움직이지 않은 기본 배치도 몇 cm 씩 밀린다(PR #48 자체 검증에서 발견).
+   PR #49 — def 에 zone(+w,d)이 있으면 저장값이 그 유닛의 허용 구역 밖일 때 home 으로 폴백하고 report 배열에
+   { id, code:'SUBZONE', x, z, rot } 를 남긴다(구세이브 호환 — 기본 배치·기존 유효 저장값은 그대로 유지). */
+export function resolvePlacementSave(data, defs, report) {
   const out = {};
   const saved = (data && typeof data === 'object' && data.units && typeof data.units === 'object') ? data.units : null;
   for (const def of defs) {
@@ -211,7 +270,12 @@ export function resolvePlacementSave(data, defs) {
     if (rec && typeof rec === 'object') {
       const x = Number(rec.x), z = Number(rec.z);
       if (Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) < 30 && Math.abs(z) < 40) {
-        t = { x, z, rot: normalizeRot(rec.rot) };
+        const rot = normalizeRot(rec.rot);
+        if (def.zone && def.w && def.d && !rectInsideRect(footprintAABB(x, z, def.w, def.d, rot), def.zone, PLACE_ZONE_PAD)) {
+          if (Array.isArray(report)) report.push({ id: def.id, code: 'SUBZONE', x, z, rot });
+        } else {
+          t = { x, z, rot };
+        }
       }
     }
     out[def.id] = t;
@@ -226,6 +290,7 @@ export function createPlacementSystem(ctx) {
     active: false, held: null, rot: 0, aim: null,
     preview: { x: 0, z: 0, rot: 0, valid: false, reason: '', code: '', has: false },
     snapshot: null, baseline: null, ghost: null, units: null,
+    zones: null, zoneState: null, restoreFallbacks: [],
   };
   const raycaster = new THREE.Raycaster();
   const CENTER = new THREE.Vector2(0, 0);
@@ -291,6 +356,145 @@ export function createPlacementSystem(ctx) {
     }
     const s = islandStandPoint(u.x, u.z, yaw, u.standDist);
     return [{ x: s.x, z: s.z }];
+  }
+
+  /* ---------- PR #49 카운터 존 / 설치 구역 바닥 오버레이 + 배치모드 격자(지연 생성) ----------
+     · 상시: 구역당 fill 1메시(바닥 톤 + 1m 타일 이음) + border 1메시(4각 합친 테두리 프레임) = 2메시.
+       polygonOffset + depthWrite:false 로 바닥(y=0 · 에스컬레이터 덮개 0.004 · 빛 웅덩이 0.02)과 z-fighting 0.
+     · B 모드에서 유닛을 들었을 때만: 허용 구역 fill 색을 초록으로 + 0.25m 격자 LineSegments(그 구역만 지연 생성),
+       금지 구역 fill 색을 붉은 틴트로. 유닛을 놓거나 취소하면 두 구역 모두 평소 톤으로 원복. */
+  const ZONE_LOOK = {
+    fill: { counter: 0x4d463f, display: 0xf2e0bd },              // 평소: 차분한 웜 그레이 / 따뜻한 아이보리·샌드
+    tint: { allowed: 0x3ecf85, forbidden: 0xd84a3c },            // 배치 모드: 허용 초록 / 금지 붉은 틴트
+    alphaMul: { normal: 1, allowed: 1.05, forbidden: 1.3 },
+    border: { counter: 0xc9a45c, display: 0x9c7a4a },            // 무광 황동 / 브론즈
+    borderW: 0.06,
+  };
+  function zoneTileTexture(baseA, seamA, w, d, tile = 1.0) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+    g.fillStyle = `rgba(255,255,255,${baseA})`;
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = `rgba(255,255,255,${seamA})`;
+    const t = 3;
+    g.fillRect(0, 0, 128, t); g.fillRect(0, 128 - t, 128, t);
+    g.fillRect(0, 0, t, 128); g.fillRect(128 - t, 0, t, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(w / tile, d / tile);
+    if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  function zoneFrameGeometry(r, t, y) {
+    const q = [
+      [r.x1, r.z1, r.x2, r.z1 + t], [r.x1, r.z2 - t, r.x2, r.z2],
+      [r.x1, r.z1 + t, r.x1 + t, r.z2 - t], [r.x2 - t, r.z1 + t, r.x2, r.z2 - t],
+    ];
+    const v = [];
+    for (const [x1, z1, x2, z2] of q) v.push(x1, y, z1, x2, y, z1, x2, y, z2, x1, y, z1, x2, y, z2, x1, y, z2);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    return geo;
+  }
+  function zoneGrid(id) {
+    const z = ensureZones();
+    if (z.grids[id]) return z.grids[id];
+    const r = PLACE_ZONES[id];
+    const y = ctx.floorY(0) + 0.014;
+    const p = [];
+    const step = PLACE_GRID;
+    for (let x = Math.ceil((r.x1 + 1e-6) / step) * step; x <= r.x2 + 1e-6; x += step) p.push(x, y, r.z1, x, y, r.z2);
+    for (let zz = Math.ceil((r.z1 + 1e-6) / step) * step; zz <= r.z2 + 1e-6; zz += step) p.push(r.x1, y, zz, r.x2, y, zz);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0x9cf2c0, transparent: true, opacity: 0.55, depthWrite: false });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.name = 'placement-zone-grid:' + id;
+    lines.visible = false;
+    lines.renderOrder = 4;
+    z.group.add(lines);
+    z.grids[id] = lines;
+    return lines;
+  }
+  function ensureZones() {
+    if (state.zones) return state.zones;
+    const group = new THREE.Group();
+    group.name = 'placement-zones';
+    // 1F 바닥 그룹에 넣어 층 전환(W.setFloorView)을 그대로 따라가게 한다(1F 보일 때만 표시)
+    const host = (W.floorGroups && W.floorGroups['1F']) || scene;
+    host.add(group);
+    const y0 = ctx.floorY(0);
+    const z = { group, fills: {}, borders: {}, grids: {} };
+    for (const id of ['counter', 'display']) {
+      const r = PLACE_ZONES[id];
+      const w = r.x2 - r.x1, d = r.z2 - r.z1;
+      const tex = zoneTileTexture(id === 'counter' ? 0.30 : 0.34, id === 'counter' ? 0.55 : 0.26, w, d);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex, color: ZONE_LOOK.fill[id], transparent: true, opacity: 1.0, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
+      const fill = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+      fill.name = 'placement-zone-fill:' + id;
+      fill.rotation.x = -Math.PI / 2;
+      fill.position.set((r.x1 + r.x2) / 2, y0 + 0.008, (r.z1 + r.z2) / 2);
+      fill.renderOrder = 1;
+      fill.castShadow = false; fill.receiveShadow = false;
+      group.add(fill);
+      const bmat = new THREE.MeshBasicMaterial({
+        color: ZONE_LOOK.border[id], transparent: true, opacity: 0.94, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      });
+      const border = new THREE.Mesh(zoneFrameGeometry(r, ZONE_LOOK.borderW, y0 + 0.011), bmat);
+      border.name = 'placement-zone-border:' + id;
+      border.renderOrder = 2;
+      border.castShadow = false; border.receiveShadow = false;
+      group.add(border);
+      z.fills[id] = { mesh: fill, mat };
+      z.borders[id] = { mesh: border, mat: bmat };
+    }
+    state.zones = z;
+    return z;
+  }
+  function setZoneVisual() {
+    const z = ensureZones();
+    const unit = heldUnit();
+    const t = zoneTintState(unit ? unit.kind : null);
+    for (const id of ['counter', 'display']) {
+      const st = t[id];
+      const mat = z.fills[id].mat;
+      mat.color.setHex(st === 'normal' ? ZONE_LOOK.fill[id] : ZONE_LOOK.tint[st]);
+      mat.opacity = ZONE_LOOK.alphaMul[st];
+      const grid = st === 'allowed' ? zoneGrid(id) : z.grids[id];
+      if (grid) grid.visible = st === 'allowed';
+    }
+    state.zoneState = t;
+  }
+  function zoneInfo() {
+    const z = ensureZones();
+    const t = state.zoneState || zoneTintState(null);
+    const c = z.fills.counter.mat, d = z.fills.display.mat;
+    const area = (r) => +((r.x2 - r.x1) * (r.z2 - r.z1)).toFixed(3);
+    return {
+      splitZ: PLACE_ZONE_SPLIT_Z,
+      zones: {
+        counter: { ...PLACE_ZONES.counter, area: area(PLACE_ZONES.counter) },
+        display: { ...PLACE_ZONES.display, area: area(PLACE_ZONES.display) },
+      },
+      subzone: {
+        register: { zone: 'counter', label: PLACE_SUBZONE.register.label, reject: PLACE_SUBZONE.register.reject },
+        shelf: { zone: 'display', label: PLACE_SUBZONE.shelf.label, reject: PLACE_SUBZONE.shelf.reject },
+      },
+      visual: {
+        group: z.group.name, parent: (z.group.parent && z.group.parent.name) || '',
+        tint: { ...t }, heldKind: heldUnit() ? heldUnit().kind : null,
+        colors: { counter: c.color.getHexString(), display: d.color.getHexString() },
+        opacity: { counter: +c.opacity.toFixed(2), display: +d.opacity.toFixed(2) },
+        gridVisible: { counter: !!(z.grids.counter && z.grids.counter.visible), display: !!(z.grids.display && z.grids.display.visible) },
+        meshes: z.group.children.length,
+        polygonOffset: !!c.polygonOffset && !!d.polygonOffset,
+      },
+    };
   }
 
   /* ---------- 유닛 변환 적용(메시·콜라이더·상호작용·대기열·캐셔·상품 슬롯 동시 동기화) ---------- */
@@ -360,11 +564,13 @@ export function createPlacementSystem(ctx) {
       anchors = [{ x: s.x, z: s.z }];
     }
     for (const o of state.units) if (o !== unit) otherAnchors.push(...unitAnchors(o));
+    const sub = subzoneSpecForKind(unit.kind);   // PR #49 — 계산대=카운터 존 · 매대=설치 구역만 허용
     return evaluatePlacement({
       unit, x, z, rot, colliders: collidersForMove(unit),
       zones: unlockedStageRects(ctx.getUnlockedStage()),
       grid: navGrid(), radius: nav.radius, blocked: baseline,
       anchors, otherAnchors, door: PLACE_DOOR_MAT,
+      subzone: sub ? sub.rect : null, subzoneReason: sub ? sub.reject : undefined,
     });
   }
 
@@ -425,12 +631,15 @@ export function createPlacementSystem(ctx) {
     gh.group.visible = true;
     gh.group.scale.set(unit.w, unit.height, unit.d);
     state.preview = { x: unit.x, z: unit.z, rot: unit.rot, valid: true, reason: '', code: 'OK', has: false };
-    ctx.toast(`<b>${unit.label}</b> 들기 — 바닥을 조준해 <b>클릭/E</b> 놓기 · <b>R</b> 회전 · <b>Esc</b> 취소`, 'info');
+    setZoneVisual();
+    const sub = PLACE_SUBZONE[unit.kind];
+    ctx.toast(`<b>${unit.label}</b> 들기 — ${sub ? sub.label + ' · ' : ''}바닥을 조준해 <b>클릭/E</b> 놓기 · <b>R</b> 회전 · <b>Esc</b> 취소`, 'info');
   }
   function clearHold() {
     state.held = null; state.snapshot = null; state.baseline = null;
     if (state.ghost) state.ghost.group.visible = false;
     state.preview = { x: 0, z: 0, rot: 0, valid: false, reason: '', code: '', has: false };
+    if (state.zones) setZoneVisual();
   }
   function cancelHold(silent) {
     if (!state.held) return false;
@@ -493,8 +702,9 @@ export function createPlacementSystem(ctx) {
     if (ctx.cancelOtherPlacement) ctx.cancelOtherPlacement();
     ensureUnits();
     state.active = true; state.aim = null; state.held = null;
+    setZoneVisual();
     if (ctx.onModeChange) ctx.onModeChange(true);
-    ctx.toast('배치 모드 — 계산대·아일랜드 매대를 겨냥해 <b>클릭/E</b> 들기 · <b>R</b> 회전 · <b>Esc</b> 취소 · <b>B</b> 종료', 'info');
+    ctx.toast('배치 모드 — 계산대 → <b>카운터 존(앞쪽)</b> · 매대 → <b>설치 구역(안쪽)</b> · 겨냥해 <b>클릭/E</b> 들기 · <b>R</b> 회전 · <b>Esc</b> 취소 · <b>B</b> 종료', 'info');
     return true;
   }
   function exit(silent) {
@@ -503,6 +713,7 @@ export function createPlacementSystem(ctx) {
     state.active = false; state.aim = null;
     if (state.ghost) state.ghost.group.visible = false;
     state.preview = { x: 0, z: 0, rot: 0, valid: false, reason: '', code: '', has: false };
+    if (state.zones) setZoneVisual();
     if (ctx.onModeChange) ctx.onModeChange(false);
     if (!silent) ctx.toast('배치 모드 종료', 'info');
   }
@@ -550,13 +761,17 @@ export function createPlacementSystem(ctx) {
       if (unit) for (const c of unit.colliders) c.active = true;
       clearHold();
     }
-    const defs = state.units.map((u) => ({ id: u.id, home: u.home }));
-    const tr = resolvePlacementSave(data, defs);
+    // PR #49 — 구역 밖 저장값(구세이브)은 그 유닛만 기본 자리(home)로 폴백하고 report 에 남긴다
+    const defs = state.units.map((u) => ({ id: u.id, home: u.home, w: u.w, d: u.d, zone: zoneForKind(u.kind) }));
+    const fallbacks = [];
+    const tr = resolvePlacementSave(data, defs, fallbacks);
+    state.restoreFallbacks = fallbacks.map((f) => f.id);
     for (const u of state.units) {
       const t = tr[u.id];
       applyUnitTransform(u, t.x, t.z, t.rot);
       for (const c of u.colliders) c.active = true;
     }
+    if (fallbacks.length) ctx.toast('<b>배치 구역 변경</b> — 저장된 배치가 새 구역 규칙 밖이라 기본 자리로 되돌렸습니다', 'warn');
     return tr;
   }
   function resetAll(silent, save = true) {
@@ -585,10 +800,13 @@ export function createPlacementSystem(ctx) {
     const unit = heldUnit();
     if (unit) {
       const pv = state.preview;
-      if (!pv.has) return { action: '바닥을 조준하세요', note: '초록=가능 · 빨강=불가', hot: false };
+      const sub = PLACE_SUBZONE[unit.kind];
+      const zoneName = sub ? sub.name : '';
+      const guide = sub ? sub.label : '';
+      if (!pv.has) return { action: '바닥을 조준하세요', note: '초록=가능 · 빨강=불가', hot: false, guide, zone: sub ? sub.zone : null };
       return pv.valid
-        ? { action: `${unit.short} 배치 가능`, note: '클릭/E 놓기 · R 회전 · Esc 취소', hot: true }
-        : { action: `${unit.short} 배치 불가`, note: pv.reason || '이 자리에는 놓을 수 없어요', hot: false };
+        ? { action: `${unit.short} 배치 가능`, note: `${zoneName} · 클릭/E 놓기 · R 회전 · Esc 취소`, hot: true, guide, zone: sub ? sub.zone : null }
+        : { action: `${unit.short} 배치 불가`, note: pv.reason || '이 자리에는 놓을 수 없어요', hot: false, guide, zone: sub ? sub.zone : null };
     }
     if (state.aim) {
       const u = state.units.find((x) => x.id === state.aim);
@@ -598,9 +816,17 @@ export function createPlacementSystem(ctx) {
   }
   function stateInfo() {
     ensureUnits();
+    const held = heldUnit();
+    const sub = held ? PLACE_SUBZONE[held.kind] : null;
     return {
       active: state.active, held: state.held, rot: state.rot, aim: state.aim,
       preview: { ...state.preview }, hint: hintText(), hover: hoverInfo(),
+      guide: sub ? sub.label : null, heldZone: sub ? sub.zone : null,
+      zones: {
+        splitZ: PLACE_ZONE_SPLIT_Z,
+        counter: { ...PLACE_ZONES.counter }, display: { ...PLACE_ZONES.display },
+      },
+      restoreFallbacks: state.restoreFallbacks.slice(),
       units: state.units.map((u) => ({
         id: u.id, kind: u.kind, label: u.label, w: +u.w.toFixed(3), d: +u.d.toFixed(3),
         x: +u.x.toFixed(3), z: +u.z.toFixed(3), rot: u.rot, home: { ...u.home },
@@ -628,9 +854,12 @@ export function createPlacementSystem(ctx) {
     return evaluate(unit, x, z, rot, baseline);
   }
 
+  /* PR #49 — 생성 직후 구역 바닥 오버레이(평소 톤·테두리선)를 바로 만든다(1F 바닥이 보일 때 함께 보인다) */
+  try { setZoneVisual(); } catch (e) { console.warn('[placement] zones', e); }
+
   return {
     ensureUnits, enter, exit, toggle, update, action, rotate, escape,
-    serialize, restore, resetAll, stateInfo, evaluateAt,
+    serialize, restore, resetAll, stateInfo, evaluateAt, zoneInfo,
     isActive: () => state.active, hintText, hoverInfo,
     setRotation: (r) => { state.rot = normalizeRot(r); if (state.held) update(); return state.rot; },
     cancelHold: (silent) => cancelHold(silent),
