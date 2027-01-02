@@ -13188,6 +13188,16 @@ window.__DEPT__ = {
   },
   f1Buy(stage) { const ok = buyF1Stage(stage === undefined ? f1NextStage() : Number(stage)); updateHUD(true); if (G.phase === 'tablet') renderTablet(); return !!ok; },
   f1Point(x, z) { return { stageAt: f1StageAt(x, z), free: nav.pointFree(0, x, z, 0.26), gate: f1StageGate(x, z, f1UnlockedStage()) }; },
+  /* 2027-01-03 PR #61 — 서쪽 창고 5칸 해금 사인·상태 QA. state 를 넘기면 W.applyWarehouseUnlock(state) 로 사인을 갱신한다(null = 전 칸 열림 표기). */
+  warehouseUnlock(state) {
+    const applied = (state !== undefined && W.applyWarehouseUnlock) ? W.applyWarehouseUnlock(state) : undefined;
+    return {
+      active: W.warehouseUnlocked != null,
+      unlocked: W.warehouseUnlocked == null ? null : (Array.isArray(W.warehouseUnlocked) ? [...W.warehouseUnlocked] : W.warehouseUnlocked),
+      applied: applied === undefined ? null : applied,
+      signs: (W.warehouseSigns || []).map((r) => ({ roomId: r.roomId, main: r.mesh.userData.sign.main, sub: r.mesh.userData.sign.sub })),
+    };
+  },
   invSnapshot() { return inventorySnapshot(); },   // 기존 상품별 수량 추적(매대·창고·박스·발주·장바구니·벨트·overflow) 그대로
   colliderCount() { return W.colliders.filter((c) => c.active).length; },
   plan() { return { hits: planHits.map((h) => ({ ...h })), floor: planFloor }; },

@@ -618,38 +618,172 @@ export const F1_FRONT_FACADE = Object.freeze({ x1: -4.90, x2: EAST_WALL_FACE['1F
      가방3 [7.4,9.8,2.5,3.0] · 쇼케이스2 [8.0,9.2,4.65,5.2] · 상담2 [8.8,10.4,10.2,11.4] */
 export const F1_STAGE_FURNITURE = [];
 
-/* ================= 1F 서쪽 서비스/창고 스트립 (2027-01-03 PR #60 샵인샵 Step 1) =================
+/* ================= 1F 서쪽 서비스/창고 스트립 (2027-01-03 PR #60 → PR #61 창고 5칸 균일·해금형) =================
    정문과 분리된 서쪽 전용 서비스 라인 — 건물 서벽(x -17.85~-17.55) 바깥에 붙인 1층 스트립.
-   · 예약 영역 x -21.5 ~ -17.55 (= 서벽 안쪽 면까지) · z -20.25 ~ 18.0 · 안쪽 유효 폭 x -21.30~-17.85 (3.45m).
-   · 5칸이 z 축으로 일직선 연결(내부 통로문 1.0m 씩): 창고 C(CHANELLA) → 창고 B(BOTANIC LAB) → 창고 A(LUMIÈRE 연결) → 직원실(휴게실) → 관리실(확장 지도·스킬 트리 보드).
-   · 공용 로비와는 건물 서벽을 뚫는 문 4개(F1_WEST_DOORS)로만 통한다: 창고 C·B·A 문 + 관리실 문(로비 연결).
+   · 예약 영역 x -21.50 ~ -17.55 (폭 3.95m) · z -20.25 ~ 18.00 (38.25m) · 안쪽 유효 폭 x -21.30~-17.85 (3.45m).
+   · 7칸이 z 축으로 일직선 연결(내부 통로문 1.0m 씩): 창고 5 → 창고 4 → 창고 3 → 창고 2 → 창고 1 → 직원실(휴게실) → 관리실(확장 지도·스킬 트리 보드).
+   · PR #61 (지윤 님 지시 "창고A라고 쓰지말고 그냥 해금하는걸로하자" · "창고도 해금하듯이 하면 좋을거같아" · "그럼 5칸해보고 별로면 바꾸자"):
+     - 브랜드 고정 이름표(창고 A/B/C · 전용 창고) 완전 제거 → 중립 이름 '창고 1' ~ '창고 5'.
+     - 창고 5칸 균일 분할: 한 칸 5.85m × 3.95m ≈ 23.1㎡(약 7평) — z 3.15~9.00(1) · -2.70~3.15(2) · -8.55~-2.70(3) · -14.40~-8.55(4) · -20.25~-14.40(5).
+     - 남측 z 9.00~13.50 직원실(4.50m) · z 13.50~18.00 관리실(4.50m).
+     - 해금형: 5칸 모두 중립 '창고 N · 미해금' 상태에서 시작해 관리실 벽 보드에서 한 칸씩 구매·해금하는 구조 — 데이터·비용·판정 헬퍼는 아래 F1_WAREHOUSE_UNLOCK 블록.
+   · 공용 로비와는 건물 서벽을 뚫는 문 5곳(F1_WEST_DOORS)으로만 통한다: 창고 1~4 문 + 관리실 문(로비 연결). 창고 5는 홀 쪽 문이 없어 창고 4 내부 통로문으로만 들어간다.
    · Step 1 은 구조(바닥·벽·천장·조명·콜라이더·도착 경로·구역 톤·사인)만 — 물류 카트·운반 직원 등 시스템은 후속 Step. */
+/* 창고 5칸 해금 구조 — 관리실 왼쪽 벽 보드에서 한 칸씩 구매·해금(해금 UI 는 후속 연결, 여기서는 데이터·비용·판정 헬퍼만).
+   · 비용은 잠정 기준(창고 1: 10,000원 → 한 칸마다 +2,000원 · 5칸 합 70,000원) — 정책 확정 시 이 블록 한 곳만 바꾼다.
+   · 잠금 상태(state)를 넘기지 않으면(null/undefined) 기존 1F 2단계 게이트 그대로 동작한다 —
+     Day 1 우회 차단(1단계 f1StageGate=false)과 2단계 스트립 개방이 충돌 없이 유지된다.
+   · 후속 1클릭 해금 연결: f1WarehouseBoard(state) 로 벽 보드 5칸 행을 받고, 해금 시 배열에 id 를 넣은 뒤
+     f1WarehouseGateFn(state) 를 NavWorld.warehouseGate 에 꽂고 W.applyWarehouseUnlock(state) 로 사인을 갱신한다. */
+export const F1_WAREHOUSE_UNLOCK = Object.freeze({
+  baseCost: 10000,
+  costStep: 2000,
+  requiresStage: 2,
+  ids: Object.freeze(['warehouse-1', 'warehouse-2', 'warehouse-3', 'warehouse-4', 'warehouse-5']),
+});
+const F1_STRIP_IN = Object.freeze({ x1: -21.30, x2: -17.85, z1: -20.05, z2: 17.80 });
+const F1_STRIP_DIV_T = 0.16;
+
+/* 창고 칸 1개 — zone(구역 경계 = 칸막이 중심선) 5.85m · 방 안쪽(z1/z2)은 칸막이 반두께(0.08) 안쪽. */
+const f1StripBay = (n, zNorth, zSouth, tone, stripe) => Object.freeze({
+  id: `warehouse-${n}`, kind: 'warehouse', number: n,
+  label: `창고 ${n}`, sub: '보관 창고',
+  lockedLabel: `창고 ${n} · 미해금`, lockedSub: '관리실 벽 보드에서 해금',
+  unlockCost: F1_WAREHOUSE_UNLOCK.baseCost + F1_WAREHOUSE_UNLOCK.costStep * (n - 1),
+  zone: Object.freeze({ z1: zNorth, z2: zSouth }),
+  z1: n === 5 ? F1_STRIP_IN.z1 : +(zNorth + F1_STRIP_DIV_T / 2).toFixed(2),
+  z2: +(zSouth - F1_STRIP_DIV_T / 2).toFixed(2),
+  tone, stripe,
+});
+const F1_SERVICE_ROOMS = Object.freeze([
+  f1StripBay(5, -20.25, -14.40, 0x77828f, 0x3d5a80),
+  f1StripBay(4, -14.40, -8.55, 0x7e8e7f, 0x2f6b4a),
+  f1StripBay(3, -8.55, -2.70, 0x8a8a92, 0x555a78),
+  f1StripBay(2, -2.70, 3.15, 0x9b907e, 0x8a6a3a),
+  f1StripBay(1, 3.15, 9.00, 0x968a86, 0x6b4f45),
+  Object.freeze({ id: 'staff-lounge', kind: 'staff', label: '직원실', sub: '휴게실 · STAFF LOUNGE', z1: 9.08, z2: 13.42, tone: 0xb09a7f, stripe: 0x1d3b31 }),
+  Object.freeze({ id: 'office', kind: 'office', label: '관리실', sub: '확장 지도 · 스킬 트리 보드', z1: 13.58, z2: 17.80, tone: 0xa89d8a, stripe: 0x5a4632 }),
+]);
 export const F1_SERVICE_STRIP = Object.freeze({
   x1: -21.50, x2: -17.55, z1: -20.25, z2: 18.00,
   wall: 0.20, height: 3.60, ceilY: 3.45,
-  inner: Object.freeze({ x1: -21.30, x2: -17.85, z1: -20.05, z2: 17.80 }),
-  dividers: Object.freeze([-12.40, -4.75, 9.00, 13.40]),   // 창고C|B · 창고B|A · 창고A|직원실 · 직원실|관리실
-  divT: 0.16,
+  inner: F1_STRIP_IN,
+  // 칸 경계(칸막이 중심선) — 북→남: 창고5|4 · 4|3 · 3|2 · 2|1 · 창고1|직원실 · 직원실|관리실
+  dividers: Object.freeze([-14.40, -8.55, -2.70, 3.15, 9.00, 13.50]),
+  divT: F1_STRIP_DIV_T,
   doorX: Object.freeze({ x1: -20.10, x2: -19.10 }),        // 구획 사이 내부 통로문(폭 1.0m · 항상 열림)
   doorH: 2.20,
-  rooms: Object.freeze([
-    Object.freeze({ id: 'warehouse-c', label: '창고 C', sub: 'CHANELLA 전용 창고', z1: -20.05, z2: -12.48, tone: 0x77828f, stripe: 0x3d5a80 }),
-    Object.freeze({ id: 'warehouse-b', label: '창고 B', sub: 'BOTANIC LAB 전용 창고', z1: -12.32, z2: -4.83, tone: 0x7e8e7f, stripe: 0x2f6b4a }),
-    Object.freeze({ id: 'warehouse-a', label: '창고 A', sub: 'LUMIÈRE 연결 통로 · 중앙 창고', z1: -4.67, z2: 8.92, tone: 0x9b907e, stripe: 0x8a6a3a }),
-    Object.freeze({ id: 'staff-lounge', label: '직원실', sub: '휴게실 · STAFF LOUNGE', z1: 9.08, z2: 13.32, tone: 0xb09a7f, stripe: 0x1d3b31 }),
-    Object.freeze({ id: 'office', label: '관리실', sub: '확장 지도 · 스킬 트리 보드', z1: 13.48, z2: 17.80, tone: 0xa89d8a, stripe: 0x5a4632 }),
-  ]),
+  bayCount: 5, baySpan: 5.85, bayWidth: 3.95, bayArea: 23.11, bayPyeong: 7.0,   // 창고 5칸 균일(5.85 × 3.95 = 23.11㎡ ≈ 7평)
+  rooms: F1_SERVICE_ROOMS,                                                      // 북→남 z 오름차순 7칸
+  bays: Object.freeze(F1_SERVICE_ROOMS.filter((r) => r.kind === 'warehouse').slice().sort((a, b) => a.number - b.number)),   // 창고 1→5 번호순
 });
-/* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 문 4개 — 서쪽 스트립 ↔ 1F 홀/로비.
-   · svc-a(창고 A 문)는 옛 1F 엘리베이터 개구부(ELEV_OPEN)를 그대로 서비스 도어로 재사용한다(2F 엘리베이터 개구부는 위층에 그대로).
-   · svc-c(창고 C)는 CHANELLA(z -19.0~-13.4)와 BOTANIC LAB(z -12.4~-6.8) 사이 통로(z -13.4~-12.4)에 면한다 — 부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 문 안에 들어오도록 z -13.45~-12.46.
-   · svc-office(관리실)는 로비 서쪽(z 13.5 남쪽 · 2단계 가벽 밖)에서 바로 들어오는 문. */
+export const F1_WAREHOUSE_BAYS = F1_SERVICE_STRIP.bays;
+/* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 문 5곳 — 서쪽 스트립 ↔ 1F 홀/로비 (2027-01-03 PR #61).
+   · 창고 1~4 문(svc-w1..svc-w4) + 관리실 문(svc-office). 창고 5는 홀 쪽 문이 없다 —
+     서벽 앞 부티크 진열장(z -19.0~-13.40)과 북벽 사이 0.9m 통로가 0.5m 격자 반경 0.26m 통과 폭에 못 들어가
+     홀과 직접 통하지 못한다. 창고 4 내부 통로문(칸막이 z −14.40)으로만 들어간다(내부 문 6장 모두 항상 열림).
+   · svc-w4(창고 4)는 CHANELLA(z≤-13.40)·BOTANIC LAB(z≥-12.40) 사이 통로(z -13.40~-12.40)에 면한다 —
+     부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 문 안에 들어오도록 z -13.45~-12.46.
+   · svc-w1(창고 1)은 스타터 룸 서쪽 벽(z 4.35~9.00)에 면하고, 2단계에서 s2-west-outer 가벽이 철거되면 격자 통행 칸(z 6.75)이 열린다.
+   · svc-w2(창고 2)·svc-w3(창고 3)는 북측 홀 서쪽 벽에 면한다(옛 svc-a·svc-b 자리에서 5칸 경계에 맞춰 재배치).
+     옛 1F ELV 개구부 ELEV_OPEN(z -3.51~-1.49)은 창고 2|3 칸막이(z −2.70)와 겹쳐 더 이상 서비스 도어로 쓰지 않는다(2F ELV 개구부는 그대로).
+   · svc-office(관리실)는 로비 서쪽(z 13.50 남쪽 · 2단계 가벽 밖)에서 바로 들어오는 문. */
 export const F1_WEST_DOORS = Object.freeze([
-  Object.freeze({ id: 'svc-c', room: 'warehouse-c', z1: -13.45, z2: -12.46, h: 2.30, w: 0.99 }),
-  Object.freeze({ id: 'svc-b', room: 'warehouse-b', z1: -6.55, z2: -5.45, h: 2.30, w: 1.10 }),
-  Object.freeze({ id: 'svc-a', room: 'warehouse-a', z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, h: 2.55, w: ELEV_OPEN.z2 - ELEV_OPEN.z1 }),
+  Object.freeze({ id: 'svc-w4', room: 'warehouse-4', z1: -13.45, z2: -12.46, h: 2.30, w: 0.99 }),
+  Object.freeze({ id: 'svc-w3', room: 'warehouse-3', z1: -6.55, z2: -5.45, h: 2.30, w: 1.10 }),
+  Object.freeze({ id: 'svc-w2', room: 'warehouse-2', z1: -0.30, z2: 0.80, h: 2.30, w: 1.10 }),
+  Object.freeze({ id: 'svc-w1', room: 'warehouse-1', z1: 6.20, z2: 7.30, h: 2.30, w: 1.10 }),
   Object.freeze({ id: 'svc-office', room: 'office', z1: 15.40, z2: 16.50, h: 2.40, w: 1.10 }),
 ]);
+
+/* ---------- 창고 5칸 해금 데이터·상태 헬퍼 (PR #61) ---------- */
+/* id('warehouse-3') 또는 번호(3) → 창고 칸 정의(없으면 null) */
+export function f1WarehouseBay(idOrNumber) {
+  for (const b of F1_WAREHOUSE_BAYS) if (b.id === idOrNumber || b.number === Number(idOrNumber)) return b;
+  return null;
+}
+/* 해금 비용(원) — 창고 N = baseCost + costStep × (N−1) */
+export function f1WarehouseUnlockCost(idOrNumber) {
+  const b = f1WarehouseBay(idOrNumber);
+  return b ? b.unlockCost : null;
+}
+/* 해금 상태 정규화 — 배열 · Set · { unlocked:[...] } · null 모두 허용, 유효 id 만 번호순 정렬 */
+export function f1WarehouseUnlockedList(state) {
+  if (state == null) return [];
+  const raw = Array.isArray(state) ? state
+    : state instanceof Set ? [...state]
+    : Array.isArray(state.unlocked) ? state.unlocked
+    : Array.isArray(state.warehouses) ? state.warehouses
+    : [];
+  const out = [];
+  for (const id of raw) {
+    const b = f1WarehouseBay(typeof id === 'number' ? id : String(id));
+    if (b && !out.includes(b.id)) out.push(b.id);
+  }
+  return out.sort((a, b) => f1WarehouseBay(a).number - f1WarehouseBay(b).number);
+}
+/* 해당 창고 칸이 해금됐는가 — state 가 null 이면 false(잠금 상태 미지정 = 해금 전 기본값) */
+export function f1WarehouseUnlocked(idOrNumber, state) {
+  const b = f1WarehouseBay(idOrNumber);
+  if (!b) return false;
+  return f1WarehouseUnlockedList(state).includes(b.id);
+}
+/* 월드 좌표 (x,z)가 속한 창고 칸 — 스트립 예약 영역(서벽 문턱 x +0.35 포함) 안에서 구역 경계(칸막이 중심선)로 나눈다. 창고 칸이 아니면 null */
+export function f1WarehouseAt(x, z) {
+  if (x < F1_SERVICE_STRIP.x1 || x > F1_SERVICE_STRIP.x2 + 0.35) return null;
+  const south = F1_WAREHOUSE_BAYS[0].zone.z2;   // 창고 1 남측 경계 = 9.00 (그 남쪽은 직원실·관리실)
+  if (z < F1_SERVICE_STRIP.z1 || z >= south) return null;
+  for (const b of F1_WAREHOUSE_BAYS) if (z >= b.zone.z1 && z < b.zone.z2) return b;
+  return null;
+}
+/* 창고 해금 게이트 — state == null 이면 기존 2단계 동작 그대로(전 칸 통행 true).
+   state 를 넘기면 잠긴 창고 칸만 false, 직원실·관리실·홀 등 창고 밖은 항상 true. */
+export function f1WarehouseGate(x, z, state) {
+  if (state == null) return true;
+  const bay = f1WarehouseAt(x, z);
+  if (!bay) return true;
+  return f1WarehouseUnlocked(bay.id, state);
+}
+/* NavWorld.warehouseGate 에 바로 꽂는 클로저 */
+export function f1WarehouseGateFn(state) {
+  return (x, z) => f1WarehouseGate(x, z, state);
+}
+/* 다음 해금 대상(번호순 첫 잠금 칸) — 5칸 모두 열렸으면 null */
+export function f1WarehouseNext(state) {
+  const unlocked = f1WarehouseUnlockedList(state);
+  return F1_WAREHOUSE_BAYS.find((b) => !unlocked.includes(b.id)) || null;
+}
+/* 관리실 왼쪽 벽 보드 — 창고 5칸 해금 지도 한 행씩.
+   state: 배열/Set 또는 { unlocked:[...], stage|f1Stage|f1Unlocked, money }
+   행: { id, number, label, lockedLabel, cost, unlocked, stageOk, canUnlock, afford, state:'open'|'next'|'lock' }
+   잠정 규칙 — 2단계 이상(requiresStage), 창고 1→5 번호순으로 앞 칸이 열려야 다음 칸 구매 가능, money 가 있으면 금액 충분해야 canUnlock. */
+export function f1WarehouseBoard(state) {
+  const obj = (state && !Array.isArray(state) && !(state instanceof Set)) ? state : {};
+  const unlocked = f1WarehouseUnlockedList(state);
+  const stage = Number(obj.stage ?? obj.f1Stage ?? obj.f1Unlocked ?? F1_WAREHOUSE_UNLOCK.requiresStage) || F1_WAREHOUSE_UNLOCK.requiresStage;
+  const money = Number.isFinite(Number(obj.money)) ? Number(obj.money) : null;
+  const stageOk = stage >= F1_WAREHOUSE_UNLOCK.requiresStage;
+  let prevOpen = true;
+  return F1_WAREHOUSE_BAYS.map((b) => {
+    const open = unlocked.includes(b.id);
+    const afford = money == null ? true : money >= b.unlockCost;
+    const canUnlock = !open && stageOk && prevOpen && afford;
+    const row = {
+      id: b.id, number: b.number, label: b.label, lockedLabel: b.lockedLabel,
+      cost: b.unlockCost, unlocked: open, stageOk, canUnlock, afford,
+      state: open ? 'open' : (canUnlock ? 'next' : 'lock'),
+    };
+    if (!open) prevOpen = false;
+    return row;
+  });
+}
+/* 사인 문구 — 해금: { main:'창고 N', sub:'보관 창고' } · 잠금: { main:'창고 N · 미해금', sub:'관리실 벽 보드에서 해금' } */
+export function f1WarehouseSign(idOrNumber, unlocked = true) {
+  const b = f1WarehouseBay(idOrNumber);
+  if (!b) return null;
+  return unlocked ? { main: b.label, sub: b.sub, locked: false }
+    : { main: b.lockedLabel, sub: b.lockedSub, locked: true };
+}
 
 // 1F 도면의 점 (x,z)가 속한 단계 — 0 = 단계 구역 아님(1F 공용: 남측 홀·중앙 홀·뒤쪽 라운지 등), 1..4 = 해당 단계 구역
 export function f1StageAt(x, z) {
@@ -659,8 +793,9 @@ export function f1StageAt(x, z) {
     return 2;
   }
   if (x >= fs.x1 && x <= fs.x2 && z >= fs.z1 && z <= fs.z2) return x < F1_SPLIT_X ? 3 : 4;
-  // 2027-01-03 PR #60: 서쪽 서비스/창고 스트립(창고 C·B·A · 직원실 · 관리실)은 2단계(뷰티 코너 확장)와 함께 열린다.
+  // 2027-01-03 PR #60 → PR #61: 서쪽 서비스/창고 스트립(창고 1~5 · 직원실 · 관리실)은 2단계(뷰티 코너 확장)와 함께 열린다.
   //   Day 1 봉쇄(로비→북측 홀 우회 0)를 지키기 위해 1단계에서는 f1StageGate=false — 문은 있으나 잠긴 구역이다.
+  //   창고 5칸의 개별 해금은 f1WarehouseGate(state) 가 맡는다(state 미지정 = 이 2단계 게이트 그대로).
   if (x >= F1_SERVICE_STRIP.x1 && x <= F1_SERVICE_STRIP.x2 + 0.35 && z >= F1_SERVICE_STRIP.z1 && z <= F1_SERVICE_STRIP.z2) return 2;
   return 0;
 }

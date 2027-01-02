@@ -1,4 +1,4 @@
-// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
+// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03 → PR #61 서쪽 창고 5칸 균일·해금형·창고 글씨 제거) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
 //   · 좌표 단일 출처: layout.js 의 F1_REST_LAYOUT · F1_EAST_CORE · F1_SERVICE_STRIP · F1_WEST_DOORS · F1_REST_2F_PLINTH.
 //   · 기존 store.js/floors.js 의 개체 생성 수 가드(lighting_tone T7)를 건드리지 않도록 새 구조물은 이 모듈에서만 짓는다.
 //   · 콜라이더는 모두 floor 0(1F) 이며 기존 외벽 콜라이더 띠(서벽 x -18.05~-17.2 · 동벽 17.2~18.05 · 북벽 z -20.75~-19.9)와
@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import * as TEX from './textures.js';
 import {
   F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,
+  f1WarehouseUnlockedList,
 } from './layout.js';
 import { mergeStaticGroup } from './floors.js';
 
@@ -361,7 +362,7 @@ export function buildElvTower1F(scene, W, host) {
 }
 
 /* ==========================================================================================
-   3. 서쪽 서비스/창고 스트립 — 창고 C/B/A · 직원실(휴게실) · 관리실 (x -21.5~-17.85 · z -20.25~18.0)
+   3. 서쪽 서비스/창고 스트립 — 창고 1~5(5칸 균일·해금형) · 직원실(휴게실) · 관리실 (x -21.5~-17.85 · z -20.25~18.0)
    ========================================================================================== */
 export function buildServiceStrip1F(scene, W, host) {
   const M = W.M, S = SP, I = S.inner;
@@ -371,6 +372,9 @@ export function buildServiceStrip1F(scene, W, host) {
   const wallIn = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.9 });
   const stone = M.facadeStone || M.wall;
   const cx = (I.x1 + I.x2) / 2;                         // -19.575
+  // 2027-01-03 PR #61 — 창고 1~5 벽·문·외부 간판의 글씨(사인/텍스트) 전부 제거(지윤 님 "창고에 글씨 없애달라고").
+  //   창고 5칸은 민무늬 벽·문으로만 남기고 사인은 직원실·관리실에만 둔다. 해금 상태는 W.applyWarehouseUnlock(state) 로만 기록한다(그릴 사인 0).
+  const warehouseSigns = [];   // 하위 호환용 빈 배열 — 창고 사인 0개
 
   // ── 구역별 바닥(톤 차이) + 중앙 색 띠 + 천장 패널
   for (const r of S.rooms) {
@@ -399,7 +403,7 @@ export function buildServiceStrip1F(scene, W, host) {
   addBox(g, S.x2 - S.x1 + 0.04, 0.04, 0.08, M.brass, (S.x1 + S.x2) / 2, 0.98, S.z2 + 0.04, { receive: false });
   addBox(g, S.x2 - S.x1 + 0.04, 0.14, 0.1, M.cream, (S.x1 + S.x2) / 2, H - 0.2, S.z2 + 0.05, { receive: false });
   // 외부 간판(서쪽 주차장 면)
-  const outSign = signPlane(3.0, 0.62, 'SERVICE & STAFF', '창고 · 직원실 · 관리실', { tone: 'light', glow: 0.6, px: 1024, mesh: { ry: -Math.PI / 2 } });
+  const outSign = signPlane(3.0, 0.62, 'SERVICE & STAFF', '직원실 · 관리실', { tone: 'light', glow: 0.6, px: 1024, mesh: { ry: -Math.PI / 2 } });
   outSign.position.set(S.x1 - 0.065, 2.5, 12.6);
   g.add(outSign);
 
@@ -429,35 +433,53 @@ export function buildServiceStrip1F(scene, W, host) {
   W.addCollider(I.x1, -18.05, S.z1, I.z1, { floor: 0, tag: 'service-wall' });
   W.addCollider(I.x1, -18.05, I.z2, S.z2, { floor: 0, tag: 'service-wall' });
 
-  // ── 구역별 벽면 사인(서벽 안쪽 면 · 동쪽을 향함) + 입구 간판(홀 쪽 서벽 면)
+  // ── 구역별 벽면 사인(서벽 안쪽 면 · 동쪽을 향함) + 입구 간판(홀 쪽 서벽 면) — 창고 1~5 는 민무늬(사인 0)
   const roomByZ = (z) => S.rooms.find((r) => z >= r.z1 && z <= r.z2) || S.rooms[0];
   for (const r of S.rooms) {
     const zc = (r.z1 + r.z2) / 2, len = r.z2 - r.z1;
-    // 큰 벽면 사인
-    const sgn = signPlane(2.4, 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });
-    sgn.position.set(I.x1 + 0.02, 2.28, zc);
-    g.add(sgn);
-    // 구역 색 띠(벽 상단)
+    const isWarehouse = r.kind === 'warehouse';
+    // 큰 벽면 사인 — 직원실·관리실만, 창고는 글씨 없이 민무늬 벽
+    if (!isWarehouse) {
+      const sgn = signPlane(2.4, 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });
+      sgn.position.set(I.x1 + 0.02, 2.28, zc);
+      g.add(sgn);
+    }
+    // 구역 색 띠(벽 상단) — 창고 포함 7칸 모두 유지
     addBox(g, 0.03, 0.10, len - 0.4, new THREE.MeshStandardMaterial({ color: r.stripe, roughness: 0.5, emissive: r.stripe, emissiveIntensity: 0.25 }), I.x1 + 0.016, 2.78, zc, { cast: false, receive: false });
-    // 구역 표지판(바닥 모서리) — 작은 번호판
-    const num = signPlane(0.55, 0.5, r.label, '1F SERVICE', { tone: 'dark', glow: 0.45, px: 512, mesh: { ry: Math.PI / 2 } });
-    num.position.set(I.x1 + 0.02, 1.62, r.z1 + 0.42);
-    g.add(num);
+    // 구역 표지판(바닥 모서리) — 작은 번호판(직원실·관리실만, 창고는 없음)
+    if (!isWarehouse) {
+      const num = signPlane(0.55, 0.5, r.label, '1F SERVICE', { tone: 'dark', glow: 0.45, px: 512, mesh: { ry: Math.PI / 2 } });
+      num.position.set(I.x1 + 0.02, 1.62, r.z1 + 0.42);
+      g.add(num);
+    }
   }
-  // 건물 서벽을 뚫는 문 4개 — 홀 쪽 간판·문틀(문 자체는 열린 출입구)
+  // 건물 서벽을 뚫는 문 5곳 — 홀 쪽 간판·문틀(문 자체는 열린 출입구)
   for (const d of F1_WEST_DOORS) {
     const room = roomByZ((d.z1 + d.z2) / 2);
     const dz = (d.z1 + d.z2) / 2, w = d.z2 - d.z1;
     // 홀 쪽(x -17.55 면) 황동 문틀 + 간판
     for (const sz of [d.z1 + 0.04, d.z2 - 0.04]) addBox(g, 0.10, d.h + 0.06, 0.08, M.brass, -17.55 + 0.03, (d.h + 0.06) / 2, sz, { receive: false, cast: false });
     addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.55 + 0.03, d.h + 0.04, dz, { receive: false, cast: false });
-    const hs = signPlane(Math.min(1.3, w + 0.1), 0.32, room.label, room.sub, { tone: 'light', glow: 0.75, px: 512, mesh: { ry: Math.PI / 2 } });
-    hs.position.set(-17.535, d.h + 0.34, dz);
-    g.add(hs);
+    // 홀 쪽 문 위 간판 — 창고 1~4 문은 민무늬(글씨 0), 관리실 문만 유지
+    if (room.kind !== 'warehouse') {
+      const hs = signPlane(Math.min(1.3, w + 0.1), 0.32, room.label, room.sub, { tone: 'light', glow: 0.75, px: 512, mesh: { ry: Math.PI / 2 } });
+      hs.position.set(-17.535, d.h + 0.34, dz);
+      g.add(hs);
+    }
     // 반대편(스트립 안쪽 x -17.85 면)에도 문틀
     for (const sz of [d.z1 + 0.04, d.z2 - 0.04]) addBox(g, 0.10, d.h + 0.06, 0.08, M.brass, -17.85 - 0.03, (d.h + 0.06) / 2, sz, { receive: false, cast: false });
     addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.85 - 0.03, d.h + 0.04, dz, { receive: false, cast: false });
   }
+
+  /* 창고 5칸 해금 상태 기록 — 창고 사인이 전부 제거돼 다시 그릴 텍스처가 없다(호환용 no-op).
+     state = 해금된 창고 id 배열(['warehouse-1', ...]) · Set · { unlocked:[...] } · null(전 칸 열림 표기).
+     상태만 W.warehouseUnlocked 에 기록하고 정규화된 해금 목록을 돌려준다. */
+  W.applyWarehouseUnlock = (state) => {
+    const next = state == null ? null : state;
+    W.warehouseUnlocked = next;
+    return next == null ? [] : f1WarehouseUnlockedList(next);
+  };
+  W.warehouseSigns = warehouseSigns;   // 항상 빈 배열 — 창고 사인 0
 
   // ── 조명 3개 — 띠처럼 긴 스트립을 11m 간격으로 나눠 담당(옛 1F 화장실 조명 4개 제거와 상계)
   const lightHost = W.floorLights && W.floorLights['1F'] ? W.floorLights['1F'] : null;
