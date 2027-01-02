@@ -54,7 +54,9 @@ const restoreRunner = new Function('env', 'd', `with (env) {\n${guardFnsSrc}\n${
 
 /* ---------- 원문 추출: saveGame 파이프라인 ---------- */
 const SAVE_FNS = ['saveBackupKey', 'serializeInv', 'collectUnpaid', 'serializeVipShopper', 'saveGame'];
-const saveFnSrcs = SAVE_FNS.map((n) => extractFn(gameSrc, n));
+// PR #52 — saveGame payload 의 security·guards 정규화 헬퍼(같은 스코프에 컴파일, env 에는 자리 목록 길이만 공급)
+const SAVE_HELPERS = ['normalizeSecurityLevel', 'securityGuardCount'];
+const saveFnSrcs = SAVE_FNS.map((n) => extractFn(gameSrc, n)).concat(SAVE_HELPERS.map((n) => extractFn(gameSrc, n)));
 const saveHarness = new Function('env', `with (env) {\n${saveFnSrcs.join('\n')}\nreturn { ${SAVE_FNS.join(', ')} };\n}`);
 
 const SAVE_KEY = EconReal.SAVE_KEY_NORMAL;
@@ -119,6 +121,7 @@ function makeEnv(opts = {}) {
   const BY_ID = opts.BY_ID || { milk: { id: 'milk', qty: 6, short: '우유' }, eggs: { id: 'eggs', qty: 10, short: '달걀' }, butter: { id: 'butter', qty: 4, short: '버터' } };
   const env = {
     G, W, BY_ID, Econ: econ, MASTER: false, F1_STAGES: [1, 2, 3, 4], playerLook: { hair: 'short' },
+    SECURITY_GUARD_POSTS: [{}, {}],   // PR #52 — normalizeSecurityLevel 이 참조하는 보안요원 자리 수(최대 Lv.2)
     JSON, String, Number, Math, Date, Object, Array, Boolean,
     console: {
       log() {},

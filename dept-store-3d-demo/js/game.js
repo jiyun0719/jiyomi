@@ -694,7 +694,9 @@ function spawnTrouble() {
   c.warnSprite = spr;
   G.trouble = { customer: c, t: 0, resolved: false, handledBy: null };
   pushAlert('trouble', '진상 손님 발생 — 매장을 어지럽히고 있어요', 14);
-  toast('<b>진상 손님</b>이 나타났습니다! 가까이 가서 <b>E</b>로 제지하거나 보안요원을 부르세요');
+  toast(G.security
+    ? '<b>진상 손님</b>이 나타났습니다! 가까이 가서 <b>E</b>로 제지하거나 보안요원이 출동합니다'
+    : '<b>진상 손님</b>이 나타났습니다! 가까이 가서 <b>E</b>로 제지하세요 (보안요원은 태블릿 직원 탭에서 고용)');
   audio.error && audio.error();
   return c;
 }
@@ -4852,9 +4854,23 @@ function fireBoothStaff(boothId) {
   updateHUD(true); markSave();
   return true;
 }
+function hireSecurity(lv) {
+  // PR #52 — 태블릿 직원 탭의 보안요원 고용/승급(Lv.1 45,000 · Lv.2 80,000).
+  //   고용 즉시 로비에 그 인원수만큼 스폰(syncSecurityGuards)하고 세이브에 반영한다.
+  const level = normalizeSecurityLevel(lv);
+  if (level <= 0 || level <= normalizeSecurityLevel(G.security)) return false;
+  const price = level === 1 ? 45000 : 80000;
+  if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return false; }
+  spendCash('security_hire', price, `보안요원 Lv.${level}`); G.security = level;
+  const guards = syncSecurityGuards();
+  toast(`보안요원을 고용했습니다 — 로비에 ${guards}명 배치 · 진상 손님 발생 시 자동 출동`);
+  updateHUD(true); markSave();
+  return true;
+}
 function fireSecurity() {
   if (!G.security) return false;
   G.security = 0;
+  syncSecurityGuards();   // PR #52 — 해고 시 로비의 고용 경비원 제거(0명)
   toast('보안요원을 해고했습니다');
   updateHUD(true); markSave();
   return true;
@@ -6958,9 +6974,10 @@ function viewBrands() {
 }
 
 function viewSecurity() {
+  const guards = securityGuardCount(G.security);
   return `<section class="st-block st-sec">
-    <header class="st-block-head"><h3>보안요원</h3><span>${G.security ? `고용 중 Lv.${G.security} · 매장 보안 ${securityPct()}%` : `미고용 · 매장 보안 ${securityPct()}%`}</span></header>
-    <p class="st-hint">진상 손님이 나타나면 자동으로 출동해 처리합니다. 처리 시 평판·별점이 함께 오릅니다. 미고용 시 플레이어가 직접 <b>E</b>로 제지합니다.</p>
+    <header class="st-block-head"><h3>보안요원</h3><span>${G.security ? `고용 중 Lv.${G.security} · 경비원 ${guards}명 배치 · 매장 보안 ${securityPct()}%` : `미고용 · 경비원 0명 · 매장 보안 ${securityPct()}%`}</span></header>
+    <p class="st-hint">고용하면 로비에 경비원이 바로 배치되고, 진상 손님이 나타나면 자동으로 출동해 처리합니다. 처리 시 평판·별점이 함께 오릅니다. 미고용 시 플레이어가 직접 <b>E</b>로 제지합니다.</p>
     <div class="st-sec-act">
       ${G.security ? '' : `<button type="button" class="st-hire" data-sechire="1" ${G.money < 45000 ? 'disabled' : ''}>${fmt(45000)} · 고용 (Lv.1)</button>`}
       ${G.security === 1 ? `<button type="button" class="st-hire" data-sechire="2" ${G.money < 80000 ? 'disabled' : ''}>${fmt(80000)} · Lv.2 업그레이드</button>` : ''}
@@ -7518,12 +7535,8 @@ function planClick(e) {
 }
 function bindTabBody() {
   document.querySelectorAll('[data-sechire]').forEach((b) => b.addEventListener('click', () => {
-    const lv = Number(b.dataset.sechire);
-    const price = lv === 1 ? 45000 : 80000;
-    if (G.money < price) { toast('잔고가 부족합니다', 'warn'); return; }
-    spendCash('security_hire', price, `보안요원 Lv.${lv}`); G.security = lv;
-    toast('보안요원을 고용했습니다 — 진상 손님 발생 시 자동 출동');
-    updateHUD(true); renderTablet();
+    hireSecurity(Number(b.dataset.sechire));
+    renderTablet();
   }));
   document.querySelectorAll('[data-secfire]').forEach((b) => b.addEventListener('click', () => { fireSecurity(); renderTablet(); }));
   document.querySelectorAll('[data-firestaff]').forEach((b) => b.addEventListener('click', () => { fireStaff(b.dataset.firestaff); renderTablet(); }));
@@ -7690,6 +7703,8 @@ function startGame(resume) {
   // Phase C — 새 게임은 타임세일·VIP 보상·특별 장식 해금을 빈 상태로 시작
   G.sale = { active: false, until: 0, usedDay: 0 };
   if (W.setSaleMode) W.setSaleMode(false);
+  // PR #52 — 새 게임(Day 1)은 보안요원 0명 · 로비 경비원 0명으로 시작한다 (고용은 태블릿 직원 탭에서)
+  G.security = 0; syncSecurityGuards();
   G.unlocked = new Set();
   G.rewards = {};
   G.vipDone = 0; G.vipSeq = 0;
@@ -7782,7 +7797,7 @@ function applyMasterState() {
   renderFloorRail();
   syncFloor2Gate();
   // 8) d21: 보안요원 만렙(Lv.2) + 전 CCTV 스팟 100% 가동 → HUD 보안 100%
-  G.security = 2;
+  G.security = 2; syncSecurityGuards();   // PR #52 — 만렙 확인 모드는 로비 경비원 2명 스폰
   for (const spot of CCTV_SPOTS) {
     if (!G.cctv.has(spot.id)) G.cctv.add(spot.id);
     W.installCCTV(spot.id);
@@ -9359,7 +9374,7 @@ function saveGame(manual) {
       saveName: G.saveName, name: G.storeName, money: Math.round(G.money), pt: Math.round(G.pt), day: G.day, dayElapsed: +G.dayElapsed.toFixed(1),
       // P0-05: 평판·별점·리뷰·순위·보안요원·프로모션·마감 상태 복원
       rep: +(G.rep || 0), rating: +(G.rating || 0), reviews: (G.reviews || []).slice(-60).map((r) => ({ ...r })),
-      lastRank: G.lastRank != null ? G.lastRank : null, security: G.security || 0, promo: { ...(G.promo || {}) },
+      lastRank: G.lastRank != null ? G.lastRank : null, security: normalizeSecurityLevel(G.security), guards: securityGuardCount(G.security), promo: { ...(G.promo || {}) },
       lastDaySummary: G.lastDaySummary || null, dayClosed: G.dayClosed || 0,
       open: G.open, closing: !!G.closing, lastCall: !!G.lastCall, lastCallEmpty: !!G.lastCallEmpty,
       zones: { ...G.zones }, brands: [...G.brands], parkingCap: G.parkingCap,
@@ -9555,7 +9570,9 @@ function applySave(d) {
   G.rating = (d.rating != null) ? Number(d.rating) : 4.0;
   G.reviews = Array.isArray(d.reviews) ? d.reviews.map((r) => ({ ...r })) : [];
   G.lastRank = d.lastRank != null ? d.lastRank : null;
-  G.security = Number(d.security) || 0;
+  // PR #52 — 보안요원 레벨 복원: 구세이브(security·guards 없음)는 0명, 비정상 값은 0~2로 안전 보정 후 로비에 그 수만큼 스폰
+  G.security = normalizeSecurityLevel(d.security != null ? d.security : d.guards);
+  syncSecurityGuards();
   G.promo = { active: !!(d.promo && d.promo.active), threshold: (d.promo && d.promo.threshold) || 100000, given: (d.promo && d.promo.given) || 0, spent: (d.promo && d.promo.spent) || 0 };
   G.lastDaySummary = d.lastDaySummary || null;
   G.dayClosed = Number(d.dayClosed) || 0;
@@ -9904,31 +9921,58 @@ function initStreet() {
   }
 }
 /* ================= 상주 NPC — 보안요원 · 창고/배달 ================= */
+/* PR #52 (2027-01-02) — Day 1 기본 경비원 2명 제거(초기 0명) · 태블릿 고용 시 로비 스폰.
+   · 새 게임(Day 1)은 경비원 0명(G.security = 0 → AMBIENT 0명).
+   · 태블릿 직원 탭에서 고용하면 그 수만큼 로비에 스폰된다 — Lv.1 = 로비 순찰 1명 · Lv.2 = 순찰 1명 + 정문 경비실 앞 상주 1명.
+   · 해고하면 전원 제거(0명) · 세이브/이어하기는 G.security 를 복원해 같은 인원을 다시 스폰한다.
+   · 구세이브(security/guards 필드 없음)는 normalizeSecurityLevel 이 0으로 안전 처리한다. */
 const AMBIENT = [];
-function initAmbientCrew() {
-  const add = (model, x, z, yaw, mode = 'idle', patrol = null) => {
-    const g = makePerson({ role: mode === 'walk' ? 'customer' : 'guard', model, sex: 'm', noModel: true });
-    g.position.set(x, 0, z);
-    g.rotation.y = yaw;
-    scene.add(g);
-    const rec = { group: g, mode, patrol, dir: 1, speed: 0.55 };
-    AMBIENT.push(rec);
-    return rec;
-  };
-  // 정문 안쪽 경비실 앞 — 손님을 맞는 보안요원 (순찰 레인 z 14.4와 3m 이상 떨어진 자리로 분리)
-  add('sec_m_01', -3.6, 17.4, 0.35, 'idle');
-  // 로비를 천천히 순찰하는 보안요원 — 팝업 카운터(z 18.1)와 겹쳐 카운터를 뚫고 다녔다(제보 27).
-  //   로비 안쪽(z 14.4)으로 레인을 내려 팝업·포토존을 피해 걷게 한다.
-  add('sec_m_01', -8.4, 14.4, -Math.PI / 2, 'walk', { from: -8.4, to: 8.4, z: 14.4 });
-  // 창고 앞 배달·재고 담당 — d20: 예전 좌표(-14.3, 12.7)는 1F→2F 상행 에스컬레이터 발판( x -15~-13 · z 2.03~13.5 ) 한가운데라
-  //   무릎 아래가 계단에 파묻힌 채 서 있었다(지으면 님 제보 사진의 빨간 체크셔츠 남자). 에스컬레이터 왼쪽 통로로 옮겼다.
-  // 2026-12-19: 에스컬레이터 옆 통로(-16.3,12.7)에 서 있어 통행을 방해 → 외부 정문 광장 동쪽(배달 차량 대기 구역)으로 이동
-  // 2026-12-21: 사용자 추가 지시로 정문 광장 동쪽 고정 상주 NPC(del_m_01) 1명 제거 — people.js 모델 정의는 진열 직원(stocker)용으로 유지
-  // 안전장치: 혹시라도 에스컬레이터 램프 위에 서게 된 앰비언트 NPC 는 통로 밖으로 비켜 세운다
-  for (const a of AMBIENT) {
-    const px = a.group.position.x, pz = a.group.position.z;
-    if (inRamp(px, pz) || inB1Ramp(px, pz)) a.group.position.x = px > 0 ? 16.4 : -16.4;
+const SECURITY_GUARD_POSTS = [
+  // 로비를 천천히 순찰하는 경비원 — 팝업 카운터(z 18.1)와 겹쳐 카운터를 뚫고 다녔던 제보 27 이후 로비 안쪽(z 14.4) 레인
+  { model: 'sec_m_01', x: -8.4, z: 14.4, yaw: -Math.PI / 2, mode: 'walk', patrol: { from: -8.4, to: 8.4, z: 14.4 } },
+  // 정문 안쪽 경비실 앞 — 손님을 맞는 상주 경비원 (순찰 레인 z 14.4와 3m 이상 떨어진 자리)
+  { model: 'sec_m_01', x: -3.6, z: 17.4, yaw: 0.35, mode: 'idle', patrol: null },
+];
+// 보안요원 레벨 정규화 — 0(미고용) · 1(Lv.1) · 2(Lv.2). undefined/NaN/문자열/음수/초과값은 0~2로 안전 보정
+function normalizeSecurityLevel(v) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(SECURITY_GUARD_POSTS.length, n);
+}
+// 고용한 보안요원 레벨 = 로비에 배치되는 경비원 수 (Lv.1 → 1명 · Lv.2 → 2명 · 미고용 → 0명)
+function securityGuardCount(v) { return normalizeSecurityLevel(v); }
+// 현재 고용 상태(G.security)에 맞춰 로비 경비원(AMBIENT)을 맞춘다 — 초과는 제거, 부족은 다음 자리에 스폰
+function syncSecurityGuards() {
+  const want = securityGuardCount(G.security);
+  // 1) 초과 인원 제거 — 뒤에 스폰된 자리부터 (Lv.2 → Lv.1 이어도 순찰 경비원은 유지)
+  let have = AMBIENT.filter((a) => a.kind === 'guard').length;
+  for (let i = AMBIENT.length - 1; i >= 0 && have > want; i--) {
+    const rec = AMBIENT[i];
+    if (!rec || rec.kind !== 'guard') continue;
+    try { scene.remove(rec.group); } catch (e) {}
+    AMBIENT.splice(i, 1);
+    have--;
   }
+  // 2) 부족 인원 스폰 — 빈 자리(slot) 중 앞 번호부터 (Lv.1 = 로비 순찰 1명)
+  const used = new Set(AMBIENT.filter((a) => a.kind === 'guard').map((a) => a.slot));
+  for (let slot = 0; slot < SECURITY_GUARD_POSTS.length && have < want; slot++) {
+    if (used.has(slot)) continue;
+    const post = SECURITY_GUARD_POSTS[slot];
+    const g = makePerson({ role: 'guard', model: post.model, sex: 'm', noModel: true });
+    g.position.set(post.x, 0, post.z);
+    g.rotation.y = post.yaw;
+    // 안전장치: 혹시라도 에스컬레이터 램프 위에 서게 된 앰비언트 NPC 는 통로 밖으로 비켜 세운다
+    if (inRamp(post.x, post.z) || inB1Ramp(post.x, post.z)) g.position.x = post.x > 0 ? 16.4 : -16.4;
+    scene.add(g);
+    AMBIENT.push({ kind: 'guard', slot, group: g, mode: post.mode, patrol: post.patrol, dir: 1, speed: 0.55 });
+    have++;
+  }
+  return have;
+}
+function initAmbientCrew() {
+  // PR #52 — 부팅 시 기본 배치 없음. G.security(새 게임 0 · 세이브 복원 시 고용 레벨)에 맞춰 스폰한다.
+  // (과거 고정 상주였던 정문 광장 배달원 del_m_01 은 2026-12-21 사용자 지시로 제거됨 — people.js 모델 정의는 진열 직원용으로 유지)
+  syncSecurityGuards();
 }
 function updateAmbient(dt) {
   if (!AMBIENT.length) return;
@@ -11428,7 +11472,9 @@ window.__DEPT__ = {
   promo(v) { buyPromo(v || 100000); return { ...G.promo }; },
   stopPromo() { stopPromo(); return { ...G.promo }; },
   rating() { return { rating: G.rating, reviews: G.reviews.length, last: G.reviews[0] || null, alerts: liveAlertList() }; },
-  security(n) { G.security = n; return G.security; },
+  security(n) { G.security = normalizeSecurityLevel(n); syncSecurityGuards(); return G.security; },
+  hireSecurity(lv) { const ok = hireSecurity(lv); if (G.phase === 'tablet') renderTablet(); return ok; },
+  securityInfo() { return { level: normalizeSecurityLevel(G.security), guards: securityGuardCount(G.security), ambient: AMBIENT.filter((a) => a.kind === 'guard').length, pct: securityPct(), slots: AMBIENT.map((a) => ({ slot: a.slot, x: +a.group.position.x.toFixed(2), z: +a.group.position.z.toFixed(2), mode: a.mode, inScene: !!a.group.parent })) }; },
   spawnTroubleAt(x, z) { spawnTrouble(); if (G.trouble) { G.trouble.customer.group.position.set(x, 0, z); } return true; },
   topviewScreenshot() {},
   state() {

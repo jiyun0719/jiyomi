@@ -206,7 +206,9 @@ test('P2-2 회귀④ 정상 결제 1회 뒤 같은 거래로 재호출해도 중
    P2-3 — saveGame 반례 하네스
    ============================================================ */
 const SAVE_FNS = ['saveBackupKey', 'serializeInv', 'collectUnpaid', 'serializeVipShopper', 'saveGame'];
-const saveFnSrcs = SAVE_FNS.map((n) => extractFn(gameSrc, n));
+// PR #52 — saveGame payload 의 security·guards 정규화 헬퍼(같은 스코프에 컴파일, env 에는 자리 목록 길이만 공급)
+const SAVE_HELPERS = ['normalizeSecurityLevel', 'securityGuardCount'];
+const saveFnSrcs = SAVE_FNS.map((n) => extractFn(gameSrc, n)).concat(SAVE_HELPERS.map((n) => extractFn(gameSrc, n)));
 assert.ok(saveFnSrcs.every(Boolean), 'game.js saveGame 관련 함수 추출 실패');
 const saveHarness = new Function('env', `with (env) {\n${saveFnSrcs.join('\n')}\nreturn { ${SAVE_FNS.join(', ')} };\n}`);
 
@@ -244,6 +246,7 @@ function makeSaveEnv(opts = {}) {
   };
   const env = {
     G, W, Econ: EconReal, MASTER: false, F1_STAGES: [1, 2, 3, 4], playerLook: { hair: 'short' },
+    SECURITY_GUARD_POSTS: [{}, {}],   // PR #52 — normalizeSecurityLevel 이 참조하는 보안요원 자리 수(최대 Lv.2)
     JSON, String, Number, Math, Date, Object, Array, Boolean,
     saveKey: () => (opts.master ? EconReal.SAVE_KEY_MASTER : EconReal.SAVE_KEY_NORMAL),
     localStorage: storage,
