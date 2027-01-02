@@ -22,7 +22,10 @@ import { GONDOLA, restoreStacks, exportStacks } from './stocking_rules.js';
 import { EffectComposer } from '../vendor/EffectComposer.js';
 import { RenderPass } from '../vendor/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/UnrealBloomPass.js';
+import { createPlacementSystem } from './placement.js';
 
+/* PR #48 — 1F 스타터룸 계산대·매대 자유 배치 모드(js/placement.js). 부팅 후 initRegisters 다음에 생성된다. */
+let PL = null;
 
 /* ================= 렌더러 ================= */
 const AUTOMATED = navigator.webdriver === true;
@@ -932,6 +935,7 @@ window.addEventListener('keydown', (e) => {
     // 포인터락 중의 Esc 는 '잠금 해제' 전용 — 같은 순간 설정창(일시정지=시계 정지)을 열지 않는다.
     //   (예전엔 Esc 로 잠금을 풀면 설정창이 따라 열려 게임이 일시정지되고, HUD 첫 클릭이 설정창에 먹혔다)
     if (pointerLocked() || performance.now() - lastUnlockAt < 400) return;
+    if (PL && PL.isActive()) { PL.escape(); return; }
     if (G.placing) { cancelPlacement(); return; }
     if (PF.active) { cancelFreePlace(); return; }
     if (G.phase === 'tablet') { closeTablet(); return; }
@@ -939,10 +943,19 @@ window.addEventListener('keydown', (e) => {
     if (G.phase === 'play') { openSettings(true); return; }
     return;
   }
+  // PR #48 — 배치 모드(B) 전용 키: B 종료 · R 90° 회전 · E 들기/놓기 · Backspace 기본 배치 초기화 · O(영업 오픈) 잠금
+  if (PL && PL.isActive()) {
+    if (code === 'KeyB' && !e.repeat) { e.preventDefault(); PL.exit(false); return; }
+    if (code === 'KeyR') { e.preventDefault(); if (!e.repeat) PL.rotate(); return; }
+    if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) PL.action(); return; }
+    if (code === 'Backspace') { e.preventDefault(); if (!e.repeat) PL.resetAll(false, true); return; }
+    if (code === 'KeyO') { e.preventDefault(); toast('영업을 시작하기 전에 배치 모드를 종료하세요 (<b>B</b>)', 'warn'); return; }
+  }
   if (G.phase === 'title') { if (code === 'Enter') { e.preventDefault(); startNewGame($('storeNameInput').value); } return; }
   if (G.phase === 'modal') { if (code === 'Enter') { e.preventDefault(); nextDay(); } return; }
   if (G.phase !== 'play') return;
   keys.add(code);
+  if (code === 'KeyB') { e.preventDefault(); if (!e.repeat && PL) PL.toggle(); }
   if (code === 'KeyE') { e.preventDefault(); interact(); }
   if (code === 'KeyG') { e.preventDefault(); toggleWrap(); }
   if (code === 'KeyT') { e.preventDefault(); startSale(); }
@@ -1012,6 +1025,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (G.phase !== 'play') return;
   dragging = true; dragDist = 0;
   if (G.placing) return;
+  if (PL && PL.isActive()) return;   // PR #48 배치 모드 — 좌클릭은 배치 액션(들기/놓기)으로만 쓴다
   // 상자를 들고 진열대를 보고 있는 상태에서 누르고 있으면 길게 누르기(연속 채우기) 시작
   if (G.holding && G.hover && G.hover.kind === 'shelf') armStockHold(performance.now());
   // 벨트 상품을 클릭한 거라면 포인터락을 요청하지 않는다 — 클릭 스캔에서 카메라가 튀지 않게(원천 차단)
@@ -1048,6 +1062,7 @@ window.addEventListener('mouseup', (e) => {
   if (G.phase !== 'play') return;
   if (G.placing) { if (dragDist < 12) commitPlacement(); return; }
   if (PF.active) { if (dragDist < 12) commitFreePlace(); return; }
+  if (PL && PL.isActive()) { if (dragDist < 12) PL.action(); return; }
   // 클릭 = 상호작용. 포인터락 전환 중(잠금 직전 첫 클릭)에도 반드시 동작하도록 상태를 가리지 않는다.
   //   Phase C: 포인터락 중에는 마우스 미세 떨림(원시 movement)이 커서 클릭이 드래그로 버려지지 않게 여유를 둔다(10 → 18px).
   if (dragDist < (pointerLocked() ? 18 : 10) && !wasRepeat) clickInteract(e);
@@ -1637,6 +1652,7 @@ function deviceAtEvent(e) {
   return pickInteractableAt(n.nx, n.ny);
 }
 function pickHover() {
+  if (PL && PL.isActive()) { G.hover = null; return; }
   if (G.phase !== 'play') { G.hover = null; return; }
   // 1) 벨트 상품 우선 — 확대 히트 박스 + 관대 조준(POS 모니터가 시선 앞에 있어도 벨트를 잡는다)
   const bDirect = beltRayPick(0, 0);
@@ -1654,6 +1670,7 @@ function pickHover() {
 }
 function interact() {
   if (PF.active) { commitFreePlace(); return; }
+  if (PL && PL.isActive()) { PL.action(); return; }
   // 좀도둑 제지
   if (G.secEvent && !G.secEvent.done && G.secEvent.state === 'alert') {
     const c = G.secEvent.c;
@@ -2074,6 +2091,20 @@ function vipShopperNear(maxD = 3.2) {
 }
 function updateHoverUI() {
   const tag = $('hoverTag'), cross = $('crosshair');
+  // PR #48 — 배치 모드: 대상 들기/배치 가능 여부를 크로스헤어 아래 태그로 안내
+  if (PL && PL.isActive()) {
+    const hv = PL.hoverInfo();
+    if (hv) {
+      $('hoverAction').textContent = hv.action;
+      $('hoverNote').textContent = hv.note;
+      tag.classList.remove('hidden');
+      cross.classList.toggle('hot', !!hv.hot);
+    } else {
+      tag.classList.add('hidden'); cross.classList.remove('hot');
+    }
+    updateHint(null);
+    return;
+  }
   const h = G.hover;
   const vipNear = G.phase === 'play' ? vipShopperNear(3.2) : null;
   // d18: VIP 퍼스널 쇼퍼가 3.2m 안에 있으면 E 전달 안내를 항상 띄운다 (interact() 가 VIP 를 최우선 처리)
@@ -2211,6 +2242,8 @@ function updateDockBeacon() {
   b.group.scale.set(s, 1, s);
 }
 function updateHintText(h) {
+  // PR #48 — 배치 모드 ON 일 때만 간결한 배치 힌트를 띄운다
+  if (PL && PL.isActive()) { setText('hintText', PL.hintText()); return; }
   // PR #46 — 첫 3분 온보딩(발주→하역장→진열→오픈)은 4단계 힌트로 안내하고, 영업을 시작하면 일반 힌트로 돌아간다
   const onboard = first3minStep() ? first3minHint() : null;
   let hint = onboard || (G.guideOrder ? 'Tab 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요 · WASD 이동 · C 앉기 · Tab 태블릿' : 'WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿');
@@ -6347,6 +6380,7 @@ let tabletTab = 'order';
 function toggleTablet() { if (G.phase === 'tablet') closeTablet(); else openTablet(tabletTab); }
 function openTablet(tab) {
   if (G.phase === 'title' || G.phase === 'modal') return;
+  if (PL && PL.isActive()) PL.exit(true);   // PR #48 배치 모드 중 태블릿을 열면 배치를 닫는다(들고 있던 유닛은 원래 자리로)
   if (PF.active) cancelFreePlace(true);   // 배치 중 태블릿을 열면 배치 취소(이동 중이던 소품은 원래 자리로)
   tabletTab = tab || tabletTab;
   G.phase = 'tablet';
@@ -7682,6 +7716,7 @@ function startGame(resume) {
   G.quest = newDayQuest(1, null);
   f1ApplyWorld({ animate: false });   // 1F 가림막·단계 가구·콜라이더를 시작 단계에 맞춘다
   syncFloor2Gate();
+  if (PL) PL.resetAll(true, false);   // PR #48 새 게임 — 계산대·매대를 기본 배치로 되돌린다(저장은 하지 않음)
   if (MASTER) { for (const k of Object.keys(G.floors)) G.floors[k] = true; }
   syncTower();
   prepareOpenRunForDay();      // 🏃 첫날(또는 마스터) 오픈런 예고 — 정문 앞 대기줄
@@ -8115,6 +8150,7 @@ function clearFloor() {
 }
 function openStore() {
   if (G.phase !== 'play' && G.phase !== 'tablet') return;
+  if (PL && PL.isActive()) PL.exit(true);   // PR #48 영업 오픈 전 배치 모드는 자동 종료(들고 있던 유닛은 원래 자리로 복원)
   if (G.lastCall) { toast('오늘 영업 시간이 끝났습니다 — <b>[영업 마감]</b> 버튼으로 결산하세요', 'info'); return; }
   if (G.open) { toast('이미 영업 중입니다', 'info'); return; }
   if (!confirmSaveBlocked('영업 오픈')) return;   // MGD-006 안 B: 저장 실패 중 소프트 확인
@@ -9334,6 +9370,8 @@ function saveGame(manual) {
       floors: { ...G.floors }, restrooms: JSON.parse(JSON.stringify(G.restrooms)),
       transport: { ...G.transport }, loungeLevel: G.loungeLevel,
       decor: [...G.decor], cctv: [...G.cctv], popup: G.popup,
+      // PR #48 — 1F 계산대·아일랜드 매대 자유 배치(선택 필드 · 구세이브는 필드 없음 → 기본 배치 그대로)
+      placement: (typeof PL !== 'undefined' && PL && typeof PL.serialize === 'function') ? PL.serialize() : undefined,
       cctvUnits: (G.cctvUnits || []).map(({ kind, x, y, z, yaw, floor, region }) => ({ kind, x, y, z, yaw, floor, region })),
       cctvStock: G.cctvStock || 0,
       props: (G.props || []).map(({ kind, x, y, z, yaw, floor, region, visible }) => ({ kind, x, y, z, yaw, floor, region, visible: visible !== false })),
@@ -9808,6 +9846,7 @@ function applySave(d) {
   setStoreName(d.name || 'MAISON LUMIÈRE');
   $('storeNameInput').value = G.storeName;
   // MGD-EXPANSION-WALL-001: 보정된 해금 상태로 가벽·길찾기 게이트를 다시 맞추고, 잠긴 층에 남은 직원을 1F 로 꺼낸다
+  try { if (typeof PL !== 'undefined' && PL) PL.restore(d.placement); } catch (e) { console.warn('[placement] restore', e); }   // PR #48 자유 배치 복원(필드 없는 구세이브 → 기본 배치)
   syncExpansionWalls({ skipNav: true });
   enforceUnlockedActors();
   rebuildNav();
@@ -10512,6 +10551,7 @@ function animate() {
   heldBox.visible = !!G.holding && !player.third;   // 3인칭에서는 뷰모델 상자를 끄고 아바타 손에 든 상자를 쓴다
   if (scannerVM.visible) scannerVM.position.set(0.40, -0.34 - player.bob * 0.4, -0.58);
   if (PF.active) { updateFreePlace(); updateHoverUI(); }
+  else if (PL && PL.isActive()) { PL.update(); updateHoverUI(); }   // PR #48 자유 배치 모드 — 시선 바닥 스냅·초록/빨강 고스트
   else if (G.phase === 'play') { if ((frameNo & 1) === 0 || !G.hover) pickHover(); updateHoverUI(); updateStockHold(performance.now()); }   // 길게 누르면 연속 채우기
   // 진열대 하이라이트 (곤돌라 plan 은 조준한 면의 지정 상품으로 판정 · 조준한 칸은 따로 은은하게)
   for (const s of W.shelves) {
@@ -10909,6 +10949,19 @@ document.addEventListener('click', (e) => {
 
 /* ================= 초기화 ================= */
 initRegisters();
+/* PR #48 — 1F 스타터룸 계산대·매대 자유 배치 시스템(영업 전 B · 초록/빨강 고스트 · localStorage 저장/복원) */
+PL = createPlacementSystem({
+  THREE, scene, W, G, player, camera, nav, floorY,
+  getUnlockedStage: () => f1UnlockedStage(),
+  rebuildNav: () => rebuildNav(),
+  markSaveNow: () => markSaveNow(),
+  toast: (html, cls) => toast(html, cls),
+  cancelOtherPlacement: () => { if (G.placing) cancelPlacement(); if (PF.active) cancelFreePlace(true); },
+  onModeChange: (on) => {
+    const btn = $('btnPlace'); if (btn) btn.classList.toggle('on-air', !!on);
+    const rst = $('btnPlaceReset'); if (rst) rst.classList.toggle('hidden', !on);
+  },
+});
 initStreet();
 initAmbientCrew();
 rollWholesale(G.day);
@@ -10930,6 +10983,10 @@ W.setFloorView(0);
 renderFloorRail();
 applySeason(false);
 $('placeCancel').addEventListener('click', () => { if (G.placing) cancelPlacement(); else if (PF.active) cancelFreePlace(); });
+/* PR #48 — 배치 모드 버튼·기본 배치 초기화·우클릭 취소 */
+$('btnPlace').addEventListener('click', (e) => { e.stopPropagation(); if (PL) { PL.toggle(); updateHoverUI(); } });
+$('btnPlaceReset').addEventListener('click', (e) => { e.stopPropagation(); if (PL) PL.resetAll(false, true); });
+window.addEventListener('contextmenu', (e) => { if (PL && PL.isActive()) { e.preventDefault(); PL.escape(); } });
 $('floorRail').addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -11480,6 +11537,9 @@ window.__DEPT__ = {
   },
   shelfAudit() { return W.shelves.filter((s) => s.active).map((s) => { const p = s.group.position; return { id: s.id, floor: s.floor ?? 0, x: +p.x.toFixed(2), z: +p.z.toFixed(2) }; }); },
   navPath(x0, z0, l0, x1, z1, l1) { const p = nav.findPath(x0, z0, l0, x1, z1, l1); return p ? p.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2), l: q.layer })) : null; },
+  /* PR #48 자유 배치 QA — 상태·후보 평가·초기화 */
+  placementState() { return PL ? PL.stateInfo() : null; },
+  placementEvaluate(x, z, rot, unitId) { return PL ? PL.evaluateAt(x, z, rot, unitId) : null; },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
   b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES, openings: B1_ESC_OPENING }; },
   /* B1 식품관 V4 정정 3건 QA — ESC 개구부 수치 · 대기열/동선 콜라이더 충돌 · 냉장고 인스턴싱 스탯 */
