@@ -1910,7 +1910,9 @@ function buildBoothCounters(scene, W, M) {
     W.interactables.push(cash);
     r.hitOf = {
       pos: mkHit(POS_W + 0.06, POS_H + 0.08, 0.08, POS_X, POS_Y, -0.14, 'pos'),
-      card: mkHit(0.20, 0.17, 0.14, -0.41, 1.01, 0.03, 'card'),
+      // PR #55 — 카드 단말 히트 박스를 보이는 단말기 크기(0.15×0.11 + 받침)에 맞춰 0.20×0.17 → 0.17×0.15 로 줄임:
+      //   보이지 않는 큰 히트 박스가 옆 흰 봉투·장식 박스 클릭까지 결제로 먹던 문제 방지
+      card: mkHit(0.17, 0.15, 0.12, -0.41, 1.00, 0.03, 'card'),
       cash: mkHit(0.20, 0.04, 0.11, -0.40, 0.935, -0.09, 'cash'),
     };
     // 바닥 마커 '여기에 서서 계산' — 플레이어가 서야 하는 자리(m.player)에 원형 글로우 + 머리 위 안내 표지
@@ -2688,6 +2690,35 @@ function buildBoutique(scene, W, M, cfg) {
     esl: { x: islW / 2 - 0.22, y: 0.80, z: islZ + islD / 2 + 0.03, w: 0.34, h: 0.128 },
     itemScale: 1.7,
   }));
+  /* PR #55 — LUMIÈRE 5종(핸드크림·립밤·향수·클렌저·선에센스) 1:1 매칭: cfg.miniShelf 가 있는 부티크(bo_lum)에
+     다섯 번째 매대인 전용 미니 선반(선에센스)을 추가한다.
+     · 우측 아트 패널(거울 위 y 1.62 ~ 로고 아래 y 2.60)에 벽면 장착 — 기존 벽면 3단·아일랜드·바닥 콜라이더는 그대로(새 콜라이더 0).
+     · 폭 0.58m·깊이 0.28m — 패널 가용 폭(2.045~2.70) 안에 들어가고 벽면 진열장 조준판(x ≤ 1.92)과 겹치지 않는다. */
+  if (cfg.miniShelf) {
+    const ms = cfg.miniShelf;
+    const mw = 0.58, md = 0.28, mx = wDisp / 2 + (w - wDisp) / 4 - 0.03, my = 1.92;
+    const mz = zF - 0.04 + md / 2;                 // 뒤판을 아트 패널 앞면(zF-0.04)에 붙이고 앞으로 md 만큼 내민다
+    addBox(group, mw, 0.045, md, M.brassDim, mx, my - 0.0225, mz, { cast: false, receive: true });
+    addBox(group, mw, 0.03, 0.02, M.brassDim, mx, my + 0.012, mz + md / 2 - 0.02, flat);           // 앞 턱
+    addBox(group, mw - 0.12, 0.02, 0.03, M.lightStrip, mx, my - 0.065, mz + md / 2 - 0.03, flat);   // 선반 아래 조명 스트립
+    for (const sx of [-1, 1]) addBox(group, 0.03, 0.14, 0.03, M.brassDim, mx + sx * (mw / 2 - 0.06), my - 0.115, zF - 0.055, flat);   // 벽면 브래킷 2개
+    const mSlots = Math.max(1, ms.slots || 3);
+    const mSpan = mw - 0.14;
+    const minLocals = [];
+    for (let i = 0; i < mSlots; i++) {
+      minLocals.push(new THREE.Vector3(mx - mSpan / 2 + mSpan * ((i + 0.5) / mSlots), my + 0.012, mz));
+    }
+    const miniStand = localToWorld(cfg, mx, mz + md / 2 + 0.92);
+    shelves.push(makeShelfObj(W, group, {
+      id: cfg.id + '_mini', level: 4, brand: cfg.brand, boothId: cfg.id, zone, floor: fl,
+      tier: ms.pid, label: BY_ID[ms.pid].short, localSlots: minLocals, cfg,
+      stand: { x: miniStand.x, z: miniStand.z, yaw: faceYaw + Math.PI },
+      hl: { w: mw * 0.98, h: 0.30, x: mx, y: my + 0.05, z: mz + md / 2 + 0.02 },
+      aim: { w: mw + 0.06, h: 0.34, d: md + 0.10, x: mx, y: my - 0.06, z: mz + 0.02 },
+      esl: { x: mx + mw / 2 - 0.16, y: my - 0.115, z: mz + md / 2 + 0.02, w: 0.30, h: 0.115 },
+      itemScale: 2.2,
+    }));
+  }
   for (const sh of shelves) W.shelves.push(sh);
 
   // ── 콜라이더: 진열장 · 아일랜드 · 옆 파티션 (부스 안쪽은 통행)
@@ -2755,8 +2786,9 @@ function makeShelfObj(W, group, o) {
     if (!s.active) return false;
     const p = pid || s.productId || s.tier;
     if (!p) return false;
-    // 한 선반(1단)에는 한 가지 상품만 — 다른 상품이 이미 진열돼 있으면 거부한다
-    if (s.items.some((m) => m.userData.pid !== p)) return false;
+    // PR #55 — 한 선반(1단)에 여러 종류를 섞어 올릴 수 있다: 단, 같은 브랜드 상품에 한해 빈 칸(slotPid[i] === null)에만.
+    //   다른 브랜드 상품이 이미 있으면 거절한다. 칸별 점유는 slotPid[i], 픽업·가격·저장 복원은 모두 slotPid 기준으로 동작한다.
+    if (s.items.some((m) => m.userData.pid !== p) && !(BY_ID[p] && BY_ID[p].brand === s.brand)) return false;
     let si = slotIndex;
     if (si == null) { const empties = s.emptySlots(); if (!empties.length) return false; si = empties[0]; }
     if (si < 0 || si >= s.max || s.slotPid[si] != null) return false;
@@ -2803,7 +2835,8 @@ function makeShelfObj(W, group, o) {
   };
   s.pickPid = () => (s.items.length ? s.items[Math.floor(Math.random() * s.items.length)].userData.pid : null);
   s.free = () => s.emptySlots().length;
-  s.accepts = (pid) => s.emptySlots().length > 0 || s.slotPid.includes(pid);
+  // PR #55 — 같은 브랜드 상품이면 빈 칸에 섞어 진열 가능(다른 브랜드 상품은 거절) — addItem 규칙과 동일
+  s.accepts = (pid) => (s.emptySlots().length > 0 || s.slotPid.includes(pid)) && (!s.items.some((m) => m.userData.pid !== pid) || !!(BY_ID[pid] && BY_ID[pid].brand === s.brand));
   s.clearItems = () => {
     for (const m of [...s.items]) group.remove(m);
     s.items = [];

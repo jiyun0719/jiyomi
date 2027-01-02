@@ -480,7 +480,10 @@ export const BOOTHS = [
   //   새 게임 1F 가 텅 빈 것처럼 보였다(사용자 제보 2026-12-17).
   { id: 'bo_lum', brand: 'lumiere', kind: 'boutique', x: -8.60, z: 7.20, face: 'S', w: 5.6, d: 5.4, cs: -1,
     levels: [{ pid: 'handcream', y: 1.02, slots: 7 }, { pid: 'lipbalm', y: 1.62, slots: 7 }, { pid: 'perfume', y: 2.16, slots: 7 }],
-    island: { pid: 'cleanser', slots: 8 } },
+    island: { pid: 'cleanser', slots: 8 },
+    // PR #55 — LUMIÈRE 5종 1:1 매칭: 다섯 번째 상품 sunessence(데일리 선 에센스) 전용 미니 선반(3칸)을 추가해
+    //   Day 1 부터 5종 모두 진열할 수 있다(벽면 3단 + 아일랜드 + 미니 선반 = 매대 5개).
+    miniShelf: { pid: 'sunessence', slots: 3 } },
   { id: 'bo_botan', brand: 'botanic', kind: 'boutique', x: -14.65, z: -9.60, face: 'E', w: 5.6, d: 5.4, cs: 1,
     levels: [{ pid: 'haircare', y: 1.02, slots: 7 }, { pid: 'bodymist', y: 1.62, slots: 7 }, { pid: 'haircare', y: 2.16, slots: 7 }],
     island: { pid: 'bodycream', slots: 8 } },
