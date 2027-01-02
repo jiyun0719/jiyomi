@@ -1596,7 +1596,8 @@ function buildF1Stage(scene, W, M) {
 
   // ── 1F 경계 벽 12개(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
   //   (2027-01-02 PR #42 스타터룸 1자 직선 정리 — until 2는 4개: 뒤 s2-back 1자 벽 + 외곽 3면)
-  //   (2027-01-02 PR #43 가운데 복도 완전 밀폐 — until 2에 s2-center 1장 추가: s2-east↔s3-west 사이 x -4.60~0.80 · z 11.15~11.45 → until 2는 5개)
+  //   (2027-01-02 PR #43 가운데 복도 완전 밀폐 — until 2에 s2-center 1장 추가 → until 2는 5개)
+  //   (2027-01-02 PR #43 후속 정면 벽 일직선 — s2-center·s3-front·s4-front 를 전부 z 13.20~13.50 으로 당겨 남면 z=13.50 한 줄 · s3-west·s4-divider·s4-east 는 z2 13.20 연장 · 벽 개수 12 그대로)
   //   여기서는 해금 단계별 콜라이더와 QA 메타만 만든다(충돌 활성 상태는 applyF1Stage 에서만 바뀐다).
   for (const b of F1_STAGE_BARRIERS) {
     const [x1, x2, z1, z2] = b.rect;

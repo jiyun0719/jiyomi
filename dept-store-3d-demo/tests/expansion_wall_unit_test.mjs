@@ -80,11 +80,20 @@ test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(
   const until3 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 3).length;
   const until4 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 4).length;
   assert.equal(until2, 5); assert.equal(until3, 3); assert.equal(until4, 4);
-  // 가운데 복도 막이 s2-center: s2-east(x -4.90~-4.60) ↔ s3-west(x 0.80~1.10) 사이 x -4.60~0.80 · z 11.15~11.45 (s3-front 라인 직선 연장)
-  const center = Layout.F1_STAGE_BARRIERS.find((b) => b.id === 's2-center');
-  assert.ok(center && center.until === 2); assert.deepEqual(center.rect, [-4.60, 0.80, 11.15, 11.45]);
-  assert.equal(Layout.F1_STAGE_BARRIERS.find((b) => b.id === 's2-east').rect[1], center.rect[0], 's2-east 동면에 맞닿음');
-  assert.equal(Layout.F1_STAGE_BARRIERS.find((b) => b.id === 's3-west').rect[0], center.rect[1], 's3-west 서면에 맞닿음');
+  // 2027-01-02 PR #43 후속 정면 벽 일직선 — 가운데 복도 막이 s2-center: s2-east(x -4.90~-4.60) ↔ s3-front(x 0.80~) 사이 x -4.60~0.80 · z 13.20~13.50 (s2-east 남면 z=13.50 과 0.00m 오차)
+  const B = (id) => Layout.F1_STAGE_BARRIERS.find((b) => b.id === id);
+  const center = B('s2-center');
+  assert.ok(center && center.until === 2); assert.deepEqual(center.rect, [-4.60, 0.80, 13.20, 13.50]);
+  assert.equal(B('s2-east').rect[1], center.rect[0], 's2-east 동면에 맞닿음');
+  assert.equal(B('s3-west').rect[0], center.rect[1], 's3-west 서면에 맞닿음');
+  // 전면 벽 3장 남면 z=13.50 한 줄(s2-east 남면과 일치) · 세로 벽 3장 남단 z2=13.20(전면 벽 북면에 빈틈 0)
+  assert.equal(B('s2-east').rect[3], 13.50); assert.equal(center.rect[3], 13.50);
+  assert.deepEqual(B('s3-front').rect, [0.80, 7.00, 13.20, 13.50]);
+  assert.deepEqual(B('s4-front').rect, [7.00, 11.20, 13.20, 13.50]);
+  assert.equal(B('s3-west').rect[3], 13.20); assert.equal(B('s4-divider').rect[3], 13.20); assert.equal(B('s4-east').rect[3], 13.20);
+  assert.equal(center.rect[1], B('s3-front').rect[0], 's2-center 동면 = s3-front 서면 (빈틈 0)');
+  assert.equal(B('s3-front').rect[1], B('s4-front').rect[0], 's3-front 동면 = s4-front 서면 (빈틈 0)');
+  assert.equal(B('s4-front').rect[1], B('s4-east').rect[1], 's4-front 동면 = s4-east 동면');
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].until, 2);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].until, 3);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].until, 4);
@@ -216,32 +225,39 @@ test('C5. 잠긴 구역 NPC 목표 — 미해금 명품관(3,8) 은 가벽 밖 �
   assert.equal(nav3.findPath(0, 11, 0, 9.0, 7.0, 0), null, '4단계 전 명품관 동측은 여전히 거절');
 });
 
-test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 11.15~11.45 · 스타터 북 밴드 · 가운데 복도 s2-center), 단계 해금 시 철거되어 통행', () => {
-  // PR #43 — 1단계: 가운데 복도 [x -4.60~0.80 · z 11.15~11.45] 벽이 로비→뒤쪽 홀 시야와 통행을 막는다 · 2단계 해금과 함께 철거
+test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 13.20~13.50 · 스타터 북 밴드 · 가운데 복도 s2-center), 단계 해금 시 철거되어 통행', () => {
+  // PR #43 후속 — 1단계: 가운데 복도 [x -4.60~0.80 · z 13.20~13.50] 벽이 로비→뒤쪽 홀 시야와 통행을 막는다 · 2단계 해금과 함께 철거
   const day1 = buildWorld(NEW_GAME);
-  assert.match(String(day1.insideCollider(0, 0, 11.3)), /s2-center/, '1단계 가운데 복도 벽 콜라이더');
-  assert.equal(day1.pointFree(0, 0, 12.6, 0.26), true, '벽 앞 로비 통행');
-  assert.equal(day1.lineFree(0, 0, 12.6, 0, 9.0, 0.30), false, '1단계 정면 직선(로비→가운데 복도) 벽에 막힘');
-  assert.equal(day1.pointFree(0, 0, 11.3, 0.26), false, '1단계 벽 자리 통행 불가');
+  assert.match(String(day1.insideCollider(0, 0, 13.3)), /s2-center/, '1단계 가운데 복도 벽 콜라이더');
+  assert.equal(day1.pointFree(0, 0, 14.4, 0.26), true, '벽 앞 로비 통행');
+  assert.equal(day1.lineFree(0, 0, 14.4, 0, 9.0, 0.30), false, '1단계 정면 직선(로비→가운데 복도) 벽에 막힘');
+  assert.equal(day1.pointFree(0, 0, 13.3, 0.26), false, '1단계 벽 자리 통행 불가');
   const day2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
-  assert.ok(!/s2-center/.test(String(day2.insideCollider(0, 0, 11.3))), '2단계 해금 후 가운데 복도 벽 철거');
-  assert.equal(day2.pointFree(0, 0, 11.3, 0.26), true, '2단계 해금 후 가운데 복도 통행');
-  assert.equal(day2.lineFree(0, 0, 12.6, 0, 9.0, 0.30), true, '2단계 해금 후 로비→가운데 복도 직선 통행');
-  assert.ok(day2.findPath(0, 12.6, 0, 0, 9.0, 0), '2단계 해금 후 로비→가운데 복도 경로');
+  assert.ok(!/s2-center/.test(String(day2.insideCollider(0, 0, 13.3))), '2단계 해금 후 가운데 복도 벽 철거');
+  assert.equal(day2.pointFree(0, 0, 13.3, 0.26), true, '2단계 해금 후 가운데 복도 통행');
+  assert.equal(day2.lineFree(0, 0, 14.4, 0, 9.0, 0.30), true, '2단계 해금 후 로비→가운데 복도 직선 통행');
+  assert.ok(day2.findPath(0, 14.4, 0, 0, 9.0, 0), '2단계 해금 후 로비→가운데 복도 경로');
   // 잠겼던 명품관 서벽은 2단계에서도 그대로 — 가운데 복도가 잠긴 구역으로 이어지지 않는다
   assert.equal(day2.pointFree(0, 0.7, 9.0, 0.26), false, '가운데 복도 동측은 명품관 서벽 s3-west 로 막힘');
   const locked = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
-  assert.match(String(locked.insideCollider(0, 3.9, 11.3)), /s3-front/, '잠금 중 명품관 전면 벽 콜라이더');
+  assert.match(String(locked.insideCollider(0, 3.9, 13.3)), /s3-front/, '잠금 중 명품관 전면 벽 콜라이더');
   assert.equal(locked.pointFree(0, 4.6, 11.0, 0.2), false, '잠금 중 명품관 서·중앙 진입 불가');
-  assert.equal(locked.pointFree(0, 4.6, 12.6, 0.2), true, '전면 벽 앞 로비(매트 앞 5m+)는 열린 통행');
+  assert.equal(locked.pointFree(0, 3.0, 14.2, 0.2), true, '전면 벽 앞 로비(매트 앞 3m+)는 열린 통행');
+  // 2단계 잔존 모서리: s3-west 남단 z2=13.20 과 s3-front 북면 z1=13.20 이 빈틈 0 — 모서리 (0.95, 13.35) 는 s3-front 벽으로 막힘(부유·구멍 0)
+  assert.match(String(locked.insideCollider(0, 0.95, 13.35)), /s3-front/, '2단계 s3-west↔s3-front 모서리 빈틈 0');
+  assert.equal(locked.pointFree(0, 0.95, 13.1, 0.05), false, '2단계 s3-west 남단 콜라이더');
+  assert.equal(locked.pointFree(0, 7.15, 13.35, 0.1), false, '2단계에도 s4-front 잠김');
   const locked1 = buildWorld(NEW_GAME);
   assert.equal(locked1.pointFree(0, -8.6, 3.0, 0.2), false, '잠금 중 스타터 북 밴드 진입 불가');
   assert.equal(locked1.pointFree(0, -8.6, 8.0, 0.2), true, '1단계 기본 룸 안은 열린 통행');
   assert.equal(locked1.pointFree(0, -8.6, 12.5, 0.2), true, '기본 룸 남측(로비 쪽 열린 입구)도 열림');
   const open3 = buildWorld({ ...NEW_GAME, f1Unlocked: 3 });
-  assert.ok(!/s3-front/.test(String(open3.insideCollider(0, 3.9, 11.3))), '3단계 해금 후 명품관 전면 벽 철거');
-  assert.equal(open3.pointFree(0, 4.6, 11.3, 0.1), true, '3단계 해금 후 전면 벽 자리 통행');
+  assert.ok(!/s3-front/.test(String(open3.insideCollider(0, 3.9, 13.3))), '3단계 해금 후 명품관 전면 벽 철거');
+  assert.equal(open3.pointFree(0, 4.6, 13.3, 0.1), true, '3단계 해금 후 전면 벽 자리 통행');
   assert.ok(open3.findPath(4.75, 14.25, 0, 4.45, 10.75, 0), '3단계 로비→명품관 경로');
+  // 3단계 잔존 모서리: s4-divider 남단 z2=13.20 ↔ s4-front 북면 z1=13.20 — 모서리 (7.15, 13.35) 는 s4-front 벽으로 막힘(빈틈 0)
+  assert.match(String(open3.insideCollider(0, 7.15, 13.35)), /s4-front/, '3단계 s4-divider↔s4-front 모서리 빈틈 0');
+  assert.match(String(open3.insideCollider(0, 7.15, 13.1)), /s4-divider/, '3단계 s4-divider 남단 콜라이더');
   assert.equal(open3.pointFree(0, 9.0, 7.0, 0.2), false, '4단계 전 명품관 동측은 잠김');
   // 2단계 해금 시 스타터 경계 벽 5개(뒤 s2-back + 외곽 3면 + 가운데 복도 s2-center) 전부 철거 → 1자 매장과 뒤 북측 밴드·가운데 복도가 하나로 열린다
   const open2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
