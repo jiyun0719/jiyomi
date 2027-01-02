@@ -3,6 +3,7 @@
 //     - 1F 기본 스타터 룸 = 스타터 코너 남측 1자 오픈 매장 [x -17.00~-4.60 · z 4.35~13.5]. 남측(z=13.5) 12.1m 전면은 로비로 통째로 열린 입구 — 가벽 0.
 //       (PR #42 '1자 직선' 정리 — 잠긴 2단계는 매장 뒤쪽 북측 밴드 하나뿐, 로비에서 보이는 경계 벽은 s2-back 한 장의 직선)
 //       (PR #43 후속 — 로비 정면 벽 3장(s2-center·s3-front·s4-front)은 z 13.20~13.50 으로 s2-east 남면(z=13.50)과 일직선)
+//       (PR #51 — s2-east 남단 z2 13.50→13.20: 전면 벽 북면(z=13.20)과 일직선으로 당기고 s2-center 서단을 x=-4.90 으로 늘려 파사드 한 줄을 \n//        s2-center~s4-east-cap 으로 이어 붙였다. s2-west-outer·s2-back 서쪽 끝은 1F 외벽 필라스터 면(x=-17.415)·외벽 안쪽 면(-17.55)에 일치.)
 //     - 미개방 구역(스타터 나머지 · 명품관 서/동측)은 잠긴 동안에만 **두께 0.30m 진짜 벽**(바닥→천장 7.75m)으로
 //       빈틈 0 봉쇄한다. 해금되면 그 구역 벽이 통째로 사라져 열린 매장으로 이어진다(직선 경계 벽이 바깥으로 밀려나는 방식).
 //     - floor:B1 / floor:2F: 잠금 중에는 에스컬레이터·유리 난간·안내 간판·바닥 구멍을 전부 숨기고 대리석 슬래브로 덮는다.
@@ -204,13 +205,15 @@ function tileInner(key) {
   return { u0: r.u0 + ATLAS_INSET_U, u1: r.u1 - ATLAS_INSET_U, v0: r.v0 + ATLAS_INSET_V, v1: r.v1 - ATLAS_INSET_V };
 }
 
-/* ---- 1F 로비 정면 파사드(남면 z=13.50) 연속 벽면 (2027-01-02 2차) ----
-   · 파사드 = x -4.90~17.55 한 줄: s2-east 남단 캡(x -4.90~-4.60) + s2-center + s3-front + s4-front + s4-east-cap.
+/* ---- 1F 로비 정면 파사드(남면 z=13.50) 연속 벽면 (2027-01-02 2차 · PR #51) ----
+   · 파사드 = x -4.90~17.55 한 줄: s2-center(x -4.90~0.80) + s3-front + s4-front + s4-east-cap.
+     (PR #51 전에는 파사드 왼쪽 끝이 s2-east 남단 캡 x -4.90~-4.60 이었으나, s2-east 남단을 z=13.20 으로 물러나게 해
+      파사드 첫 조각이 s2-center 로 통째 바뀌었다 — cap 조각 없음(FACADE.cap = null · cap 분기는 호환용으로만 남김).)
    · 각 조각은 해금 단계별 독립 메시(zone:1f-s2/s3/s4)로 남기되,
      ① 남면 UV u 를 파사드 전체 세계 x 기준으로 이어 붙이고(구간 경계에서 텍스처·그라데이션 끊김 0),
      ② 이음매에서는 서쪽 조각(먼저·또는 같은 단계에 철거되는 쪽)의 본체·마감을 동쪽으로 25mm 겹쳐(같은 z·같은 재질·연속 UV 라 어느 쪽이 그려져도 같은 픽셀)
         MSAA 표본 한 칸이 비며 이웃 상자 옆면 어두운 노랑이 보이던 1~2px 세로 줄을 없앤다.
-     · 맨 왼쪽 조각만 남단 모서리를 P 만큼 감싸고, s2-east 는 그 지점에서 남단 마감을 끊는다. */
+     · 맨 왼쪽 조각(s2-center)은 서단 모서리를 P 만큼 감싸고, 세로 벽 s2-east 는 남단 z2=13.20(전면 벽 북면)에서 마감을 맞댄다. */
 const FACADE_OVERLAP = 0.025;
 const FACADE = (() => {
   const F = F1_FRONT_FACADE;
@@ -269,7 +272,7 @@ function trimSpecs(y0, h) {
    벽 본체·마감(z=13.50) 바로 앞(z=13.502 + 마감 1mm)에, 그 단계에 남아 있는 정면 전체(x0~동측 외벽)를
    내부 경계 없는 단일 평면 1장 + 마감 4종 연속 막대 4개로 덮는 앞면 스킨.
    → 상자 경계·상자 옆면·depth 경쟁이 플레이어에게 보이는 표면에 아예 닿지 않는다.
-   · 1단계: x -4.90~17.55 · 2단계: 0.80~17.55 · 3단계: 7.00~17.55 · 4단계: 없음(모두 철거).
+   · 1단계: x -4.90~17.55(PR #51: s2-center 서단이 -4.90) · 2단계: 0.80~17.55 · 3단계: 7.00~17.55 · 4단계: 없음(모두 철거).
    · 각 스킨은 자기 단계에서만 보이므로 동시에 보이는 스킨은 항상 1장(+1 draw call). */
 const SKIN_Z = 0.002, SKIN_TRIM_EPS = 0.001, SKIN_Y_EPS = 0.0006, SKIN_X_EPS = 0.0008;
 /* 스킨 머티리얼은 같은 아틀라스를 쓰되 polygonOffset 으로 깊이를 앞당긴다 — 뒤에 있는 벽 상자·옆면과의
@@ -377,9 +380,10 @@ export function buildExpansionWalls(scene, W, M) {
     }
     const cap = new THREE.CylinderGeometry(0.10, 0.16, 0.22, 12); cap.translate(cx, 5.40, cz); goldGeos.push(cap);
     const ball = new THREE.SphereGeometry(0.12, 10, 8); ball.translate(cx, 5.05, cz); glowGeos.push(ball);
-    // 크라운 코브 발광 띠 — 기본 룸 3면(북 s2-back · 서 s2-west-outer · 동 s2-east) 벽면 상단(y 7.42, PR #42 1자 오픈 매장 폭 12.1m 기준)
+    // 크라운 코브 발광 띠 — 기본 룸 3면(북 s2-back · 서 s2-west-outer · 동 s2-east) 벽면 상단(y 7.42)
+    //   PR #51: 서벽면이 x=-17.00 → -17.415(1F 외벽 필라스터 면)로 밀려 동쪽 띠와 같은 0.04m 간격으로 다시 맞춘다(북띠 폭 11.96→12.435).
     const strip = (w, d, x, y, z) => { const b = new THREE.BoxGeometry(w, 0.05, d); b.translate(x, y, z); glowGeos.push(b); };
-    strip(11.96, 0.05, -10.95, 7.42, 4.38); strip(0.05, 9.05, -16.96, 7.42, 8.93); strip(0.05, 9.05, -4.94, 7.42, 8.93);
+    strip(12.435, 0.05, -11.1575, 7.42, 4.38); strip(0.05, 9.05, -17.375, 7.42, 8.93); strip(0.05, 9.05, -4.94, 7.42, 8.93);
     const g = new THREE.Group(); g.name = 'starter-boutique-chandelier';
     const merge = (arr, mat, name) => {
       if (!mat || !arr.length) return;

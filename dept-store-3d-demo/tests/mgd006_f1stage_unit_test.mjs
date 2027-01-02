@@ -85,35 +85,41 @@ check('A3_boundary_walls_13=until2_5_+_until3_3_+_until4_5_thickness_0.30',
 const s1BarrierIds = BARRIERS.filter((b) => b.until === 2).map((b) => b.id);
 // 지윤 님 절대 규칙 — 로비에서 열린 LUMIÈRE 1자 오픈 매장 정면(z=13.5 · 전면 x -17.0~-4.6 · 12.1m) 앞 통로에는 가벽 0 (0% 가림)
 const frontBlockers = BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -17.0 && cx < -4.6 && b.rect[2] > 11.45; });
-// 매장 안을 가로질러 로비에서 보이는 경계 벽면은 `s2-back` 한 장뿐 — 폭 12.7m(x -17.30~-4.60) 1자 직선(꺾임 0)
+// 매장 안을 가로질러 로비에서 보이는 경계 벽면은 `s2-back` 한 장뿐 — 폭 12.15m(x -17.55~-4.60) 1자 직선(꺾임 0) · PR #51 서단을 1F 외벽 안쪽 면에 일치
 const backWalls = BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9 && (b.rect[0] + b.rect[1]) / 2 > -17.0 && (b.rect[0] + b.rect[1]) / 2 < -4.6);
 const back = backWalls[0];
-// 2027-01-02 PR #43 후속 — 가운데 복도 막이 s2-center: 스타터 동벽 s2-east(x -4.90~-4.60) ↔ 명품관 서벽 s3-west(x 0.80~1.10) 사이를 전면 벽 라인(z 13.20~13.50)으로 한 줄 연결
-//   남면 z=13.50 이 s2-east 남면과 0.00m 오차 · s3-front·s4-front 와 한 줄 · 세로 벽 3장은 새 전면 벽 북면 z=13.20 에서 빈틈 0 으로 맞닿는다
+// 2027-01-02 PR #43 후속 — 가운데 복도 막이 s2-center: PR #51 에서 서단을 x=-4.90(파사드 서단 = 매장 동벽 서면)으로 늘려 s2-east 남단(z 13.20)과 모서리 상자 없이 한 줄
+//   전면 벽 4장(s2-center·s3-front·s4-front·s4-east-cap) 남면 z=13.50 · 세로 벽 4장(s2-east·s3-west·s4-divider·s4-east) 남단 z2=13.20 에서 빈틈·겹침 0
 const centerWall = BARRIERS.find((b) => b.id === 's2-center');
 const s2east = BARRIERS.find((b) => b.id === 's2-east'), s3west = BARRIERS.find((b) => b.id === 's3-west');
 const s3front = BARRIERS.find((b) => b.id === 's3-front'), s4front = BARRIERS.find((b) => b.id === 's4-front');
 const s4div = BARRIERS.find((b) => b.id === 's4-divider'), s4east = BARRIERS.find((b) => b.id === 's4-east');
 const eastCap = BARRIERS.find((b) => b.id === 's4-east-cap');
+const westOuter = BARRIERS.find((b) => b.id === 's2-west-outer');
 check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall_and_center_sealed',
   frontBlockers.length === 0
   && s1BarrierIds.length === 5 && backWalls.length === 1 && back.id === 's2-back'
-  && near(back.rect[0], -17.30) && near(back.rect[1], -4.60) && near(back.rect[2], 4.05) && near(back.rect[3], 4.35)
+  && near(back.rect[0], -17.55) && near(back.rect[1], -4.60) && near(back.rect[2], 4.05) && near(back.rect[3], 4.35)
   && ['s2-back', 's2-north-top', 's2-west-outer', 's2-east', 's2-center'].every((id) => s1BarrierIds.includes(id))
-  && !!centerWall && centerWall.until === 2 && near(centerWall.rect[0], -4.60) && near(centerWall.rect[1], 0.80)
+  && !!centerWall && centerWall.until === 2 && near(centerWall.rect[0], -4.90) && near(centerWall.rect[1], 0.80)
   && near(centerWall.rect[2], 13.20) && near(centerWall.rect[3], 13.50)
-  && near(s2east.rect[1], centerWall.rect[0]) && near(s3west.rect[0], centerWall.rect[1])
-  // 전면 벽 3장 남면 z=13.50 한 줄(s2-east 남면과 0.00m 오차) · x -4.60~11.20 빈틈 0
-  && near(s2east.rect[3], 13.50) && near(centerWall.rect[3], s2east.rect[3]) && near(s3front.rect[3], 13.50) && near(s4front.rect[3], 13.50)
+  && near(s2east.rect[0], centerWall.rect[0]) && near(s2east.rect[0], -4.90) && near(s2east.rect[1], -4.60)
+  && near(s2east.rect[3], centerWall.rect[2]) && near(s2east.rect[3], 13.20) && near(s3west.rect[0], centerWall.rect[1])
+  // 전면 벽 4장 남면 z=13.50 한 줄 · 세로 벽 4장 남단 z2=13.20(전면 벽 북면) 빈틈 0 · x -4.90~11.20 빈틈 0
+  && near(centerWall.rect[3], 13.50) && near(s3front.rect[3], 13.50) && near(s4front.rect[3], 13.50) && near(eastCap && eastCap.rect[3], 13.50)
   && near(centerWall.rect[2], 13.20) && near(s3front.rect[2], 13.20) && near(s4front.rect[2], 13.20)
   && near(centerWall.rect[1], s3front.rect[0]) && near(s3front.rect[1], s4front.rect[0]) && near(s4front.rect[1], s4east.rect[1]) && near(s4front.rect[1], 11.20)
-  // 세로 벽 3장 남단 z2 = 새 전면 벽 북면 13.20 (빈틈 0 · 전면 벽과 겹침 0)
-  && near(s3west.rect[3], 13.20) && near(s4div.rect[3], 13.20) && near(s4east.rect[3], 13.20)
+  // 세로 벽 4장 남단 z2 = 전면 벽 북면 13.20 (빈틈 0 · 전면 벽과 겹침 0)
+  && near(s2east.rect[3], 13.20) && near(s3west.rect[3], 13.20) && near(s4div.rect[3], 13.20) && near(s4east.rect[3], 13.20)
+  // 2027-01-02 PR #51 사진 2 — s2-west-outer 동면 = 1F 서벽 필라스터 면(x=-17.415) · 서면 -17.715(외벽 안쪽 면 -17.55 를 0.135m 물고 겹침)
+  && !!westOuter && westOuter.until === 2 && near(westOuter.rect[0], -17.715) && near(westOuter.rect[1], -17.415)
+  && near(westOuter.rect[1], Layout.F1_WEST_PILASTER_FACE) && near(Layout.F1_WEST_OUTER, -17.55)
+  && westOuter.rect[0] < Layout.F1_WEST_OUTER && westOuter.rect[1] > Layout.F1_WEST_OUTER && near(westOuter.rect[2], 2.20) && near(westOuter.rect[3], 13.50)
   // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap: s4-front 동단 x 11.20 → 1F 동측 외벽 내면 17.55 · z 13.20~13.50 · until 4
   && !!eastCap && eastCap.until === 4 && near(eastCap.rect[0], 11.20) && near(eastCap.rect[1], Layout.EAST_WALL_FACE['1F']) && near(eastCap.rect[1], 17.55)
   && near(eastCap.rect[2], 13.20) && near(eastCap.rect[3], 13.50) && near(s4front.rect[1], eastCap.rect[0])
-  && !!Layout.F1_FRONT_FACADE && near(Layout.F1_FRONT_FACADE.x1, -4.90) && near(Layout.F1_FRONT_FACADE.x2, 17.55),
-  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect, eastCap: eastCap && eastCap.rect, fronts: [s2east.rect, centerWall.rect, s3front.rect, s4front.rect, eastCap.rect].map((r) => [r[0], r[1], r[3]]) });
+  && !!Layout.F1_FRONT_FACADE && near(Layout.F1_FRONT_FACADE.x1, -4.90) && near(Layout.F1_FRONT_FACADE.x2, 17.55) && near(Layout.F1_FRONT_FACADE.x1, centerWall.rect[0]),
+  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect, westOuter: westOuter && westOuter.rect, eastCap: eastCap && eastCap.rect, fronts: [s2east.rect, centerWall.rect, s3front.rect, s4front.rect, eastCap.rect].map((r) => [r[0], r[1], r[3]]) });
 
 // v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
 //   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
