@@ -437,8 +437,24 @@ export function makePerson(cfg = {}) {
 }
 
 /* ============ 걷기 · 대기 · 업무 · 좌식 포즈 ============ */
+/* PR #66 (2027-01-03 지윤 님 제보) — 제자리 걷기 방지: 걷기 애니메이션은 '경로(moving)가 있다'가 아니라
+   '이번 프레임에 몸이 실제로 WALK_ANIM_MIN_SPEED(0.15m/s) 이상 움직였다'로만 재생한다.
+   경로가 남아 있어도 벽·손님·카운터에 막혀 제자리면 trackMoveSpeed 의 스무딩 속도가 0 으로 떨어져 idle 로 전환된다.
+   · 순간이동(줄 슬롯 스냅·좌석 이동·엘리베이터, 한 프레임 0.6m 초과)은 속도로 세지 않는다. */
+export const WALK_ANIM_MIN_SPEED = 0.15;
+export function trackMoveSpeed(ud, x, z, dt) {
+  if (!ud) return 0;
+  if (!(dt > 0) || ud._mvX === undefined) { ud._mvX = x; ud._mvZ = z; ud.moveSpd = 0; return 0; }
+  const d = Math.hypot(x - ud._mvX, z - ud._mvZ);
+  ud._mvX = x; ud._mvZ = z;
+  const inst = d > 0.6 ? 0 : d / dt;
+  ud.moveSpd = (ud.moveSpd || 0) + (inst - (ud.moveSpd || 0)) * Math.min(1, dt * 14);
+  return ud.moveSpd;
+}
 export function poseHuman(ud, t, mode, dt, phase) {
   if (!ud) return;
+  // 공통 안전장치 — 실측 이동 속도가 임계값 미만이면 손님·직원·경비원 구분 없이 걷기 모드를 대기로 내린다
+  if (mode === 'walk' && typeof ud.moveSpd === 'number' && ud.moveSpd < WALK_ANIM_MIN_SPEED) mode = 'idle';
   if (ud.skinned) { poseSkinned(ud, t, mode, dt, ud.speed || 1.2); return; }
   if (!ud.legs || !ud.knees || !ud.shoulders) return;   // 리그가 아직 없는(로딩 중) 인물
   const p = ud.phase;
@@ -1013,11 +1029,18 @@ export class Customer {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             this.group.rotation.y += diff * Math.min(1, dt * 6);   // 완만한 회전 보간
-            this.group.userData.phase += dt * this.speed * (this.rush ? 1.5 : 1) * 6.4;
-            this.group.userData.phase2 = this.group.userData.phase;
           }
         }
       }
+    }
+    // PR #66 — 실제 이동 속도로 걷기/대기 결정(경로만 남고 제자리면 idle·다리 스윙 정지). game.js healCustomerStall 도 c._actSpeed 를 읽는다.
+    const spd = trackMoveSpeed(this.group.userData, this.pos.x, this.pos.z, dt);
+    this._actSpeed = spd;
+    const walking = !!(this.moving && spd >= WALK_ANIM_MIN_SPEED);
+    this.walkingNow = walking;
+    if (walking) {
+      this.group.userData.phase += dt * this.speed * (this.rush ? 1.5 : 1) * 6.4;
+      this.group.userData.phase2 = this.group.userData.phase;
     }
     const gy = surfaceY(this.pos.x, this.pos.z, this.layer);
     this.group.position.y = gy;
@@ -1026,7 +1049,7 @@ export class Customer {
     this._animTick = (this._animTick || 0) + 1;
     const near = this.group.userData.near !== false;
     if (near || this._animTick % 3 === 0) {
-      poseHuman(this.group.userData, t, this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : 'idle'), near ? dt : dt * 3);
+      poseHuman(this.group.userData, t, walking ? 'walk' : (this.state === 'sit' ? 'sit' : 'idle'), near ? dt : dt * 3);
     }
     if (this.sprite) {
       this.bubbleTimer -= dt;
@@ -1091,7 +1114,9 @@ export class Walker {
     }
     // 바닥 높이 — 보도·광장 포장(0.16m) 위를 걷는다. 예전엔 y=0 고정이라 발이 포장 속에 파묻혔다(제보 18)
     this.group.position.y = this.y;
-    poseHuman(this.group.userData, t, this.state === 'walk' ? 'walk' : 'idle', dt);
+    // PR #66 — 행인도 실측 이동 속도 기준(멈춰 있는데 걷는 포즈 금지)
+    const wSpd = trackMoveSpeed(this.group.userData, this.pos.x, this.pos.z, dt);
+    poseHuman(this.group.userData, t, (this.state === 'walk' && wSpd >= WALK_ANIM_MIN_SPEED) ? 'walk' : 'idle', dt);
   }
   dispose() {
     this.alive = false;
@@ -1257,13 +1282,18 @@ export class Staff {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             this.group.rotation.y += diff * Math.min(1, dt * 8);
-            this.group.userData.phase += dt * this.speed * 6.2;
           }
         }
       }
     }
+    // PR #66 — 직원도 실측 이동 속도 기준: 막혀 제자리면 걷기 대신 idle/work(제자리 걷기 0)
+    const spd = trackMoveSpeed(this.group.userData, this.pos.x, this.pos.z, dt);
+    this._actSpeed = spd;
+    const walking = !!(this.moving && spd >= WALK_ANIM_MIN_SPEED);
+    this.walkingNow = walking;
+    if (walking) this.group.userData.phase += dt * this.speed * 6.2;
     this.group.position.y = surfaceY(this.pos.x, this.pos.z, this.layer);
-    const mode = this.moving ? 'walk' : (this.state === 'sit' ? 'sit' : (this.state === 'work' ? 'work' : 'idle'));
+    const mode = walking ? 'walk' : (this.state === 'sit' ? 'sit' : (this.state === 'work' ? 'work' : 'idle'));
     poseHuman(this.group.userData, t, mode, dt);
     // 상자를 들었을 때는 오른팔을 앞으로 내려 든 자세로 고정 (프리미티브 인물만 — 실사 모델은 기본 자세 유지)
     if (this.carry && !this.group.userData.skinned && this.group.userData.shoulders) {

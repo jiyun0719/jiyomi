@@ -158,6 +158,9 @@ function makeEnv(nav) {
     Math, console, Object, Array, Number, JSON, String,
     surfaceY: (x, z, layer) => surfaceY(x, z, layer),
     poseHuman: () => {},
+    // PR #66 — actors.js Customer.update 가 실측 이동 속도(trackMoveSpeed)로 걷기/대기를 가른다(램프 경로 테스트는 항상 이동 중)
+    trackMoveSpeed: () => 1,
+    WALK_ANIM_MIN_SPEED: 0.15,
   };
   const update = makeUpdateFn(env);
   return { env, update };

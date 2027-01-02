@@ -1744,8 +1744,10 @@ function buildBoothCounters(scene, W, M) {
     //   카운터 위 판자에 레터링을 앉히고 황동 지지대로 받친다.
     //   Y(지윤 님 제보): 판자가 낮아(1.56~1.92m) 뒤에 선 캐셔 NPC 의 얼굴을 통째로 가렸다 →
     //   지지대를 길게 올려 판자를 2.15m 위로 올렸다(캐셔 얼굴·상반신이 정면에서 또렷이 보임).
+    // PR #66 — 오른쪽(+x) 황동 지지대가 POS 모니터(화면 x 0.31~0.53 · 캐셔 쪽 z −0.162) 정면을 관통하던 시각 버그:
+    //   +1 지지대만 모니터 바깥 x = POS_X − POS_W/2 − 0.11 (≈0.20) 로 옮겨 화면을 가리지 않게 한다(−1 지지대·높이는 그대로).
     const hangRods = [];
-    for (const sx of [-1, 1]) hangRods.push(addBox(g, 0.03, 1.34, 0.03, M.brassDim, sx * (CW / 2 - 0.022), 1.58, -0.20, { receive: false }));
+    for (const sx of [-1, 1]) hangRods.push(addBox(g, 0.03, 1.34, 0.03, M.brassDim, sx < 0 ? sx * (CW / 2 - 0.022) : POS_X - POS_W / 2 - 0.11, 1.58, -0.20, { receive: false }));
     const hangBoard = addBox(g, CW * 1.02, 0.34, 0.05, M.walnut, 0, 2.32, -0.20, { receive: false });
     const hangTrimT = addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.51, -0.20, { receive: false });
     const hangTrimB = addBox(g, CW * 1.05, 0.035, 0.07, M.brass, 0, 2.13, -0.20, { receive: false });
