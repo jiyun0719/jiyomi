@@ -2846,6 +2846,91 @@ function syncShelfEsl(shelf) {
   if (e.pid !== pid) { e.pid = pid; e.mesh.material = eslCard(pid).mat; }
 }
 
+/* ================= PR #53 — 1F 스타터룸(LUMIÈRE) 매대 추가 구매용 독립 매대 빌더 =================
+   · buildBoutique 아일랜드에서 이미 쓰는 대리석·황동·유리 연출(addBox/signPlane)과 makeShelfObj(슬롯·진열·ESL·조준·하이라이트)를
+     그대로 재사용한다. 신규 GLB 의존 0 — new THREE.Mesh 생성자 추가 0(addBox·plane 헬퍼만 사용, lighting_tone T7 불변).
+   · 리그(rig)는 1F 층 그룹에 월드 좌표로 놓고, placement.js 가 applyUnitTransform 으로 이동·회전·스탠드·슬롯을 동기화한다.
+   · spec = placement.js ADDED_SHELF_CATALOG 항목 { id, tier, w, d, height, ... } · id = 'shelf:add:<type>_<n>' */
+export function buildAddedShelf(W, spec, id) {
+  const M = W.M;
+  const booth = W.booths.find((b) => b.id === 'bo_lum') || null;
+  const host = (W.floorGroups && W.floorGroups['1F']) || W.scene || (booth && booth.group) || null;
+  if (!host) return null;
+  const rig = new THREE.Group();
+  rig.name = 'added-shelf:' + id;
+  host.add(rig);
+  const flat = { cast: false, receive: false };
+  const bw = spec.w - 0.14, bd = spec.d - 0.14;   // 몸통은 콜라이더 발자국보다 사방 0.07m 작게
+  const localSlots = [];
+  let hl = null, aim = null, esl = null;
+  const tier = BY_ID[spec.tier] ? spec.tier : null;
+  if (spec.id === 'stand') {
+    const topY = 0.82;
+    addBox(rig, bw + 0.06, 0.06, bd + 0.06, M.brassDim, 0, 0.03, 0, flat);
+    addBox(rig, bw, 0.71, bd, M.marblePlain, 0, 0.415, 0);
+    addBox(rig, bw + 0.06, 0.05, bd + 0.06, M.marblePlain, 0, topY - 0.025, 0, { cast: true, receive: true });
+    addBox(rig, bw + 0.08, 0.025, bd + 0.08, M.brass, 0, topY - 0.062, 0, flat);
+    addBox(rig, bw - 0.20, 0.24, 0.04, M.glassCase, 0, topY + 0.12, -bd / 2 + 0.06, flat);
+    addBox(rig, bw - 0.18, 0.03, 0.16, M.brassDim, 0, topY + 0.255, -bd / 2 + 0.06, flat);
+    const plate = signPlane(bw * 0.42, 0.11, 'LUMIÈRE', null, { tone: 'light', glow: 0.22, px: 256 });
+    plate.position.set(0, topY - 0.26, bd / 2 + 0.012);
+    rig.add(plate);
+    for (let i = 0; i < 6; i++) localSlots.push(new THREE.Vector3(-0.525 + i * 0.21, topY + 0.012, 0.02));
+    hl = { w: bw - 0.16, h: bd - 0.16, x: 0, y: topY + 0.05, z: 0, flat: true };
+    aim = { w: bw + 0.1, h: 0.52, d: bd + 0.1, x: 0, y: topY - 0.04, z: 0 };
+    esl = { x: bw / 2 - 0.22, y: topY - 0.13, z: bd / 2 + 0.03, w: 0.34, h: 0.128 };
+  } else if (spec.id === 'table') {
+    const topY = 0.95;
+    addBox(rig, bw + 0.08, 0.07, bd + 0.08, M.brassDim, 0, 0.035, 0, flat);
+    addBox(rig, bw, topY - 0.10, bd, M.marblePlain, 0, (topY - 0.10) / 2 + 0.07, 0);
+    addBox(rig, bw + 0.10, 0.06, bd + 0.10, M.marblePlain, 0, topY, 0, { cast: true, receive: true });
+    addBox(rig, bw + 0.12, 0.025, bd + 0.12, M.brass, 0, topY - 0.035, 0, flat);
+    const plate = signPlane(bw * 0.42, 0.15, 'LUMIÈRE', null, { tone: 'light', glow: 0.25, px: 512 });
+    plate.position.set(0, topY - 0.34, bd / 2 + 0.012);
+    rig.add(plate);
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) localSlots.push(new THREE.Vector3(-0.72 + i * 0.48, topY + 0.045, r === 0 ? 0.26 : -0.14));
+    hl = { w: bw - 0.2, h: bd - 0.2, x: 0, y: topY + 0.06, z: 0, flat: true };
+    aim = { w: bw + 0.1, h: 0.52, d: bd + 0.1, x: 0, y: topY - 0.04, z: 0 };
+    esl = { x: bw / 2 - 0.22, y: 0.80, z: bd / 2 + 0.03, w: 0.34, h: 0.128 };
+  } else {
+    // tier — 2단 진열장 (아래 1단 5칸 + 위 2단 5칸)
+    const baseY = 0.85, topY = 1.43;
+    addBox(rig, bw + 0.06, 0.06, bd + 0.06, M.brassDim, 0, 0.03, 0, flat);
+    addBox(rig, bw, 0.76, bd, M.marblePlain, 0, 0.44, 0);
+    addBox(rig, bw + 0.06, 0.045, bd + 0.06, M.marblePlain, 0, baseY - 0.0225, 0, { cast: true, receive: true });
+    addBox(rig, bw + 0.08, 0.025, bd + 0.08, M.brass, 0, baseY - 0.06, 0, flat);
+    addBox(rig, bw, 0.90, 0.05, M.marblePlain, 0, 1.27, -bd / 2 + 0.03, { receive: false });
+    addBox(rig, bw - 0.04, 0.04, bd - 0.06, M.marblePlain, 0, topY - 0.02, 0.02, { cast: true, receive: true });
+    addBox(rig, bw + 0.02, 0.025, bd, M.brass, 0, topY - 0.058, 0.02, flat);
+    addBox(rig, bw + 0.04, 0.06, bd + 0.04, M.brass, 0, 1.73, 0, flat);
+    addBox(rig, bw - 0.28, 0.025, 0.04, M.lightStrip, 0, topY - 0.11, -bd / 2 + 0.075, flat);
+    addBox(rig, bw - 0.28, 0.025, 0.04, M.lightStrip, 0, 1.18, -bd / 2 + 0.075, flat);
+    const plate = signPlane(bw * 0.44, 0.13, 'LUMIÈRE', null, { tone: 'light', glow: 0.25, px: 256 });
+    plate.position.set(0, 0.45, bd / 2 + 0.012);
+    rig.add(plate);
+    for (let i = 0; i < 5; i++) localSlots.push(new THREE.Vector3(-0.52 + i * 0.26, baseY + 0.012, 0.02));
+    for (let i = 0; i < 5; i++) localSlots.push(new THREE.Vector3(-0.52 + i * 0.26, topY + 0.012, 0.05));
+    hl = { w: bw - 0.16, h: 1.05, x: 0, y: 1.16, z: bd / 2 + 0.03 };
+    aim = { w: bw + 0.1, h: 1.5, d: bd + 0.1, x: 0, y: 0.92, z: 0 };
+    esl = { x: bw / 2 - 0.22, y: 0.66, z: bd / 2 + 0.03, w: 0.34, h: 0.128 };
+  }
+  rig.updateMatrixWorld(true);
+  const shelf = makeShelfObj(W, rig, {
+    id, boothId: 'bo_lum', brand: 'lumiere', tier: tier || spec.tier, label: tier && BY_ID[tier] ? BY_ID[tier].short : '',
+    level: spec.id === 'tier' ? 1 : 0, zone: 'starter', floor: 0, cfg: booth,
+    localSlots, stand: { x: 0, z: bd / 2 + 0.62, yaw: Math.PI },
+    hl, aim, esl, itemScale: spec.itemScale || 1.6, island: true,
+  });
+  shelf.added = true;
+  shelf.type = spec.id;
+  shelf.price = spec.price;
+  shelf.active = true;
+  const collider = W.addCollider(-spec.w / 2, spec.w / 2, -spec.d / 2, spec.d / 2, { floor: 0, tag: 'added-shelf:' + id, active: true, kind: 'added-shelf' });
+  W.shelves.push(shelf);
+  if (booth && Array.isArray(booth.shelves)) booth.shelves.push(shelf);
+  return { shelf, rig, collider, booth };
+}
+
 /* ================= B1 직접 채우기 — bo_grocer 앞 72칸(3단×8면×깊이3) 냉장 곤돌라 =================
    · 기존 장식용 냉장 진열대(chillerIsland 콜라이더 x -0.45..2.75 · z -15.45..-14.55) 자리를 그대로 쓴다.
    · 남향 1면 오픈(손님 쪽 +z) · 유리 프레임 · 흰 프레임 냉장 곤돌라. 정적 프레임은 부스 그룹에 넣어

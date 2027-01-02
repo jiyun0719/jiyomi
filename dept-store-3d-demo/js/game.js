@@ -1,6 +1,6 @@
 // My Grand Department — 1인칭 3D 백화점 경영 시뮬레이션
 import * as THREE from 'three';
-import { buildStore, setEslPriceLookup, refreshEslCards } from './store.js';
+import { buildStore, setEslPriceLookup, refreshEslCards, buildAddedShelf } from './store.js';
 import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
 import { preloadPeople, attachPerson, poseAvatarMocap, mocapDebugInfo, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
@@ -951,6 +951,7 @@ window.addEventListener('keydown', (e) => {
     if (code === 'KeyR') { e.preventDefault(); if (!e.repeat) PL.rotate(); return; }
     if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) PL.action(); return; }
     if (code === 'Backspace') { e.preventDefault(); if (!e.repeat) PL.resetAll(false, true); return; }
+    if (code === 'KeyX') { e.preventDefault(); if (!e.repeat) PL.removeAimed(); return; }   // PR #53 겨냥한 매대 회수(철거)
     if (code === 'KeyO') { e.preventDefault(); toast('영업을 시작하기 전에 배치 모드를 종료하세요 (<b>B</b>)', 'warn'); return; }
   }
   if (G.phase === 'title') { if (code === 'Enter') { e.preventDefault(); startNewGame($('storeNameInput').value); } return; }
@@ -2149,6 +2150,7 @@ function updateHoverUI() {
     } else {
       tag.classList.add('hidden'); cross.classList.remove('hot');
     }
+    syncPlaceShopUI(hv);   // PR #53 — 매대 상점 버튼 활성·회수 버튼 상태 동기화
     updateHint(null);
     return;
   }
@@ -9917,6 +9919,8 @@ function saveGame(manual) {
       unpaid: collectUnpaid(),
       vipShopper: serializeVipShopper(),
     };
+    // PR #53 — 추가 구매·회수 매대 상태(added/removed)를 placement 에 함께 직렬화한다
+    if (data.placement && PL && typeof PL.serializeShelves === 'function') Object.assign(data.placement, PL.serializeShelves());
   } catch (e) {
     // P2-3: 직렬화 예외 — 기존 저장본은 건드리지 않고(무손상) 실패 플래그·사유를 남긴다
     G.lastSaveResult = { ok: false, reason: 'serialize', at: Date.now(), attemptedSaveRev: nextSaveRev, saveRev: null };
@@ -10158,6 +10162,8 @@ function applySave(d) {
   // GPT PR #20 사후검수(2027-01-01): 이번 불러오기의 overflow 보관 실패 집계를 초기화 — 실패 1건 이상이면 원본 세이브 덮어쓰기 차단
   G.restoreOverflowFail = { count: 0, qty: 0, items: [], logCount: 0, logQty: 0, logItems: [], preservedKey: null, warned: false };
   G.restoreSaveGuard = false;
+  // PR #53 — 진열 복원 전에 추가 매대 생성·회수 상태를 먼저 월드에 반영한다(추가 매대의 진열 슬롯이 아래 루프에서 복원되도록)
+  try { if (typeof PL !== 'undefined' && PL && typeof PL.restoreShelves === 'function') PL.restoreShelves(d.placement); } catch (e) { console.warn('[placement] restoreShelves', e); }
   for (const sh of W.shelves) sh.clearItems();
   const _gondolaSaveIds = new Set((d.gondola || []).map((r) => r && r.id));
   for (const rec of d.shelves || []) {
@@ -11491,9 +11497,17 @@ PL = createPlacementSystem({
   markSaveNow: () => markSaveNow(),
   toast: (html, cls) => toast(html, cls),
   cancelOtherPlacement: () => { if (G.placing) cancelPlacement(); if (PF.active) cancelFreePlace(true); },
+  // PR #53 매대 추가 구매·회수 — 현금 원장(spendCash/gainCash)과 매대 빌더(store.js buildAddedShelf) 연결
+  spendCash: (kind, amount, note) => spendCash(kind, amount, note),
+  gainCash: (kind, amount, note) => gainCash(kind, amount, note),
+  buildShelf: (spec, id) => buildAddedShelf(W, spec, id),
+  audio: { pop: () => audio.pop(), confirm: () => audio.confirm(), error: () => audio.error(), place: () => audio.place() },
   onModeChange: (on) => {
     const btn = $('btnPlace'); if (btn) btn.classList.toggle('on-air', !!on);
     const rst = $('btnPlaceReset'); if (rst) rst.classList.toggle('hidden', !on);
+    const shop = $('placeShop'); if (shop) shop.classList.toggle('hidden', !on);
+    _psSig = '';
+    if (on) renderPlaceShop();
   },
 });
 initStreet();
@@ -11520,6 +11534,51 @@ $('placeCancel').addEventListener('click', () => { if (G.placing) cancelPlacemen
 /* PR #48 — 배치 모드 버튼·기본 배치 초기화·우클릭 취소 */
 $('btnPlace').addEventListener('click', (e) => { e.stopPropagation(); if (PL) { PL.toggle(); updateHoverUI(); } });
 $('btnPlaceReset').addEventListener('click', (e) => { e.stopPropagation(); if (PL) PL.resetAll(false, true); });
+/* PR #53 — 배치 모드(B) 매대 상점(추가 구매)·회수 버튼 */
+let _psSig = '';
+function renderPlaceShop() {
+  const list = $('placeShopList');
+  if (!list || !PL) return;
+  list.innerHTML = PL.shopCatalog().map((it) => `<button type="button" class="ps-item" data-shelf-buy="${it.id}" title="${it.desc} — 회수 시 ${fmt(it.refund)} 환급(70%)">
+      <span class="ps-row"><b class="ps-name">${it.name}</b><em class="ps-slots">${it.slots}칸</em></span>
+      <span class="ps-row"><span class="ps-meta">${it.desc} · ${it.w}×${it.d}m</span><b class="ps-price">${fmt(it.price)}</b></span>
+    </button>`).join('');
+  _psSig = '';
+  syncPlaceShopUI();
+}
+function syncPlaceShopUI(hv) {
+  const panel = $('placeShop');
+  if (!panel || panel.classList.contains('hidden') || !PL) return;
+  const ss = PL.shopState();
+  const q = ss.quote;
+  const sig = `${ss.buying}|${Math.floor(ss.money)}|${ss.aim ? ss.aim.id : ''}|${q ? q.code + ':' + q.refund : ''}`;
+  if (sig === _psSig) return;
+  _psSig = sig;
+  const cat = PL.shopCatalog();
+  panel.querySelectorAll('[data-shelf-buy]').forEach((b) => {
+    const it = cat.find((c) => c.id === b.dataset.shelfBuy);
+    b.classList.toggle('on', ss.buying === b.dataset.shelfBuy);
+    if (it) b.classList.toggle('poor', ss.money < it.price);
+  });
+  const rb = $('placeRemove'), ri = $('placeRemoveInfo');
+  if (rb) { rb.disabled = !(q && q.ok); rb.classList.toggle('ready', !!(q && q.ok)); }
+  if (ri) {
+    if (!ss.aim) ri.textContent = '매대를 겨냥하면 회수·환급액이 표시됩니다';
+    else if (q && q.ok) ri.textContent = `${ss.aim.label} 회수 · ${q.refund > 0 ? fmt(q.refund) + ' 환급' : '기본 매대(환급 없음)'}`;
+    else ri.textContent = (q && q.reason) || '';
+  }
+}
+if ($('placeShopList')) $('placeShopList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-shelf-buy]');
+  if (!b || !PL) return;
+  e.stopPropagation();
+  PL.startBuy(b.dataset.shelfBuy);
+  updateHoverUI();
+});
+if ($('placeRemove')) $('placeRemove').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (PL) { PL.removeAimed(); updateHoverUI(); }
+});
 window.addEventListener('contextmenu', (e) => { if (PL && PL.isActive()) { e.preventDefault(); PL.escape(); } });
 // PR #55 추가 요청 — 플레이 중 캔버스 우클릭은 매대 회수(RMB) 전용 — 브라우저 컨텍스트 메뉴를 열지 않는다(contextmenu preventDefault).
 canvas.addEventListener('contextmenu', (e) => { if (G.phase === 'play') e.preventDefault(); });
@@ -12080,6 +12139,27 @@ window.__DEPT__ = {
   placementEvaluate(x, z, rot, unitId) { return PL ? PL.evaluateAt(x, z, rot, unitId) : null; },
   /* PR #49 카운터 존 / 매대 설치 구역 QA — 구역 좌표·바닥 오버레이 틴트·격자 상태 */
   placementZones() { return PL ? PL.zoneInfo() : null; },
+  /* PR #53 매대 추가 구매·회수 QA — 후보 평가·매대 상태·회수 판정 */
+  placementBuyEvaluate(type, x, z, rot) { return PL ? PL.evaluateBuyAt(type, x, z, rot) : null; },
+  placementShelves() { return PL ? PL.shelvesInfo() : null; },
+  /* PR #53 — 1F 스타터룸 배치 매대(기본 아일랜드 + 추가 매대)의 손님 선택·직원 진열·접근성 실측(게임 내부 판정 함수 그대로) */
+  placementShelfChecks() {
+    const out = [];
+    if (typeof W === 'undefined' || !W || !W.shelves) return out;
+    for (const s of W.shelves) {
+      if ((s.floor ?? 0) !== 0 || s.zone !== 'starter') continue;
+      if (!s.added && s.id !== 'bo_lum_island') continue;
+      out.push({
+        id: s.id, added: !!s.added, active: !!s.active, inW: W.shelves.includes(s),
+        inBooth: !!(s.boothId && W.booths.some((b) => b.id === s.boothId && Array.isArray(b.shelves) && b.shelves.includes(s))),
+        interactTarget: !!(s.target && W.interactables.includes(s.target)), eslHit: !!(s.esl && s.esl.hit && W.interactables.includes(s.esl.hit)),
+        hasStock: shelfHasStock(s), selectable: shelfSelectable(s, 0), approachFree: shelfApproachFree(s), stockerUsable: stockerShelfUsable(s),
+        stock: s.items.length, slots: s.max, tier: s.tier || null,
+        stand: s.stand ? { x: +s.stand.x.toFixed(2), z: +s.stand.z.toFixed(2), yaw: +s.stand.yaw.toFixed(2) } : null,
+      });
+    }
+    return out;
+  },
   tables() { return W.tables.map((t) => ({ x: +t.x.toFixed(2), z: +t.z.toFixed(2), floor: t.floor, seats: t.seats.length })); },
   b1Info() { return { stairs: B1_STAIRS.map((s) => ({ x1: s.x1, x2: s.x2, z1: s.z1, z2: s.z2, isUp: s.isUp })), holes: B1_HOLES, openings: B1_ESC_OPENING }; },
   /* B1 식품관 V4 정정 3건 QA — ESC 개구부 수치 · 대기열/동선 콜라이더 충돌 · 냉장고 인스턴싱 스탯 */
