@@ -413,7 +413,9 @@ test('F2. 액터 스크립트 정적 검사 — 잠긴 레이어 목적지는 Na
 test('G1. 1F 가림막 16개 → 단계 배치(2·4)별 1메시 병합 · 포인트별 가벽 메시 1개(단일 아틀라스 머티리얼)', () => {
   // store.js: 가림막 16개는 콜라이더·메타만 만들고 시각 메시를 만들지 않는다
   const f1Start = storeSrc.indexOf('function buildF1Stage(');
-  const f1End = storeSrc.indexOf('// ── 단계 가구 13종', f1Start);
+  // 2027-01-02 PR #58 — 단계 장식 가구 13종 제거로 가구 블록이 없어져 구간 끝을 '단계 적용' 주석으로 잡는다
+  const f1End = storeSrc.indexOf('  /* 단계 적용 — stage 1..4', f1Start);
+  assert.ok(f1Start > 0 && f1End > f1Start, 'buildF1Stage 구간');
   const seg = storeSrc.slice(f1Start, f1End);
   assert.ok(!/addBox\(/.test(seg), '가림막 개별 addBox 메시 0');
   assert.ok(!/hoardingTex\(/.test(seg), '가림막 개별 텍스처/재질 0');

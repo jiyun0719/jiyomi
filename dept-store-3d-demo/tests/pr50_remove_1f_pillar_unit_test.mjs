@@ -1,10 +1,11 @@
 /* PR #50 1F 로비 동측 장식 기둥(9.0, 16.5) 제거 회귀 검증 — 2027-01-02
    실행: node --test dept-store-3d-demo/tests/pr50_remove_1f_pillar_unit_test.mjs
-   A. js/store.js colSpots — 동측 로비 기둥 [9.0, 16.5] 제거 · 나머지 3개(서벽 모서리·델리·명품관) 유지
+   A. js/store.js colSpots — PR #50 에서 동측 로비 기둥 [9.0, 16.5] 제거 후, 2027-01-02 PR #58 이 남은 흰 링 장식 기둥 3개
+      (서벽 모서리 [-16.85,16.5] · 델리 [-12.7,0.8] · 명품관 [10.8,1.2])까지 전부 제거 → colSpots = [] (0개)
    B. 기둥 그룹(플루티드 대리석·황동 밴드·캐피털·발광 링) 과 콜라이더(tag 'pillar') 가 같은 루프에서 생성되므로
-      colSpots 에서 빠지면 메시·콜라이더 모두 사라진다 — 루프가 colSpots 단일 출처를 그대로 쓰는지 확인
+      colSpots 가 비면 메시·콜라이더 모두 사라진다 — 루프가 colSpots 단일 출처를 그대로 쓰는지 확인
    C. 같은 루프 밖의 로비 구성물(벽 포스터 3개·금 프레임 아트·벽면 마감·천장)은 손대지 않았다
-   D. mgd006 FIXED 고정물 목록에서 pillar2 [8.65,9.35,16.15,16.85] 제거 · pillar1/3/4 유지 */
+   D. mgd006 FIXED 고정물 목록에 기둥(pillar1~4) 항목 0 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,16 +18,19 @@ const storeSrc = fs.readFileSync(path.join(root, 'js', 'store.js'), 'utf8');
 const mgd006Src = fs.readFileSync(path.join(root, 'tests', 'mgd006_f1stage_unit_test.mjs'), 'utf8');
 
 function colSpots(source) {
-  const m = source.match(/const colSpots = (\[\[[^\]]*\](?:, \[[^\]]*\])*\]);/);
+  const m = source.match(/const colSpots = (\[[^\]]*\]);/);
   assert.ok(m, 'colSpots 선언을 찾지 못함');
   return JSON.parse(m[1].replace(/\s+/g, ''));
 }
 
-test('A. 1F 장식 기둥 colSpots — 동측 로비 기둥 (9.0, 16.5) 제거 · 나머지 3개 유지', () => {
+test('A. 1F 장식 기둥 colSpots — PR #50 동측 (9.0,16.5) + PR #58 나머지 3개 전부 제거 → 빈 배열', () => {
   const spots = colSpots(storeSrc);
-  assert.deepEqual(spots, [[-16.85, 16.5], [-12.7, 0.8], [10.8, 1.2]]);
-  assert.equal(spots.some(([x, z]) => x === 9.0 && z === 16.5), false, '(9.0,16.5) 기둥 잔존');
-  assert.equal(spots.length, 3);
+  assert.deepEqual(spots, [], 'colSpots = [] (남은 기둥 0개)');
+  assert.equal(spots.length, 0);
+  const codeOnly = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  for (const coord of ['-16.85', '-12.7', '10.8', '9.0, 16.5']) {
+    assert.equal(codeOnly.includes(coord), false, coord + ' 기둥 좌표 잔존');
+  }
 });
 
 test('B. 기둥 메시·콜라이더 단일 출처 — colSpots 루프가 그룹(메시)과 콜라이더(tag pillar, ±0.35)를 함께 생성', () => {
@@ -51,8 +55,7 @@ test('C. 로비 구성물(벽 포스터 3개·금 프레임 아트·벽면 마�
   assert.ok(storeSrc.includes('buildWallTrim(scene, M, F, gy);'));
 });
 
-test('D. mgd006 FIXED 고정물 — pillar2 제거 · pillar1/3/4 유지', () => {
-  assert.equal(mgd006Src.includes("'pillar2'"), false, 'mgd006 에 pillar2 잔존');
-  assert.ok(mgd006Src.includes("['pillar1', [-17.20, -16.50, 16.15, 16.85]]"));
-  assert.ok(mgd006Src.includes("['pillar3', [-13.05, -12.35, 0.45, 1.15]], ['pillar4', [10.45, 11.15, 0.85, 1.55]]"));
+test('D. mgd006 FIXED 고정물 — 기둥 항목 0 (PR #50 pillar2 · PR #58 pillar1/3/4 제거)', () => {
+  assert.equal(/['"]pillar\d['"]/.test(mgd006Src), false, 'mgd006 FIXED 에 기둥 항목 잔존');
+  assert.ok(mgd006Src.includes("['planter', [-4.539, -3.961, 14.011, 14.589]]"), '로비 화분 고정물 유지');
 });
