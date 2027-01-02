@@ -792,7 +792,9 @@ function buildShell(scene, W, M) {
 
   // 기둥 — 플루티드 대리석 + 황동 베이스·캐피털 + 업라이트
   // 정문 발판 앞 로비를 비우기 위해 앞쪽 기둥은 좌우로 물린다
-  const colSpots = [[-9.0, 16.5], [9.0, 16.5], [-12.7, 0.8], [10.8, 1.2]];
+  // 2027-01-02 PR #42 — 서측 앞 기둥(-9.0, 16.5)이 스타터룸 1자 오픈 매장 정면 한가운데 시야를 가리었다.
+  //   서벽 쪽(벽면 콜라이더 -17.20 맞닿음 · 모서리)으로 옮겨 정문→매장 1자 시야를 비운다. (콜라이더 [-17.20,-16.50] × [16.15,16.85])
+  const colSpots = [[-16.85, 16.5], [9.0, 16.5], [-12.7, 0.8], [10.8, 1.2]];
   for (const [x, z] of colSpots) {
     const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
     addBox(g, 0.66, 0.16, 0.66, M.charcoal, 0, 0.08, 0);
@@ -986,8 +988,10 @@ function buildLuxuryFillers(scene, W, M) {
   // 대형 화분 + 관엽식물 — 정문 진입 동선을 비키게 벽 가장자리로만 둔다
   // Phase A: 에스컬레이터 옆 화장실 복도(x≈12)를 가로막던 화분 3개는 뺀다 — 복도 통행을 완전히 비운다
   // 2026-12-19: 에스컬레이터 옆 좁은 복도(동쪽 x≈16.9) 화분 2개 제거 — 통로를 막던 문제
+  // 2027-01-02 PR #42 — 스타터룸 1자 오픈 매장 정면(로비 가운데)을 비운다: 화분을 매장 동측 벽 모서리 옆으로 옮김.
+  //   ※ 이 블록은 content() 확장 배율(EXP 1.35)을 타므로 설계 좌표 = 월드 좌표 ÷ EXP (월드 (-4.25, 14.30)).
   const plantSpots = [
-    [-5.55, 12.55, 0.85],
+    [-4.25 / EXP, 14.30 / EXP, 0.85],
   ];
   for (const [x, z, sc] of plantSpots) {
     const g = new THREE.Group();
@@ -1039,13 +1043,15 @@ function buildLuxuryFillers(scene, W, M) {
   // 서벽 액자는 부티크(bo_lum·bo_botan·bo_chic)가 벽을 차지해 안에서 보이지 않는다 — 제거
 
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
-  // 층 안내판 — 서벽 부티크(bo_lum z 8.1~13.5 / bo_botan z -0.5~4.9) 사이 빈 벽면으로 옮겨 캐노피에 가리지 않게 한다
+  // 2027-01-02 PR #42 — 구 위치(-12.90, 6.5)는 PR #41 기본 룸 서벽(구 s2-base-west, -13.11~-12.81) 안에 묻혀 있었다.
+  //   스타터룸 1자 정리로 그 벽이 없어지면서 1단계 때는 허공에 뜨게 되므로, 영구 건물 서벽 면(x -17.55) 부근으로 옮겼다.
+  //   (1단계에서는 잠긴 2단계 밴드의 서벽 s2-west-outer 뒤에 가려지고, 2단계 해금과 함께 서벽 안내판으로 드러난다 — 머무는 위치 이동 없음)
   // Phase A — 층 안내 디렉토리: 영문 통일 7개 층 + 딥그린 판·골드 레터링
-  addBox(scene, 0.06, 1.78, 2.34, M.deepGreen, -12.90, 2.55, 6.5, { receive: false, cast: false });
-  addBox(scene, 0.08, 0.05, 2.4, M.brass, -12.895, 3.46, 6.5, { receive: false, cast: false });
-  addBox(scene, 0.08, 0.05, 2.4, M.brass, -12.895, 1.64, 6.5, { receive: false, cast: false });
+  addBox(scene, 0.06, 1.78, 2.34, M.deepGreen, -17.51, 2.55, 11.6, { receive: false, cast: false });
+  addBox(scene, 0.08, 0.05, 2.4, M.brass, -17.505, 3.46, 11.6, { receive: false, cast: false });
+  addBox(scene, 0.08, 0.05, 2.4, M.brass, -17.505, 1.64, 11.6, { receive: false, cast: false });
   const guide = signPlane(2.2, 1.6, 'FLOOR GUIDE', 'B2 PARKING\nB1 FOOD HALL\n1F BEAUTY & LUXURY\n2F FASHION HALL\n3F LIVING & APPLIANCE\n4F CULTURE & KIDS\n5F CINEMA & VIP', { tone: 'light', glow: 0.45, px: 1024 });
-  guide.position.set(-12.86, 2.55, 6.5);
+  guide.position.set(-17.47, 2.55, 11.6);
   guide.rotation.y = Math.PI / 2;
   scene.add(guide);
 
@@ -1588,7 +1594,11 @@ function buildF1Stage(scene, W, M) {
   const S = { current: 1, barriers: [], furniture: [] };
   W.f1Stage = S;
 
-  // ── 1F 경계 벽 15개(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
+  // ── 1F 경계 벽 13개(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
+  //   (2027-01-02 PR #42 스타터룸 1자 직선 정리 — until 2는 4개: 뒤 s2-back 1자 벽 + 외곽 3면)
+  //   (2027-01-02 PR #43 가운데 복도 완전 밀폐 — until 2에 s2-center 1장 추가 → until 2는 5개)
+  //   (2027-01-02 PR #43 후속 정면 벽 일직선 — s2-center·s3-front·s4-front 를 전부 z 13.20~13.50 으로 당겨 남면 z=13.50 한 줄 · s3-west·s4-divider·s4-east 는 z2 13.20 연장)
+  //   (2027-01-02 PR #43 2차 동쪽 끝 봉쇄 — until 4에 s4-east-cap [11.20~17.55 × 13.20~13.50] 추가 → until 4는 5개 · 로비 정면 파사드 x -4.90~17.55 한 줄)
   //   여기서는 해금 단계별 콜라이더와 QA 메타만 만든다(충돌 활성 상태는 applyF1Stage 에서만 바뀐다).
   for (const b of F1_STAGE_BARRIERS) {
     const [x1, x2, z1, z2] = b.rect;

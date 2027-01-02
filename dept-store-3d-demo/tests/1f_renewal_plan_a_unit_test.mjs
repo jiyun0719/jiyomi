@@ -50,8 +50,8 @@ test('A1. 1F 브랜드 계산대 7곳 — boothModule 좌표·대기열 3칸 불
   assert.ok(boutiques.length >= 7, '1F 부티크 7곳 정의');
   for (const id of ['bo_lum', 'bo_botan', 'bo_chic', 'bo_atelier', 'bo_maisonH', 'bo_ode', 'bo_urban']) assert.ok(productsSrc.includes(`id: '${id}'`), id + ' 유지');
   assert.equal(cnt(storeSrc, /W\.registers\.push\(/g), 1, '계산대 등록은 기존 1곳만');
-  // layout.js 1F 4단계 구조(15 경계 벽 — 2027-01-02 스타터룸 완전 밀폐 재설계: 두께 0.30m 직선 경계 벽 8+3+4 · 13 가구 · 4단계 비용) 불변
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 15); assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
+  // layout.js 1F 4단계 구조(13 경계 벽 — 2027-01-02 PR #43 가운데 복도 밀폐 s2-center + PR #43 2차 로비 동쪽 끝 봉쇄 s4-east-cap 추가: 두께 0.30m 직선 경계 벽 5+3+5 · 13 가구 · 4단계 비용) 불변
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 13); assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
   assert.deepEqual(Layout.F1_STAGES.map((s) => s.cost), [0, 10000, 15000, 10000]);
 });
 

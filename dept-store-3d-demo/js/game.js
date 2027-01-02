@@ -1190,7 +1190,10 @@ function updatePlayer(dt) {
     const open2 = floor2Open();
     // d37: 1F↔2F 램프와 1F↔B1 램프가 같은 웰을 쓴다. 1F(floor 0) 북쪽 끝(z1 부근)은 1F↔B1 승강구이므로
     //   거기서는 1F↔2F 램프(onRamp)로 잡지 않는다 — 2F 램프 1F 입구는 남쪽(z2)이다.
-    const onRamp = inRamp(player.pos.x, player.pos.z) && (player.floor !== 0 || player.pos.z > L.stair.z1 + 1.3);
+    // 2027-01-02 PR #42 — 2F 잠금 중에는 2F 램프·에스컬레이터를 아예 숨기고 웰 바닥을 대리석 슬래브로 덮어 평평한 바닥이다
+    //   (1자 오픈 매장 안으로 서측 웰 자리가 들어온다) → 잠금 중에는 inRamp 를 램프로 보지 않는다.
+    //   (안 그러면 덮인 바닥을 걷다 2F 잠금 토스트와 함께 로비로 튕겨 나간다 — ejectFromStair)
+    const onRamp = open2 && inRamp(player.pos.x, player.pos.z) && (player.floor !== 0 || player.pos.z > L.stair.z1 + 1.3);
     if (!open2) {
       if (player.floor !== 0 || onRamp) { ejectFromStair(); floor2LockedNotice(); }
     } else if (onRamp) {
@@ -1257,13 +1260,10 @@ function updatePlayer(dt) {
       for (const l of W.floorLights['B2'] || []) l.visible = show;
     }
   }
-  // 잠긴 2F 계단 입구에 다가가면 안내
-  if (!floor2Open()) {
-    for (const S of STAIRS) {
-      if (player.pos.z > S.z2 - 0.2 && player.pos.z < S.z2 + 1.4
-        && player.pos.x > S.x1 - 1.2 && player.pos.x < S.x2 + 1.2) floor2LockedNotice();
-    }
-  }
+  // 2027-01-02 PR #42 — 잠긴 2F 계단 입구 근접 안내 제거:
+  //   2F 잠금 중에는 에스컬레이터·램프를 아예 숨기고 1F 웰 바닥을 대리석 슬래브로 덮어(서측 웰 x -15~-13 은 1자 오픈 매장 안),
+  //   매장 앞 로비(−16.2~−11.8 · z 13.3~14.9)에 서기만 해도 "2F 패션관 오픈 후 이용 가능" 토스트가 5초마다 떴다.
+  //   잠금 중에는 그 자리에 계단 입구가 보이지 않으므로 안내를 띄우지 않는다(2F 잠금 안내는 램프 레이어에 남은 경우의 eject 경로만 유지).
   // 잠긴 B1·B2 가벽 앞에 다가가면 안내(5초 스로틀)
   if (player.floor === 0 && (!b1OpenNow || !b2OpenNow)) {
     const nearB1Gate = !b1OpenNow && ((player.pos.x > 12.0 && player.pos.x < 15.8 && player.pos.z > 12.2 && player.pos.z < 15.2)
