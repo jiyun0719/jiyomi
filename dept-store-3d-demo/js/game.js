@@ -545,12 +545,14 @@ function applySkyTime(force) {
   if (!force && key === lastSkyKey) return;
   lastSkyKey = key;
   if (!skyDay) { skyDay = skyTex(false); skyDusk = skyTex(true); }
-  // 10~16시 낮, 16~18시 노을, 18~20시 황혼, 20시 이후 밤
+  // 10~16시 낮, 16~18시 노을, 18~20시 황혼(블루 아워 — PR #64), 20시 이후 밤
   let bg, fog, sunC, sunI, tint, duskMap = false;
   if (h < 16.2) { bg = 0xa9cbe8; fog = 0xc2d4e2; sunC = 0xfff4dc; sunI = 1.45; tint = 0xffffff; }
-  else if (h < 18.2) { bg = 0xe0b487; fog = 0xd9bb98; sunC = 0xffca8a; sunI = 0.8; tint = 0xfff0d8; duskMap = true; }
-  else if (h < 19.6) { bg = 0x6a5566; fog = 0x6a5a64; sunC = 0xff9a68; sunI = 0.5; tint = 0xd8c8d0; duskMap = true; }
+  else if (h < 18.2) { bg = 0xcfa887; fog = 0xcdb296; sunC = 0xffc284; sunI = 0.8; tint = 0xf2e2d0; duskMap = true; }
+  else if (h < 19.6) { bg = 0x3f5276; fog = 0x4a5876; sunC = 0xffb27e; sunI = 0.55; tint = 0xe4e9f4; duskMap = true; }
   else { bg = 0x0d1220; fog = 0x1a2030; sunC = 0x9ab0d0; sunI = 0.22; tint = 0x8a96b8; duskMap = true; }
+  // PR #64 — 황혼 외관 발광(석재·아치창·업라이트·광장)을 시각에 맞춰 조절 (낮 0.12 → 노을 0.6 → 황혼·밤 1)
+  if (W.setExteriorDusk) W.setExteriorDusk(h >= 18.2 ? 1 : h >= 16.2 ? 0.6 : 0.12);
   if (W.sky.material) {
     const map = duskMap ? skyDusk : skyDay;
     if (W.sky.material.map !== map) { W.sky.material.map = map; W.sky.material.needsUpdate = true; }

@@ -6,6 +6,7 @@ import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMes
 import { mountGLB, onGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
 import { buildShopInShop1F } from './shop_in_shop.js';
+import { buildExteriorDusk } from './exterior_dusk.js';
 import { buildExpansionWalls } from './expansion_walls.js';
 import { buildWarehouseWorld } from './warehouse_world.js';
 import { buildCarModel } from './carmodel.js';
@@ -180,6 +181,8 @@ export function buildStore(scene, renderer) {
   buildParking(scene, W, M);
   buildExterior(scene, W, M);
   buildTower(scene, W, M);
+  // 2027-01-03 PR #64 — '1번' 황혼 명품 외관: 석재 아치형 파사드 · 블랙 아치 유리창 · 황동 캐노피·다운라이트·3연 회전문 · 난간(겉피복 전용 · 콜라이더 0)
+  buildExteriorDusk(scene, W, M);
 
   /* ================= Phase C — 타임세일 간판 =================
      · 세일 중: 입구·홀에 매다는 TIME SALE 배너 표시 + 기존 간판 emissiveIntensity 강조(광원 추가 없음)
@@ -252,7 +255,8 @@ export function buildStore(scene, renderer) {
   W.setStoreName = (name) => {
     W.storeName = name;
     if (W.fasciaMat) {
-      const tex = TEX.signTexAspect(name, 'DEPARTMENT STORE · 1F', 14.4 / 1.7, { tone: 'dark', bar: true, px: TEX.signRes(14.4, 1.7) });
+      // PR #64: 새 석재 엔트러블러처의 크림 판 + 황금 레터링(10.4×0.62m)에 비율을 맞춘다
+      const tex = TEX.signTexAspect(name, 'DEPARTMENT STORE · 1F', 10.4 / 0.62, { tone: 'light', plate: true, px: TEX.signRes(10.4, 0.62) });
       W.fasciaMat.map = tex; W.fasciaMat.emissiveMap = tex; W.fasciaMat.needsUpdate = true;
     }
     if (W.innerSignMat) {
@@ -4129,24 +4133,18 @@ function buildCCTVSpots(scene, W, M) {
 }
 
 /* ================= 입구 · 외부 ================= */
+/* PR #64 (2027-01-03) — 정문을 '황혼 명품 외관'으로 정리(실제 겉피복은 exterior_dusk.js):
+   · 1F 쇼윈도: 진한 초록 멀리언 → 제거(검정 프레임 그리드는 exterior_dusk.js 가 석재와 함께 그린다) · 유리만 유지
+   · 자동 유리문: 딥그린 프레임 → 블랙 스틸 + 황동 트림/손잡이 (기능·슬라이딩 동작·NOW OPEN 시트지는 그대로)
+   · 옛 파사드 밴드·검은 캐노피·2F 통유리 황동 멀리언 → 제거(exterior_dusk.js 가 석재 엔트러블러처 + 무광 황동 캐노피 + 아치창으로 대신한다)
+   · 상호 사인(W.fasciaMat)은 새 석재 상인방 정면에 그대로 단다(12.6×0.62m 크림 판 + 황금 레터링). */
 function buildEntrance(scene, W, M) {
   const F = L.floor, d = L.door;
-  // 유리 커튼월 (입구 좌우)
+  // 유리 커튼월 (입구 좌우 쇼윈도 유리) — 프레임은 exterior_dusk.js 의 검정 프레임 그리드가 맡는다
   for (const [x1, x2] of [[F.x1, d.x1], [d.x2, F.x2]]) {
     const w = x2 - x1, cx = (x1 + x2) / 2;
     const glass = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, 0.05), M.glass);
     glass.position.set(cx, 2.0, F.z2); scene.add(glass);
-    // Phase A — 입구 쇼윈도: 딥그린 몰리언 + 골드 캡(브랜드 간판과 겹치지 않는 공용 창틀만)
-    const nMol = Math.round(w / 2.2);
-    for (let i = 0; i <= nMol; i++) {
-      const mx = x1 + (w / nMol) * i;
-      addBox(scene, 0.14, 3.3, 0.16, M.deepGreen, mx, 2.0, F.z2, { receive: false });
-      addBox(scene, 0.05, 3.3, 0.18, M.brass, mx, 2.0, F.z2, { receive: false });
-    }
-    addBox(scene, w, 0.5, 0.16, M.deepGreen, cx, 0.68, F.z2, { receive: false });
-    addBox(scene, w, 0.08, 0.2, M.brass, cx, 0.96, F.z2, { receive: false });
-    addBox(scene, w, 0.12, 0.16, M.deepGreen, cx, 3.6, F.z2, { receive: false });
-    addBox(scene, w, 0.05, 0.18, M.brass, cx, 3.67, F.z2, { receive: false });
   }
   // 자동문
   W.autoDoor = { open: 0, panels: [] };
@@ -4155,19 +4153,19 @@ function buildEntrance(scene, W, M) {
     const g = new THREE.Group();
     const glass = new THREE.Mesh(new THREE.BoxGeometry(PANEL_W - 0.16, 2.66, 0.05), M.glass);
     glass.position.set(0, 2.05, 0); g.add(glass);
-    // 뚜렷한 딥그린 문틀 + 황금 트림 — 유리벽과 구분되는 자동문 문짝
+    // 뚜렷한 블랙 스틸 문틀 + 황금 트림 — 유리벽과 구분되는 자동문 문짝
     for (const s of [-1, 1]) {
-      addBox(g, 0.13, 3.55, 0.11, M.deepGreen, s * (PANEL_W / 2 - 0.065), 1.86, 0, { receive: false });
+      addBox(g, 0.13, 3.55, 0.11, M.black, s * (PANEL_W / 2 - 0.065), 1.86, 0, { receive: false });
       addBox(g, 0.035, 3.45, 0.12, M.brass, s * (PANEL_W / 2 - 0.065), 1.86, 0.01, { receive: false });
     }
-    addBox(g, PANEL_W, 0.16, 0.12, M.deepGreen, 0, 3.55, 0, { receive: false });
+    addBox(g, PANEL_W, 0.16, 0.12, M.black, 0, 3.55, 0, { receive: false });
     addBox(g, PANEL_W, 0.04, 0.13, M.brass, 0, 3.46, 0.01, { receive: false });
-    // 하단 킥 패널(딥그린) + 황금 띠 — 문짝이 한눈에 보이게
-    addBox(g, PANEL_W - 0.24, 0.62, 0.1, M.deepGreen, 0, 0.45, 0, { receive: false });
+    // 하단 킥 패널(블랙) + 황금 띠 — 문짝이 한눈에 보이게
+    addBox(g, PANEL_W - 0.24, 0.62, 0.1, M.black, 0, 0.45, 0, { receive: false });
     addBox(g, PANEL_W - 0.24, 0.04, 0.115, M.brass, 0, 0.78, 0.005, { receive: false });
-    addBox(g, PANEL_W, 0.1, 0.12, M.deepGreen, 0, 0.12, 0, { receive: false });
+    addBox(g, PANEL_W, 0.1, 0.12, M.black, 0, 0.12, 0, { receive: false });
     // 중앙 미팅 스타일 — 문짝 가운데 세로 띠
-    addBox(g, 0.05, 2.66, 0.06, M.deepGreen, 0, 2.05, 0, { receive: false });
+    addBox(g, 0.05, 2.66, 0.06, M.black, 0, 2.05, 0, { receive: false });
     // 골드 손잡이 (양쪽면)
     for (const sz of [0.09, -0.09]) addBox(g, 0.04, 1.0, 0.04, M.brass, dir * (PANEL_W / 2 - 0.26), 1.45, sz, { receive: false });
     for (const sz of [0.09, -0.09]) for (const yy of [0.98, 1.92]) addBox(g, 0.05, 0.05, 0.08, M.brass, dir * (PANEL_W / 2 - 0.26), yy, sz * 0.5, { receive: false });
@@ -4190,17 +4188,12 @@ function buildEntrance(scene, W, M) {
     decal.position.set(dx, 2.15, 0.045);
     (s < 0 ? W.autoDoor.left : W.autoDoor.right).add(decal);
   }
-  // 문 앞 황동 로고 라인
-  addBox(scene, 6.2, 0.06, 0.06, M.gold, 0, 3.62, F.z2 + 0.02, { receive: false });
-  addBox(scene, 12.6, 0.22, 0.32, M.steel, 0, 3.74, F.z2, { receive: false });
-  // 상단 파사드 · 간판 — 검정 판 대신 석재 밴드 위 브론즈 레터링
-  addBox(scene, 24, 1.7, 0.4, M.facadeStone, 0, 4.62, F.z2 + 0.3, { receive: false });
-  addBox(scene, 24.2, 0.05, 0.44, M.brassDim, 0, 5.49, F.z2 + 0.3, { receive: false });
-  addBox(scene, 24.2, 0.05, 0.44, M.brassDim, 0, 3.75, F.z2 + 0.3, { receive: false });
-  const tex = TEX.signTexAspect(W.storeName, 'DEPARTMENT STORE · 1F', 19 / 1.7, { tone: 'dark', bar: true, px: TEX.signRes(19, 1.7) });
-  W.fasciaMat = signMat(tex, 0.35);
-  const fascia = plane(19, 1.7, W.fasciaMat, { receive: false });
-  fascia.position.set(0, 4.62, F.z2 + 0.52);
+  // 상호 사인 — 새 석재 상인방(4.30m) 정면에 크림 판 + 황금 레터링. 3D 평면 비율 = 텍스처 비율(10.4 : 0.62)
+  const tex = TEX.signTexAspect(W.storeName, 'DEPARTMENT STORE · 1F', 10.4 / 0.62, { tone: 'light', plate: true, px: TEX.signRes(10.4, 0.62) });
+  W.fasciaMat = signMat(tex, 0.45);
+  const fascia = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 0.62), W.fasciaMat);
+  fascia.castShadow = false; fascia.receiveShadow = false;
+  fascia.position.set(0, 4.30, F.z2 + 0.74);
   scene.add(fascia);
   // 내부 사인 — 문(높이 3.55m) 위로 올려 출입구를 가리지 않게 (문틀 3.74m 위 ~ 파사드 5.6m 사이)
   const innerPanelMat = new THREE.MeshStandardMaterial({ color: 0xf7f0de, emissive: 0xffe6bd, emissiveIntensity: 0.45, roughness: 0.8 });
@@ -4212,20 +4205,6 @@ function buildEntrance(scene, W, M) {
   const inner = plane(8.8, 0.85, W.innerSignMat, { receive: false });
   inner.position.set(0, 4.32, F.z2 - 0.095); inner.rotation.y = Math.PI;
   scene.add(inner);
-  // 캐노피 — 예전 검은 띠(charcoal)가 2F 난간에서 정문 위 검정 띠로 보였다 → 석재 + 황동 마감
-  addBox(scene, 9.6, 0.16, 1.7, M.facadeStone, 0, 3.72, F.z2 + 1.15, { receive: false });
-  addBox(scene, 9.7, 0.05, 1.74, M.brassDim, 0, 3.63, F.z2 + 1.15, { receive: false });
-  // ── 2F 정면 유리 — 1F 커튼월과 한 면으로 이어지게 (파사드 밴드 위 5.5~7.4m)
-  for (const [x1, x2] of [[F.x1, F.x2]]) {
-    const w = x2 - x1, cx = (x1 + x2) / 2;
-    const gl = new THREE.Mesh(new THREE.BoxGeometry(w, 1.92, 0.06), M.glass);
-    gl.position.set(cx, 6.46, F.z2 - 0.02);
-    scene.add(gl);
-    const n = Math.max(3, Math.round(w / 2.2));
-    for (let i = 0; i <= n; i++) addBox(scene, 0.09, 2.0, 0.13, M.brassDim, x1 + (w / n) * i, 6.46, F.z2 - 0.02, { receive: false });
-    addBox(scene, w, 0.12, 0.15, M.brassDim, cx, 7.42, F.z2 - 0.02, { receive: false });
-    addBox(scene, w, 0.12, 0.15, M.brassDim, cx, 5.50, F.z2 - 0.02, { receive: false });
-  }
   // 입구 볼라드
   for (const sx of [-1, 1]) {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.85, 12), M.brassDim);
@@ -4412,13 +4391,23 @@ function buildParking(scene, W, M) {
   ground.receiveShadow = true;
   scene.add(ground);
   // 앞 광장 포장 — 건물 남벽에서 18m, 두께 있는 석재 데크 (얇은 평면은 아스팔트와 겹쳐 보였다)
-  const paveMat = new THREE.MeshStandardMaterial({ color: 0xd3ccba, roughness: 0.88, metalness: 0.02 });
+  //   2027-01-03 PR #64 — 단색 베이지 → 따뜻한 회갈색 석재 타일 광장(1.2m 판석 · 4.8m 타일 반복 · 세계 크기 기준 UV)으로 교체.
+  //   데크 조각마다 텍스처 repeat 을 (폭/4.8, 깊이/4.8)로 맞춰 판석 크기를 균일하게 유지한다. 황혼에는 옅게 자체 발광(emissiveMap).
+  const paveTexBase = TEX.plazaStoneTex();
+  W.plazaMats = W.plazaMats || [];
+  const mkPaveMat = (w, d, tint = 0xf4eee2) => {
+    const t = paveTexBase.clone(); t.needsUpdate = true; t.repeat.set(w / 4.8, d / 4.8);
+    const m = new THREE.MeshStandardMaterial({ map: t, color: tint, roughness: 0.88, metalness: 0.02, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.45 });
+    W.plazaMats.push(m);
+    return m;
+  };
   const paveW = L.floor.x1 + 26;      // 왼쪽 조각 폭 (x -26 ~ 건물 서남 모서리 -17.55 · PR #62: 압축함 수거 구역까지 데크 연장)
-  const pave = addBox(scene, paveW, 0.16, 5.4, paveMat, -26 + paveW / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
-  addBox(scene, 26 - PRAMP.x2, 0.16, 5.4, paveMat, PRAMP.x2 + (26 - PRAMP.x2) / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
+  const paveR_W = 26 - PRAMP.x2;
+  const pave = addBox(scene, paveW, 0.16, 5.4, mkPaveMat(paveW, 5.4), -26 + paveW / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
+  addBox(scene, paveR_W, 0.16, 5.4, mkPaveMat(paveR_W, 5.4), PRAMP.x2 + paveR_W / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
   // 중앙 보행로 — 주차 차로를 가로질러 도로까지
-  const walkMid = addBox(scene, 18.6, 0.16, 12.4, paveMat, 0, 0.08, P.z2 - 5.9, { receive: true });
-  void walkMid;
+  const walkMid = addBox(scene, 18.6, 0.16, 12.4, mkPaveMat(18.6, 12.4), 0, 0.08, P.z2 - 5.9, { receive: true });
+  void walkMid; void pave;
   // 횡단보도 줄무늬 — 도로를 가로지르는 띠(길이 z)에 줄무늬는 도로와 나란히(x) 놓여야 한다.
   //   예전엔 줄무늬가 도로 진행 방향으로 서 있어 연석과 엇갈려 보였다(제보 17).
   for (let i = 0; i < 9; i++) {
@@ -4620,16 +4609,23 @@ function buildTower(scene, W, M) {
 function buildExterior(scene, W, M) {
   const P = L.parking;
   // 하늘
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 20), new THREE.MeshBasicMaterial({ map: TEX.skyTex(true), color: 0xbfd8f0, side: THREE.BackSide, fog: false }));
+  // PR #64: 하늘은 톤매핑(노출 0.51) 밖에서 원화의 블루 아워 색을 그대로 보여준다(toneMapped:false)
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 20), new THREE.MeshBasicMaterial({ map: TEX.skyTex(true), color: 0xbfd8f0, side: THREE.BackSide, fog: false, toneMapped: false }));
   scene.add(sky);
   W.sky = sky;
   // 바닥 지면 — 사방 320m, 어디서 봐도 끝자락이 보이지 않게.
   //   지하주차장 경사로가 내려가는 구덩이(HOLE)만 비워 두고 네 조각으로 깐다.
   const HOLE = { x1: PRAMP.x1 - 0.05, x2: PRAMP.x2 + 0.05, z1: PRAMP.door.z1 - 0.2, z2: PRAMP.zTop + 0.02 };
-  const planeHole = (w, d, cx, cz, y, mat, hole, step = 0) => {
+  const planeHole = (w, d, cx, cz, y, mat, hole, step = 0, uvTile = 0) => {
     const add = (x1, x2, z1, z2) => {
       if (x2 - x1 < 0.02 || z2 - z1 < 0.02) return;
       const p = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), mat);
+      if (uvTile > 0) {
+        // PR #64: 조각 크기와 무관하게 세계 좌표 기준 타일(4.8m)로 UV 를 매긴다 — 절단면 사이 줄눈이 이어진다
+        const uv = p.geometry.attributes.uv, px = (x1 + x2) / 2, pz = (z1 + z2) / 2;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (px + (uv.getX(i) - 0.5) * (x2 - x1)) / uvTile, (pz + (uv.getY(i) - 0.5) * (z2 - z1)) / uvTile);
+        uv.needsUpdate = true;
+      }
       p.rotation.x = -Math.PI / 2;
       p.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
       scene.add(p);
@@ -4653,9 +4649,13 @@ function buildExterior(scene, W, M) {
     scene.add(p);
   }
   // 앞 광장 — 건물 남벽(20.25)에서 도로 앞(38.25)까지 18m 를 비운다
+  //   2027-01-03 PR #64 — 따뜻한 회갈색 석재 타일 광장(1.2m 판석 · 4.8m 타일)으로 교체. 황혼에 옅게 자체 발광(setExteriorDusk).
   const plazaMid = (L.floor.z2 + L.parking.roadZ) / 2;
-  planeHole(320, L.parking.roadZ - L.floor.z2, 0, plazaMid, -0.03,
-    new THREE.MeshBasicMaterial({ map: TEX.sidewalkTex(), color: 0x8a8478 }), HOLE);
+  const plazaTex = TEX.plazaStoneTex();
+  const plazaMat = new THREE.MeshStandardMaterial({ map: plazaTex, emissiveMap: plazaTex, color: 0xffffff, roughness: 0.86, metalness: 0.02, emissive: 0xffffff, emissiveIntensity: 0.5 });
+  W.plazaMat = plazaMat;
+  W.plazaMats = (W.plazaMats || []).concat([plazaMat]);
+  planeHole(320, L.parking.roadZ - L.floor.z2, 0, plazaMid, -0.03, plazaMat, HOLE, 0, 4.8);
   // 도로 — 양쪽 끝(-140~140)까지 길게 이어진다
   const road = new THREE.Mesh(new THREE.PlaneGeometry(300, 12), new THREE.MeshStandardMaterial({ map: TEX.asphaltTex(), roughness: 0.95 }));
   road.rotation.x = -Math.PI / 2;
