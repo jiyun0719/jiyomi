@@ -92,8 +92,8 @@ const outEnd = storeSrc.indexOf('// 구름', outStart);
 assert.ok(outStart > 0 && outEnd > outStart, 'OUTW 몰딩 블록 추출 실패');
 const outSrc = storeSrc.slice(outStart, outEnd);
 const recOut = makeRecorder();
-const buildOutTrim = new Function('addBox', 'L', 'M', 'ELEV_OPEN', 'scene', outSrc);
-buildOutTrim(recOut.addBox, L, M, ELEV_OPEN, null);
+const buildOutTrim = new Function('addBox', 'L', 'M', 'ELEV_OPEN', 'F1_WEST_DOORS', 'scene', outSrc);
+buildOutTrim(recOut.addBox, L, M, ELEV_OPEN, F1_WEST_DOORS, null);
 
 // ⑤ buildTower 3F~5F 외벽 밴드 — 실제 함수를 THREE 그룹 변환(회전 −π/2) 그대로 실행해 월드 AABB로 편다
 const TOWER_CONST = storeSrc.match(/const TOWER = \{[^}]*\};/);
@@ -191,7 +191,7 @@ test('E2. store.js 셸 서벽(1F·2F) — [PR #61] 1F 서비스 문 5곳 + 2F �
 test('E3. buildWallTrim — [PR #61] 서벽 하단은 1F 문 5곳 분할·2F 엘리베이터 상단 몰딩 분할 · 동벽 하단 연속·2F 화장실 상단 분할 · 개구부 프리즘 교차 0', () => {
   assert.match(storeSrc, /const bottomSpans = isWest \? cutBy\(\[\[w\.from, w\.to\]\], westDoorCuts\) : \[\[w\.from, w\.to\]\];/);
   assert.match(storeSrc, /const topSpans = isWest \? cutBy\(\[\[w\.from, w\.to\]\], \[\[ELEV_OPEN\.z1, ELEV_OPEN\.z2\]\]\)\n\s*: isEast \? cutBy\(\[\[w\.from, w\.to\]\], \[\[RB2\.z1 - 0\.14, RB2\.az2 \+ 0\.14\]\]\) : \[\[w\.from, w\.to\]\];/);
-  assert.ok(storeSrc.includes("if (isWest && westDoorCuts.some(([a, b]) => t > a && t < b)) continue;"), '조인트 skip — 서쪽 1F 문 5곳');
+  assert.ok(storeSrc.includes("if (isWest && westDoorCuts.some(([a, b]) => t + 0.045 > a && t - 0.045 < b)) continue;"), '조인트 skip — 서쪽 1F 문 5곳(조인트 폭 여유 포함 · PR #62)');
   // 서쪽 개구부 프리즘(서벽 두께 x −17.85~−17.55 · z −3.51~−1.49 · y 0~7.75)과 교차하는 박스 0
   const prism = { x1: SHELL_X1, x2: SHELL_X2, y1: 0, y2: H_SHELL, z1: EZ1, z2: EZ2 };
   const hits = recTrim.boxes.filter((b) => overlap(b, prism));
@@ -223,10 +223,13 @@ test('E3. buildWallTrim — [PR #61] 서벽 하단은 1F 문 5곳 분할·2F 엘
   assert.ok(jz.some((z) => Math.abs(z - -2.53125) < 1e-9), '옛 ELV 개구부 조인트 −2.53125 복귀');
   for (const t of [-20.25, -17.71875, -5.0625, 5.0625, 20.25]) assert.ok(jz.some((z) => Math.abs(z - t) < 1e-9), `조인트 ${t} 유지`);
   // 필라스터: pn=7 → t = −20.25 + 40.5·i/7 (i=1..6) 중 −2.8929(i=3)만 빠지고 5개 × (루버+베이스)
+  //   (PR #62: 1F 서비스 문과 겹치는 필라스터가 있으면 함께 제외하도록 조건을 넓혔다 — 현재 7분할 위치 중 문과 겹치는 것 0)
   const pil = west.filter((b) => b.mat === 'wallPanel');
   assert.equal(pil.length, 5);
   for (const b of pil) { assert.ok(b.z < EZ1 || b.z > EZ2, '필라스터가 개구부 안'); assert.ok(Math.abs((b.max[2] - b.min[2]) - 0.62) < 1e-9, '필라스터 폭 0.62 유지'); }
   assert.deepEqual(pil.map((b) => +b.z.toFixed(3)).sort((a, b) => a - b), [-14.464, -8.679, 2.893, 8.679, 14.464]);
+  // PR #62: 어떤 서벽 필라스터도 1F 서비스 문 다섯 곳의 z 범위를 가로지르지 않는다
+  for (const p of pil) for (const d of F1_WEST_DOORS) assert.ok(p.max[2] <= d.z1 || p.min[2] >= d.z2, `${d.id} 문과 필라스터 겹침 0`);
   const bases = west.filter((b) => b.mat === 'brassDim' && Math.abs(b.h - 0.1) < 1e-9);
   assert.equal(bases.length, 5, '필라스터 황동 베이스 5개(제외 필라스터 베이스도 없음)');
   for (const b of bases) assert.ok(b.z < EZ1 || b.z > EZ2);
@@ -261,34 +264,38 @@ test('E4. floors.js 3F~5F·B1·B2 서벽 — Z1~−3.51 · −1.49~Z2 두 토막
   }
 });
 
-test('E5. store.js OUTW 외벽 몰딩 — 서측(sx<0)만 z∈[−3.51,−1.49] 분할 · 동측·개수·좌표 불변', () => {
-  assert.match(storeSrc, /if \(!\(sx < 0\) \|\| zb <= ELEV_OPEN\.z1 \|\| za >= ELEV_OPEN\.z2\) return \[\[za, zb\]\];/);
+test('E5. store.js OUTW 외벽 몰딩 — [PR #62] 서측(sx<0)은 2F ELV 개구부 + 1F 서비스 문 5곳을 뺀다 · 동측·개수·좌표 불변', () => {
+  assert.ok(storeSrc.includes('const westCuts = { lower: [[ELEV_OPEN.z1, ELEV_OPEN.z2], ...F1_WEST_DOORS.map((d) => [d.z1, d.z2])], upper: [[ELEV_OPEN.z1, ELEV_OPEN.z2]] };'), 'PR #62 서측 몰딩 컷 정의');
   const west = recOut.boxes.filter((b) => b.x < 0), east = recOut.boxes.filter((b) => b.x > 0);
   assert.equal(east.length, 8 * 5 + 1, '동측 몰딩 41개 불변');
-  assert.equal(west.length, 8 * 5 + 1 + 4, '서측 몰딩: 41 + 분할로 늘어난 4조각(대리석·황동·코브·석재 각 +1)');
-  // 서측 개구부 프리즘(z −3.51~−1.49, 외벽 두께 x −17.85~−17.55 안) 교차 0
+  // 서측 개구부 프리즘: 2F ELV(z −3.51~−1.49, y 4.0 이상) + 1F 서비스 문 5곳 — 어느 몰딩 박스도 가로질러지지 않는다
   for (const b of west) {
-    assert.ok(b.max[2] <= EZ1 + 1e-9 || b.min[2] >= EZ2 - 1e-9, `서측 몰딩이 개구부 z 침범: z ${b.min[2]}~${b.max[2]}`);
+    // 상단 코브(y 3.34)는 1F 문 높이보다 위 — ELV 개구부만 피한다
+    const cutList = b.mat === 'cove' || b.mat === 'stoneTop'
+      ? [[EZ1, EZ2]]
+      : [[EZ1, EZ2], ...F1_WEST_DOORS.map((d) => [d.z1, d.z2])];
+    for (const [a, c] of cutList) assert.ok(b.max[2] <= a + 1e-9 || b.min[2] >= c - 1e-9, `서측 몰딩(${b.mat})이 개구부 z ${a}~${c} 침범: z ${b.min[2]}~${b.max[2]}`);
   }
   // 동측은 개구부와 무관하게 전 구간 유지
   assert.equal(east.filter((b) => b.mat === 'stoneTop').length, 1);
   assert.equal(east.filter((b) => b.mat === 'marble').length, 8);
-  // i=3 대리석: −4.4125~−3.51 · −1.49~−0.2 / 황동 띠: −4.4625~−3.51 · −1.49~−0.15 / 코브: −4.44~−3.51 · −1.49~−0.17
-  const seg3 = (mat, y) => west.filter((b) => b.mat === mat && Math.abs(b.y - y) < 1e-9)
-    .map((b) => [+b.min[2].toFixed(4), +b.max[2].toFixed(4)]).filter(([a, b]) => b > -4.5 && a < 0.1).sort((a, b) => a[0] - b[0]);
-  assert.ok(seg3('marble', 1.05).some(([a, b]) => Math.abs(a - -4.4125) < 1e-4 && Math.abs(b - -3.51) < 1e-9), '대리석 북 토막');
-  assert.ok(seg3('marble', 1.05).some(([a, b]) => Math.abs(a - -1.49) < 1e-9 && Math.abs(b - -0.2) < 1e-3), '대리석 남 토막');
-  assert.ok(seg3('brassDim', 1.36).some(([a, b]) => Math.abs(a - -4.4625) < 1e-4 && Math.abs(b - -3.51) < 1e-9), '황동 띠 북 토막');
-  assert.ok(seg3('brassDim', 1.36).some(([a, b]) => Math.abs(a - -1.49) < 1e-9 && Math.abs(b - -0.15) < 1e-3), '황동 띠 남 토막');
-  assert.ok(seg3('cove', 3.34).some(([a, b]) => Math.abs(a - -1.49) < 1e-9), '코브 남 토막');
-  // 2F 카 높이의 검은 석재 띠(y 4.79~5.01) — 개구부 분할 후 [−18.45,−3.51] · [−1.49,18.45]
+  // 서측 세로 황동 업라이트(y 1.3~3.3)는 1F 문 안·ELV 개구부 안에 서지 않는다(−0.25 · +0.25 = svc-w2 문 안이라 제외)
+  const ups = west.filter((b) => b.mat === 'brassDim' && Math.abs(b.h - 2.0) < 1e-9);
+  assert.equal(ups.length, 14, '업라이트 14개(서비스 문 svc-w2 안 2개 제외 · PR #62)');
+  for (const u of ups) {
+    assert.ok(u.max[2] <= EZ1 || u.min[2] >= EZ2, '업라이트 ELV 회피');
+    for (const d of F1_WEST_DOORS) assert.ok(u.max[2] <= d.z1 || u.min[2] >= d.z2, `${d.id} 문 안 업라이트 0`);
+  }
+  const uz = ups.map((b) => +b.z.toFixed(4)).sort((a, b) => a - b);
+  assert.ok(uz.includes(-4.3625) && !uz.includes(-0.25), '업라이트 −4.3625 유지 · −0.25(svc-w2 문 안) 제외');
+  // 2F 카 높이의 검은 석재 띠(y 4.79~5.01) — ELEV 개구부 분할 후 [−18.45,−3.51] · [−1.49,18.45]
   const st = west.filter((b) => b.mat === 'stoneTop').map((b) => [+b.min[2].toFixed(4), +b.max[2].toFixed(4)]).sort((a, b) => a[0] - b[0]);
-  assert.equal(st.length, 2);
   assert.deepEqual(st, [[-18.45, -3.51], [-1.49, 18.45]]);
-  // 세로 황동 업라이트(y 1.3~3.3)는 개구부 밖 −4.3625 / −0.25 그대로 2개(i=3)
-  const ups = west.filter((b) => b.mat === 'brassDim' && Math.abs(b.h - 2.0) < 1e-9).map((b) => +b.z.toFixed(4)).sort((a, b) => a - b);
-  assert.ok(ups.includes(-4.3625) && ups.includes(-0.25), '업라이트 −4.3625 · −0.25 유지');
-  assert.equal(ups.length, 16, '업라이트 16개(분할 제외 0)');
+  // 서측 대리석 띠(y 1.05) 13토막 · 황동 띠(y 1.36) 13토막 — 문 5곳 + ELV 개구부만큼 잘렸다
+  assert.equal(west.filter((b) => b.mat === 'marble').length, 13);
+  assert.equal(west.filter((b) => b.mat === 'brassDim' && Math.abs(b.y - 1.36) < 1e-9).length, 13);
+  // 서측 몰딩 총수 = 동측 41 + 분할 증가분(대리석 +5 · 황동 띠 +5 · 코브 +1 · 석재 띠 +1) − 업라이트 2개 제외
+  assert.equal(west.length, 41 + 12 - 2, '서측 몰딩 51개(PR #62)');
 });
 
 test('E6. 전 층 엘리베이터 카 내부 AABB 교차 0 — 수정 5곳 산출 박스 × 7개 층(B2~5F)', () => {

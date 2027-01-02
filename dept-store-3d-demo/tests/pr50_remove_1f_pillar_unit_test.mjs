@@ -48,7 +48,7 @@ test('B. 기둥 메시·콜라이더 단일 출처 — colSpots 루프가 그룹
 test('C. 로비 구성물(벽 포스터 3개·금 프레임 아트·벽면 마감·천장) 은 그대로', () => {
   assert.ok(storeSrc.includes("const posters = ["));
   // 2027-01-02 PR #51 — 서벽 가벽 s2-west-outer 면이 -17.00 → -17.415 로 밀려 서벽 포스터(seed 1)도 같은 면(x -17.405 · 백킹 bx -17.44)으로 0.125m 서쪽 이동(포스터 3개·나머지 구성물 그대로)
-  assert.ok(storeSrc.includes('{ x: -17.405, z: 6.4, ry: Math.PI / 2, seed: 1, bx: -17.44, bz: 6.4, bw: 0.05, bd: 1.5 },'));
+  assert.ok(storeSrc.includes('{ x: -17.405, z: 10.6, ry: Math.PI / 2, seed: 1, bx: -17.44, bz: 10.6, bw: 0.05, bd: 1.5 },'));   // PR #62: svc-w1 문(z 6.2~7.3) 정면 회피 → z 10.6
   assert.ok(storeSrc.includes('{ x: -11.1, z: 19.96, ry: Math.PI, seed: 3, bx: -11.1, bz: 20.08, bw: 1.5, bd: 0.05 },'));
   assert.ok(storeSrc.includes('{ x: 11.1, z: 19.96, ry: Math.PI, seed: 0, bx: 11.1, bz: 20.08, bw: 1.5, bd: 0.05 },'));
   assert.ok(storeSrc.includes('art(12.92, 2.15, 11.6, -Math.PI / 2, 2);'), '동벽 금 프레임 아트(포스터 gift) 가 손상됨');

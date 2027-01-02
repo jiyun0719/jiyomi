@@ -839,7 +839,8 @@ function buildShell(scene, W, M) {
   const posters = [
     // 2027-01-02 PR #51 — 서벽 가벽 s2-west-outer 면이 x=-17.00 → -17.415(1F 외벽 필라스터 면)로 밀려서, 서벽 포스터도 같은 면에 앞면이 붙도록 0.125m 서쪽으로 옮김
     //   (백킹 x -17.465~-17.415 = 새 벽면에 뒤를 묻고 맞닿음 · 포스터 면 -17.405 = 백킹 앞 1cm · 기존엔 가벽 뒤에 숨어 있던 것)
-    { x: -17.405, z: 6.4, ry: Math.PI / 2, seed: 1, bx: -17.44, bz: 6.4, bw: 0.05, bd: 1.5 },
+    // 2027-01-03 PR #62 — 포스터가 서비스 문 svc-w1(z 6.20~7.30) 정면을 가로질러(z 6.4) 문을 막고 있었다 → 문과 겹치지 않는 z=10.6 으로 이동.
+    { x: -17.405, z: 10.6, ry: Math.PI / 2, seed: 1, bx: -17.44, bz: 10.6, bw: 0.05, bd: 1.5 },
     { x: -11.1, z: 19.96, ry: Math.PI, seed: 3, bx: -11.1, bz: 20.08, bw: 1.5, bd: 0.05 },
     // 2026-12-19: 화보 포스터 4종 중 향수(seed 0 = poster_perfume)가 어디에도 걸리지 않아 남쪽 벽 동측(서측과 대칭)에 건다
     { x: 11.1, z: 19.96, ry: Math.PI, seed: 0, bx: 11.1, bz: 20.08, bw: 1.5, bd: 0.05 },
@@ -907,19 +908,22 @@ function buildWallTrim(scene, M, F, gy) {
       placeSpan(0.14, H - 0.5, 0.03, M.brassDim, 0, a, b);
     }
     // 웨인스코트 세로 황동 조인트 — westDoorCuts(서쪽 1F 문 5곳 = F1_WEST_DOORS) 안이면 세우지 않는다(ELEV_OPEN 은 2F 개구부라 상단 몰딩만 분할)
+    //   PR #62: 조인트 폭(±0.045m)이 문 개구부에 걸치면 문 일부를 가로지르므로 양 끝을 여유 있게 피한다.
     const step = 2.6;
     const n = Math.max(1, Math.round(len / step));
     for (let i = 0; i <= n; i++) {
       const t = w.from + ((w.to - w.from) * i) / n;
-      if (isWest && westDoorCuts.some(([a, b]) => t > a && t < b)) continue;
+      if (isWest && westDoorCuts.some(([a, b]) => t + 0.045 > a && t - 0.045 < b)) continue;
       if (w.axis === 'x') addBox(scene, 0.035, panelH, 0.09, M.brass, t, panelH / 2, w.at + off, { receive: false });
       else addBox(scene, 0.09, panelH, 0.035, M.brass, w.at + off, panelH / 2, t, { receive: false });
     }
     // 플루티드 필라스터 (벽면 리듬) — 서벽 개구부(2F 엘리베이터) 안 · 동벽 2F 화장실 블록 자리 필라스터는 세우지 않는다
+    //   PR #62: 서벽 1F 서비스 문(F1_WEST_DOORS)과 걸치는 필라스터(폭 0.62)도 세우지 않는다 — svc-w2·w3·w1 문을 가로지르던 필라스터 제거.
     const pn = Math.max(1, Math.round(len / 6.2));
     for (let i = 1; i < pn; i++) {
       const t = w.from + ((w.to - w.from) * i) / pn;
       if (isWest && t >= ELEV_OPEN.z1 - 0.31 && t <= ELEV_OPEN.z2 + 0.31) continue;
+      if (isWest && westDoorCuts.some(([a, b]) => t + 0.31 > a - 0.02 && t - 0.31 < b + 0.02)) continue;
       if (isEast && t + 0.31 > RB2.z1 - 0.14 && t - 0.31 < RB2.az2 + 0.14) continue;
       if (w.axis === 'x') {
         addBox(scene, 0.62, H - 0.6, 0.1, M.wallPanel, t, (H - 0.6) / 2, w.at + off + 0.03 * w.n, { receive: false });
@@ -4409,7 +4413,7 @@ function buildParking(scene, W, M) {
   scene.add(ground);
   // 앞 광장 포장 — 건물 남벽에서 18m, 두께 있는 석재 데크 (얇은 평면은 아스팔트와 겹쳐 보였다)
   const paveMat = new THREE.MeshStandardMaterial({ color: 0xd3ccba, roughness: 0.88, metalness: 0.02 });
-  const paveW = PRAMP.x1 + 26;      // 왼쪽 조각 폭 (x -26 ~ 경사로 서벽)
+  const paveW = L.floor.x1 + 26;      // 왼쪽 조각 폭 (x -26 ~ 건물 서남 모서리 -17.55 · PR #62: 압축함 수거 구역까지 데크 연장)
   const pave = addBox(scene, paveW, 0.16, 5.4, paveMat, -26 + paveW / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
   addBox(scene, 26 - PRAMP.x2, 0.16, 5.4, paveMat, PRAMP.x2 + (26 - PRAMP.x2) / 2, 0.08, L.floor.z2 + 2.7, { receive: true });
   // 중앙 보행로 — 주차 차로를 가로질러 도로까지
@@ -4724,11 +4728,13 @@ function buildExterior(scene, W, M) {
     cityG.add(sign);
   }
   // 주차장 서쪽 보도 + 경계석 + 볼라드 + 가로등 — 동쪽 보도·연석·볼라드는 램프 입구를 막고 있어 걷어냈다
+  //   2027-01-03 PR #62: 서쪽 보도·경석·볼라드·화분·가로등이 1F 서쪽 서비스/창고 스트립 안으로 관통하던 문제
+  //   (x -21.8~-17.55 · z -20.5~18.2) → 서쪽 스트립 바깥 x < -22.0 으로 통째로 이동(보도 wx-3.4, 연석·볼라드·화분·가로등 함께).
   for (const sx of [-1]) {
     // Phase A: 동쪽 보도(·가로등·화분·볼라드)는 지하주차장 램프(x 18.3~22.7)와 겹쳐 공중에 떠 있었다 → 램프 바깥(동쪽)으로 옮긴다
-    const wx = sx < 0 ? -20.8 : 26.6;
-    const inner = sx < 0 ? -19.3 : 25.1;
-    const bolX = sx < 0 ? -19.55 : 25.0;
+    const wx = sx < 0 ? -24.2 : 26.6;
+    const inner = sx < 0 ? -22.7 : 25.1;
+    const bolX = sx < 0 ? -22.95 : 25.0;
     const walk = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 14.0), new THREE.MeshStandardMaterial({ map: TEX.sidewalkTex(), roughness: 0.9 }));
     walk.rotation.x = -Math.PI / 2;
     walk.position.set(wx, 0.03, 21.5);
@@ -4916,27 +4922,38 @@ function buildExterior(scene, W, M) {
     // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서측(sx<0) 몰딩은 서벽 두께(−17.85~−17.55) 안에 박혀 있어
     //   지금까지 안 보였지만, 서벽 엘리베이터 개구부를 뚫으면 카 안에 떠 보인다(1F 대리석·황동·코브, 2F 검은 석재 띠).
     //   sx<0 에서는 z ∈ [ELEV_OPEN.z1, ELEV_OPEN.z2] 구간을 빼고 분할한다.
-    const cut = (za, zb) => {
-      if (!(sx < 0) || zb <= ELEV_OPEN.z1 || za >= ELEV_OPEN.z2) return [[za, zb]];
-      return [[za, Math.min(zb, ELEV_OPEN.z1)], [Math.max(za, ELEV_OPEN.z2), zb]].filter(([a, b]) => b - a > 0.05);
+    // 2027-01-03 PR #62: 서벽 1F 서비스 문 5곳(F1_WEST_DOORS)도 같은 문제 — 대리석·황동 몰딩 띠가 문 개구부를
+    //   가로질러 '어두운 금속판'으로 보였다. 1F 문 높이(2.3~2.55m) 아래 띠(대리석 1.05 · 황동 1.36 · 세로 업라이트)는 문 구간을 빼고 분할하고,
+    //   상단 코브(3.34m)는 문 높이보다 위라 ELEV_OPEN(2F)만 뺀다.
+    const westCuts = { lower: [[ELEV_OPEN.z1, ELEV_OPEN.z2], ...F1_WEST_DOORS.map((d) => [d.z1, d.z2])], upper: [[ELEV_OPEN.z1, ELEV_OPEN.z2]] };
+    const cut = (za, zb, kind = 'lower') => {
+      if (!(sx < 0)) return [[za, zb]];
+      let spans = [[za, zb]];
+      for (const [c1, c2] of westCuts[kind]) {
+        spans = spans.flatMap(([a, b]) => {
+          if (b <= c1 || a >= c2) return [[a, b]];
+          return [[a, Math.min(b, c1)], [Math.max(a, c2), b]];
+        });
+      }
+      return spans.filter(([a, b]) => b - a > 0.05);
     };
-    const inCut = (zz) => sx < 0 && zz > ELEV_OPEN.z1 - 0.08 && zz < ELEV_OPEN.z2 + 0.08;
+    const inCut = (zz) => sx < 0 && (westCuts.lower.some(([a, b]) => zz > a - 0.10 && zz < b + 0.10));
     for (let i = 0; i < segN; i++) {
       const z = bandZ1 + segStep * (i + 0.5);
-      for (const [za, zb] of cut(z - (segStep - 0.4) / 2, z + (segStep - 0.4) / 2)) {
+      for (const [za, zb] of cut(z - (segStep - 0.4) / 2, z + (segStep - 0.4) / 2, 'lower')) {
         addBox(scene, 0.08, 0.55, zb - za, M.marble, wx, 1.05, (za + zb) / 2, { receive: false });
       }
-      for (const [za, zb] of cut(z - (segStep - 0.3) / 2, z + (segStep - 0.3) / 2)) {
+      for (const [za, zb] of cut(z - (segStep - 0.3) / 2, z + (segStep - 0.3) / 2, 'lower')) {
         addBox(scene, 0.1, 0.06, zb - za, M.brassDim, wx, 1.36, (za + zb) / 2, { receive: false });
       }
-      for (const [za, zb] of cut(z - (segStep - 0.5) / 2, z + (segStep - 0.5) / 2)) {
+      for (const [za, zb] of cut(z - (segStep - 0.5) / 2, z + (segStep - 0.5) / 2, 'upper')) {
         addBox(scene, 0.08, 0.04, zb - za, M.cove, wx + sx * 0.03, 3.34, (za + zb) / 2, { cast: false, receive: false });
       }
-      // 세로 황동 업라이트(z −4.36 / −0.25)는 개구부 밖 — 그래도 개구부 안이면 세우지 않는다
+      // 세로 황동 업라이트(z −4.36 / −0.25)는 개구부 밖 — 그래도 개구부(1F 문 포함) 안이면 세우지 않는다
       if (!inCut(z - segStep / 2 + 0.25)) addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z - segStep / 2 + 0.25, { receive: false });
       if (!inCut(z + segStep / 2 - 0.25)) addBox(scene, 0.06, 2.0, 0.16, M.brassDim, wx + sx * 0.02, 2.3, z + segStep / 2 - 0.25, { receive: false });
     }
-    for (const [za, zb] of cut(bandZ1, bandZ2)) {
+    for (const [za, zb] of cut(bandZ1, bandZ2, 'upper')) {
       addBox(scene, 0.12, 0.22, zb - za, M.stoneTop, wx, 4.9, (za + zb) / 2, { receive: false });
     }
   }

@@ -53,16 +53,20 @@ test('A1. 1F 서측 하역장 — (-12.0, 22.5) · 12자리 · surfaceY 0.16m ·
   assert.equal(DOCK.surfaceY, 0.16, '야외 데크·loading_pallet 데크 상면(0.160m) 기준');
   assert.equal(DOCK.floor, 0); assert.equal(DOCK.floorId, '1F');
   const w = DOCK.walk;
-  assert.deepEqual([w.x1, w.x2, w.z1, w.z2], [-14.4, -8.8, 20.45, 24.4]);
+  // 2027-01-03 PR #62: 압축함을 서쪽 스트립 바깥(-20.0, 22.6)으로 옮기며 보행 확장을 서쪽 -21.3 까지 넓혔다
+  assert.deepEqual([w.x1, w.x2, w.z1, w.z2], [-21.3, -8.8, 20.45, 24.4]);
   // 기존 inRegion 술어(정문 앞 보도 띠: x > -9.3)는 하역장 중심을 거절했다 (Claude CTO #255 0/12)
   assert.equal(-12.0 > -9.3, false);
   // 동쪽 끝 -8.8 < -9.3 → 기존 보도 띠(x > -9.3 && z 20.2~21.95)와 실제 겹침
   assert.ok(w.x2 > -9.3 && w.x1 < -9.3, '보도 띠와 x 0.5m 겹침');
   assert.ok(w.z1 < L.floor.z2 + 1.7, '보도 띠 z 구간과 겹침');
-  // 압축함은 하역장 북측(건물 남벽 옆) — 12자리와 겹치지 않는다
+  // 압축함은 로비 유리창 바로 뒤(-13.75, 21.0)가 아니라 서쪽 스트립 바깥 전용 수거 구역(-20.0, 22.6) — 건물 유리창(x -17.55~) 서쪽 밖이다
   const rc = DOCK.recycler.collider;
-  assert.ok(rc.z2 < 21.8 - 0.15, '압축함이 1행 자리(z 21.8)보다 북쪽');
-  assert.ok(rc.x2 <= -13.3 && rc.x1 >= w.x1, '압축함이 하역장 서측 안');
+  assert.equal(DOCK.recycler.x, -20.0); assert.equal(DOCK.recycler.z, 22.6);
+  assert.ok(rc.x2 < L.floor.x1 - 0.5, '압축함이 건물 서벽·로비 유리창(x -17.55~) 밖');
+  assert.ok(rc.x1 > w.x1 && rc.x2 < w.x2 && rc.z1 > w.z1 && rc.z2 < w.z2, '압축함이 보행 확장 안');
+  // 12자리(x -13.14~-10.86)와 겹치지 않는다
+  assert.ok(rc.x2 < -13.14, '압축함이 하역장 12자리 동쪽/서쪽 어느 쪽에도 걸치지 않음');
 });
 
 test('A2. 층별 공용 창고 6곳(1F·2F·B1·3F·4F·5F) — Phase 1 은 1F 하역장만 activeP1 · 상위 층 surfaceY=floorY', () => {
@@ -124,8 +128,9 @@ test('B1. inRegion 1F 서측 확장 — 하역장 중심(-12, 22.5)이 정상 �
   assert.equal(nav.inRegion(0, -13.14, 21.8), true);
   assert.equal(nav.inRegion(0, -10.86, 23.2), true);
   assert.equal(nav.pointFree(0, -12.0, 22.5, 0.29), true, '하역장 중심 자유');
-  // 확장 밖은 그대로 거절(서쪽 -14.6, 남쪽 24.6)
-  assert.equal(nav.inRegion(0, -14.6, 22.5), false);
+  // 확장 밖은 그대로 거절(서쪽 -21.5, 남쪽 24.6)
+  assert.equal(nav.inRegion(0, -21.5, 22.5), false);
+  assert.equal(nav.inRegion(0, -20.0, 22.6), true, 'PR #62 압축함 수거 구역 = 보행권 안');
   assert.equal(nav.inRegion(0, -12.0, 24.6), false);
   // 기존 보도 띠·광장은 그대로
   assert.equal(nav.pointFree(0, 0, 21.0, 0.29), true);
@@ -161,8 +166,12 @@ test('B3. 보행 연결 — 보도 띠(x > -9.3) ↔ 하역장(x < -8.8) 겹침 
   assert.equal(nav.lineFree(0, -9.9, 21.5, -8.2, 21.5, 0.26), true, '띠 ↔ 하역장 연속 이동');
   // 화분(-11.5,21.0)은 콜라이더로 막고, 남쪽으로 돌아간다
   assert.equal(nav.pointFree(0, -11.5, 21.0, 0.26), false);
-  // 압축함 자리도 막힘
-  assert.equal(nav.pointFree(0, -13.75, 21.0, 0.26), false);
+  // PR #62 압축함 자리(-20.0, 22.6)는 막힘 · 옛 자리(-13.75, 21.0)는 열려 있다 · 하역장→압축함 앞까지 경로 존재
+  assert.equal(nav.pointFree(0, -20.0, 22.6, 0.26), false);
+  assert.equal(nav.pointFree(0, -13.75, 21.0, 0.26), true);
+  const pComp = nav.findPath(0, 21.3, 0, DOCK.recycler.stand.x, DOCK.recycler.stand.z, 0);
+  assert.ok(pComp && pComp.length >= 1, '정문 앞 → 압축함 앞 경로');
+  assert.ok(nav.pointFree(0, DOCK.recycler.stand.x, DOCK.recycler.stand.z, 0.26), '압축함 앞 설 자리');
 });
 
 test('B4. 첫 매장(1F 1단계 LUMIÈRE 입구 -6.75, 12.6) → 하역장(-12, 22.5) 경로 존재 · 잠긴 1F 구역은 그대로 거절', () => {

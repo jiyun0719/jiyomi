@@ -35,10 +35,12 @@ export const ELEV_OPEN = { z1: ELEV_CAB.z1 - 0.21, z2: ELEV_CAB.z2 + 0.21 };
    1F 엘리베이터 카를 동쪽 코어(화장실 남쪽·에스컬레이터 북쪽)로 옮긴다.
    · 서쪽 매립 카(ELEV_CAB, x -18.29..-16.69)는 2F~5F·B1·B2 가 그대로 쓴다.
    · 1F 카(ELEV_CAB_1F)는 문이 서쪽(-x)으로 열리는 독립 코어 타워다 — 카 내부 1.6×1.6 은 서쪽 카와 동일 규격.
+   · 2027-01-03 PR #62 (지윤 님 "엘베 벽에 붙혀줘"): 1F ELV 타워를 동벽(x=17.55)에 빈틈없이 붙였다 — x1 13.94→15.74 (+1.80).
+     샤프트 뒤벽 외피는 x2 + 0.21 = 17.55 로 동벽 내면과 겹침 0·틈 0. 문은 그대로 서쪽(-x)을 보고, 서쪽 통로(x 13.6~15.74)로 화장실 남향 문까지 걸어 들어간다.
    · pad = 카 문 앞(문턱) 좌표 — NPC 승하차·자동문 감지 기준점. */
 export const ELEV_CAB_1F = Object.freeze({
-  x1: 13.94, x2: 15.54, z1: -10.10, z2: -8.50, cz: -9.30, dw: 1.52, dir: -1,
-  pad: Object.freeze({ x: 13.65, z: -9.30 }),
+  x1: 15.74, x2: 17.34, z1: -10.10, z2: -8.50, cz: -9.30, dw: 1.52, dir: -1,
+  pad: Object.freeze({ x: 15.45, z: -9.30 }),
 });
 export function elevCabOf(floorCode) { return floorCode === 0 ? ELEV_CAB_1F : ELEV_CAB; }
 // 카 내부(문 여는 쪽 여유 포함) 판정 — 1F 는 문이 x1 쪽(서쪽), 나머지 층은 x2 쪽(동쪽)이다.
@@ -168,7 +170,7 @@ export const REST_Z = {
    기존 1F 화장실은 동쪽 외벽 밖(x 17.2~22.35 · z -6.6~2.03)을 파고드는 매립형이었다.
    이제 1F 화장실은 동북 코너 **실내**(x 13.6~17.55 · z -20.25~-13.05)로 들어가고 출입구는 **남향**(+z)이다.
    · ba_ode 부티크(x 8.0~13.6 · z -20.2~-14.8)가 서쪽을 막고 있어, 남쪽 정면(z=-13.05)이 유일한 출입면이다.
-   · ELV 타워(z -11.06~-7.02 · x 13.71~15.77)는 동쪽 통로(x 15.8~17.55)를 남겨 두어 남쪽 정면까지 걸어 들어갈 수 있다.
+   · ELV 타워(z -11.06~-7.02 · x 15.74~17.55 · PR #62 에서 동벽에 flush)는 동쪽을 막고 서쪽 통로(x 13.6~15.74)를 열어 두어 남쪽 정면까지 걸어 들어갈 수 있다.
    좌표 단일 출처 — 아래 F1_REST_LAYOUT 수치를 shop_in_shop.js 가 그대로 짓는다. */
 export const F1_EAST_CORE = Object.freeze({
   rest: Object.freeze({ x1: 13.60, x2: 17.55, z1: -20.25, z2: -13.05 }),
@@ -669,9 +671,11 @@ export const F1_SERVICE_STRIP = Object.freeze({
   wall: 0.20, height: 3.60, ceilY: 3.45,
   inner: F1_STRIP_IN,
   // 칸 경계(칸막이 중심선) — 북→남: 창고5|4 · 4|3 · 3|2 · 2|1 · 창고1|직원실 · 직원실|관리실
+  // 앞 4개(창고 1~5 사이)는 문틀 없는 경계 벽 — 잠김 상태 기본 ON, 양옆 칸이 모두 해금되면 통째로 OFF(F1_WAREHOUSE_WALLS).
+  // 뒤 2개(직원실↔창고 1 · 직원실↔관리실)는 금색 문틀 없는 깔끔한 출입구(항상 열림 · S.doorX 폭).
   dividers: Object.freeze([-14.40, -8.55, -2.70, 3.15, 9.00, 13.50]),
   divT: F1_STRIP_DIV_T,
-  doorX: Object.freeze({ x1: -20.10, x2: -19.10 }),        // 구획 사이 내부 통로문(폭 1.0m · 항상 열림)
+  doorX: Object.freeze({ x1: -20.10, x2: -19.10 }),        // 깔끔한 출입구(직원실↔창고1 · 직원실↔관리실) 폭 1.0m · 항상 열림
   doorH: 2.20,
   bayCount: 5, baySpan: 5.85, bayWidth: 3.95, bayArea: 23.11, bayPyeong: 7.0,   // 창고 5칸 균일(5.85 × 3.95 = 23.11㎡ ≈ 7평)
   rooms: F1_SERVICE_ROOMS,                                                      // 북→남 z 오름차순 7칸
@@ -681,7 +685,7 @@ export const F1_WAREHOUSE_BAYS = F1_SERVICE_STRIP.bays;
 /* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 문 5곳 — 서쪽 스트립 ↔ 1F 홀/로비 (2027-01-03 PR #61).
    · 창고 1~4 문(svc-w1..svc-w4) + 관리실 문(svc-office). 창고 5는 홀 쪽 문이 없다 —
      서벽 앞 부티크 진열장(z -19.0~-13.40)과 북벽 사이 0.9m 통로가 0.5m 격자 반경 0.26m 통과 폭에 못 들어가
-     홀과 직접 통하지 못한다. 창고 4 내부 통로문(칸막이 z −14.40)으로만 들어간다(내부 문 6장 모두 항상 열림).
+     홀과 직접 통하지 못한다. 창고 4|5 경계 벽(z −14.40)이 해금되면 그 칸 경계가 통째로 열려 함께 이어진다(창고 1→5 번호순 해금).
    · svc-w4(창고 4)는 CHANELLA(z≤-13.40)·BOTANIC LAB(z≥-12.40) 사이 통로(z -13.40~-12.40)에 면한다 —
      부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 문 안에 들어오도록 z -13.45~-12.46.
    · svc-w1(창고 1)은 스타터 룸 서쪽 벽(z 4.35~9.00)에 면하고, 2단계에서 s2-west-outer 가벽이 철거되면 격자 통행 칸(z 6.75)이 열린다.
@@ -783,6 +787,34 @@ export function f1WarehouseSign(idOrNumber, unlocked = true) {
   if (!b) return null;
   return unlocked ? { main: b.label, sub: b.sub, locked: false }
     : { main: b.lockedLabel, sub: b.lockedSub, locked: true };
+}
+
+/* ---------- 창고 1~5 경계 벽(해금형) — 2027-01-03 PR #62 ----------
+   지윤 님 "창고들 문 다 없애고 이제 해금할때마다 바로 나오는구조로하자":
+   · 창고 1~5 사이 경계(z -14.40 · -8.55 · -2.70 · 3.15)에는 문·문틀이 없다. 잠김 기본 상태 = 깔끔한 막힌 벽(ON).
+   · 양옆 두 칸이 모두 해금되면 그 경계 벽이 통째로 열린다(OFF) — 창고들이 하나의 넓은 연속 창고로 확장된다.
+   · 해금 목록 state 는 f1WarehouseUnlockedList 와 같은 형식(배열·Set·{unlocked}·null). null/[] = 전부 잠김(벽 ON). */
+export const F1_WAREHOUSE_WALLS = Object.freeze([
+  Object.freeze({ id: 'warehouse-wall-5-4', z: -14.40, between: Object.freeze(['warehouse-5', 'warehouse-4']) }),
+  Object.freeze({ id: 'warehouse-wall-4-3', z: -8.55, between: Object.freeze(['warehouse-4', 'warehouse-3']) }),
+  Object.freeze({ id: 'warehouse-wall-3-2', z: -2.70, between: Object.freeze(['warehouse-3', 'warehouse-2']) }),
+  Object.freeze({ id: 'warehouse-wall-2-1', z: 3.15, between: Object.freeze(['warehouse-2', 'warehouse-1']) }),
+]);
+/* 경계 벽 정의 — id 또는 z 좌표로 찾는다(없으면 null) */
+export function f1WarehouseWall(idOrZ) {
+  for (const w of F1_WAREHOUSE_WALLS) if (w.id === idOrZ || Math.abs(w.z - Number(idOrZ)) < 1e-6) return w;
+  return null;
+}
+/* 경계 벽 열림 여부 — 양옆 두 창고 칸이 모두 해금돼야 true(벽 OFF). state == null 이면 잠김 기본값 = false(벽 ON) */
+export function f1WarehouseWallOpen(idOrZ, state) {
+  const w = f1WarehouseWall(idOrZ);
+  if (!w) return false;
+  const unlocked = f1WarehouseUnlockedList(state);
+  return w.between.every((id) => unlocked.includes(id));
+}
+/* 해금 상태에서 열려야 할 경계 벽 id 목록 */
+export function f1WarehouseOpenWalls(state) {
+  return F1_WAREHOUSE_WALLS.filter((w) => f1WarehouseWallOpen(w.id, state)).map((w) => w.id);
 }
 
 // 1F 도면의 점 (x,z)가 속한 단계 — 0 = 단계 구역 아님(1F 공용: 남측 홀·중앙 홀·뒤쪽 라운지 등), 1..4 = 해당 단계 구역
@@ -1001,13 +1033,14 @@ export const LOADING_DOCK = Object.freeze({
   id: 'dock-1F', floor: 0, floorId: '1F',
   cx: -12.0, cz: 22.5,
   surfaceY: 0.16,                    // 야외 석재 데크(두께 0.16) 윗면 = loading_pallet 데크 상면(0.160m)과 같은 기준
-  walk: Object.freeze({ x1: -14.4, x2: -8.8, z1: 20.45, z2: 24.4 }),
+  walk: Object.freeze({ x1: -21.3, x2: -8.8, z1: 20.45, z2: 24.4 }),   // PR #62: 서쪽 스트립 바깥 압축함 수거 구역(-20.0, 22.6)까지 서측 포장광장 보행 확장
   cols: 4, rows: 3, pitchX: 0.76, pitchZ: 0.70, capacity: 12,
-  // 빈 박스 재활용 압축함 — 하역장 북측(건물 남벽 옆) 수거 거점
+  // 빈 박스 재활용 압축함 — 2027-01-03 PR #62: 로비 유리창 바로 뒤(-13.75, 21.0)에서 서쪽 스트립 바깥 전용 수거 구역(-20.0, 22.6)으로 이동
+  //   (건물 남벽 유리창을 정면으로 가로막지 않고, 서쪽 스트립 남서 모서리 밖 포장 데크 위 — 하역장과 같은 보행권 안)
   recycler: Object.freeze({
-    x: -13.75, z: 21.0, w: 0.9, d: 0.88,
-    collider: Object.freeze({ x1: -14.2, x2: -13.3, z1: 20.56, z2: 21.44 }),
-    stand: Object.freeze({ x: -13.1, z: 21.95 }),
+    x: -20.0, z: 22.6, w: 0.9, d: 0.88,
+    collider: Object.freeze({ x1: -20.45, x2: -19.55, z1: 22.16, z2: 23.04 }),
+    stand: Object.freeze({ x: -19.1, z: 22.6 }),
   }),
 });
 

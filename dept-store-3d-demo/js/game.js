@@ -308,6 +308,8 @@ function rebuildNav() {
   // 경로 재탐색은 A* 라 손님 수만큼 비싸다 — 여기서 전부 돌리지 않고 프레임에 나눠 처리한다
   if (typeof G !== 'undefined' && G.customers) for (const c of G.customers) if (c && c.repath && c.moving) queueRepath(c);
 }
+/* PR #62 — 창고 해금 등으로 콜라이더가 바뀔 때 shop_in_shop.js applyWarehouseUnlock 이 호출하는 길찾기 재빌드 훅 */
+W.requestNavRebuild = rebuildNav;
 const repathQueue = [];
 function queueRepath(c) { if (c && repathQueue.indexOf(c) < 0) repathQueue.push(c); }
 function drainRepath(budget = 2) {
@@ -1659,6 +1661,21 @@ function rightClickInteract(e) {
   return true;
 }
 /* 지정한 화면 좌표(NDC)의 상호작용 대상 — 커서로 직접 눌린 카드 단말·현금 트레이·POS 모니터·진열대·상자를 잡는다 */
+/* PR #62 — 벽·유리벽(외벽 콜라이더) 너머 압축함 호버 차단: 실내에서 유리창 너머 E/라벨이 뜨지 않는다. */
+const RECYCLE_OCCLUDER_TAGS = new Set(['wall', 'restroom-wall', 'service-wall', 'service-divider', 'elevator', 'elevator-door', 'elv-core', 'stock-wall']);
+function interactBlockedByWall(obj) {
+  const b = new THREE.Box3().setFromObject(obj); const c = b.getCenter(new THREE.Vector3());
+  const px = player.pos.x, pz = player.pos.z; const dx = c.x - px, dz = c.z - pz; const d = Math.hypot(dx, dz);
+  if (d < 0.05) return false;
+  const steps = Math.max(2, Math.ceil(d / 0.12));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps; const x = px + dx * t, z = pz + dz * t;
+    const tag = nav.insideCollider(player.floor, x, z, 0.0);
+    if (!tag || tag === 'warehouse-recycler') continue;
+    if (RECYCLE_OCCLUDER_TAGS.has(tag) || tag.startsWith('booth-') || tag.startsWith('f1stage-barrier-')) return true;
+  }
+  return false;
+}
 function pickInteractableAt(nx, ny) {
   if (G.phase !== 'play') return null;
   raycaster.setFromCamera(_beltNdc.set(nx, ny), camera);
@@ -1668,6 +1685,7 @@ function pickInteractableAt(nx, ny) {
   //   "상품을 먼저 모두 스캔하세요" 안내를 띄우기 위해 POS 히트를 그대로 잡는다(interact 의 결제 기기 분기에서 차단).
   const inRange = (h) => {
     const ud = h.object.userData;
+    if (ud.kind === 'recycle' && interactBlockedByWall(h.object)) return false;
     return ud.kind === 'box'
       ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
       : h.distance <= 3.6;
@@ -13188,13 +13206,14 @@ window.__DEPT__ = {
   },
   f1Buy(stage) { const ok = buyF1Stage(stage === undefined ? f1NextStage() : Number(stage)); updateHUD(true); if (G.phase === 'tablet') renderTablet(); return !!ok; },
   f1Point(x, z) { return { stageAt: f1StageAt(x, z), free: nav.pointFree(0, x, z, 0.26), gate: f1StageGate(x, z, f1UnlockedStage()) }; },
-  /* 2027-01-03 PR #61 — 서쪽 창고 5칸 해금 사인·상태 QA. state 를 넘기면 W.applyWarehouseUnlock(state) 로 사인을 갱신한다(null = 전 칸 열림 표기). */
+  /* 2027-01-03 PR #61 → PR #62 — 서쪽 창고 5칸 해금 QA. state 를 넘기면 W.applyWarehouseUnlock(state) 로 경계 벽·콜라이더를 갱신한다(null = 전 칸 잠김 기본·경계 벽 ON). */
   warehouseUnlock(state) {
     const applied = (state !== undefined && W.applyWarehouseUnlock) ? W.applyWarehouseUnlock(state) : undefined;
     return {
       active: W.warehouseUnlocked != null,
       unlocked: W.warehouseUnlocked == null ? null : (Array.isArray(W.warehouseUnlocked) ? [...W.warehouseUnlocked] : W.warehouseUnlocked),
       applied: applied === undefined ? null : applied,
+      walls: (W.warehouseWalls || []).map((w) => ({ id: w.id, z: w.z, between: [...w.between], open: !!w.open, visible: w.group ? w.group.visible : null, colliderActive: w.collider ? w.collider.active : null })),
       signs: (W.warehouseSigns || []).map((r) => ({ roomId: r.roomId, main: r.mesh.userData.sign.main, sub: r.mesh.userData.sign.sub })),
     };
   },

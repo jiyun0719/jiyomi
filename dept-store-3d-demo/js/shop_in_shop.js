@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import * as TEX from './textures.js';
 import {
-  F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,
-  f1WarehouseUnlockedList,
+  L, F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,
+  ELEV_CAB_1F, F1_WAREHOUSE_WALLS, f1WarehouseWallOpen, f1WarehouseUnlockedList,
 } from './layout.js';
 import { mergeStaticGroup } from './floors.js';
 
@@ -325,39 +325,39 @@ export function buildElvTower1F(scene, W, host) {
   const M = W.M;
   const g = new THREE.Group(); g.name = 'f1-elv-core'; host.add(g);
   const H = 3.55;
-  const BLK_X1 = 13.96, BLK_X2 = 15.75;
-  const N1 = -11.06, N2 = -10.31;   // 북쪽 블록 z (문 파사드 상단 판 북끝 ~ 카 북벽)
-  const S1 = -8.29, S2 = -7.02;     // 남쪽 블록 z (카 남벽 ~ 층 선택 패널 남끝)
+  // 2027-01-03 PR #62 — 카 좌표(ELEV_CAB_1F)에서 파생한다.
+  //   동벽(x=17.55)에 빈틈없이 붙였다: BLK_X2 = cab.x2 + 0.21 = 17.55(샤프트 뒤벽 외피와 같은 면) → 동벽 틈 0.
+  const CAB = ELEV_CAB_1F;
+  const BLK_X1 = CAB.x1 + 0.02, BLK_X2 = CAB.x2 + 0.21;
+  const N1 = CAB.z1 - 0.96, N2 = CAB.z1 - 0.21;   // 북쪽 블록 z (문 파사드 상단 판 북끝 ~ 카 북벽)
+  const S1 = CAB.z2 + 0.21, S2 = CAB.z2 + 1.48;   // 남쪽 블록 z (카 남벽 ~ 층 선택 패널 남끝)
   const stone = M.facadeStone || M.wall;
   const blk = (z1, z2) => {
     const zc = (z1 + z2) / 2, len = z2 - z1, cx = (BLK_X1 + BLK_X2) / 2, w = BLK_X2 - BLK_X1;
     addBox(g, w, H, len, stone, cx, H / 2, zc, { receive: false });
-    // 딥그린 웨인스코트 + 황동 리빌 (외부에 드러나는 세 면)
+    // 딥그린 웨인스코트 + 황동 리빌 (노출되는 북·남 두 면 — 동면은 동벽에 flush 라 트림 없음)
     addBox(g, w + 0.04, 0.9, 0.05, M.deepGreen, cx, 0.45, z1 - 0.025, { receive: false });
     addBox(g, w + 0.04, 0.9, 0.05, M.deepGreen, cx, 0.45, z2 + 0.025, { receive: false });
-    addBox(g, 0.05, 0.9, len, M.deepGreen, BLK_X2 + 0.025, 0.45, zc, { receive: false });
     addBox(g, w + 0.06, 0.04, 0.07, M.brass, cx, 0.98, z1 - 0.035, { receive: false });
     addBox(g, w + 0.06, 0.04, 0.07, M.brass, cx, 0.98, z2 + 0.035, { receive: false });
-    addBox(g, 0.07, 0.04, len, M.brass, BLK_X2 + 0.035, 0.98, zc, { receive: false });
   };
   blk(N1, N2); blk(S1, S2);
   // 타워 상단 캡(발광 코브 띠)
-  addBox(g, BLK_X2 - 13.80, 0.05, N2 - N1, M.coveCool, (13.80 + BLK_X2) / 2, H - 0.16, (N1 + N2) / 2, { cast: false, receive: false });
-  addBox(g, BLK_X2 - 13.80, 0.05, S2 - S1, M.coveCool, (13.80 + BLK_X2) / 2, H - 0.16, (S1 + S2) / 2, { cast: false, receive: false });
-  // 사인 — 남쪽(에스컬레이터 쪽)과 북쪽(화장실 앞) 양면
+  const coveX1 = BLK_X1 - 0.16;
+  addBox(g, BLK_X2 - coveX1, 0.05, N2 - N1, M.coveCool, (coveX1 + BLK_X2) / 2, H - 0.16, (N1 + N2) / 2, { cast: false, receive: false });
+  addBox(g, BLK_X2 - coveX1, 0.05, S2 - S1, M.coveCool, (coveX1 + BLK_X2) / 2, H - 0.16, (S1 + S2) / 2, { cast: false, receive: false });
+  // 사인 — 남쪽(에스컬레이터 쪽)과 북쪽(화장실 앞) 양면(동면은 동벽에 붙어 보이지 않아 넣지 않는다)
   const sg1 = signPlane(0.95, 0.28, 'ELEVATOR · B2–5F', null, { tone: 'light', glow: 0.7, px: 512 });
   sg1.position.set((BLK_X1 + BLK_X2) / 2, 2.45, S2 + 0.06);
   g.add(sg1);
   const sg2 = signPlane(0.95, 0.28, 'ELEVATOR ↑ B2–5F', null, { tone: 'light', glow: 0.7, px: 512, mesh: { ry: Math.PI } });
   sg2.position.set((BLK_X1 + BLK_X2) / 2, 2.45, N1 - 0.06);
   g.add(sg2);
-  const sg3 = signPlane(1.05, 0.3, 'ELV · B2–5F', null, { tone: 'light', glow: 0.7, px: 512, mesh: { ry: Math.PI / 2 } });
-  sg3.position.set(BLK_X2 + 0.06, 2.45, -9.15);
-  g.add(sg3);
-  // 콜라이더 (floor 0) — 기존 카 콜라이더(포켓 x 13.78~13.96 · 북/남 벽 z -10.26~-10.05 / -8.55~-8.34 · 뒤벽 15.50~15.70)와 겹침 0
+  // 콜라이더 (floor 0) — 카 콜라이더(포켓·북/남 벽·뒤벽)와 겹침 0, 동쪽은 동벽 콜라이더와 맞닿음
   W.addCollider(BLK_X1, BLK_X2, N1, N2, { floor: 0, tag: 'elv-core' });
   W.addCollider(BLK_X1, BLK_X2, S1, S2, { floor: 0, tag: 'elv-core' });
   const stats = mergeStaticGroup(g, { skip: new Set(W.interactables || []) });
+  W.elvTower1F = { x1: BLK_X1, x2: BLK_X2, z1: N1, z2: S2, eastWallGap: +(L.floor.x2 - BLK_X2).toFixed(4) };
   return stats;
 }
 
@@ -414,17 +414,24 @@ export function buildServiceStrip1F(scene, W, host) {
   ceilP.position.set(cx, CY, (S.z1 + S.z2) / 2);
   g.add(hideTop(ceilP));
 
-  // ── 구획 칸막이 4장 (내부 통로문 1.0m · 항상 열림) + 방 사인
+  // ── 구획 경계 — 창고 1~5 사이 4장은 해금형 경계 벽(문·금색 문틀 없음) / 직원실↔창고1 · 직원실↔관리실 2곳은 깔끔한 출입구
+  //   2027-01-03 PR #62 지윤 님 "창고들 문 다 없애고 이제 해금할때마다 바로 나오는구조로하자"
   const D = S.doorX, dh = S.doorH, dt = S.divT;
-  for (const zd of S.dividers) {
-    // 시각 벽: 문 자리 좌우 + 문 위 인방
+  const toggleWalls = [];       // 해금 상태로 여닫는 경계 벽(동적 그룹 — 정적 메시 병합에서 제외)
+  for (const wall of F1_WAREHOUSE_WALLS) {
+    const zd = wall.z;
+    const wg = new THREE.Group(); wg.name = wall.id; g.add(wg);
+    addBox(wg, I.x2 - I.x1, H, dt, wallIn, cx, H / 2, zd);
+    const col = W.addCollider(I.x1, -18.05, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
+    toggleWalls.push({ id: wall.id, z: zd, between: wall.between, group: wg, collider: col, open: false });
+  }
+  const cleanDividers = S.dividers.filter((zd) => !F1_WAREHOUSE_WALLS.some((w) => Math.abs(w.z - zd) < 1e-6));
+  for (const zd of cleanDividers) {
+    // 깔끔한 출입구: 문 자리 좌우 + 문 위 인방만, 금색 문틀 없음
     addBox(g, D.x1 - I.x1, H, dt, wallIn, (I.x1 + D.x1) / 2, H / 2, zd);
     addBox(g, I.x2 - D.x2, H, dt, wallIn, (D.x2 + I.x2) / 2, H / 2, zd);
     addBox(g, D.x2 - D.x1, H - dh, dt, wallIn, (D.x1 + D.x2) / 2, dh + (H - dh) / 2, zd);
-    // 황동 문틀
-    for (const sx of [D.x1 + 0.035, D.x2 - 0.035]) addBox(g, 0.07, dh + 0.05, dt + 0.05, M.brass, sx, (dh + 0.05) / 2, zd, { receive: false, cast: false });
-    addBox(g, D.x2 - D.x1 + 0.14, 0.07, dt + 0.05, M.brass, (D.x1 + D.x2) / 2, dh + 0.035, zd, { receive: false, cast: false });
-    // 콜라이더: 좌·우 조각 (문 자리는 비움) — 건물 서벽 콜라이더(x -18.05~-17.2)와 겹치지 않게 -18.05 까지
+    // 콜라이더: 좌·우 조각 (출입구 자리는 비움) — 건물 서벽 콜라이더(x -18.05~-17.2)와 겹치지 않게 -18.05 까지
     W.addCollider(I.x1, D.x1, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
     W.addCollider(D.x2, -18.05, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
   }
@@ -439,8 +446,10 @@ export function buildServiceStrip1F(scene, W, host) {
     const zc = (r.z1 + r.z2) / 2, len = r.z2 - r.z1;
     const isWarehouse = r.kind === 'warehouse';
     // 큰 벽면 사인 — 직원실·관리실만, 창고는 글씨 없이 민무늬 벽
+    //   관리실 사인은 우측(남쪽) "보드" 끝까지 벽 안에 넉넉히 들어오도록 1.90×0.56 으로 줄여 방 가운데 둔다(좌우 여백 1.16m).
     if (!isWarehouse) {
-      const sgn = signPlane(2.4, 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });
+      const isOffice = r.id === 'office';
+      const sgn = signPlane(isOffice ? 1.90 : 2.4, isOffice ? 0.56 : 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });
       sgn.position.set(I.x1 + 0.02, 2.28, zc);
       g.add(sgn);
     }
@@ -461,9 +470,13 @@ export function buildServiceStrip1F(scene, W, host) {
     for (const sz of [d.z1 + 0.04, d.z2 - 0.04]) addBox(g, 0.10, d.h + 0.06, 0.08, M.brass, -17.55 + 0.03, (d.h + 0.06) / 2, sz, { receive: false, cast: false });
     addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.55 + 0.03, d.h + 0.04, dz, { receive: false, cast: false });
     // 홀 쪽 문 위 간판 — 창고 1~4 문은 민무늬(글씨 0), 관리실 문만 유지
+    //   관리실 문 간판은 문틀 상단(2.48m) 위에 작게(1.06×0.26 · 중심 2.70m) — 윗부분이 잘리지 않게 문틀과 여백을 두고 내렸다.
     if (room.kind !== 'warehouse') {
-      const hs = signPlane(Math.min(1.3, w + 0.1), 0.32, room.label, room.sub, { tone: 'light', glow: 0.75, px: 512, mesh: { ry: Math.PI / 2 } });
-      hs.position.set(-17.535, d.h + 0.34, dz);
+      const isOffice = room.id === 'office';
+      const hsW = isOffice ? 1.06 : Math.min(1.3, w + 0.1);
+      const hsH = isOffice ? 0.26 : 0.32;
+      const hs = signPlane(hsW, hsH, room.label, room.sub, { tone: 'light', glow: 0.75, px: 1024, mesh: { ry: Math.PI / 2 } });
+      hs.position.set(-17.535, d.h + (isOffice ? 0.30 : 0.34), dz);
       g.add(hs);
     }
     // 반대편(스트립 안쪽 x -17.85 면)에도 문틀
@@ -471,15 +484,25 @@ export function buildServiceStrip1F(scene, W, host) {
     addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.85 - 0.03, d.h + 0.04, dz, { receive: false, cast: false });
   }
 
-  /* 창고 5칸 해금 상태 기록 — 창고 사인이 전부 제거돼 다시 그릴 텍스처가 없다(호환용 no-op).
-     state = 해금된 창고 id 배열(['warehouse-1', ...]) · Set · { unlocked:[...] } · null(전 칸 열림 표기).
-     상태만 W.warehouseUnlocked 에 기록하고 정규화된 해금 목록을 돌려준다. */
+  /* 창고 5칸 해금 — 경계 벽 개폐 연결(2027-01-03 PR #62 지윤 님 "해금할때마다 바로 나오는구조로하자").
+     state = 해금된 창고 id 배열(['warehouse-1', ...]) · Set · { unlocked:[...] } · null/undefined(전부 잠김 기본).
+     잠긴 칸 경계 벽 ON(보임·콜라이더 활성) / 양옆 두 칸이 모두 해금된 경계 벽 OFF(숨김·콜라이더 비활성). */
+  W.warehouseWalls = toggleWalls;
   W.applyWarehouseUnlock = (state) => {
     const next = state == null ? null : state;
     W.warehouseUnlocked = next;
-    return next == null ? [] : f1WarehouseUnlockedList(next);
+    const opened = f1WarehouseUnlockedList(next);
+    for (const w of toggleWalls) {
+      const open = f1WarehouseWallOpen(w.id, next);
+      w.group.visible = !open;
+      w.collider.active = !open;
+      w.open = open;
+    }
+    if (typeof W.requestNavRebuild === 'function') W.requestNavRebuild();
+    return opened;
   };
   W.warehouseSigns = warehouseSigns;   // 항상 빈 배열 — 창고 사인 0
+  W.applyWarehouseUnlock(null);        // 기본 = 전 칸 잠김(경계 벽 ON)
 
   // ── 조명 3개 — 띠처럼 긴 스트립을 11m 간격으로 나눠 담당(옛 1F 화장실 조명 4개 제거와 상계)
   const lightHost = W.floorLights && W.floorLights['1F'] ? W.floorLights['1F'] : null;
@@ -490,8 +513,8 @@ export function buildServiceStrip1F(scene, W, host) {
     if (lightHost) lightHost.push(l);
   }
 
-  // 정적 메시 병합 (조명 제외 · 간판은 mergeStaticGroup 이 알아서 분리)
-  const stats = mergeStaticGroup(g, { skip: new Set(W.interactables || []) });
+  // 정적 메시 병합 (조명 제외 · 간판 · 해금형 경계 벽 그룹은 제외)
+  const stats = mergeStaticGroup(g, { skip: new Set(W.interactables || []), skipSubtree: new Set(toggleWalls.map((w) => w.group)) });
   return stats;
 }
 
