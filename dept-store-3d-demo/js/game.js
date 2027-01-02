@@ -2271,8 +2271,8 @@ function first3minHint() {
   const arrived = dockBoxCount();
   if (step === 1) return '① Tab 발주  ›  ② 1F 서측 하역장  ›  ③ 매대 진열  ›  ④ O 영업 오픈';
   if (step === 2) return arrived
-    ? `▶② 1F 서측 하역장 상자 ${arrived}개 줍기(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈`
-    : '▶② 12초 뒤 1F 서측 하역장 도착(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈';
+    ? `▶② 1F 서측 하역장 상자 ${arrived}개 줍기(정문 밖 오른쪽)  ›  ③ 매대 진열  ›  ④ O 오픈`
+    : '▶② 즉시 1F 서측 하역장 도착(정문 밖 오른쪽)  ›  ③ 매대 진열  ›  ④ O 오픈';
   if (step === 3) return '▶③ 빈 매대 클릭 = 1개 진열 · 꾹 누르면 연속!  ›  ④ O 영업 오픈';
   if (step === 4) return '▶④ O 영업 오픈 — 준비 끝! O를 누르면 손님이 입장합니다';
   return '';
@@ -2396,7 +2396,7 @@ function updateCheckoutUI() {
       const dd = Math.hypot(player.pos.x - LOADING_DOCK.cx, player.pos.z - LOADING_DOCK.cz);
       const gb0 = $('cgTitle'), gn0 = $('cgNote');
       if (gb0) gb0.textContent = `📦 1F 서측 하역장 — 상자 ${dockN}개 도착`;
-      if (gn0) gn0.textContent = dd < 3.2 ? '상자 앞에서 E 또는 클릭으로 줍기 · 매대를 꾹 누르면 연속 진열' : `정문 밖 왼쪽(서측) · ${Math.max(1, Math.round(dd))}m · E로 줍기`;
+      if (gn0) gn0.textContent = dd < 3.2 ? '상자 앞에서 E 또는 클릭으로 줍기 · 매대를 꾹 누르면 연속 진열' : `정문 밖 오른쪽(서측) · ${Math.max(1, Math.round(dd))}m · E로 줍기`;
       guide.classList.remove('hidden');
       return;
     }
@@ -2626,10 +2626,25 @@ function orderBox(pid, silent, confirmed) {
   let _destDef = null;
   try { if (typeof depotDef === 'function' && typeof arrivalDepotFloor === 'function') _destDef = depotDef(arrivalDepotFloor(booth.floor === undefined ? 0 : booth.floor)); } catch (e) { _destDef = null; }
   const _destId = _destDef ? _destDef.floorId : null;
+  const _ordIdx = G.orders.length;
   G.orders.push({ id: oid, productId: pid, boothId: booth.id, dest: _destId, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
+  // PR #56 — 발주 즉시 하역장 도착(대기 0초): 하역장(공용 창고)에 빈 자리가 있으면 대기(12s) 없이 그 자리로 바로 스폰한다.
+  //   슬롯이 가득 찼거나 즉시 입고가 불가하면 주문을 G.orders 대기 큐에 남겨 기존 stepSim 재시도(5초×3)→overflow 정책을 그대로 탄다.
+  let _deliveredNow = false;
+  if (typeof deliverBox === 'function') {
+    try { _deliveredNow = !!deliverBox(booth.id, pid, oid); } catch (e) { console.warn('[order] 즉시 입고 실패 — 대기 큐 유지', e); }
+  }
+  if (_deliveredNow) {
+    const _qi = (G.orders[_ordIdx] && G.orders[_ordIdx].id === oid) ? _ordIdx : G.orders.findIndex((o) => o && o.id === oid);
+    if (_qi >= 0) G.orders.splice(_qi, 1);
+  }
   audio.confirm();
-  if (!silent) toast(_destDef ? `<b>${p.short}</b> ${p.qty}개입 발주 — 12초 뒤 ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'}로 입고` : `<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
+  if (!silent) {
+    if (!_destDef) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 즉시 입고`);
+    else if (_deliveredNow) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — 즉시 ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'} 도착`);
+    else toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'} 자리 부족으로 입고 대기`);
+  }
   updateHUD(true);
   markSave();
   return true;
@@ -2805,7 +2820,7 @@ function deliverBox(boothId, pid, orderId = null) {
   Econ.logMove(G, { pid, qty: res.box.units, tx: orderId, from: 'order', to: 'dock:' + dd.floorId });
   syncWarehouseBoxes();
   audio.delivery();
-  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 서측 하역장(정문 밖 왼쪽)' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
+  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 서측 하역장(정문 밖 오른쪽)' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
   // P1-4: 태블릿 발주 탭을 열어 둔 채 입고되면 '창고 N개'가 즉시 갱신되게 한다
   if (G.phase === 'tablet' && tabletTab === 'order') { try { renderTablet(); } catch (e) { console.warn(e); } }
   // 하역장 입고 직후 — overflow 에 쌓인 상품을 매장 미니 재고함으로 회수 시도(남은 자리가 있으면)
@@ -6765,7 +6780,7 @@ function orderCartCheckout() {
     }
   }
   for (const pid of boughtPids) orderCart.delete(pid);
-  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 12초 뒤 1F 서측 하역장으로 입고`, 'ok');
+  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 즉시 1F 서측 하역장으로 입고`, 'ok');
   if (short) toast('잔고가 부족해 일부 상자는 발주하지 못했습니다', 'warn');
   if (noBooth) toast('납품할 부스가 없는 상품이 있습니다', 'warn');
   updateHUD(true);
@@ -6835,7 +6850,7 @@ function viewOrderBoard() {
     </div>
   </div>
   <div class="ord-list">${items.map(row).join('')}</div>
-  <p class="ord-note">발주한 상자는 12초 뒤 1F 서측 하역장(정문 밖 왼쪽)으로 입고됩니다 — 하역장에서 상자를 들어 매대에 진열하세요. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
+  <p class="ord-note">발주한 상자는 즉시 1F 서측 하역장(정문 밖 오른쪽)으로 입고됩니다 — 하역장에서 상자를 들어 매대에 진열하세요. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
 }
 
 function viewOrderCartBar() {
@@ -6847,7 +6862,7 @@ function viewOrderCartBar() {
   return `<div class="ord-cart ${n ? 'has' : ''}" aria-live="polite">
     <div class="oc-info">
       <b class="oc-n">장바구니 ${n}상자</b>
-      <span class="oc-dest">${n ? `배송지 · ${dest} · 발주 12초 후 입고` : '상품의 ＋ 를 눌러 장바구니에 담으세요'}</span>
+      <span class="oc-dest">${n ? `배송지 · ${dest} · 발주 즉시 입고` : '상품의 ＋ 를 눌러 장바구니에 담으세요'}</span>
       ${pending ? `<em class="oc-pending">입고 대기 ${pending}상자</em>` : ''}
     </div>
     <div class="oc-total"><span>합계</span><b>${fmt(total)}</b>${n && short ? `<em>잔고 부족 ${fmt(short)}</em>` : ''}</div>
@@ -7229,7 +7244,7 @@ function viewStats() {
   return `<section class="stat-alert ${alerts.length ? 'has' : 'calm'}">
       <div class="sa-head"><h3>${alerts.length ? '재고 경고' : '재고 상태'}</h3><span>${alerts.length ? `품절 ${outN}곳 · 부족 ${lowN}곳` : '경고 없음'}</span></div>
       ${alertHTML}
-      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 발주 후 12초 뒤 1F 서측 하역장에 도착</p>` : ''}
+      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 하역장 자리 부족으로 대기 중(자리가 나면 순서대로 도착)</p>` : ''}
     </section>
     <section class="stat-kpis">
       <div class="sk sk-main"><span>오늘 매출</span><b>${fmt(sales)}</b><p>결제 ${payCount}건 · ${qty}개${autoCount ? ` · 자동매출 ${autoCount}건 ${fmt(autoAmt)}` : ''}</p></div>
@@ -7877,7 +7892,7 @@ function startGame(resume) {
   prepareOpenRunForDay();      // 🏃 첫날(또는 마스터) 오픈런 예고 — 정문 앞 대기줄
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
-  toast('빈 매장 — ① <b>Tab</b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장(정문 밖 왼쪽)에서 상자 수령 → ③ 매대 클릭 진열(꾹=연속) → ④ <b>O</b> 영업 오픈', 'info');
+  toast('빈 매장 — ① <b>Tab</b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장(정문 밖 오른쪽)에서 상자 수령 → ③ 매대 클릭 진열(꾹=연속) → ④ <b>O</b> 영업 오픈', 'info');
 }
 
 /* ================= 마스터 확인 모드 상태 만들기 =================
