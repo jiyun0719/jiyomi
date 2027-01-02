@@ -1437,16 +1437,30 @@ export function skyTex(dusk = true) {
   const W = 1024, H = 512, c = cv(W, H), x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, H);
   if (dusk) {
-    g.addColorStop(0, '#0b1026'); g.addColorStop(0.4, '#22304f'); g.addColorStop(0.68, '#7c6a80');
-    g.addColorStop(0.86, '#d9945f'); g.addColorStop(1, '#f5c18a');
+    // PR #64 — 1번 원화의 블루 아워(황혼) 하늘: 짙은 남청 → 청회색 → 지평선의 부드러운 살구빛
+    //   ※ 하늘 구체(Sphere 200)에서 보이는 하늘은 캔버스 위쪽 절반(V 0.5~1 = y 0~H/2)이다 — 지평선 색은 정확히 y=H/2 에 둔다.
+    g.addColorStop(0, '#1a2a48'); g.addColorStop(0.16, '#2b4268'); g.addColorStop(0.32, '#46618a');
+    g.addColorStop(0.44, '#7c90ac'); g.addColorStop(0.50, '#c9a590'); g.addColorStop(0.56, '#dcb493'); g.addColorStop(1, '#c9a88e');
   } else {
     g.addColorStop(0, '#dfeaf5'); g.addColorStop(0.7, '#f2e6d4'); g.addColorStop(1, '#f7d9b0');
   }
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   const rnd = R(88);
+  if (dusk) {
+    // 옅은 저녁 구름 띠(가로로 길게 늘어진 소프트 브러시) — 원화의 잔잔한 구름결
+    for (let i = 0; i < 26; i++) {
+      const cy = H * (0.10 + rnd() * 0.38), cx0 = rnd() * W, rw = 90 + rnd() * 220, rh = 5 + rnd() * 13;
+      const cg = x.createRadialGradient(cx0, cy, 0, cx0, cy, rw);
+      cg.addColorStop(0, i % 3 ? 'rgba(176,190,214,0.16)' : 'rgba(232,200,178,0.13)');
+      cg.addColorStop(1, 'rgba(0,0,0,0)');
+      x.save(); x.translate(cx0, cy); x.scale(1, rh / rw); x.translate(-cx0, -cy);
+      x.fillStyle = cg; x.beginPath(); x.arc(cx0, cy, rw, 0, 6.2832); x.fill(); x.restore();
+    }
+  }
   for (let i = 0; i < 120; i++) {
     const y = rnd() * H * 0.5;
-    x.fillStyle = `rgba(255,255,255,${0.12 + rnd() * 0.5 * (1 - y / H)})`;
+    const a = (0.12 + rnd() * 0.5 * (1 - y / H)) * (dusk ? 0.32 : 1);
+    x.fillStyle = `rgba(255,250,240,${a})`;
     x.beginPath(); x.arc(rnd() * W, y, rnd() * 1.2 + 0.3, 0, 6.2832); x.fill();
   }
   return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
@@ -1719,4 +1733,349 @@ export function meshTex() {
   const t = textureFrom(c, { repeat: [3, 2] });
   t.anisotropy = 4;
   return t;
+}
+
+/* ================= PR #64 (2027-01-03) — 황혼 명품 외관: 석재·아치창·광장·난간·업라이트 =================
+   1번 원화(0-01-exterior-dusk.png) 분위기를 게임 외관에 그대로 옮기기 위한 캔버스 텍스처 모음.
+   · 전부 절차적(외부 이미지 0) · 작은 캔버스(≤512px) 위주로 가볍게 · 기존 텍스처는 건드리지 않고 새로만 추가한다. */
+
+// 웜 아이보리 석재(limestone) 애슐러 블록 — 512px 타일 = 3.2m(0.8m 코스 4단) · 엇갈린 세로 줄눈 · 부드러운 결
+export function limestoneTex(seed = 5) {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(seed);
+  x.fillStyle = '#d8c9ac'; x.fillRect(0, 0, S, S);
+  const rows = 4, rh = S / rows;
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rh, off = (r % 2) * (S / 4);
+    for (let k = -1; k < 2; k++) {
+      const bx = k * (S / 2) + off, bw = S / 2;
+      const v = Math.round(rnd() * 15 - 7);
+      const gg = x.createLinearGradient(0, y0, 0, y0 + rh);
+      gg.addColorStop(0, `rgb(${238 + v},${227 + v},${204 + v})`);
+      gg.addColorStop(0.55, `rgb(${229 + v},${216 + v},${190 + v})`);
+      gg.addColorStop(1, `rgb(${214 + v},${200 + v},${172 + v})`);
+      x.fillStyle = gg; x.fillRect(bx + 1.5, y0 + 1.5, bw - 3, rh - 3);
+      x.fillStyle = 'rgba(255,250,236,0.20)'; x.fillRect(bx + 1.5, y0 + 1.5, bw - 3, 3);
+      for (let q = 0; q < 4; q++) {
+        x.strokeStyle = `rgba(${rnd() > 0.5 ? '255,246,228' : '150,132,104'},${0.04 + rnd() * 0.06})`;
+        x.lineWidth = 1 + rnd();
+        const yy = y0 + 10 + rnd() * (rh - 20);
+        x.beginPath(); x.moveTo(bx + 8, yy);
+        x.bezierCurveTo(bx + bw * 0.3, yy + (rnd() - 0.5) * 6, bx + bw * 0.7, yy + (rnd() - 0.5) * 6, bx + bw - 8, yy + (rnd() - 0.5) * 4);
+        x.stroke();
+      }
+    }
+    x.fillStyle = 'rgba(136,118,92,0.52)'; x.fillRect(0, r * rh - 1, S, 2.4);
+    x.fillStyle = 'rgba(255,248,234,0.32)'; x.fillRect(0, r * rh + 1.4, S, 1.4);
+  }
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (S / 4);
+    for (let k = -1; k < 2; k++) {
+      const vx = k * (S / 2) + off;
+      x.fillStyle = 'rgba(136,118,92,0.48)'; x.fillRect(vx - 1, r * rh, 2.2, rh);
+      x.fillStyle = 'rgba(255,248,234,0.26)'; x.fillRect(vx + 1.2, r * rh, 1.3, rh);
+    }
+  }
+  speckle(x, S, S, 1200, seed + 9, 0.03, 1.1);
+  const t = textureFrom(c, { repeat: [1, 1] });
+  t.anisotropy = 4;
+  return t;
+}
+
+// 넓은 석재 타일 광장 — 따뜻한 회갈색 큰 판석(512px 타일 = 4.8m · 판석 1.2m 4×4) · 줄눈 · 옅은 습기 얼룩
+export function plazaStoneTex(seed = 12) {
+  const S = 512, c = cv(S, S), x = c.getContext('2d');
+  const rnd = R(seed);
+  x.fillStyle = '#75695c'; x.fillRect(0, 0, S, S);
+  const n = 4, t = S / n;
+  for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) {
+    const v = Math.round(rnd() * 34 - 17);
+    x.fillStyle = `rgb(${156 + v},${148 + v},${134 + v})`;
+    x.fillRect(q * t + 2.5, r * t + 2.5, t - 5, t - 5);
+    const gg = x.createRadialGradient(q * t + rnd() * t, r * t + rnd() * t, 0, q * t + t / 2, r * t + t / 2, t * 0.72);
+    gg.addColorStop(0, rnd() > 0.5 ? 'rgba(78,70,62,0.22)' : 'rgba(214,202,186,0.14)');
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gg; x.fillRect(q * t + 2.5, r * t + 2.5, t - 5, t - 5);
+    // 판석 가장자리 하이라이트(위·왼) + 그늘(아래·오른)
+    x.fillStyle = 'rgba(236,226,208,0.16)'; x.fillRect(q * t + 2.5, r * t + 2.5, t - 5, 2.5);
+    x.fillRect(q * t + 2.5, r * t + 2.5, 2.5, t - 5);
+    x.fillStyle = 'rgba(60,54,46,0.20)'; x.fillRect(q * t + 2.5, r * t + t - 4.5, t - 5, 2);
+  }
+  x.strokeStyle = 'rgba(48,42,36,0.9)'; x.lineWidth = 4.5;
+  for (let i = 0; i <= n; i++) {
+    const p = i * t;
+    x.beginPath(); x.moveTo(p, 0); x.lineTo(p, S); x.stroke();
+    x.beginPath(); x.moveTo(0, p); x.lineTo(S, p); x.stroke();
+  }
+  speckle(x, S, S, 2400, seed + 3, 0.045, 1.5);
+  for (let i = 0; i < 12; i++) {
+    const px = rnd() * S, py = rnd() * S, rad = 30 + rnd() * 64;
+    const gg = x.createRadialGradient(px, py, 0, px, py, rad);
+    gg.addColorStop(0, 'rgba(52,46,40,0.15)'); gg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gg; x.beginPath(); x.arc(px, py, rad, 0, 6.2832); x.fill();
+  }
+  const tx = textureFrom(c, { repeat: [1, 1] });
+  tx.anisotropy = 8;
+  return tx;
+}
+
+// 석재 난간동자(baluster) — 알파 컷아웃 2개/256px. 천장 위 난간(발러스트레이드) 평면에 반복.
+export function balustradeTex() {
+  const W = 256, H = 128, c = cv(W, H), x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  for (let i = 0; i < 2; i++) {
+    const cx = 64 + i * 128;
+    const g = x.createLinearGradient(cx - 24, 0, cx + 24, 0);
+    g.addColorStop(0, '#b9a888'); g.addColorStop(0.35, '#f2e6cf'); g.addColorStop(0.62, '#e0d1b4'); g.addColorStop(1, '#9d8d70');
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(cx - 9, 0); x.lineTo(cx + 9, 0);
+    x.bezierCurveTo(cx + 9, 16, cx + 23, 26, cx + 23, 50);
+    x.bezierCurveTo(cx + 23, 72, cx + 10, 80, cx + 9, 94);
+    x.bezierCurveTo(cx + 8, 106, cx + 21, 110, cx + 22, 122);
+    x.lineTo(cx + 22, 128); x.lineTo(cx - 22, 128); x.lineTo(cx - 22, 122);
+    x.bezierCurveTo(cx - 21, 110, cx - 8, 106, cx - 9, 94);
+    x.bezierCurveTo(cx - 10, 80, cx - 23, 72, cx - 23, 50);
+    x.bezierCurveTo(cx - 23, 26, cx - 9, 16, cx - 9, 0);
+    x.closePath(); x.fill();
+    // 목(neck) 홈 그림자
+    x.fillStyle = 'rgba(90,74,52,0.35)'; x.fillRect(cx - 12, 26, 24, 2.5); x.fillRect(cx - 12, 96, 24, 2.5);
+  }
+  return textureFrom(c, { repeat: [1, 1], wrap: THREE.RepeatWrapping });
+}
+
+// 건물 업라이트(아래→위로 번지는 따뜻한 빛기둥) — 가산(Additive) 평면용 세로 그라데이션
+export function uplightTex() {
+  const W = 64, H = 256, c = cv(W, H), x = c.getContext('2d');
+  const g = x.createLinearGradient(0, H, 0, 0);
+  g.addColorStop(0, 'rgba(255,216,152,0.62)');
+  g.addColorStop(0.3, 'rgba(255,200,124,0.26)');
+  g.addColorStop(0.68, 'rgba(255,190,112,0.07)');
+  g.addColorStop(1, 'rgba(255,186,108,0)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'destination-out';
+  const hg = x.createLinearGradient(0, 0, W, 0);
+  hg.addColorStop(0, 'rgba(0,0,0,0.96)'); hg.addColorStop(0.34, 'rgba(0,0,0,0.12)');
+  hg.addColorStop(0.5, 'rgba(0,0,0,0)'); hg.addColorStop(0.66, 'rgba(0,0,0,0.12)'); hg.addColorStop(1, 'rgba(0,0,0,0.96)');
+  x.fillStyle = hg; x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'source-over';
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping });
+}
+
+// 1F 쇼윈도 블랙 프레임 그리드(알파 컷아웃) — 유리 자리는 투명, 프레임·멀리언·트랜섬만 검정 + 황동 하이라이트
+export function showWindowFrameTex() {
+  const W = 512, H = 248, c = cv(W, H), x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  const f = 11;
+  const bar = (bx, by, bw, bh) => {
+    bx = Math.round(bx); by = Math.round(by);
+    x.fillStyle = '#141519'; x.fillRect(bx, by, bw, bh);
+    x.fillStyle = 'rgba(205,178,126,0.42)'; x.fillRect(bx, by, bw, 1.6); x.fillRect(bx, by, 1.6, bh);
+  };
+  bar(0, 0, W, f); bar(0, H - f, W, f); bar(0, 0, f, H); bar(W - f, 0, f, H);
+  bar(Math.round(W / 3) - f / 2, 0, f, H); bar(Math.round(2 * W / 3) - f / 2, 0, f, H);
+  const ty = Math.round(H * 0.74);
+  bar(0, ty - f / 2, W, f);
+  // 유리 가장자리 은은한 반사(프레임 옆 얇은 빛줄)
+  x.fillStyle = 'rgba(255,240,210,0.07)';
+  x.fillRect(f, f, Math.round(W / 3) - f * 1.5, 3); x.fillRect(Math.round(W / 3) + f / 2, f, Math.round(W / 3) - f, 3);
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping, aniso: 4 });
+}
+
+// 2F~5F 대형 아치 유리창 — 검정 프레임 + 황금빛 실내 발광(알파 컷아웃: 아치 바깥은 투명 → 뒤 석재가 보인다)
+//   variant 0=부티크(샹들리에·마네킹) 1=리빙(램프·소파) 2=컬처(모빌·선반) 3=시네마(붉은 좌석·스크린)
+export function archWindowTex({ wM = 4.4, hM = 3.05, variant = 0 } = {}) {
+  const W = 384, H = Math.max(120, Math.round(W * (hM / wM)));
+  const c = cv(W, H), x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  const rnd = R(101 + variant * 37);
+  const ins = 2;
+  const Lx = ins, Rx = W - ins, top = ins, bot = H - ins, rad = (Rx - Lx) / 2, cx = W / 2, cy = top + rad;
+  const arch = () => {
+    x.beginPath();
+    x.moveTo(Lx, bot); x.lineTo(Lx, cy);
+    x.arc(cx, cy, rad, Math.PI, 0, false);
+    x.lineTo(Rx, bot); x.closePath();
+  };
+  // ── 실내 발광(황금빛)
+  x.save(); arch(); x.clip();
+  const pal = [
+    ['#fff6d8', '#f6d79a', '#dfae70'],   // 0 부티크
+    ['#fff2cf', '#f1cc8a', '#d4a065'],   // 1 리빙
+    ['#fff7dc', '#f3d595', '#d8aa6c'],   // 2 컬처
+    ['#ffecc2', '#eebf7f', '#c48c58'],   // 3 시네마
+  ][variant % 4];
+  const g = x.createLinearGradient(0, top, 0, bot);
+  g.addColorStop(0, pal[0]); g.addColorStop(0.42, pal[1]); g.addColorStop(1, pal[2]);
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // 천장 코브(위쪽 밝은 띠) + 2층 난간 띠(아치 하단 쪽 수평 띠)
+  const coveY = Math.round(cy - rad * 0.30);
+  const cg = x.createLinearGradient(0, coveY, 0, coveY + H * 0.10);
+  cg.addColorStop(0, 'rgba(255,250,232,0.85)'); cg.addColorStop(1, 'rgba(255,246,224,0)');
+  x.fillStyle = cg; x.fillRect(0, coveY, W, H * 0.10);
+  const mezzY = Math.round(top + (bot - top) * 0.58);
+  x.fillStyle = 'rgba(120,84,46,0.30)'; x.fillRect(0, mezzY, W, Math.max(2, H * 0.018));
+  x.fillStyle = 'rgba(255,244,214,0.35)'; x.fillRect(0, mezzY - H * 0.03, W, H * 0.028);
+  // 실내 실루엣 — 바닥 쪽 진열·가구(어두운 따뜻한 갈색)
+  const sil = 'rgba(96,60,28,0.34)';
+  const nSil = 3 + (variant % 2);
+  for (let i = 0; i < nSil; i++) {
+    const sw = W * (0.10 + rnd() * 0.10), sh = (bot - mezzY) * (0.35 + rnd() * 0.45);
+    const sx = Lx + rad * 0.25 + (i + 0.2 + rnd() * 0.5) * ((Rx - Lx - rad * 0.5) / nSil);
+    x.fillStyle = sil;
+    x.fillRect(sx, bot - sh, sw, sh);
+  }
+  // 샹들리에/램프 불빛 점 — 위쪽 1~2줄
+  for (let row = 0; row < 2; row++) {
+    const n = 4 + variant;
+    for (let i = 0; i < n; i++) {
+      const lx = Lx + (Rx - Lx) * ((i + 0.5) / n + (row ? 0.05 : 0));
+      const ly = coveY + H * (0.06 + row * 0.10);
+      const rg = x.createRadialGradient(lx, ly, 0, lx, ly, W * 0.05);
+      rg.addColorStop(0, 'rgba(255,252,236,0.95)'); rg.addColorStop(0.35, 'rgba(255,236,186,0.5)'); rg.addColorStop(1, 'rgba(255,226,160,0)');
+      x.fillStyle = rg; x.beginPath(); x.arc(lx, ly, W * 0.05, 0, 6.2832); x.fill();
+    }
+  }
+  // variant 3 시네마: 붉은 좌석 띠 + 스크린 빛
+  if (variant % 4 === 3) {
+    x.fillStyle = 'rgba(140,40,34,0.45)'; x.fillRect(Lx, mezzY + H * 0.05, Rx - Lx, bot - mezzY - H * 0.05);
+    x.fillStyle = 'rgba(215,235,255,0.40)'; x.fillRect(cx - rad * 0.55, mezzY - H * 0.12, rad * 1.1, H * 0.16);
+  }
+  // 유리 반사 하이라이트(옅은 사선 두 줄)
+  x.globalAlpha = 0.10; x.fillStyle = '#ffffff';
+  x.beginPath(); x.moveTo(Lx + rad * 0.5, top); x.lineTo(Lx + rad * 0.95, top); x.lineTo(Lx + rad * 0.2, bot); x.lineTo(Lx, bot); x.closePath(); x.fill();
+  x.globalAlpha = 1;
+  x.restore();
+
+  // ── 검정 프레임(아치 바깥 테두리) — 굵게, 황동빛 얇은 하이라이트
+  x.save(); arch();
+  x.lineWidth = Math.max(4, W * 0.036); x.strokeStyle = '#111216'; x.stroke();
+  x.lineWidth = Math.max(1, W * 0.008); x.strokeStyle = 'rgba(196,164,104,0.45)'; x.stroke();
+  x.restore();
+  // ── 멀리언(세로 2개 · 가로 3개) — 아치 안쪽만
+  x.save(); arch(); x.clip();
+  const barW = Math.max(3, W * 0.026), barW2 = Math.max(3, W * 0.022);
+  x.fillStyle = '#111216';
+  for (const k of [1 / 3, 2 / 3]) x.fillRect(Math.round(Lx + (Rx - Lx) * k - barW / 2), top, barW, bot - top);
+  for (const f of [0.30, 0.56, 0.80]) {
+    const yy = Math.round(top + (bot - top) * f);
+    x.fillRect(Lx, yy - barW2 / 2, Rx - Lx, barW2);
+  }
+  // 아치 처마(스프링 라인) 가로대
+  x.fillRect(Lx, Math.round(cy) - barW2 / 2, Rx - Lx, barW2);
+  x.fillStyle = 'rgba(206,176,118,0.30)';
+  for (const k of [1 / 3, 2 / 3]) x.fillRect(Math.round(Lx + (Rx - Lx) * k - barW / 2), top, 1.6, bot - top);
+  x.restore();
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping, aniso: 4 });
+}
+
+// 3연 회전문 실루엣(알파) — 유리 자동문 앞에 얹는 반투명 장식: 청동 개구부 프레임 + 상단 헤더 + 중앙 회전축 + 날개 실루엣
+export function revolvingDoorTex() {
+  const W = 384, H = 348, c = cv(W, H), x = c.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  const fx1 = 10, fx2 = W - 10, fy1 = 6, fy2 = H - 4, fw = 11;
+  const bronze = '#15161a', edge = 'rgba(206,176,118,0.48)';
+  // 개구부 프레임(청동)
+  x.fillStyle = bronze;
+  x.fillRect(fx1, fy1, fx2 - fx1, fw); x.fillRect(fx1, fy2 - fw, fx2 - fx1, fw);
+  x.fillRect(fx1, fy1, fw, fy2 - fy1); x.fillRect(fx2 - fw, fy1, fw, fy2 - fy1);
+  x.fillStyle = edge;
+  x.fillRect(fx1, fy1, fx2 - fx1, 1.6); x.fillRect(fx1, fy1, 1.6, fy2 - fy1);
+  // 상단 헤더(트랜섬) — 회전문 드럼 상부 띠
+  const hy = Math.round(fy1 + (fy2 - fy1) * 0.19);
+  x.fillStyle = bronze; x.fillRect(fx1, hy, fx2 - fx1, 13);
+  x.fillStyle = edge; x.fillRect(fx1, hy, fx2 - fx1, 1.4);
+  // 드럼 상부 곡면 힌트 — 헤더 아래 옅은 곡선 띠
+  x.strokeStyle = 'rgba(20,22,26,0.60)'; x.lineWidth = 5;
+  x.beginPath(); x.ellipse(W / 2, hy + 24, (fx2 - fx1) * 0.36, 16, 0, 0, Math.PI); x.stroke();
+  // 중앙 회전축 — 헤더 ~ 바닥
+  const cx = W / 2;
+  x.fillStyle = bronze;
+  x.fillRect(cx - 9, hy + 10, 18, fy2 - hy - 10);
+  x.fillStyle = edge; x.fillRect(cx - 9, hy + 10, 2, fy2 - hy - 10);
+  x.fillRect(cx - 26, hy + 14, 52, 9);
+  // 날개(정면에서 얇게 보이는 회전문 날개 2장) — 축 좌우로 살짝 꺾인 반투명 유리 + 청동 테두리
+  for (const s of [-1, 1]) {
+    const wx = cx + s * (fx2 - fx1) * 0.17;
+    const g = x.createLinearGradient(wx - 26, 0, wx + 26, 0);
+    g.addColorStop(0, 'rgba(255,232,182,0.07)'); g.addColorStop(0.5, 'rgba(255,240,206,0.24)'); g.addColorStop(1, 'rgba(255,232,182,0.07)');
+    x.fillStyle = g;
+    x.beginPath(); x.moveTo(cx, hy + 16); x.lineTo(wx + s * 22, hy + 26); x.lineTo(wx + s * 22, fy2 - 18); x.lineTo(cx, fy2 - 10); x.closePath(); x.fill();
+    x.strokeStyle = 'rgba(21,22,26,0.9)'; x.lineWidth = 5;
+    x.beginPath(); x.moveTo(wx + s * 22, hy + 26); x.lineTo(wx + s * 22, fy2 - 18); x.stroke();
+    x.strokeStyle = 'rgba(206,176,118,0.30)'; x.lineWidth = 1.2; x.stroke();
+  }
+  // 바닥 문턱
+  x.fillStyle = bronze; x.fillRect(fx1, fy2 - 20, fx2 - fx1, 6);
+  return textureFrom(c, { wrap: THREE.ClampToEdgeWrapping, aniso: 4 });
+}
+
+// 측면(동·서) 외관 패널 — 석재 + 아치창 줄 + 층별 필라스터를 한 장에 그린다(길이 lenM×높이 hM 미터 비율).
+//   반환 { map, emissive }: map = 석재+아치창(불 켜진 실내), emissive = 검은 바탕에 창·업라이트 빛만.
+export function sideFacadeTex({ lenM = 24, hM = 3.75, nWin = 4, variant = 0 } = {}) {
+  const W = Math.min(1024, Math.max(256, Math.round(lenM * 30)));
+  const H = Math.max(96, Math.round(W * (hM / lenM)));
+  const cm = cv(W, H), ce = cv(W, H);
+  const m = cm.getContext('2d'), e = ce.getContext('2d');
+  const rnd = R(311 + Math.round(lenM * 7) + variant * 13);
+  // 석재 바탕 + 코스 줄눈(0.8m)
+  const g = m.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#e9dcc2'); g.addColorStop(0.6, '#e2d3b7'); g.addColorStop(1, '#d3c2a3');
+  m.fillStyle = g; m.fillRect(0, 0, W, H);
+  e.fillStyle = '#000000'; e.fillRect(0, 0, W, H);
+  const course = H / Math.max(1, hM / 0.8);
+  m.strokeStyle = 'rgba(136,118,92,0.42)'; m.lineWidth = 1.4;
+  for (let y = course; y < H; y += course) { m.beginPath(); m.moveTo(0, y); m.lineTo(W, y); m.stroke(); }
+  for (let y = 0, r = 0; y < H; y += course, r++) {
+    const off = (r % 2) * (W / Math.max(2, nWin * 2));
+    for (let x = off; x < W; x += W / Math.max(2, nWin)) {
+      m.strokeStyle = 'rgba(136,118,92,0.30)'; m.lineWidth = 1.2;
+      m.beginPath(); m.moveTo(x, y); m.lineTo(x, Math.min(H, y + course)); m.stroke();
+    }
+  }
+  // 필라스터(세로 기둥) — 칸 경계마다 + 양끝
+  const N = Math.max(1, nWin), slot = W / N;
+  const pilW = Math.max(6, Math.min(slot * 0.14, W * 0.022));
+  const pilAt = (px) => {
+    m.fillStyle = 'rgba(255,248,232,0.62)'; m.fillRect(px - pilW / 2, H * 0.02, pilW, H * 0.95);
+    const sg = m.createLinearGradient(px - pilW / 2, 0, px - pilW / 2 - Math.max(4, pilW * 0.8), 0);
+    sg.addColorStop(0, 'rgba(90,74,52,0.30)'); sg.addColorStop(1, 'rgba(90,74,52,0)');
+    m.fillStyle = sg; m.fillRect(px - pilW / 2 - Math.max(4, pilW * 0.8), H * 0.02, Math.max(4, pilW * 0.8), H * 0.95);
+    m.fillStyle = 'rgba(120,100,74,0.35)'; m.fillRect(px + pilW / 2, H * 0.02, 1.4, H * 0.95);
+  };
+  pilAt(Math.max(2, pilW * 0.5));
+  pilAt(W - Math.max(2, pilW * 0.5));
+  for (let i = 1; i < N; i++) pilAt(slot * i);
+  // 상단 처마 몰딩 띠 + 하단 베이스
+  m.fillStyle = 'rgba(250,240,220,0.85)'; m.fillRect(0, 0, W, Math.max(3, H * 0.06));
+  m.fillStyle = 'rgba(110,92,68,0.45)'; m.fillRect(0, Math.max(3, H * 0.06), W, Math.max(2, H * 0.02));
+  m.fillStyle = 'rgba(120,102,78,0.55)'; m.fillRect(0, H - Math.max(3, H * 0.07), W, Math.max(3, H * 0.07));
+  // 아치 창 — 칸마다 하나(세로로 선 비율 유지: 폭 = 높이×0.8 이하, 칸 폭의 66% 이하)
+  const wh = H * 0.72, wy0 = H * 0.13, wy1 = wy0 + wh;
+  const ww = Math.min(wh * 0.86, slot * 0.66);
+  for (let i = 0; i < N; i++) {
+    const wx = slot * (i + 0.5) - ww / 2;
+    const rad = Math.min(ww / 2, wh * 0.5), cx = wx + ww / 2, cy = wy0 + rad;
+    const arch = (ctx) => {
+      ctx.beginPath(); ctx.moveTo(wx, wy1); ctx.lineTo(wx, cy); ctx.arc(cx, cy, rad, Math.PI, 0, false); ctx.lineTo(wx + ww, wy1); ctx.closePath();
+    };
+    for (const ctx of [m, e]) {
+      ctx.save(); arch(ctx); ctx.clip();
+      const gg = ctx.createLinearGradient(0, wy0, 0, wy1);
+      gg.addColorStop(0, '#fff4d2'); gg.addColorStop(0.45, '#f0cc8c'); gg.addColorStop(1, '#d2a066');
+      ctx.fillStyle = gg; ctx.fillRect(wx, wy0, ww, wh);
+      ctx.fillStyle = 'rgba(255,250,230,0.85)';
+      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(wx + ww * ((k + 0.5) / 4), wy0 + rad * 0.95, Math.max(1.5, ww * 0.035), 0, 6.2832); ctx.fill(); }
+      ctx.fillStyle = 'rgba(120,84,46,0.30)'; ctx.fillRect(wx, wy0 + wh * 0.60, ww, Math.max(1.5, wh * 0.02));
+      ctx.fillStyle = 'rgba(96,60,28,0.30)';
+      for (let k = 0; k < 2; k++) { const sw = ww * (0.16 + rnd() * 0.1); ctx.fillRect(wx + ww * (0.16 + k * 0.36), wy1 - wh * 0.26, sw, wh * 0.26); }
+      ctx.restore();
+      ctx.save(); arch(ctx); ctx.strokeStyle = '#111216'; ctx.lineWidth = Math.max(2.2, ww * 0.075); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = '#111216';
+      ctx.fillRect(cx - Math.max(1, ww * 0.025), wy0, Math.max(2, ww * 0.05), wh);
+      for (const f of [0.40, 0.72]) ctx.fillRect(wx, wy0 + wh * f - Math.max(1, wh * 0.014), ww, Math.max(2, wh * 0.028));
+    }
+  }
+  const mk = (canvas) => textureFrom(canvas, { wrap: THREE.ClampToEdgeWrapping, aniso: 4 });
+  return { map: mk(cm), emissive: mk(ce) };
 }

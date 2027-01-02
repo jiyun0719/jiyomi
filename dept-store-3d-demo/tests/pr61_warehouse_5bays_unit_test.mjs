@@ -134,9 +134,11 @@ test('A2. 창고 글씨 전면 제거 — 브랜드 고정 이름표·창고 A/B
   // 2027-01-03 지윤 님 "창고에 글씨 없애달라고" — shop_in_shop.js 코드(주석 제외)에 창고 글씨 자체가 0
   assert.doesNotMatch(shopCode, /창고/, 'shop_in_shop.js 코드·문자열에 창고 글씨 0');
   assert.doesNotMatch(shopCode, /보관 창고|미해금|벽 보드에서 해금|f1WarehouseSign/);
-  // 외부 간판(서쪽 주차장 면)은 직원실·관리실만 — 창고 1~5 문구 제거
-  assert.match(shopSrc, /'SERVICE & STAFF', '직원실 · 관리실'/);
-  assert.doesNotMatch(shopSrc, /'SERVICE & STAFF', '[^']*창고/);
+  // 2027-01-03 PR #64 (지윤 님 "관리실 글씨 써있는것도 없애라했어") — 외부 'SERVICE & STAFF' 간판까지 포함해 서쪽 스트립 텍스트 사인 0개
+  assert.doesNotMatch(shopSrc, /SERVICE & STAFF/);
+  assert.doesNotMatch(shopSrc, /'직원실 · 관리실'/);
+  const stripCodeA2 = shopCode.slice(shopCode.indexOf('export function buildServiceStrip1F'), shopCode.indexOf('export function buildRest2FPlinth'));
+  assert.equal((stripCodeA2.match(/signPlane\(/g) || []).length, 0, '스트립 signPlane 호출 0개');
 });
 
 test('A3. 해금 비용 — F1_WAREHOUSE_UNLOCK 잠정 기준(10,000원부터 +2,000원씩 · 5칸 합 70,000원)', () => {
@@ -369,28 +371,29 @@ test('C2. pathfind.js — NavWorld.warehouseGate 훅(기본 null) · inRegion l0
   assert.equal(nav.warehouseGate, null);
 });
 
-test('C3. shop_in_shop.js — [PR #62] 창고 사인 0개(민무늬 벽·문) · 해금형 경계 벽 4장(applyWarehouseUnlock 개폐) · 문틀 없는 깔끔한 출입구 2곳 · 직원실·관리실 사인 유지', () => {
+test('C3. shop_in_shop.js — [PR #62 → PR #64] 스트립 텍스트 사인 0개 · 문틀/문짝 0개 · 해금형 경계 벽 4장(applyWarehouseUnlock 개폐) · 문틀 없는 깔끔한 출입구 2곳', () => {
   // import — ELEV_CAB_1F(동벽 flush) · 창고 경계 벽 헬퍼
   assert.match(shopSrc, /L, F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,\n  ELEV_CAB_1F, F1_WAREHOUSE_WALLS, f1WarehouseWallOpen, f1WarehouseUnlockedList,\n\} from '\.\/layout\.js';/);
   assert.doesNotMatch(shopCode, /f1WarehouseSign|f1WarehouseUnlocked\b|setSignText|signTextOf/, '창고 사인 텍스트 생성·갱신 코드 0');
-  // 스트립 빌더에서 signPlane 은 총 4개 — 외부 간판(직원실·관리실) + 직원실·관리실 큰 벽면 사인 + 번호판 + 관리실 문 간판. 창고용 사인 호출 0
   const stripFn = shopCode.slice(shopCode.indexOf('export function buildServiceStrip1F'), shopCode.indexOf('export function buildRest2FPlinth'));
   const stripSrc = shopSrc.slice(shopSrc.indexOf('export function buildServiceStrip1F'), shopSrc.indexOf('export function buildRest2FPlinth'));
   assert.ok(stripFn.length > 500, 'buildServiceStrip1F 추출');
-  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 4, '스트립 사인 4개(전부 직원실·관리실·외부 간판)');
+  // PR #64 — 스트립(signPlane) 사인 총 0개: 외부 SERVICE & STAFF · 직원실/관리실 벽면 사인 · 번호판 · 홀 쪽 문 위 간판 전부 제거(민무늬 벽)
+  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 0, '스트립 사인 0개');
+  assert.doesNotMatch(stripFn, /signPlane\(/, '스트립 사인 호출 0');
+  assert.doesNotMatch(stripSrc, /SERVICE & STAFF|관리실 ·|직원실 · 관리실/);
   assert.doesNotMatch(stripFn, /warehouseSigns\.push/, '창고 사인 수집 0');
-  // 벽면 큰 사인·번호판은 !isWarehouse 가드, 홀 쪽 문 간판은 room.kind !== 'warehouse' 가드 안에서만
-  assert.match(stripFn, /const isWarehouse = r\.kind === 'warehouse';/);
-  assert.ok(stripFn.includes("const sgn = signPlane(isOffice ? 1.90 : 2.4, isOffice ? 0.56 : 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });"), '관리실 벽면 사인 축소(1.90×0.56)');
-  assert.ok(stripFn.includes("const num = signPlane(0.55, 0.5, r.label, '1F SERVICE', { tone: 'dark', glow: 0.45, px: 512, mesh: { ry: Math.PI / 2 } });"), '번호판 유지');
-  assert.ok(stripFn.includes("const hs = signPlane(hsW, hsH, room.label, room.sub, { tone: 'light', glow: 0.75, px: 1024, mesh: { ry: Math.PI / 2 } });"), '관리실 문 위 간판 유지');
+  // PR #64 — 서벽 문 5곳(F1_WEST_DOORS)의 황동/나무 문틀·문짝 자체도 0개(군더더기 없는 직각 개구부만)
+  assert.doesNotMatch(stripFn, /F1_WEST_DOORS/, '홀 쪽 문틀/간판 루프 0');
+  assert.doesNotMatch(stripFn, /M\.brass, -17\.55/, '홀 쪽 황동 문틀 0');
+  assert.doesNotMatch(stripFn, /M\.brass, -17\.85/, '스트립 쪽 황동 문틀 0');
   // PR #62 — 창고 1~5 사이 경계 벽은 동적 그룹 4장(문·금색 문틀 없음) · 직원실↔창고1·관리실 출입구 2곳만 문틀 없이 뚫는다
   assert.ok(stripFn.includes("for (const wall of F1_WAREHOUSE_WALLS) {"), '해금형 경계 벽 빌드');
   assert.ok(stripFn.includes("const cleanDividers = S.dividers.filter((zd) => !F1_WAREHOUSE_WALLS.some((w) => Math.abs(w.z - zd) < 1e-6));"), '깔끔한 출입구 2곳 분리');
   assert.doesNotMatch(stripFn, /M\.brass, sx, \(dh \+ 0\.05\) \/ 2, zd/, '내부 금색 문틀 제거');
   assert.match(stripFn, /skipSubtree: new Set\(toggleWalls\.map\(\(w\) => w\.group\)\)/);
-  // 창고 5칸 벽 상단 색 띠·바닥 톤은 그대로 유지(가드 밖)
-  assert.match(stripSrc, /구역 색 띠\(벽 상단\) — 창고 포함 7칸 모두 유지\n    addBox\(g, 0\.03, 0\.10, len - 0\.4, new THREE\.MeshStandardMaterial\(\{ color: r\.stripe/);
+  // 창고 5칸 벽 상단 색 띠·바닥 톤은 그대로 유지(가드 밖 · 글씨 없는 색 띠만)
+  assert.match(stripSrc, /구역 색 띠\(벽 상단\)만 유지[^\n]*\n    addBox\(g, 0\.03, 0\.10, len - 0\.4, new THREE\.MeshStandardMaterial\(\{ color: r\.stripe/);
   // 해금 개폐 — 잠긴 칸 경계 벽 ON(보임·콜라이더 활성) / 양옆 두 칸 해금 경계 벽 OFF(숨김·콜라이더 비활성)
   assert.ok(stripFn.includes("for (const w of toggleWalls) {\n      const open = f1WarehouseWallOpen(w.id, next);\n      w.group.visible = !open;\n      w.collider.active = !open;\n      w.open = open;\n    }"), 'applyWarehouseUnlock 경계 벽 개폐');
   assert.ok(stripFn.includes("W.applyWarehouseUnlock(null);"), '기본 잠김 초기화');
