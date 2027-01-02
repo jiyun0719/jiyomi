@@ -314,10 +314,10 @@ button { font-family: inherit; cursor: pointer; }
 #startScreen:has(#modePicker:not(.hidden)) .menu-panel { display: none; }
 #startScreen:has(#modePicker:not(.hidden)) .start-inner h1 { font-size: clamp(26px, 3.2vw, 42px); margin: 6px 0 2px; }
 #startScreen:has(#modePicker:not(.hidden)) .start-kr { margin-bottom: 10px; }
-/* 배경 레이어 — 1920×1080 단면도 원화를 풀스크린 cover · 오른쪽 center 정렬 */
-.start-bg { position: absolute; inset: 0; background-color: #0b1113; background-repeat: no-repeat; background-size: cover; background-position: right center; }
-/* 왼쪽 차콜 여백만 살짝 눌러 글자 대비 확보 — 디오라마(33.5%부터)는 건드리지 않는다 */
-.start-bg::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(7,10,11,0.88) 0%, rgba(7,10,11,0.62) 13%, rgba(7,10,11,0.24) 25%, rgba(7,10,11,0) 33.4%); }
+/* 배경 레이어 — 1920×1080 단면도 원화를 contain · 오른쪽 center 정렬(모든 데스크톱 비율에서 B1 바닥~지붕 100% 무크롭) + 남는 여백은 원화 배경 차콜 #0b1113 */
+.start-bg { position: absolute; inset: 0; background-color: #0b1113; background-repeat: no-repeat; background-size: contain; background-position: right center; }
+/* 왼쪽 차콜 여백을 #0b1113 에서 자연스럽게 잇고 글자 대비만 확보 — 디오라마(원화 33.5%부터)는 건드리지 않는다 */
+.start-bg::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, #0b1113 0%, rgba(11,17,19,0.86) 6%, rgba(11,17,19,0.6) 13%, rgba(11,17,19,0.24) 25%, rgba(11,17,19,0) 33.4%); }
 .start-inner { position: relative; text-align: left; padding: 36px 0 36px clamp(18px, 5vw, 88px); width: min(33vw, 620px); max-width: 620px; background: none; border: none; backdrop-filter: none; box-shadow: none; }
 .start-kicker { font-size: clamp(8.5px, 0.69vw, 11px); letter-spacing: clamp(0.12em, 0.3vw, 0.3em); color: var(--gold); display: flex; align-items: center; justify-content: flex-start; gap: clamp(6px, 0.7vw, 10px); flex-wrap: wrap; }
 .start-kicker i { width: clamp(16px, 1.7vw, 26px); height: 1px; background: var(--gold); flex: 0 0 auto; }
@@ -852,22 +852,61 @@ button { font-family: inherit; cursor: pointer; }
 
 
 /* ================= Phase A — 크림·딥그린·골드 UI 통일 ================= */
-/* 타이틀 · 세이브 슬롯 */
+/* 타이틀 · 세이브 슬롯 — 미니멀 럭셔리 리뉴얼: 초록 박스 전부 제거 → 차콜·브러시드 골드 헤어라인 · 텍스트 리스트 */
 #startScreen h1, .menu-panel h1, .start-title { font-family: var(--font-display); color: var(--bg-cream); letter-spacing: 0.01em; }
 #startScreen .kicker { color: var(--accent-gold-bright); letter-spacing: 0.24em; }
-#startScreen .menu-panel button, #startScreen .menu-panel .btn { border-radius: var(--radius-card); border: 1px solid rgba(201, 164, 92, 0.42); background: linear-gradient(180deg, rgba(25, 48, 40, 0.88), rgba(13, 27, 23, 0.93)); color: var(--bg-cream); }
-#startScreen .menu-panel button:hover { border-color: var(--accent-gold-bright); background: linear-gradient(180deg, rgba(36, 68, 56, 0.92), rgba(18, 39, 32, 0.95)); }
-/* PR #63 — 주 버튼 [▶ 바로 게임 시작]은 골드, 이어하기는 골드 테두리 세이브 카드, 나머지는 차콜 위 딥그린 */
-#startScreen .menu-panel button#quickStart { border-color: rgba(232, 201, 138, 0.9); background: linear-gradient(180deg, #e9cd93, #c19a52); color: #1c1710; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 240, 206, 0.55); }
-#startScreen .menu-panel button#quickStart:hover { border-color: #f6e3b8; background: linear-gradient(180deg, #f3d9a3, #cea65d); }
-#startScreen .menu-panel button#resumeBtn { border: 1px solid var(--accent-gold); background: linear-gradient(180deg, rgba(29, 59, 49, 0.95), rgba(16, 34, 28, 0.96)); box-shadow: var(--shadow-card); }
-#resumeBtn { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 4px; padding: 12px 14px; border-radius: var(--radius-card); border: 1px solid var(--accent-gold); background: linear-gradient(180deg, rgba(29, 59, 49, 0.95), rgba(16, 34, 28, 0.96)); box-shadow: var(--shadow-card); }
-#resumeBtn .save-slot-tag { font-family: var(--font-display); font-style: italic; font-size: 11px; letter-spacing: 0.18em; color: var(--accent-gold-bright); }
+#startScreen .menu-panel { display: flex; flex-direction: column; gap: 0; margin: 24px 0 0; max-width: 304px; width: 100%; }
+
+/* 주 버튼 [▶ 바로 게임 시작] — 단정하고 슬림한 브러시드 골드 (부제 숨김) */
+#startScreen .menu-panel button#quickStart {
+  display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 0;
+  width: 100%; margin: 0 0 8px; padding: 15px 22px; border-radius: 2px;
+  border: 1px solid rgba(244, 224, 178, 0.55);
+  background: linear-gradient(180deg, #e2c88e 0%, #c8a660 46%, #a88543 100%);
+  color: #17130c; text-align: center;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.55), 0 10px 26px rgba(0, 0, 0, 0.45);
+  transition: filter .18s, transform .18s, box-shadow .18s, border-color .18s;
+}
+#startScreen .menu-panel button#quickStart:hover { border-color: #f6e6c0; background: linear-gradient(180deg, #ecd49c 0%, #d2b06b 46%, #b18e4b 100%); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.6), 0 14px 30px rgba(0, 0, 0, 0.5); }
+#startScreen .menu-panel button#quickStart:active { transform: translateY(0); filter: brightness(0.97); }
+#startScreen .menu-panel button#quickStart b { font-size: 14.5px; font-weight: 700; letter-spacing: 0.16em; }
+#startScreen .menu-panel button#quickStart > span { display: none; }
+
+/* 이어하기 — 반투명 차콜 + 얇은 골드 헤어라인, 핵심 정보만 한 줄(DAY · 보유금 · 층 진행) */
+#startScreen .menu-panel button#resumeBtn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; margin: 0 0 12px; padding: 12px 18px 13px; border-radius: 2px;
+  border: 1px solid rgba(201, 164, 92, 0.5);
+  background: rgba(9, 14, 16, 0.58);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  color: var(--ink); text-align: left; box-shadow: none;
+  transition: border-color .18s, background .18s;
+}
+#startScreen .menu-panel button#resumeBtn:hover { border-color: var(--gold-bright); background: rgba(20, 26, 27, 0.74); transform: none; }
+#resumeBtn > b { font-size: 11px; font-weight: 600; letter-spacing: 0.24em; color: var(--gold-bright); }
 #saveInfo { display: block; }
-#saveInfo .save-slot-name { display: block; font-family: var(--font-display); font-size: 18px; color: var(--bg-cream); margin: 1px 0 6px; }
-#saveInfo .save-slot-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; color: var(--ink-dim); }
-#saveInfo .save-slot-grid em { font-style: normal; color: var(--bg-cream); font-weight: 600; font-variant-numeric: tabular-nums; }
-#saveInfo .save-slot-date { display: block; margin-top: 6px; font-size: 11px; color: var(--ink-dim); }
+#saveInfo .save-slot-tag, #saveInfo .save-slot-name, #saveInfo .save-slot-date { display: none; }
+#saveInfo .save-slot-grid { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; font-size: 13px; color: var(--ink); }
+#saveInfo .save-slot-grid > span { display: none; }
+#saveInfo .save-slot-grid em { font-style: normal; font-weight: 600; color: #f4ecdc; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; white-space: nowrap; }
+#saveInfo .save-slot-grid em ~ em::before { content: '·'; margin: 0 8px; color: rgba(201, 164, 92, 0.78); font-weight: 400; }
+
+/* 나머지 메뉴(새 게임 · 사장님 캐릭터 · 환경설정 · 나가기) — 텍스트 리스트 + 얇은 골드 헤어라인, 호버 시 골드 강조 */
+#startScreen .menu-panel .menu-item:not(#resumeBtn) {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+  width: 100%; margin: 0; padding: 10px 2px; border-radius: 0;
+  border: none; border-bottom: 1px solid rgba(201, 164, 92, 0.16);
+  background: none; color: rgba(244, 236, 220, 0.88); text-align: left; box-shadow: none;
+  transition: color .18s, border-color .18s, padding-left .18s, background .18s;
+}
+#startScreen .menu-panel .menu-item:not(#resumeBtn) b { font-size: 14px; font-weight: 500; letter-spacing: 0.14em; }
+#startScreen .menu-panel .menu-item:not(#resumeBtn) > span { display: none; }
+#startScreen .menu-panel .menu-item:not(#resumeBtn):hover {
+  border-bottom-color: rgba(232, 201, 138, 0.85); padding-left: 10px; transform: none;
+  background: linear-gradient(90deg, rgba(201, 164, 92, 0.12), transparent 72%); color: var(--gold-bright);
+}
+/* 하단 군더더기 문구(로딩 안내·조작 설명) 숨김 — 여백 있는 명품 포스터 구성 */
+#loadNote, #startScreen .start-foot { display: none; }
 /* 상단 HUD · 상태 칩 — 딥그린 알약 + 골드 숫자 */
 .stat { border-radius: var(--radius-pill); border: 1px solid rgba(201, 164, 92, 0.42); background: linear-gradient(180deg, rgba(29, 59, 49, 0.88), rgba(15, 32, 26, 0.9)); }
 .stat .k { color: var(--bg-cream-soft); opacity: 0.82; letter-spacing: 0.04em; }
@@ -1529,18 +1568,29 @@ button { font-family: inherit; cursor: pointer; }
 }
 
 /* =====================================================================
-   PR #63 — 시작화면 단면도 디오라마 반응형
-   16:9 보다 세로가 긴 노트북·태블릿(≤16/9, 가로)은 contain 으로 디오라마 전체를 보존하고
-   위·아래 여백은 원화 가장자리 색으로 채운다. 좁은 화면(≤900px)은 cover · right center 유지 +
-   아래쪽을 차콜로 녹여 글자를 읽히게 하고 메뉴를 하단 정렬한다.
+   PR #63 → 미니멀 럭셔리 — 시작화면 단면도 디오라마 반응형
+   데스크톱 모든 가로 비율에서 contain · right center 로 B1 바닥부터 지붕까지 100% 무크롭.
+   · 16:9 이상(와이드·울트라와이드): 왼쪽 남는 여백은 #0b1113 차콜 + 왼쪽 스크림으로 0px 경계 블렌드
+   · 16:9 보다 세로가 긴 화면(16:10·4:3): 위·아래 여백을 마스크 페이드로 #0b1113 에 0px 경계로 잇는다
+     (위 페이드 = 원화 상단 어두운 배경 3%, 아래 페이드 = B1 매장 바닥 y≈998 아래 플린스·바닥 그림자 7.6%만)
+   좁은 화면(≤900px)은 cover · right center 유지 + 메뉴 블록 뒤 차콜 스크림 · 하단 정렬.
    ===================================================================== */
 @media (min-width: 901px) and (max-aspect-ratio: 1777/1000) {
-  /* 위·아래 레터박스는 원화 가장자리 색을 그대로 이어 받아 경계가 보이지 않게 */
-  #startScreen { background:
-    linear-gradient(90deg, #050b0c 0%, #0a0f12 16%, #13191d 32%, #181e22 48%, #182023 64%, #0f1316 80%, #080b0e 96%) top / 100% 50% no-repeat,
-    linear-gradient(90deg, #2a3336 0%, #333c41 16%, #394247 32%, #4a4445 46%, #554c44 56%, #564b43 70%, #4b4642 80%, #3b3d42 88%, #333b3d 96%) bottom / 100% 50% no-repeat,
-    #0b1113; }
-  .start-bg { background-size: contain; background-position: right center; background-color: transparent; }
+  .start-bg {
+    --title-img-h: calc(100vw * 9 / 16);
+    --title-pad-y: calc((100vh - var(--title-img-h)) / 2);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent var(--title-pad-y), #000 calc(var(--title-pad-y) + var(--title-img-h) * 0.03), #000 calc(var(--title-pad-y) + var(--title-img-h) * 0.924), transparent calc(100% - var(--title-pad-y)));
+    mask-image: linear-gradient(to bottom, transparent 0, transparent var(--title-pad-y), #000 calc(var(--title-pad-y) + var(--title-img-h) * 0.03), #000 calc(var(--title-pad-y) + var(--title-img-h) * 0.924), transparent calc(100% - var(--title-pad-y)));
+  }
+}
+/* 16:9보다 가로가 긴 울트라와이드: 원화 왼쪽 남는 #0b1113 여백과 원화 왼쪽 가장자리(어두운 차콜) 사이를 마스크 페이드로 0px 경계 블렌드 */
+@media (min-width: 901px) and (min-aspect-ratio: 1778/1000) {
+  .start-bg {
+    --title-img-w: calc(100vh * 16 / 9);
+    --title-img-x: calc(100vw - var(--title-img-w));
+    -webkit-mask-image: linear-gradient(to right, transparent 0, transparent var(--title-img-x), #000 calc(var(--title-img-x) + var(--title-img-w) * 0.07), #000 100%);
+    mask-image: linear-gradient(to right, transparent 0, transparent var(--title-img-x), #000 calc(var(--title-img-x) + var(--title-img-w) * 0.07), #000 100%);
+  }
 }
 @media (max-width: 900px) {
   .start-bg { background-size: cover; background-position: right center; background-color: #0b1113; }
@@ -1551,6 +1601,5 @@ button { font-family: inherit; cursor: pointer; }
   #startScreen .start-kicker { font-size: 10px; letter-spacing: 0.24em; }
   #startScreen .start-inner h1 { font-size: clamp(38px, 10vw, 56px); }
   #startScreen .start-kr { font-size: 12px; letter-spacing: 0.42em; }
-  #startScreen .menu-panel { max-width: 340px; }
-  #startScreen .start-foot { margin-top: 14px; }
+  #startScreen .menu-panel { max-width: 304px; }
 }
