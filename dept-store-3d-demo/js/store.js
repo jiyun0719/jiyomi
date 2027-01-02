@@ -1,10 +1,11 @@
 // 백화점 건물(1F·2F·에스컬레이터·주차장·외부 도심)을 절차적으로 짓는다.
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, b1RampY, ELEV_CAB, ELEV_OPEN, elevOpenSpans, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS } from './layout.js';
+import { L, STAIRS, EXP, ex, ez, spreadGroup, spreadRect, surfaceY, rampY, FACE_YAW, localToWorld, boothModule, shelfSpanLocal, floorY, floorOf, FLOORS, stripSpans, CEIL_HOLES, PRAMP, pRampY, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, b1RampY, ELEV_CAB, ELEV_OPEN, elevOpenSpans, REST_BLOCKS, EAST_WALL_FACE, FLOOR_BY_ID, F1_STAGE_BARRIERS, F1_WEST_DOORS } from './layout.js';
 import { BOOTHS, BY_ID, BRAND_BY_ID, DECOR, CCTV_SPOTS, POPUP_SPOT, buildItemMesh, productEffSize } from './products.js';
 import { mountGLB, onGLB } from './glb.js';
 import { buildFloors, applyRestroomState, rectMinusHole, mergeStaticGroup } from './floors.js';
+import { buildShopInShop1F } from './shop_in_shop.js';
 import { buildExpansionWalls } from './expansion_walls.js';
 import { buildWarehouseWorld } from './warehouse_world.js';
 import { buildCarModel } from './carmodel.js';
@@ -506,6 +507,8 @@ export function buildStore(scene, renderer) {
   buildExpansionWalls(scene, W, M);
   // MGD-WAREHOUSE-001 Phase 1 — 1F 서측 하역장 마킹·간판·재활용 압축함 + 입고 상자 InstancedMesh 렌더러(W.warehouse)
   buildWarehouseWorld(scene, W, M);
+  // 2027-01-03 PR #60 샵인샵 Step 1 — 1F 동북 코너 화장실(남향) · 동쪽 ELV 타워 · 서쪽 서비스/창고 스트립 · 2F 화장실 기단
+  buildShopInShop1F(scene, W);
   // 2F 잠금 시 아트리움·열린 로비 위를 덮는 임시 천장 마감판 1장 (표시는 expansion_walls.setView 가 관리)
   {
     const FW = L.floor.x2 - L.floor.x1, FD = L.floor.z2 - L.floor.z1;
@@ -686,10 +689,10 @@ function buildShell(scene, W, M) {
     W.escHoleCovers.add(cover);
   }
   scene.add(W.escHoleCovers);
-  // 1F 화장실 블록이 외벽을 뚫고 밖으로 파고들 수 있게 외벽에 개구부(d38)
-  const RB1 = REST_BLOCKS['1F'], RB2 = REST_BLOCKS['2F'];
+  // 2F 화장실 블록만 외벽을 뚫고 밖으로 파고든다(d38).
+  //   2027-01-03 PR #60: 1F 화장실은 동북 코너 실내(남향)로 이동 — 1F 동벽 개구부 없음(벽 연속).
+  const RB2 = REST_BLOCKS['2F'];
   const SHELL_E_HOLES = [
-    { z1: RB1.z1 - 0.12, z2: RB1.az2 + 0.12, y1: 0, y2: 3.12 },
     { z1: RB2.z1 - 0.12, z2: RB2.az2 + 0.12, y1: F.h1, y2: F.h1 + 3.12 },
   ];
 
@@ -700,8 +703,10 @@ function buildShell(scene, W, M) {
   //   예전엔 통짜 벽이 카 안을 가로질러 미러를 가리고, 카메라가 벽 속으로 들어가면 backface 컬링으로 '뒷벽 뚫림'이 보였다.
   //   남는 벽: z [F.z1-0.3, EZ1]·[EZ2, F.z2+0.3] · 1F/2F 사이 y 3.63~4.00 · 상단 y 7.63~7.75.
   //   개구 끝단은 카 샤프트 외피(facadeStone)가 그대로 막는다.
+  // 2027-01-03 PR #60: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 4곳(F1_WEST_DOORS)만 뚫는다.
+  //   2F 카(서벽 매립) 개구부는 그대로 y 4.00~7.63 · z ELEV_OPEN.
   const SHELL_W_HOLES = [
-    { z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, y1: 0, y2: 3.63 },     // 1F 카 (샤프트 상단까지)
+    ...F1_WEST_DOORS.map((d) => ({ z1: d.z1, z2: d.z2, y1: 0, y2: d.h })),
     { z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, y1: 4.00, y2: 7.63 },  // 2F 카 (4.0 + 샤프트 상단)
   ];
   wallSegZ(scene, { x: F.x1 - 0.15, thick: 0.3, z1: F.z1 - 0.3, z2: F.z2 + 0.3, y1: 0, y2: H, mat: M.wall, holes: SHELL_W_HOLES });
@@ -725,15 +730,22 @@ function buildShell(scene, W, M) {
   //   이 벽 콜라이더는 전 층(floor:null)이라 카 문 개구부까지 막고 있었다 그 자리는 엘리베이터 코어가 자기 벽 콜라이더로 막는다.
   // d35: 이 외곽 벽 콜라이더는 1F 전용이다(floor 0). 예전엔 floor 미지정=전 층이라
   //   지하로 넓힌 B2 안(z ±20 부근)에 보이지 않는 벽 사각형이 생겨 주차장을 가로질러 막았다.
-  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, F.z1, ELEV_CAB.z1 - 0.16, { floor: 0, tag: 'wall' });
-  W.addCollider(F.x1 - 0.5, F.x1 + 0.35, ELEV_CAB.z2 + 0.16, F.z2, { floor: 0, tag: 'wall' });
+  // 2027-01-03 PR #60: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 4곳만 뚫고 나머지를 막는다.
+  {
+    let zPrev = F.z1;
+    for (const d of [...F1_WEST_DOORS].sort((a, b) => a.z1 - b.z1)) {
+      if (d.z1 - zPrev > 0.05) W.addCollider(F.x1 - 0.5, F.x1 + 0.35, zPrev, d.z1, { floor: 0, tag: 'wall' });
+      zPrev = d.z2;
+    }
+    if (F.z2 - zPrev > 0.05) W.addCollider(F.x1 - 0.5, F.x1 + 0.35, zPrev, F.z2, { floor: 0, tag: 'wall' });
+  }
   // 동벽 — B2 지하주차장 경사로 출입구 자리(z 6.4~9.1)와 1F·2F 화장실 블록 개구부는 비워 둔다(제보 14·d38)
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, F.z1, PRAMP.door.z1, { floor: 0, tag: 'wall' });
   W.addCollider(F.x2 - 0.35, F.x2 + 0.5, PRAMP.door.z2, F.z2, { floor: 0, tag: 'wall' });
-  // 화장실 블록 z 구간만 빼고 동쪽 외벽 콜라이더를 다시 건다(1F 블록은 floor 0 — z -6.72~1.70 비움)
+  // 2027-01-03 PR #60: 1F 화장실이 동북 코너 실내로 이동 — 1F 동벽 콜라이더는 B2 경사로 문 자리(PRAMP.door)만 빼고 연속으로 막는다.
   W.colliders = W.colliders.filter((c) => !(c.tag === 'wall' && c.floor === 0 && Math.abs(c.x1 - (F.x2 - 0.35)) < 0.02));
   {
-    const zr = [[F.z1, RB1.z1 - 0.12], [RB1.az2 + 0.12, PRAMP.door.z1], [PRAMP.door.z2, F.z2]];
+    const zr = [[F.z1, PRAMP.door.z1], [PRAMP.door.z2, F.z2]];
     for (const [za, zb] of zr) if (zb - za > 0.05) W.addCollider(F.x2 - 0.35, F.x2 + 0.5, za, zb, { floor: 0, tag: 'wall' });
   }
   W.addCollider(F.x1, F.x2, F.z1 - 0.5, F.z1 + 0.35, { floor: 0, tag: 'wall' });
@@ -845,27 +857,37 @@ function buildShell(scene, W, M) {
 function buildWallTrim(scene, M, F, gy) {
   const H = F.h2;
   const panelH = 0.95;
-  // d38: 동쪽 벽은 1F 화장실 블록 자리(1F 높이)를 비우고 구간으로 나눠 붙인다
-  const RB1 = REST_BLOCKS['1F'];
-  const eastSpans = [
-    [F.z1, RB1.z1 - 0.14],
-    [RB1.az2 + 0.14, F.z2],
-  ].filter(([a, b]) => b - a > 0.4);
+  // 2027-01-03 PR #60 — 동쪽 벽은 1F 화장실이 실내로 옮겨 1F 벽면 마감은 연속이고,
+  //   2F 화장실 매립 블록(RB2) 자리만 2F 높이 띠(상단 몰딩)에서 비운다.
+  //   서쪽 벽은 1F 서비스 문 4곳(F1_WEST_DOORS)에서 하단 웨인스코트·황동 리빌을 비우고, 2F 엘리베이터 개구부(ELEV_OPEN)는 상단 몰딩에서 비운다.
+  const RB2 = REST_BLOCKS['2F'];
+  const cutBy = (spans, cuts) => {
+    let out = spans;
+    for (const [c1, c2] of cuts) {
+      out = out.flatMap(([a, b]) => {
+        if (b <= c1 || a >= c2) return [[a, b]];
+        return [[a, Math.min(b, c1)], [Math.max(a, c2), b]];
+      }).filter(([a, b]) => b - a > 0.04);
+    }
+    return out;
+  };
+  const westDoorCuts = F1_WEST_DOORS.map((d) => [d.z1, d.z2]);
   const walls = [
     { axis: 'x', at: F.z1, from: F.x1, to: F.x2, n: 1 },              // 북
     { axis: 'x', at: F.z2, from: F.x1, to: L.door.x1, n: -1 },        // 남(좌)
     { axis: 'x', at: F.z2, from: L.door.x2, to: F.x2, n: -1 },        // 남(우)
     { axis: 'z', at: F.x1, from: F.z1, to: F.z2, n: 1 },              // 서
-    ...eastSpans.map(([a, b]) => ({ axis: 'z', at: F.x2, from: a, to: b, n: -1 })),  // 동(화장실 블록 비움)
+    { axis: 'z', at: F.x2, from: F.z1, to: F.z2, n: -1 },             // 동
   ];
   for (const w of walls) {
     const len = Math.abs(w.to - w.from);
     if (len < 0.4) continue;
     const off = 0.055 * w.n;
-    // 2027-01-01 (MGD-ELEVATOR-CLIP-001): 서벽은 엘리베이터 카 개구부(ELEV_OPEN z)를 비운다 —
-    //   연속 띠(웨인스코트·황동 리빌·상단 몰딩)는 [from, EZ1] / [EZ2, to] 두 토막으로 나눠 붙인다.
     const isWest = w.axis === 'z' && w.at === F.x1;
-    const bands = isWest ? [[w.from, ELEV_OPEN.z1], [ELEV_OPEN.z2, w.to]] : [[w.from, w.to]];
+    const isEast = w.axis === 'z' && w.at === F.x2;
+    const bottomSpans = isWest ? cutBy([[w.from, w.to]], westDoorCuts) : [[w.from, w.to]];
+    const topSpans = isWest ? cutBy([[w.from, w.to]], [[ELEV_OPEN.z1, ELEV_OPEN.z2]])
+      : isEast ? cutBy([[w.from, w.to]], [[RB2.z1 - 0.14, RB2.az2 + 0.14]]) : [[w.from, w.to]];
     const placeSpan = (thick, y, h, mat, extra, a, b) => {
       const sl = Math.abs(b - a);
       if (sl < 0.05) return;
@@ -873,29 +895,32 @@ function buildWallTrim(scene, M, F, gy) {
       if (w.axis === 'x') addBox(scene, sl, h, thick, mat, sc, y, w.at + off + extra * w.n, { receive: false });
       else addBox(scene, thick, h, sl, mat, w.at + off + extra * w.n, y, sc, { receive: false });
     };
-    for (const [a, b] of bands) {
+    for (const [a, b] of bottomSpans) {
       // Phase A — 공용 로비·복도 웨인스코트: 딥그린 락커 + 황동 리빌(크림 벽·골드 몰딩과 3색 통일)
       placeSpan(0.07, panelH / 2, panelH, M.deepGreen, 0, a, b);
       // 황동 리빌
       placeSpan(0.085, panelH + 0.03, 0.035, M.brass, 0, a, b);
+    }
+    for (const [a, b] of topSpans) {
       // 상단 몰딩
       placeSpan(0.12, H - 0.42, 0.14, M.cream, 0, a, b);
       placeSpan(0.14, H - 0.5, 0.03, M.brassDim, 0, a, b);
     }
-    // 웨인스코트 세로 황동 조인트 — 서벽 개구부 안(t ∈ ELEV_OPEN)이면 세우지 않는다
+    // 웨인스코트 세로 황동 조인트 — westDoorCuts(서쪽 1F 문 4곳 · ELEV_OPEN 포함) 안이면 세우지 않는다
     const step = 2.6;
     const n = Math.max(1, Math.round(len / step));
     for (let i = 0; i <= n; i++) {
       const t = w.from + ((w.to - w.from) * i) / n;
-      if (isWest && t >= ELEV_OPEN.z1 && t <= ELEV_OPEN.z2) continue;
+      if (isWest && westDoorCuts.some(([a, b]) => t > a && t < b)) continue;
       if (w.axis === 'x') addBox(scene, 0.035, panelH, 0.09, M.brass, t, panelH / 2, w.at + off, { receive: false });
       else addBox(scene, 0.09, panelH, 0.035, M.brass, w.at + off, panelH / 2, t, { receive: false });
     }
-    // 플루티드 필라스터 (벽면 리듬) — 서벽 개구부 안 필라스터(황동 베이스 포함)는 세우지 않는다
+    // 플루티드 필라스터 (벽면 리듬) — 서벽 개구부(2F 엘리베이터) 안 · 동벽 2F 화장실 블록 자리 필라스터는 세우지 않는다
     const pn = Math.max(1, Math.round(len / 6.2));
     for (let i = 1; i < pn; i++) {
       const t = w.from + ((w.to - w.from) * i) / pn;
-      if (isWest && t >= ELEV_OPEN.z1 && t <= ELEV_OPEN.z2) continue;
+      if (isWest && t >= ELEV_OPEN.z1 - 0.31 && t <= ELEV_OPEN.z2 + 0.31) continue;
+      if (isEast && t + 0.31 > RB2.z1 - 0.14 && t - 0.31 < RB2.az2 + 0.14) continue;
       if (w.axis === 'x') {
         addBox(scene, 0.62, H - 0.6, 0.1, M.wallPanel, t, (H - 0.6) / 2, w.at + off + 0.03 * w.n, { receive: false });
         addBox(scene, 0.7, 0.1, 0.14, M.brassDim, t, 0.06, w.at + off, { receive: false });

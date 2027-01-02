@@ -2,7 +2,7 @@
 // 각 층은 하나의 THREE.Group 으로 묶여 층 이동 시 visible 만 전환된다(렉 방지).
 import * as THREE from 'three';
 import * as TEX from './textures.js';
-import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, B1_BEVERAGE_ROW, ELEV_CAB, elevOpenSpans, REST_BLOCKS, REST_ANNEX_D } from './layout.js';
+import { L, STAIRS, EXP, spreadGroup, spreadRect, FLOORS, FLOOR_BY_ID, floorY, stripSpans, CEIL_HOLES, PRAMP, B1_STAIRS, B1_HOLE, B1_HOLES, B1_ESC_OPENING, B1_ISLAND_COLLIDERS, B1_BEVERAGE_ROW, ELEV_CAB, elevOpenSpans, REST_BLOCKS, REST_ANNEX_D, elevCabOf, F1_REST_LAYOUT } from './layout.js';
 import { mountGLB, mountGLBInstanced } from './glb.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
@@ -213,12 +213,13 @@ export function buildFloors(scene, W) {
 
   // d38: 화장실·수유실·미화실은 6개 층 모두 동쪽 외벽 안쪽으로 매립 — 문틀·간판만 외벽에서 0.35m 돌출,
   //   내부 공간은 외벽 밖으로 4.8m 깊이 파고든다. (REST_BLOCKS 좌표)
-  for (const fid of ['1F', '2F', '3F', '4F', '5F', 'B1']) {
+  for (const fid of ['2F', '3F', '4F', '5F', 'B1']) {
     const rb = REST_BLOCKS[fid];
     W.restrooms[fid] = buildRestroomUnit(scene, W, {
       floor: FLOOR_BY_ID[fid].code, x1: rb.x1, x2: rb.x2, z1: rb.z1, z2: rb.z2, id: fid, label: fid, wallX: rb.wallX, embedded: true,
     });
   }
+  // 2027-01-03 PR #60 — 1F 화장실은 동북 코너 실내(남향) 유닛: shop_in_shop.js buildRestroom1FSouth 가 buildStore 안에서 W.restrooms['1F'] 를 채운다.
 
   // 1F·2F 는 메인 월드라 층그룹 Y가 0 이지만, 엘리베이터 코어는 7개 층 모두 같은 위치에 있어야 한다
   buildElevatorCore(scene, W, FLOOR_BY_ID['1F'], W.floorGroups['1F'], M);
@@ -226,7 +227,8 @@ export function buildFloors(scene, W) {
   buildElevatorCore(scene, W, FLOOR_BY_ID['2F'], g2f, M);
 
   // 1F 화장실 안내 지점(손님 AI가 쓰는 좌표) — 유닛 서쪽 문 앞(새 매립 문틀 앞 = x1 - 0.9)
-  W.restroom = { x: REST_BLOCKS['1F'].x1 - 0.9, z: -3.4, door: { x: REST_BLOCKS['1F'].x1 - 0.9, z: -3.4 }, floor: 0 };
+  // 1F 화장실 안내 지점(손님 AI 목적지) — 2027-01-03 PR #60 남향 화장실 정문(남자 문) 앞
+  W.restroom = { x: F1_REST_LAYOUT.doorFront.x, z: F1_REST_LAYOUT.doorFront.z, door: { x: F1_REST_LAYOUT.doorFront.x, z: F1_REST_LAYOUT.doorFront.z }, floor: 0 };
 
   W.floorByName = (code) => FLOORS.find((f) => f.code === code) || FLOORS[2];
 
@@ -598,30 +600,39 @@ function buildFloor(scene, W, def, M) {
 function buildElevatorCore(scene, W, def, g, M) {
   // Phase A — 엘리베이터 카 내부를 불투명 마감(미러·대리석·조명)으로 닫고, 자동문은 문틀 뒤 포켓으로 수납한다.
   //   · 예전: 카 벽이 투명 유리(opacity 0.14)라 홀 반대편까지 뚫려 보였고(제보), 문짝이 열리며 층 선택 패널을 덮었다.
-  const DX = -6.24;
-  const x1 = -12.05 + DX, x2 = -10.45 + DX, z1 = ELEV_CAB.z1, z2 = ELEV_CAB.z2;  // 카 내부 z 폭 1.6m (ELEV_CAB와 동일)
-  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  // 2027-01-03 PR #60 — 카 좌표를 elevCabOf(층)으로 고른다:
+  //   · 1F(코드 0)는 동쪽 코어의 독립 카(ELEV_CAB_1F · 문이 서쪽(-x)으로 열림 · dir -1)
+  //   · 2F~5F·B1·B2 는 기존 서벽 매립 카(ELEV_CAB · 문이 동쪽(+x) · dir 1) 그대로.
+  //   문이 열리는 쪽(dir)을 기준으로 깊이 u(PX)·바깥 d(OUT) 를 계산해 같은 빌더가 양방향을 짓는다.
+  const cab = elevCabOf(def.code);
+  const dir = cab.dir === -1 ? -1 : 1;
+  const x1 = cab.x1, x2 = cab.x2, z1 = cab.z1, z2 = cab.z2;
+  const cx = (x1 + x2) / 2, cz = cab.cz !== undefined ? cab.cz : (z1 + z2) / 2;
+  // u = 카 안쪽 깊이 좌표(뒷벽 0 → 문 앞 안쪽 면 1.6m) · d = 문 앞 안쪽 면에서 바깥쪽으로 나온 거리
+  const PX = (u) => (dir > 0 ? x1 + u : x2 - u);
+  const OUT = (d) => (dir > 0 ? x2 + d : x1 - d);
+  const RY_FACE = dir > 0 ? Math.PI / 2 : -Math.PI / 2;   // 문 쪽을 향하는 평면 회전
   const H = 3.55;
   const steel = new THREE.MeshStandardMaterial({ color: 0xc3c7cd, metalness: 0.88, roughness: 0.26 });
   const steelDark = new THREE.MeshStandardMaterial({ color: 0x767c85, metalness: 0.8, roughness: 0.38 });
   const cabH = 2.42;                         // 카 내부 천장 높이
   const dw = 1.52, dh = 2.16;                // 문 개구부 폭·높이
-  // ── 샤프트 외피 — 외벽과 카 사이 빈틈 없이 감싸 밀착(외벽 밖으로 나온 뒤쪽도 석재로 마감)
-  addBox(g, 0.16, H, z2 - z1 + 0.44, M.facadeStone, x1 - 0.13, H / 2, cz, { receive: false, cast: false });
+  // ── 샤프트 외피 — 카를 빈틈 없이 감싼다(외벽 밖으로 나온 뒤쪽도 석재로 마감)
+  addBox(g, 0.16, H, z2 - z1 + 0.44, M.facadeStone, PX(-0.13), H / 2, cz, { receive: false, cast: false });
   addBox(g, x2 - x1 + 0.46, H, 0.16, M.facadeStone, cx, H / 2, z1 - 0.13, { receive: false, cast: false });
   addBox(g, x2 - x1 + 0.46, H, 0.16, M.facadeStone, cx, H / 2, z2 + 0.13, { receive: false, cast: false });
   addBox(g, x2 - x1 + 0.46, 0.16, z2 - z1 + 0.44, M.facadeStone, cx, H - 0.08, cz, { receive: false, cast: false });
   // ── 카 내부 마감
-  // 뒷벽(서): 미러 패널 3장 + 황동 몰딩
-  const backX = x1 + 0.05;
+  // 뒷벽: 미러 패널 3장 + 황동 몰딩
+  const backX = PX(0.05);
   const backW = z2 - z1 - 0.16;
   for (let i = 0; i < 3; i++) {
     const zc = z1 + 0.08 + backW * ((i + 0.5) / 3);
     addBox(g, 0.03, 2.06, backW / 3 - 0.06, M.mirror, backX, 1.15, zc, { receive: false, cast: false });
   }
-  for (const zz of [z1 + 0.08, z1 + 0.08 + backW / 3, z1 + 0.08 + backW * 2 / 3, z2 - 0.08]) addBox(g, 0.055, 2.26, 0.05, M.brass, backX + 0.015, 1.2, zz, { receive: false, cast: false });
-  addBox(g, 0.06, 0.08, z2 - z1 - 0.1, M.brass, backX + 0.01, 0.09, cz, { receive: false, cast: false });
-  addBox(g, 0.06, 0.08, z2 - z1 - 0.1, M.brass, backX + 0.01, 2.24, cz, { receive: false, cast: false });
+  for (const zz of [z1 + 0.08, z1 + 0.08 + backW / 3, z1 + 0.08 + backW * 2 / 3, z2 - 0.08]) addBox(g, 0.055, 2.26, 0.05, M.brass, PX(0.065), 1.2, zz, { receive: false, cast: false });
+  addBox(g, 0.06, 0.08, z2 - z1 - 0.1, M.brass, PX(0.06), 0.09, cz, { receive: false, cast: false });
+  addBox(g, 0.06, 0.08, z2 - z1 - 0.1, M.brass, PX(0.06), 2.24, cz, { receive: false, cast: false });
   // 좌우(남·북) 벽: 크림 대리석 + 딥그린 띠 + 황동 핸드레일
   for (const sz of [z1 + 0.045, z2 - 0.045]) {
     addBox(g, x2 - x1 - 0.08, 2.3, 0.07, M.marblePlain, cx, 1.18, sz, { receive: false, cast: false });
@@ -635,8 +646,8 @@ function buildElevatorCore(scene, W, def, g, M) {
   addBox(g, x2 - x1 - 0.04, 0.07, z2 - z1 - 0.04, M.marblePlain, cx, 0.045, cz, { receive: true, cast: false });
   addBox(g, x2 - x1 - 0.06, 0.05, z2 - z1 - 0.06, M.lightPanel, cx, cabH + 0.005, cz, { receive: false, cast: false });
   for (const zz of [z1 + 0.06, z2 - 0.06]) addBox(g, x2 - x1 - 0.04, 0.06, 0.1, M.brass, cx, cabH - 0.03, zz, { receive: false, cast: false });
-  // ── 앞면(x2) 스틸 벽 — 문 개구부(폭 dw)만 비우고 좌·우 포켓 패널 + 상부 판
-  const FX = x2 + 0.07, FT = 0.14;
+  // ── 문 쪽 스틸 벽 — 문 개구부(폭 dw)만 비우고 좌·우 포켓 패널 + 상부 판
+  const FX = OUT(0.07), FT = 0.14;
   const openingZ1 = cz - dw / 2 - 0.05, openingZ2 = cz + dw / 2 + 0.05;   // 문틀 바깥 끝
   const pocketSpan = 0.86;                                                // 열린 문짝(0.71m)이 완전히 숨는 폭
   // 북쪽 포켓 패널 / 남쪽 포켓 패널
@@ -645,17 +656,19 @@ function buildElevatorCore(scene, W, def, g, M) {
   // 상부 판 (문 위 + 천장까지)
   addBox(g, FT, H - dh - 0.12, z2 - z1 + pocketSpan * 2 + 0.2, steel, FX, (H + dh + 0.12) / 2, cz, { receive: false });
   // 포켓 패널 세로 황동 인레이
-  for (const zc of [openingZ1 - pocketSpan + 0.12, openingZ2 + pocketSpan - 0.12]) addBox(g, 0.03, dh, 0.07, M.brassDim, FX + 0.075, dh / 2 + 0.04, zc, { receive: false });
+  for (const zc of [openingZ1 - pocketSpan + 0.12, openingZ2 + pocketSpan - 0.12]) addBox(g, 0.03, dh, 0.07, M.brassDim, OUT(0.145), dh / 2 + 0.04, zc, { receive: false });
   // 문틀 — 황동
-  addBox(g, 0.14, 0.1, dw + 0.2, M.brass, x2 + 0.145, dh + 0.05, cz, { receive: false });
-  for (const s of [-1, 1]) addBox(g, 0.14, dh, 0.1, M.brass, x2 + 0.145, dh / 2, cz + s * (dw / 2 + 0.05), { receive: false });
+  addBox(g, 0.14, 0.1, dw + 0.2, M.brass, OUT(0.145), dh + 0.05, cz, { receive: false });
+  for (const s of [-1, 1]) addBox(g, 0.14, dh, 0.1, M.brass, OUT(0.145), dh / 2, cz + s * (dw / 2 + 0.05), { receive: false });
   // 문 안쪽 어두운 문턱
-  addBox(g, 0.16, 0.03, dw, M.stoneTop, x2 + 0.08, 0.015, cz, { receive: false, cast: false });
+  addBox(g, 0.16, 0.03, dw, M.stoneTop, OUT(0.08), 0.015, cz, { receive: false, cast: false });
   // ── 양문형 슬라이딩 도어 — 닫히면 가운데 세로 틈이 또렷한 두 짝, 열리면 문틀 뒤 포켓으로 밀려 숨는다
   const leafW = dw / 2 - 0.04;
   const doorGlass = new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.9 });
-  const leafX = x2 + 0.20;
-  const pocketX = 0.135;                     // 열릴 때 뒤(-x)로 들어가 스틸 패널 뒤에 숨는 깊이
+  const leafX = OUT(0.20);
+  // 열릴 때 뒤(문 반대쪽)로 들어가 스틸 패널 뒤에 숨는 깊이 — game.js 는 position.x = -pocketX * open 로 움직인다.
+  //   dir 1(문 +x): pocketX +0.135 → -x 로 숨음 · dir -1(문 -x): pocketX -0.135 → +x 로 숨음.
+  const pocketX = dir * 0.135;
   W.elevatorDoorSets = W.elevatorDoorSets || [];
   for (const s of [-1, 1]) {
     const closedZ = cz + s * (0.035 + leafW / 2);
@@ -664,63 +677,66 @@ function buildElevatorCore(scene, W, def, g, M) {
     leafG.position.set(0, 0, closedZ);
     g.add(leafG);
     addBox(leafG, 0.07, dh - 0.06, leafW, steel, leafX, dh / 2, 0, { receive: false });
-    addBox(leafG, 0.012, dh - 0.06, 0.012, steelDark, leafX + 0.038, dh / 2, -s * (leafW / 2 - 0.04), { receive: false });
-    addBox(leafG, 0.012, dh - 0.06, 0.012, steelDark, leafX + 0.038, dh / 2, s * (leafW / 2 - 0.04), { receive: false });
-    const win = plane(0.24, 0.96, doorGlass, { ry: Math.PI / 2, receive: false });
-    win.position.set(leafX + 0.037, 1.42, 0);
+    addBox(leafG, 0.012, dh - 0.06, 0.012, steelDark, OUT(0.238), dh / 2, -s * (leafW / 2 - 0.04), { receive: false });
+    addBox(leafG, 0.012, dh - 0.06, 0.012, steelDark, OUT(0.238), dh / 2, s * (leafW / 2 - 0.04), { receive: false });
+    const win = plane(0.24, 0.96, doorGlass, { ry: RY_FACE, receive: false });
+    win.position.set(OUT(0.237), 1.42, 0);
     leafG.add(win);
-    addBox(leafG, 0.075, 0.16, leafW - 0.06, M.brassDim, leafX + 0.004, 0.24, 0, { receive: false });
+    addBox(leafG, 0.075, 0.16, leafW - 0.06, M.brassDim, OUT(0.204), 0.24, 0, { receive: false });
     // 포켓에 들어가면 완전히 숨도록 가시성도 함께 내린다(사이드 컷 방지)
     W.elevatorDoorSets.push({ floor: def.code, group: leafG, closedZ, openZ, open: 0, side: s, pocketX, leafX });
   }
   // 문 위 상인방 — 황동 판 위에 ELEVATOR 레터링 + 층수/▲▼ 표시등
-  addBox(g, 0.16, 0.74, dw + 0.34, M.brass, x2 + 0.24, dh + 0.37, cz, { receive: false });
-  addBox(g, 0.19, 0.03, dw + 0.36, M.brassDim, x2 + 0.25, dh + 0.75, cz, { receive: false });
-  const lintel = signPlane(dw * 0.9, 0.2, 'ELEVATOR', null, { tone: 'light', glow: 0.55, px: 512, mesh: { ry: Math.PI / 2 } });
-  lintel.position.set(x2 + 0.33, dh + 0.54, cz);
+  addBox(g, 0.16, 0.74, dw + 0.34, M.brass, OUT(0.24), dh + 0.37, cz, { receive: false });
+  addBox(g, 0.19, 0.03, dw + 0.36, M.brassDim, OUT(0.25), dh + 0.75, cz, { receive: false });
+  const lintel = signPlane(dw * 0.9, 0.2, 'ELEVATOR', null, { tone: 'light', glow: 0.55, px: 512, mesh: { ry: RY_FACE } });
+  lintel.position.set(OUT(0.33), dh + 0.54, cz);
   g.add(lintel);
   // 층 표시등 — 어두운 유리 판에 밝은 글씨로 ▲ 층 ▼
-  addBox(g, 0.012, 0.26, 1.06, new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.6, metalness: 0.25 }), x2 + 0.322, dh + 0.16, cz, { receive: false });
+  addBox(g, 0.012, 0.26, 1.06, new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.6, metalness: 0.25 }), OUT(0.322), dh + 0.16, cz, { receive: false });
   const indTex = TEX.signTexAspect(`▲   ${def.id}   ▼`, null, 0.96 / 0.24, { tone: 'light', px: TEX.signRes(0.96, 0.24), glow: 1.0, serif: false });
-  const ind = plane(0.96, 0.22, signMat(indTex, 1.0), { ry: Math.PI / 2, receive: false });
-  ind.position.set(x2 + 0.332, dh + 0.16, cz);
+  const ind = plane(0.96, 0.22, signMat(indTex, 1.0), { ry: RY_FACE, receive: false });
+  ind.position.set(OUT(0.332), dh + 0.16, cz);
   g.add(ind);
-  // ── 층 선택 패널 — 스틸 벽 바깥면(FX+FT/2=0.14) 앞에 실제로 보이게 올린다(예전엔 벽 속에 묻혀 안 보였다)
+  // ── 층 선택 패널 — 스틸 벽 바깥면(OUT(0.14)) 앞에 실제로 보이게 올린다(예전엔 벽 속에 묻혀 안 보였다)
   const panelZ = openingZ2 + pocketSpan + 0.36;       // 문틀·포켓에서 0.36m 떨어진 오른쪽 벽면
-  const pX = FX + FT / 2;
-  addBox(g, 0.03, 1.1, 0.5, new THREE.MeshStandardMaterial({ color: 0x1b2a25, roughness: 0.5, metalness: 0.4, emissive: 0x0d1a15, emissiveIntensity: 0.4 }), pX + 0.012, 1.3, panelZ, { receive: false, cast: false });
-  addBox(g, 0.035, 0.045, 0.54, M.brass, pX + 0.015, 1.87, panelZ, { receive: false, cast: false });
-  addBox(g, 0.035, 0.045, 0.54, M.brass, pX + 0.015, 0.73, panelZ, { receive: false, cast: false });
+  const pX = OUT(0.14);
+  addBox(g, 0.03, 1.1, 0.5, new THREE.MeshStandardMaterial({ color: 0x1b2a25, roughness: 0.5, metalness: 0.4, emissive: 0x0d1a15, emissiveIntensity: 0.4 }), OUT(0.152), 1.3, panelZ, { receive: false, cast: false });
+  addBox(g, 0.035, 0.045, 0.54, M.brass, OUT(0.155), 1.87, panelZ, { receive: false, cast: false });
+  addBox(g, 0.035, 0.045, 0.54, M.brass, OUT(0.155), 0.73, panelZ, { receive: false, cast: false });
   const panelMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.16, side: THREE.DoubleSide });
-  const panel = plane(0.5, 1.05, panelMat, { ry: Math.PI / 2, receive: false });
-  panel.position.set(pX + 0.03, 1.3, panelZ);
+  const panel = plane(0.5, 1.05, panelMat, { ry: RY_FACE, receive: false });
+  panel.position.set(OUT(0.17), 1.3, panelZ);
   panel.userData = { kind: 'floorpanel' };
   g.add(panel);
   W.interactables.push(panel);
-  const ps = signPlane(0.46, 0.42, 'E', 'B2 — 5F', { tone: 'light', px: 256, glow: 0.9, mesh: { ry: Math.PI / 2 } });
-  ps.position.set(pX + 0.035, 1.38, panelZ);
+  const ps = signPlane(0.46, 0.42, 'E', 'B2 — 5F', { tone: 'light', px: 256, glow: 0.9, mesh: { ry: RY_FACE } });
+  ps.position.set(OUT(0.175), 1.38, panelZ);
   g.add(ps);
   // 호출 버튼 — 황동 판 + 점등 링 (패널 아래)
-  addBox(g, 0.05, 0.3, 0.18, M.brass, pX + 0.02, 0.56, panelZ, { receive: false, cast: false });
+  addBox(g, 0.05, 0.3, 0.18, M.brass, OUT(0.16), 0.56, panelZ, { receive: false, cast: false });
   const btn = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
-  btn.rotation.y = Math.PI / 2; btn.position.set(pX + 0.048, 0.6, panelZ);
+  btn.rotation.y = RY_FACE; btn.position.set(OUT(0.188), 0.6, panelZ);
   g.add(btn);
   // 상인방 위 캐노피
-  addBox(g, 0.34, 0.06, dw + 0.3, M.brass, x2 + 0.24, dh + 0.86, cz, { receive: false, cast: false });
+  addBox(g, 0.34, 0.06, dw + 0.3, M.brass, OUT(0.24), dh + 0.86, cz, { receive: false, cast: false });
   // ── 카 콜라이더 분할 (d20) — 예전엔 샤프트 전체(문 앞 포함)를 한 덩어리로 막아
   //    문이 열려도 플레이어·NPC 가 들어가지 못했다. 이제 벽·포켓 패널만 막고 문 개구부와 카 내부는 통행 가능.
   //    닫힌 문은 가동 콜라이더(elevator-door)가 막고, 문이 열리면 updateElevatorDoors 가 active=false 로 풀어 준다.
   const CT = 0.16;
-  W.addCollider(x1 - CT, x1 + 0.04, z1 - CT, z2 + CT, { floor: def.code, tag: 'elevator' });                                          // 뒤벽(미러)
-  W.addCollider(x1 - CT, x2 + CT, z1 - CT, z1 + 0.05, { floor: def.code, tag: 'elevator' });                                          // 북측 벽
-  W.addCollider(x1 - CT, x2 + CT, z2 - 0.05, z2 + CT, { floor: def.code, tag: 'elevator' });                                          // 남측 벽
-  W.addCollider(x2 - 0.02, x2 + CT, openingZ1 - pocketSpan - 0.05, openingZ1 - 0.02, { floor: def.code, tag: 'elevator' });        // 북측 포켓(스틸 벽)
-  W.addCollider(x2 - 0.02, x2 + CT, openingZ2 + 0.02, openingZ2 + pocketSpan + 0.25, { floor: def.code, tag: 'elevator' });        // 남측 포켓(스틸 벽)
-  const doorCol = W.addCollider(x2 + 0.12, x2 + 0.26, openingZ1 - 0.04, openingZ2 + 0.04, { floor: def.code, tag: 'elevator-door' });
+  W.addCollider(PX(-CT), PX(0.04), z1 - CT, z2 + CT, { floor: def.code, tag: 'elevator' });                                          // 뒤벽(미러)
+  W.addCollider(PX(-CT), OUT(CT), z1 - CT, z1 + 0.05, { floor: def.code, tag: 'elevator' });                                        // 북측 벽
+  W.addCollider(PX(-CT), OUT(CT), z2 - 0.05, z2 + CT, { floor: def.code, tag: 'elevator' });                                        // 남측 벽
+  W.addCollider(OUT(-0.02), OUT(CT), openingZ1 - pocketSpan - 0.05, openingZ1 - 0.02, { floor: def.code, tag: 'elevator' });        // 북측 포켓(스틸 벽)
+  W.addCollider(OUT(-0.02), OUT(CT), openingZ2 + 0.02, openingZ2 + pocketSpan + 0.25, { floor: def.code, tag: 'elevator' });        // 남측 포켓(스틸 벽)
+  const doorCol = W.addCollider(OUT(0.12), OUT(0.26), openingZ1 - 0.04, openingZ2 + 0.04, { floor: def.code, tag: 'elevator-door' });
   W.elevatorDoorCols = W.elevatorDoorCols || [];
   W.elevatorDoorCols.push({ floor: def.code, col: doorCol });
-  // 1F/2F 기존 월드의 엘리베이터 좌표와 맞춘다
-  if (!W.elevatorPad) W.elevatorPad = { x: -16.4, z: -2.5 };
+  // 층별 승하차 패드 — 문 앞 문턱 좌표. 1F 는 동쪽 코어 카 문 앞(13.65, -9.3), 나머지 층은 서쪽 카 문 앞(-16.4, -2.5).
+  const pad = cab.pad ? { x: cab.pad.x, z: cab.pad.z } : { x: OUT(0.29), z: cz };
+  W.elevatorPads = W.elevatorPads || {};
+  W.elevatorPads[def.code] = pad;
+  if (!W.elevatorPad) W.elevatorPad = pad;   // 기본(서쪽 카) — 기존 호출부 호환
 }
 
 /* ================= B1 푸드코트 · 식품관 ================= */

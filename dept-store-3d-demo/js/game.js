@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
 import { createAvatarState, resetAvatarState, stepAvatarMotion, CARRY_BOX } from './player_mocap_motion.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState, expansionLayerOpen, expansionWallOpen, expansionNextPoints, normalizeExpansionFlags, EXPANSION_WALL_POINTS, LOADING_DOCK } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, ELEV_CAB_1F, elevCabOf, inElevCabRegion, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState, expansionLayerOpen, expansionWallOpen, expansionNextPoints, normalizeExpansionFlags, EXPANSION_WALL_POINTS, LOADING_DOCK } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -1185,7 +1185,8 @@ function syncFloor2Gate(opts = {}) {
    · playerMotionAllowed(): 탈 것(엘리베이터)·UI(태블릿·설정·층 선택)·배치 모드에서는 헤드밥/FOV 0 고정 */
 function motionShakeOn() { return settings.motion !== false && !reducedMotion; }
 function inElevatorCab(x, z) {
-  return x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25 && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05;
+  // 2027-01-03 PR #60: 1F 카는 동쪽 코어(ELEV_CAB_1F · 문 서쪽), 나머지 층 카는 서벽 매립(ELEV_CAB · 문 동쪽)
+  return inElevCabRegion(ELEV_CAB, x, z) || inElevCabRegion(ELEV_CAB_1F, x, z);
 }
 function playerMotionAllowed() {
   if (G.phase !== 'play' || G.placing || PF.active) return false;                  // 태블릿·모달·일시정지·배치
@@ -1382,8 +1383,12 @@ function raySlab2D(ox, oz, dx, dz, c, maxD) {
   return tmin >= 0 ? tmin : Infinity;
 }
 function camCeilY(floor, x, z, baseY) {
-  // 엘리베이터 카 내부(천장 2.42m)는 더 낮다
-  if (x > ELEV_CAB.x1 - 0.1 && x < ELEV_CAB.x2 + 0.3 && z > ELEV_CAB.z1 - 0.1 && z < ELEV_CAB.z2 + 0.1) return baseY + 2.42;
+  // 엘리베이터 카 내부(천장 2.42m)는 더 낮다 — 층별 카 좌표(1F 동쪽 코어 · 나머지 서벽 매립)와 문 여는 쪽(dir) 기준
+  const cab = elevCabOf(floor);
+  const dir = cab.dir === -1 ? -1 : 1;
+  const front = dir > 0 ? cab.x2 : cab.x1, back = dir > 0 ? cab.x1 : cab.x2;
+  const a = back + dir * 0.1, b = front + dir * 0.3;
+  if (x > Math.min(a, b) && x < Math.max(a, b) && z > cab.z1 - 0.1 && z < cab.z2 + 0.1) return baseY + 2.42;
   return baseY + 3.62;      // 층 천장 4.0m 아래 여유
 }
 function applyThirdPersonCamera() {
@@ -4705,9 +4710,17 @@ function browse(c, shelf, cb, opts = {}) {
   } else go();
 }
 function Layer(l) { return l === 1 ? 1 : 0; }
+function elevatorPadOf(floorCode) {
+  // 2027-01-03 PR #60 — 층별 승하차 패드: 1F 는 동쪽 코어 카 문 앞(13.65, -9.3), 나머지 층은 서쪽 카 문 앞(-16.4, -2.5)
+  const pads = (W && W.elevatorPads) || {};
+  return pads[floorCode] || (W && W.elevatorPad) || { x: -16.56, z: -2.5 };
+}
 function elevatorRide(c, floor, cb, onFail = null, allowLeaving = false) {
-  const p = W.elevatorPad || { x: -16.56, z: -2.5 };
   const cur = c.layer;
+  // 층별 승하차 패드(2027-01-03 PR #60) — eval 추출 테스트 환경(W 에 elevatorPads 없음)에서도 기본 패드로 동작
+  const pads = (W && W.elevatorPads) || {};
+  const p = pads[cur] || (W && W.elevatorPad) || { x: -16.56, z: -2.5 };        // 지금 층 카 문 앞까지 걸어가서
+  const pDst = pads[floor] || (W && W.elevatorPad) || { x: -16.56, z: -2.5 };   // 도착 층 카 문 앞으로 내린다
   if (cur === floor) { cb && cb(); return true; }
   // MGD-EXPANSION-WALL-001: 잠긴 층으로는 엘리베이터를 태우지 않는다(도착 콜백 대신 실패 복귀)
   if (typeof nav !== 'undefined' && nav && typeof nav.layerOpen === 'function' && !nav.layerOpen(floor)) {
@@ -4727,9 +4740,9 @@ function elevatorRide(c, floor, cb, onFail = null, allowLeaving = false) {
   const arrive = () => {
     later(1.3, () => {
       if (!c.alive || (c._leaving && !allowLeaving)) return;
-      c.pos.set(p.x, 0, p.z);
+      c.pos.set(pDst.x, 0, pDst.z);
       c.layer = floor;
-      c.group.position.set(p.x, surfaceY(p.x, p.z, floor), p.z);
+      c.group.position.set(pDst.x, surfaceY(pDst.x, pDst.z, floor), pDst.z);
       cb && cb();
     });
   };
@@ -5375,7 +5388,8 @@ function fireSecurity() {
    · 진열 실패·취소·가득 참 시 남은 재고는 반환(창고 → 안 되면 임시 보관) — 삭제 금지 */
 function staffFloorOfShelf(sh) { return sh && sh.floor !== undefined && sh.floor !== null ? sh.floor : 0; }
 function staffTeleportFloor(s, layer) {
-  const pad = W.elevatorPad || { x: -16.56, z: -2.5 };
+  const pads = (W && W.elevatorPads) || {};
+  const pad = pads[layer] || (W && W.elevatorPad) || { x: -16.56, z: -2.5 };
   s.layer = layer;
   s.pos.set(pad.x, 0, pad.z);
   s.path = []; s.moving = false; s.onArrive = null; s._arriveFailed = false;
@@ -7871,7 +7885,7 @@ function drawPlan(mode) {
       tag(S.isUp ? '▲B1' : '▼B1', (S.x1 + S.x2) / 2, tz, S.isUp ? 'rgba(185,240,200,0.95)' : 'rgba(250,200,190,0.95)', 7);
     }
   }
-  if (G.transport.elevator) rect(-12.6, -10.5, -3.3, -1.7, 'rgba(120,150,180,0.4)', 'rgba(160,200,230,0.6)', 'E/V', '');
+  if (G.transport.elevator) { const _cab = elevCabOf(layer); rect(_cab.x1, _cab.x2, _cab.z1, _cab.z2, 'rgba(120,150,180,0.4)', 'rgba(160,200,230,0.6)', 'E/V', ''); }
 
   // ── 화장실
   const rest = W.restrooms && W.restrooms[fid];
@@ -10913,8 +10927,8 @@ let frameNo = 0;
 function updateElevatorDoors(dt) {
   const sets = W.elevatorDoorSets;
   if (!sets || !sets.length) return;
-  const pad = W.elevatorPad || { x: -12.45, z: -2.5 };
   for (const st of sets) {
+    const pad = elevatorPadOf(st.floor);   // 2027-01-03 PR #60 — 층별 카 문 앞(1F 동쪽 코어 · 나머지 서쪽)
     let target = 0;
     if (player.floor === st.floor && Math.hypot(player.pos.x - pad.x, player.pos.z - pad.z) < 2.6) target = 1;
     if (!target) {
@@ -12308,7 +12322,12 @@ window.__DEPT__ = {
     for (const st of (W.elevatorDoorSets || [])) doors[st.floor] = +Math.max(doors[st.floor] || 0, st.open).toFixed(2);
     const cols = {};
     for (const c of (W.elevatorDoorCols || [])) cols[c.floor] = c.col.active;
-    return { pad: W.elevatorPad, doors, doorColliderActive: cols };
+    return { pad: W.elevatorPad, pads: W.elevatorPads || {}, doors, doorColliderActive: cols };
+  },
+  // QA(PR #60): 활성/비활성 포함 전체 콜라이더 덤프 — 샵인샵 Step 1 구조 검증(겹침 0)용
+  collidersAll(floor = null) {
+    return W.colliders.filter((c) => floor === null || floor === undefined || c.floor === null || c.floor === undefined || c.floor === floor)
+      .map((c) => ({ tag: c.tag, x1: +c.x1.toFixed(3), x2: +c.x2.toFixed(3), z1: +c.z1.toFixed(3), z2: +c.z2.toFixed(3), floor: c.floor, active: c.active !== false }));
   },
   // QA: 특정 영역을 막고 있는 콜라이더 조회 (문턱·벽 막힘 원인 확인용)
   collidersNear(x, z, r = 1.5, floor = player.floor) {

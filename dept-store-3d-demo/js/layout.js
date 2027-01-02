@@ -30,6 +30,25 @@ export const ELEV_CAB = { x1: -18.29, x2: -16.69, z1: -3.30, z2: -1.70, cz: -2.5
 //   2027-01-01: store.js(1F·2F 셸 서벽·벽 마감·외벽 몰딩) · floors.js(3F~5F·B1·B2 서벽)가 함께 쓴다.
 //   카를 매립한 서벽을 카 높이만큼 뚫어야 카 안에 벽·벽 장식·외벽 몰딩이 끼어들지 않는다(MGD-ELEVATOR-CLIP-001).
 export const ELEV_OPEN = { z1: ELEV_CAB.z1 - 0.21, z2: ELEV_CAB.z2 + 0.21 };
+/* ================= 1F 동쪽 코어 (2027-01-03 PR #60 샵인샵 Step 1) =================
+   지윤 님 확정 설계안 v1: 1F 화장실(남/여·수유·미화)을 동북 코너 실내로 옮기고,
+   1F 엘리베이터 카를 동쪽 코어(화장실 남쪽·에스컬레이터 북쪽)로 옮긴다.
+   · 서쪽 매립 카(ELEV_CAB, x -18.29..-16.69)는 2F~5F·B1·B2 가 그대로 쓴다.
+   · 1F 카(ELEV_CAB_1F)는 문이 서쪽(-x)으로 열리는 독립 코어 타워다 — 카 내부 1.6×1.6 은 서쪽 카와 동일 규격.
+   · pad = 카 문 앞(문턱) 좌표 — NPC 승하차·자동문 감지 기준점. */
+export const ELEV_CAB_1F = Object.freeze({
+  x1: 13.94, x2: 15.54, z1: -10.10, z2: -8.50, cz: -9.30, dw: 1.52, dir: -1,
+  pad: Object.freeze({ x: 13.65, z: -9.30 }),
+});
+export function elevCabOf(floorCode) { return floorCode === 0 ? ELEV_CAB_1F : ELEV_CAB; }
+// 카 내부(문 여는 쪽 여유 포함) 판정 — 1F 는 문이 x1 쪽(서쪽), 나머지 층은 x2 쪽(동쪽)이다.
+export function inElevCabRegion(cab, x, z, padIn = 0.07, padOut = 0.25, zPad = 0.05) {
+  const dir = cab.dir === -1 ? -1 : 1;
+  const front = dir > 0 ? cab.x2 : cab.x1;
+  const back = dir > 0 ? cab.x1 : cab.x2;
+  const a = back + dir * padIn, b = front + dir * padOut;
+  return x > Math.min(a, b) && x < Math.max(a, b) && z > cab.z1 + zPad && z < cab.z2 - zPad;
+}
 // 벽 z 구간 [z1,z2]에서 엘리베이터 개구부를 빼고 남는 토막(0.05m 초과만)
 export function elevOpenSpans(z1, z2, minLen = 0.05) {
   const out = [];
@@ -145,13 +164,45 @@ export const REST_Z = {
   '4F': [4.0, 10.2],
   '5F': [6.2, 12.2],
 };
+/* ================= 1F 동북 코너 화장실 (2027-01-03 PR #60) =================
+   기존 1F 화장실은 동쪽 외벽 밖(x 17.2~22.35 · z -6.6~2.03)을 파고드는 매립형이었다.
+   이제 1F 화장실은 동북 코너 **실내**(x 13.6~17.55 · z -20.25~-13.05)로 들어가고 출입구는 **남향**(+z)이다.
+   · ba_ode 부티크(x 8.0~13.6 · z -20.2~-14.8)가 서쪽을 막고 있어, 남쪽 정면(z=-13.05)이 유일한 출입면이다.
+   · ELV 타워(z -11.06~-7.02 · x 13.71~15.77)는 동쪽 통로(x 15.8~17.55)를 남겨 두어 남쪽 정면까지 걸어 들어갈 수 있다.
+   좌표 단일 출처 — 아래 F1_REST_LAYOUT 수치를 shop_in_shop.js 가 그대로 짓는다. */
+export const F1_EAST_CORE = Object.freeze({
+  rest: Object.freeze({ x1: 13.60, x2: 17.55, z1: -20.25, z2: -13.05 }),
+  elv: Object.freeze({ x1: 13.60, x2: 17.55, z1: -12.40, z2: -6.20 }),
+});
+export const F1_REST_LAYOUT = Object.freeze({
+  x1: 13.60, x2: 17.55, z1: -20.25, z2: -13.05,   // 예약 영역(= 건물 동북 코너 안쪽)
+  wt: 0.12,                                         // 내부 벽 두께
+  facadeD: 0.15,                                    // 남쪽 정면(파사드) 두께 z -13.20~-13.05
+  doorH: 2.10, doorW: 1.00,
+  menDoor: Object.freeze({ x1: 13.87, x2: 14.87, cx: 14.37 }),
+  womenDoor: Object.freeze({ x1: 15.85, x2: 16.85, cx: 16.35 }),
+  dividerX: 15.25,                                  // 남/여 칸막이 중심 (15.19~15.31)
+  annexZ: -18.10,                                   // 부속(미화실·수유실) 띠 앞벽 중심 (-18.16~-18.04)
+  nursingDoor: Object.freeze({ x1: 16.20, x2: 17.12, cx: 16.66, h: 2.00 }),
+  janitorRect: Object.freeze({ x1: 13.72, x2: 15.19, z1: -20.13, z2: -18.16 }),
+  nursingRect: Object.freeze({ x1: 15.31, x2: 17.43, z1: -20.13, z2: -18.16 }),
+  menRoom: Object.freeze({ x1: 13.72, x2: 15.19, z1: -18.04, z2: -13.20 }),
+  womenRoom: Object.freeze({ x1: 15.31, x2: 17.43, z1: -18.04, z2: -13.20 }),
+  doorFront: Object.freeze({ x: 14.37, z: -12.25 }),   // 손님 AI 화장실 목적지(남자 문 앞)
+});
+// 1F 화장실 매립 블록 자리(동쪽 외벽 밖)는 2F 화장실(바로 위)을 받치는 석재 기단으로만 남긴다 — shop_in_shop.js buildRest2FPlinth
+export const F1_REST_2F_PLINTH = Object.freeze({ x1: 17.52, x2: 22.63, z1: -8.90, z2: -0.17, yTop: 3.85 });
 export const REST_BLOCKS = (() => {
   const out = {};
   for (const fid of Object.keys(REST_Z)) {
+    // 2027-01-03 PR #60: 1F 화장실은 동북 코너 실내(남향)로 이동 — 매립형 공식에서 제외하고 아래에서 직접 정의
+    if (fid === '1F') continue;
     const wallX = EAST_WALL_FACE[fid];
     const [z1, z2] = REST_Z[fid];
     out[fid] = { id: fid, wallX, x1: wallX - REST_PORT_OUT, x2: wallX + REST_DEPTH, z1, z2, az2: z2 + 0.08 + REST_ANNEX_D };
   }
+  // 1F — 실내 동북 코너(남향). inside 표식으로 buildFloors 가 매립형 유닛 건설에서 건너뛴다.
+  out['1F'] = { id: '1F', wallX: F1_REST_LAYOUT.x2, x1: F1_REST_LAYOUT.x1, x2: F1_REST_LAYOUT.x2, z1: F1_REST_LAYOUT.z1, z2: F1_REST_LAYOUT.z2, az2: F1_REST_LAYOUT.z2, inside: true, south: true };
   return out;
 })();
 export function restBlockOf(fid) { return REST_BLOCKS[fid] || null; }
@@ -567,6 +618,39 @@ export const F1_FRONT_FACADE = Object.freeze({ x1: -4.90, x2: EAST_WALL_FACE['1F
      가방3 [7.4,9.8,2.5,3.0] · 쇼케이스2 [8.0,9.2,4.65,5.2] · 상담2 [8.8,10.4,10.2,11.4] */
 export const F1_STAGE_FURNITURE = [];
 
+/* ================= 1F 서쪽 서비스/창고 스트립 (2027-01-03 PR #60 샵인샵 Step 1) =================
+   정문과 분리된 서쪽 전용 서비스 라인 — 건물 서벽(x -17.85~-17.55) 바깥에 붙인 1층 스트립.
+   · 예약 영역 x -21.5 ~ -17.55 (= 서벽 안쪽 면까지) · z -20.25 ~ 18.0 · 안쪽 유효 폭 x -21.30~-17.85 (3.45m).
+   · 5칸이 z 축으로 일직선 연결(내부 통로문 1.0m 씩): 창고 C(CHANELLA) → 창고 B(BOTANIC LAB) → 창고 A(LUMIÈRE 연결) → 직원실(휴게실) → 관리실(확장 지도·스킬 트리 보드).
+   · 공용 로비와는 건물 서벽을 뚫는 문 4개(F1_WEST_DOORS)로만 통한다: 창고 C·B·A 문 + 관리실 문(로비 연결).
+   · Step 1 은 구조(바닥·벽·천장·조명·콜라이더·도착 경로·구역 톤·사인)만 — 물류 카트·운반 직원 등 시스템은 후속 Step. */
+export const F1_SERVICE_STRIP = Object.freeze({
+  x1: -21.50, x2: -17.55, z1: -20.25, z2: 18.00,
+  wall: 0.20, height: 3.60, ceilY: 3.45,
+  inner: Object.freeze({ x1: -21.30, x2: -17.85, z1: -20.05, z2: 17.80 }),
+  dividers: Object.freeze([-12.40, -4.75, 9.00, 13.40]),   // 창고C|B · 창고B|A · 창고A|직원실 · 직원실|관리실
+  divT: 0.16,
+  doorX: Object.freeze({ x1: -20.10, x2: -19.10 }),        // 구획 사이 내부 통로문(폭 1.0m · 항상 열림)
+  doorH: 2.20,
+  rooms: Object.freeze([
+    Object.freeze({ id: 'warehouse-c', label: '창고 C', sub: 'CHANELLA 전용 창고', z1: -20.05, z2: -12.48, tone: 0x77828f, stripe: 0x3d5a80 }),
+    Object.freeze({ id: 'warehouse-b', label: '창고 B', sub: 'BOTANIC LAB 전용 창고', z1: -12.32, z2: -4.83, tone: 0x7e8e7f, stripe: 0x2f6b4a }),
+    Object.freeze({ id: 'warehouse-a', label: '창고 A', sub: 'LUMIÈRE 연결 통로 · 중앙 창고', z1: -4.67, z2: 8.92, tone: 0x9b907e, stripe: 0x8a6a3a }),
+    Object.freeze({ id: 'staff-lounge', label: '직원실', sub: '휴게실 · STAFF LOUNGE', z1: 9.08, z2: 13.32, tone: 0xb09a7f, stripe: 0x1d3b31 }),
+    Object.freeze({ id: 'office', label: '관리실', sub: '확장 지도 · 스킬 트리 보드', z1: 13.48, z2: 17.80, tone: 0xa89d8a, stripe: 0x5a4632 }),
+  ]),
+});
+/* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 문 4개 — 서쪽 스트립 ↔ 1F 홀/로비.
+   · svc-a(창고 A 문)는 옛 1F 엘리베이터 개구부(ELEV_OPEN)를 그대로 서비스 도어로 재사용한다(2F 엘리베이터 개구부는 위층에 그대로).
+   · svc-c(창고 C)는 CHANELLA(z -19.0~-13.4)와 BOTANIC LAB(z -12.4~-6.8) 사이 통로(z -13.4~-12.4)에 면한다 — 부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 문 안에 들어오도록 z -13.45~-12.46.
+   · svc-office(관리실)는 로비 서쪽(z 13.5 남쪽 · 2단계 가벽 밖)에서 바로 들어오는 문. */
+export const F1_WEST_DOORS = Object.freeze([
+  Object.freeze({ id: 'svc-c', room: 'warehouse-c', z1: -13.45, z2: -12.46, h: 2.30, w: 0.99 }),
+  Object.freeze({ id: 'svc-b', room: 'warehouse-b', z1: -6.55, z2: -5.45, h: 2.30, w: 1.10 }),
+  Object.freeze({ id: 'svc-a', room: 'warehouse-a', z1: ELEV_OPEN.z1, z2: ELEV_OPEN.z2, h: 2.55, w: ELEV_OPEN.z2 - ELEV_OPEN.z1 }),
+  Object.freeze({ id: 'svc-office', room: 'office', z1: 15.40, z2: 16.50, h: 2.40, w: 1.10 }),
+]);
+
 // 1F 도면의 점 (x,z)가 속한 단계 — 0 = 단계 구역 아님(1F 공용: 남측 홀·중앙 홀·뒤쪽 라운지 등), 1..4 = 해당 단계 구역
 export function f1StageAt(x, z) {
   const st = L.zones.starter, fs = L.zones.fashion;
@@ -575,6 +659,9 @@ export function f1StageAt(x, z) {
     return 2;
   }
   if (x >= fs.x1 && x <= fs.x2 && z >= fs.z1 && z <= fs.z2) return x < F1_SPLIT_X ? 3 : 4;
+  // 2027-01-03 PR #60: 서쪽 서비스/창고 스트립(창고 C·B·A · 직원실 · 관리실)은 2단계(뷰티 코너 확장)와 함께 열린다.
+  //   Day 1 봉쇄(로비→북측 홀 우회 0)를 지키기 위해 1단계에서는 f1StageGate=false — 문은 있으나 잠긴 구역이다.
+  if (x >= F1_SERVICE_STRIP.x1 && x <= F1_SERVICE_STRIP.x2 + 0.35 && z >= F1_SERVICE_STRIP.z1 && z <= F1_SERVICE_STRIP.z2) return 2;
   return 0;
 }
 // 단계 게이트 — 잠긴 단계 구역은 통행 불가(1F 레이어 0 전용)
