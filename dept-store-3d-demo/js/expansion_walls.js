@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import {
-  L, F1_STAGE_BARRIERS, EXPANSION_WALL_POINTS, EXPANSION_WALL_PANELS, EXPANSION_WALL_COLLIDERS,
+  L, F1_STAGE_BARRIERS, F1_FRONT_FACADE, EXPANSION_WALL_POINTS, EXPANSION_WALL_PANELS, EXPANSION_WALL_COLLIDERS,
   expansionWallOpen, expansionNextPoints, setF1RampActive,
 } from './layout.js';
 
@@ -189,12 +189,121 @@ function buildAtlas() {
 }
 
 function mapUV(geo, key) {
-  const r = tileUV(key), uv = geo.attributes.uv;
+  const r = tileInner(key), uv = geo.attributes.uv;
   if (!uv) return;
   for (let i = 0; i < uv.count; i++) {
     uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
   }
   uv.needsUpdate = true;
+}
+
+/* 아틀라스 칸 경계의 이웃 타일과 섞이지 않도록 1.5텍셀 안쪽으로만 매핑한다 — 벽면 가장자리 1px 이음새(아틀라스 블리드) 방지 */
+const ATLAS_INSET_U = 1.5 / ATLAS_W, ATLAS_INSET_V = 1.5 / ATLAS_H;
+function tileInner(key) {
+  const r = tileUV(key);
+  return { u0: r.u0 + ATLAS_INSET_U, u1: r.u1 - ATLAS_INSET_U, v0: r.v0 + ATLAS_INSET_V, v1: r.v1 - ATLAS_INSET_V };
+}
+
+/* ---- 1F 로비 정면 파사드(남면 z=13.50) 연속 벽면 (2027-01-02 2차) ----
+   · 파사드 = x -4.90~17.55 한 줄: s2-east 남단 캡(x -4.90~-4.60) + s2-center + s3-front + s4-front + s4-east-cap.
+   · 각 조각은 해금 단계별 독립 메시(zone:1f-s2/s3/s4)로 남기되,
+     ① 남면 UV u 를 파사드 전체 세계 x 기준으로 이어 붙이고(구간 경계에서 텍스처·그라데이션 끊김 0),
+     ② 이음매에서는 서쪽 조각(먼저·또는 같은 단계에 철거되는 쪽)의 본체·마감을 동쪽으로 25mm 겹쳐(같은 z·같은 재질·연속 UV 라 어느 쪽이 그려져도 같은 픽셀)
+        MSAA 표본 한 칸이 비며 이웃 상자 옆면 어두운 노랑이 보이던 1~2px 세로 줄을 없앤다.
+     · 맨 왼쪽 조각만 남단 모서리를 P 만큼 감싸고, s2-east 는 그 지점에서 남단 마감을 끊는다. */
+const FACADE_OVERLAP = 0.025;
+const FACADE = (() => {
+  const F = F1_FRONT_FACADE;
+  const segs = F1_STAGE_BARRIERS
+    .filter((b) => b.rect[2] === F.z1 && b.rect[3] === F.z2 && (b.rect[1] - b.rect[0]) > 0.30 + 1e-9)
+    .sort((a, b) => a.rect[0] - b.rect[0]);
+  const first = segs[0], last = segs[segs.length - 1];
+  const cap = F1_STAGE_BARRIERS.find((b) => b.rect[0] === F.x1 && b.rect[3] === F.z2 && b.rect[2] < F.z1 && Math.abs(b.rect[1] - first.rect[0]) < 1e-9);
+  const byId = new Map();
+  for (let i = 0; i < segs.length; i++) {
+    const b = segs[i];
+    const east = segs[i + 1], west = i === 0 ? cap : segs[i - 1];
+    // 이웃이 지금(또는 나보다 늦게)까지 살아 있을 때만 그 쪽으로 겹친다 — 내가 먼저 사라지면 겹침도 함께 사라져 남은 벽 끝은 깨끗하다.
+    const extE = !!east && east.until >= b.until && Math.abs(east.rect[0] - b.rect[1]) < 1e-9;
+    const extW = !!west && west.until >= b.until && Math.abs(west.rect[1] - b.rect[0]) < 1e-9;
+    byId.set(b.id, { kind: 'front', overhangL: b === first, overhangR: b === last, extE, extW });
+  }
+  if (cap) byId.set(cap.id, { kind: 'cap' });
+  // 단계별로 남는 파사드가 시작하는 x — 1단계: -4.90(모서리) · 2단계: 0.80(s3-front부터) · 3단계: 7.00(s4부터) · 4단계: 없음
+  const facBars = F1_STAGE_BARRIERS.filter((b) => b.rect[3] === F.z2 && b.rect[0] >= F.x1 - 1e-9 && b.rect[1] <= F.x2 + 1e-9 && (b.rect[2] === F.z1 || b.rect[1] - b.rect[0] <= 0.30 + 1e-9));
+  const startX = (st) => {
+    let x = null;
+    for (const b of facBars) {
+      if (b.until <= st) continue;
+      if (x === null || b.rect[0] < x) x = b.rect[0];
+    }
+    return x;
+  };
+  return { F, byId, startX, first: first.id, last: last.id, cap: cap ? cap.id : null };
+})();
+function facadeOf(b) { return FACADE.byId.get(b.id) || null; }
+/* 남쪽(+z) 면의 UV u 를 파사드 세계 x 기준으로 다시 매핑 — 조각 경계에서 텍스처가 이어진다 */
+function mapFacadeFaceUV(geo, key, faceZ) {
+  const uv = geo.attributes.uv, pos = geo.attributes.position;
+  if (!uv || !pos) return;
+  const t = tileInner(key), F = FACADE.F, span = F.x2 - F.x1;
+  for (let i = 0; i < uv.count; i++) {
+    if (Math.abs(pos.getZ(i) - faceZ) > 1e-4) continue;
+    const k = Math.max(0, Math.min(1, (pos.getX(i) - F.x1) / span));
+    uv.setXY(i, t.u0 + k * (t.u1 - t.u0), uv.getY(i));
+  }
+  uv.needsUpdate = true;
+}
+/* 파사드 마감 4종 스펙 — 걸레받이 · 크라운 몰딩 · 샴페인 골드 라인 · 웨인스코트 허리띠(0.95m) */
+function trimSpecs(y0, h) {
+  const top = y0 + h;
+  return [
+    { key: 'baseboard', P: BB_P, H: BB_H, y: y0 + BB_H / 2 },
+    { key: 'crown', P: CR_P, H: CR_H, y: top - CR_H / 2 },
+    { key: 'brass', P: GL_P, H: GL_H, y: top - CR_H - 0.006 - GL_H / 2 },
+    { key: 'brass', P: 0.009, H: 0.035, y: y0 + 0.95 },
+  ];
+}
+
+/* ---- 2027-01-02 2차 — 로비 정면 '연속 파사드 스킨' (단계별 1장, 세로 이음새 원천 0) ----
+   벽 본체·마감(z=13.50) 바로 앞(z=13.502 + 마감 1mm)에, 그 단계에 남아 있는 정면 전체(x0~동측 외벽)를
+   내부 경계 없는 단일 평면 1장 + 마감 4종 연속 막대 4개로 덮는 앞면 스킨.
+   → 상자 경계·상자 옆면·depth 경쟁이 플레이어에게 보이는 표면에 아예 닿지 않는다.
+   · 1단계: x -4.90~17.55 · 2단계: 0.80~17.55 · 3단계: 7.00~17.55 · 4단계: 없음(모두 철거).
+   · 각 스킨은 자기 단계에서만 보이므로 동시에 보이는 스킨은 항상 1장(+1 draw call). */
+const SKIN_Z = 0.002, SKIN_TRIM_EPS = 0.001, SKIN_Y_EPS = 0.0006, SKIN_X_EPS = 0.0008;
+/* 스킨 머티리얼은 같은 아틀라스를 쓰되 polygonOffset 으로 깊이를 앞당긴다 — 뒤에 있는 벽 상자·옆면과의
+   깊이 경쟁(하드웨어 깊이 정밀도에 따른 1~2px 세로 줄)을 재질 단계에서 확실히 이긴다.
+   ※ 파사드에 붙는 안내 명판·배지는 이 바이어스보다 앞에 뜨도록 FACADE_SKIN_FLOAT 만큼 앞으로 옮긴다. */
+const SKIN_POLY_FACTOR = -1, SKIN_POLY_UNITS = -1000, FACADE_SKIN_FLOAT = 0.045;
+function buildFacadeSkinGeos(x0, x1, h) {
+  const F = FACADE.F, y0 = 0, geos = [];
+  const span = F.x2 - F.x1, cx = (x0 + x1) / 2, pw = x1 - x0;
+  // 1) 석고 평면 1장 — 세계 x 연속 UV
+  const pl = new THREE.PlaneGeometry(pw, h);
+  mapUV(pl, 'plaster');
+  {
+    const uv = pl.attributes.uv, pos = pl.attributes.position, t = tileInner('plaster');
+    for (let i = 0; i < uv.count; i++) {
+      const k = Math.max(0, Math.min(1, (pos.getX(i) + cx - F.x1) / span));
+      uv.setXY(i, t.u0 + k * (t.u1 - t.u0), uv.getY(i));
+    }
+    uv.needsUpdate = true;
+  }
+  pl.translate(cx, y0 + h / 2, F.z2 + SKIN_Z);
+  geos.push(pl);
+  // 2) 마감 4종 — 스킨과 같은 x 범위로 한 줄씩 연속 생성(원래 마감보다 앞 1mm · 상하 0.6mm 크게 덮는다)
+  for (const t of trimSpecs(y0, h)) {
+    const tx1 = (Math.abs(x0 - F.x1) < 1e-9 ? F.x1 - t.P : x0) + SKIN_X_EPS;
+    const tx2 = F.x2 + t.P;
+    const zf = F.z2 + t.P + SKIN_TRIM_EPS, zb = F.z1 - t.P;
+    const g = new THREE.BoxGeometry(tx2 - tx1, t.H + SKIN_Y_EPS * 2, zf - zb);
+    mapUV(g, t.key);
+    g.translate((tx1 + tx2) / 2, t.y, (zb + zf) / 2);
+    mapFacadeFaceUV(g, t.key, zf);
+    geos.push(g);
+  }
+  return geos;
 }
 
 /* 벽 세그먼트 1개(석고 본체 + 걸레받이 + 크라운 몰딩 + 샴페인 골드 라인)를 지오메트리 배열에 추가.
@@ -204,31 +313,38 @@ function addWallGeoms(geos, rect, opt) {
   const w = x2 - x1, d = z2 - z1;
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const y0 = opt.y0 || 0, h = opt.h, top = y0 + h;
+  const fac = opt.facade || null, F = FACADE.F;
   // 본체 — 밝은 웜화이트 석고 (세로 그라데이션 타일을 면 전체에 매핑)
-  const body = new THREE.BoxGeometry(w, h, d);
+  //   파사드 조각은 이웃 쪽으로 FACADE_OVERLAP 만큼 x 를 늘려 겹친다(정면 z 는 그대로 — 경계 1~2px 이음매 0).
+  const bx1 = fac && fac.extW ? x1 - FACADE_OVERLAP : x1;
+  const bx2 = fac && fac.extE ? x2 + FACADE_OVERLAP : x2;
+  const body = new THREE.BoxGeometry(bx2 - bx1, h, d);
   mapUV(body, 'plaster');
-  body.translate(cx, y0 + h / 2, cz);
+  body.translate((bx1 + bx2) / 2, y0 + h / 2, cz);
+  if (fac) mapFacadeFaceUV(body, 'plaster', F.z2);   // 로비 정면(+z) — 파사드 세계 x 연속 UV
   geos.push(body);
-  // 걸레받이 — 웜그레이/토프 (양면으로 BB_P 만큼 돌출)
-  const bb = new THREE.BoxGeometry(w + BB_P * 2, BB_H, d + BB_P * 2);
-  mapUV(bb, 'baseboard');
-  bb.translate(cx, y0 + BB_H / 2, cz);
-  geos.push(bb);
-  // 상단 크라운 몰딩 — 천장에 닿는 밝은 몰딩
-  const cr = new THREE.BoxGeometry(w + CR_P * 2, CR_H, d + CR_P * 2);
-  mapUV(cr, 'crown');
-  cr.translate(cx, top - CR_H / 2, cz);
-  geos.push(cr);
-  // 크라운 바로 아래 샴페인 골드 얇은 라인
-  const gl = new THREE.BoxGeometry(w + GL_P * 2, GL_H, d + GL_P * 2);
-  mapUV(gl, 'brass');
-  gl.translate(cx, top - CR_H - 0.006 - GL_H / 2, cz);
-  geos.push(gl);
-  // 중간 웨인스코트 허리띠(0.92m) — 큰 벽면을 리드미컬하게 나눠 '빈 두부 블록' 느낌을 없앤다
-  const wl = new THREE.BoxGeometry(w + 0.018, 0.035, d + 0.018);
-  mapUV(wl, 'brass');
-  wl.translate(cx, y0 + 0.95, cz);
-  geos.push(wl);
+  /* 마감 4종 — 걸레받이 · 크라운 몰딩 · 샴페인 골드 라인 · 허리띠(0.95m)
+     · kind 'front'(파사드 조각): 이음매 쪽은 돌출 없이(또는 25mm 겹쳐) 맞대어 세로 줄·단차를 없앤다.
+       맨 왼쪽 조각만 s2-east 남단 모서리를 P 만큼 감싸고(F.x1 - P), 맨 오른쪽 조각은 동측 외벽 안쪽으로 P 연장.
+     · kind 'cap'(s2-east): 남단 마감을 파사드 마감이 시작하는 z=F.z1 - P 에서 끊어 맞댄다(모서리에서 두 마감이 겹치지 않는다). */
+  for (const t of trimSpecs(y0, h)) {
+    let tx1, tx2, tz1, tz2;
+    if (fac && fac.kind === 'front') {
+      tx1 = fac.overhangL ? F.x1 - t.P : (fac.extW ? x1 - FACADE_OVERLAP : x1);
+      tx2 = fac.overhangR ? F.x2 + t.P : (fac.extE ? x2 + FACADE_OVERLAP : x2);
+      tz1 = F.z1 - t.P; tz2 = F.z2 + t.P;
+    } else if (fac && fac.kind === 'cap') {
+      tx1 = x1 - t.P; tx2 = x2 + t.P;
+      tz1 = z1 - t.P; tz2 = F.z1 - t.P;
+    } else {
+      tx1 = x1 - t.P; tx2 = x2 + t.P; tz1 = z1 - t.P; tz2 = z2 + t.P;
+    }
+    const g = new THREE.BoxGeometry(tx2 - tx1, t.H, tz2 - tz1);
+    mapUV(g, t.key);
+    g.translate((tx1 + tx2) / 2, t.y, (tz1 + tz2) / 2);
+    if (fac && fac.kind === 'front') mapFacadeFaceUV(g, t.key, F.z2 + t.P);
+    geos.push(g);
+  }
 }
 
 export function buildExpansionWalls(scene, W, M) {
@@ -319,7 +435,7 @@ export function buildExpansionWalls(scene, W, M) {
       // 1F 구역 경계 벽 — until 배치(2·3·4)별로 1메시 병합, 두께 0.30m · 바닥→천장(spec.h = 7.75)
       for (const b of F1_STAGE_BARRIERS) {
         if (b.until !== spec.until) continue;
-        addWallGeoms(geos, b.rect, { y0: 0, h: spec.h || 7.75 });
+        addWallGeoms(geos, b.rect, { y0: 0, h: spec.h || 7.75, facade: facadeOf(b) });
       }
     } else {
       for (const rect of spec.rects || []) {
@@ -332,10 +448,32 @@ export function buildExpansionWalls(scene, W, M) {
       const g = new THREE.PlaneGeometry(pw, pw * 0.5);
       mapUV(g, p.id);
       if (q.ry) g.rotateY(q.ry);
-      g.translate(q.x, q.y, q.z);
+      const qz = (q.ry === 0 && q.z > 13.45 && q.z < 13.6) ? q.z + FACADE_SKIN_FLOAT : q.z;
+      g.translate(q.x, q.y, qz);
       geos.push(g);
     }
     finalizeGroup(recs[p.id], geos, p.id);
+  }
+
+  // ── 1b) 로비 정면 연속 파사드 스킨 (1·2·3단계 각 1장 — 그 단계에서만 보인다)
+  const skinMat = mat.clone();
+  skinMat.name = 'expansion-wall-facade-skin';
+  skinMat.polygonOffset = true; skinMat.polygonOffsetFactor = SKIN_POLY_FACTOR; skinMat.polygonOffsetUnits = SKIN_POLY_UNITS;
+  const skinRecs = [];
+  for (const st of [1, 2, 3]) {
+    const x0 = FACADE.startX(st);
+    if (x0 === null) continue;
+    const rec = mkPointGroup('facade-skin-' + st, host1F);
+    rec.group.name = 'expansion-wall-facade-skin-' + st;
+    rec.group.visible = false;
+    recs['facade-skin-' + st] = rec;
+    finalizeGroup(rec, buildFacadeSkinGeos(x0, FACADE.F.x2, 7.75), 'facade-skin-' + st);
+    rec.group.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.material = skinMat; } });
+    skinRecs.push({ stage: st, x0, rec });
+  }
+  function applyFacadeSkins() {
+    const st = state ? state.f1Unlocked : 1;
+    for (const s of skinRecs) s.rec.group.visible = (s.stage === st);
   }
 
   // ── 2) 콜라이더 (층 단위 가벽 포인트별 active 토글)
@@ -374,7 +512,8 @@ export function buildExpansionWalls(scene, W, M) {
       if ((spec.floor || '1F') !== '1F') continue;   // 3F~5F 배지는 그 층 그룹이 숨겨져 있어 1F 에 띄우지 않는다
       const g = new THREE.PlaneGeometry(1.0, 0.5);
       mapUV(g, 'badge');
-      g.translate(b.x, b.y, b.z);
+      const bz = (b.z > 13.45 && b.z < 13.6) ? b.z + FACADE_SKIN_FLOAT : b.z;
+      g.translate(b.x, b.y, bz);
       geos.push(g);
     }
     const old = badgeMesh.geometry;
@@ -451,6 +590,7 @@ export function buildExpansionWalls(scene, W, M) {
       // 2027-01-02 PR #42 — 2F 잠금 중엔 램프·에스컬레이터 숨김 + 슬래브 덮개 → 1F surfaceY 가 덮인 웰 바닥을 램프로 보지 않는다
       setF1RampActive(!!openMap['floor:2F']);
       for (const p of EXPANSION_WALL_POINTS) setPointVisible(p.id, !openMap[p.id], !!opts.animate);
+      applyFacadeSkins();
       applyColliders(openMap);
       refreshRenderable(openMap);
       applyEscalators(openMap);
@@ -472,6 +612,7 @@ export function buildExpansionWalls(scene, W, M) {
       setF1RampActive(!!openMap['floor:2F']);
       for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) setPointVisible(id, !openMap[id], !!opts.animate);
       for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) for (const c of (recs[id] ? recs[id].colliders : [])) c.active = c.escFloor0 ? false : !openMap[id];
+      applyFacadeSkins();
       updateBadges(state);
       return openMap;
     },
@@ -498,6 +639,7 @@ export function buildExpansionWalls(scene, W, M) {
       return {
         points, next: state ? expansionNextPoints(state) : [], openMap,
         wallMeshes1F: mesh1F, tempCeilingVisible: !!(tc && tc.visible),
+        facadeSkin: skinRecs.filter((s) => s.rec.group.visible).map((s) => ({ stage: s.stage, x0: s.x0, x1: FACADE.F.x2, z: FACADE.F.z2 + SKIN_Z })),
         badgeVisible: !!(badgeMesh && badgeMesh.visible), stageBarrierDrawBefore: 118,
         escalators: { B1: !!(W.escLuxB1 && W.escLuxB1.visible), '2F': !!(W.escLux2F && W.escLux2F.visible), holeCover: !!(W.escHoleCovers && W.escHoleCovers.visible) },
         floorRenderable: { '1F': true, '2F': !!(state && expansionWallOpen('floor:2F', state)), B1: !!(state && expansionWallOpen('floor:B1', state)), B2: !!(state && expansionWallOpen('floor:B2', state)) },

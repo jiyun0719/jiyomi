@@ -503,6 +503,10 @@ export const F1_STAGES = [
    · zone:1f-s3 (until 3): 명품관 서·중앙(서·북·전면) 벽.  zone:1f-s4 (until 4): 명품관 동측(칸막이 x=7 · 북·동·전면) 벽.
    · 전면 벽 3장(`s2-center`·`s3-front`·`s4-front`)은 모두 z [13.20~13.50] — 남면 z=13.50 한 줄로 s2-east 남면과 일직선(PR #43 후속).
      세로 벽 `s3-west`·`s4-divider`·`s4-east` 는 새 전면 벽 북면 z=13.20 에서 빈틈 0 으로 맞닿는다(전면 벽과 겹침 0).
+   · zone:1f-s4 확장(2027-01-02 2차): `s4-east-cap` — s4-front 동단(x 11.20)에서 1F 동측 외벽 내면(x 17.55)까지 z 13.20~13.50 으로 연장해
+     로비 동쪽 끝(x 11.20~17.55)의 열린 통로를 4단계 전까지 완전히 막는다. Day 1~3 에는 로비→동측 띠→북측 홀 우회 진입 자체가 막히고,
+     4단계에서 s4 벽과 함께 통째로 철거된다(B1·2F 에스컬레이터는 4단계 후에만 열리므로 충돌 0).
+     → 로비 정면은 s2-east 남단 캡(x -4.90~-4.60) + `s2-center` + `s3-front` + `s4-front` + `s4-east-cap` = x -4.90~17.55 한 줄(빈틈 0).
    · 잠금 중에는 s3벽 ∪ s4벽 = 명품관 전체 외곽 박스, 3단계 해금 후에는 s4 벽만 남아 동측 칸을 닫는다. */
 export const F1_STAGE_BARRIERS = [
   // ── zone:1f-s2 — until 2 (4개): 매장 뒤쪽 1자 경계 벽 + 스타터 코너 외곽 3면
@@ -515,12 +519,18 @@ export const F1_STAGE_BARRIERS = [
   { id: 's3-west',       section: '명품관 서측(중앙 통로 쪽)', until: 3, rect: [0.80, 1.10, 2.20, 13.20] },
   { id: 's3-north',      section: '명품관 서·중앙 북측',     until: 3, rect: [0.80, 7.00, 2.20, 2.50] },
   { id: 's3-front',      section: '명품관 서·중앙 전면',     until: 3, rect: [0.80, 7.00, 13.20, 13.50] },
-  // ── zone:1f-s4 — until 4 (4개)
+  // ── zone:1f-s4 — until 4 (5개)
   { id: 's4-divider',    section: '명품관 중앙 칸막이 x=7',  until: 4, rect: [7.00, 7.30, 2.20, 13.20] },
   { id: 's4-north',      section: '명품관 동측 북측',        until: 4, rect: [7.00, 11.20, 2.20, 2.50] },
   { id: 's4-east',       section: '명품관 동측 외곽',        until: 4, rect: [10.90, 11.20, 2.20, 13.20] },
   { id: 's4-front',      section: '명품관 동측 전면',        until: 4, rect: [7.00, 11.20, 13.20, 13.50] },
+  { id: 's4-east-cap',   section: '로비 동쪽 끝 봉쇄(동측 외벽까지)', until: 4, rect: [11.20, EAST_WALL_FACE['1F'], 13.20, 13.50] },
 ];
+
+/* 1F 로비 정면 파사드 한 줄 (2027-01-02) — 딱 이 띠의 남면(z=13.50)을 expansion_walls.js 가 한 장의 연속 벽면으로 그린다(세로 이음새 0).
+   · x -4.90(s2-east 남단 캡) ~ 17.55(1F 동측 외벽 내면). 남면이 z=13.50 인 경계 벽 전부가 여기 속한다.
+   · 파사드 안쪽 구간 경계(x -4.60·0.80·7.00·11.20)는 몰딩·본체를 맞대고 UV u 를 파사드 세계 x 로 이어 붙인다. */
+export const F1_FRONT_FACADE = Object.freeze({ x1: -4.90, x2: EAST_WALL_FACE['1F'], z1: 13.20, z2: 13.50 });
 
 /* 단계 가구 13종 — body(본체 AABB, 콜라이더) · access(접근 공간, 비충돌)
    좌표는 v2 §4 가구 좌표표 그대로. 신규 3D 모델 없이 기존 프리미티브로만 렌더한다.

@@ -75,13 +75,20 @@ test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(
   const zones = P.filter((p) => p.kind === 'zone').map((p) => p.id).sort();
   assert.deepEqual(zones, ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']);
   for (const p of P) assert.ok(Layout.EXPANSION_WALL_PANELS[p.id], p.id + ' 시각 스펙');
-  // 2027-01-02 PR #43 가운데 복도 완전 밀폐 — 경계 벽 12개(두께 0.30m): 5개(until 2)=zone:1f-s2(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · 3개(until 3)=zone:1f-s3 · 4개(until 4)=zone:1f-s4
+  // 2027-01-02 PR #43 — 경계 벽 13개(두께 0.30m): 5개(until 2)=zone:1f-s2(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · 3개(until 3)=zone:1f-s3 · 5개(until 4)=zone:1f-s4(+ 로비 동쪽 끝 봉쇄 s4-east-cap)
   const until2 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2).length;
   const until3 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 3).length;
   const until4 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 4).length;
-  assert.equal(until2, 5); assert.equal(until3, 3); assert.equal(until4, 4);
-  // 2027-01-02 PR #43 후속 정면 벽 일직선 — 가운데 복도 막이 s2-center: s2-east(x -4.90~-4.60) ↔ s3-front(x 0.80~) 사이 x -4.60~0.80 · z 13.20~13.50 (s2-east 남면 z=13.50 과 0.00m 오차)
+  assert.equal(until2, 5); assert.equal(until3, 3); assert.equal(until4, 5);
   const B = (id) => Layout.F1_STAGE_BARRIERS.find((b) => b.id === id);
+  // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap: s4-front 동단(x 11.20) → 1F 동측 외벽 내면(x 17.55) · z 13.20~13.50 · until 4
+  const cap = B('s4-east-cap');
+  assert.ok(cap && cap.until === 4); assert.deepEqual(cap.rect, [11.20, 17.55, 13.20, 13.50]);
+  assert.equal(cap.rect[0], B('s4-front').rect[1], 's4-front 동면 = s4-east-cap 서면 (빈틈 0)');
+  assert.equal(cap.rect[1], Layout.EAST_WALL_FACE['1F'], 's4-east-cap 동면 = 1F 동측 외벽 내면 (빈틈 0)');
+  assert.equal(cap.rect[3], 13.50, '남면 z=13.50 한 줄');
+  assert.ok(Layout.F1_FRONT_FACADE && Layout.F1_FRONT_FACADE.x1 === -4.90 && Layout.F1_FRONT_FACADE.x2 === 17.55 && Layout.F1_FRONT_FACADE.z1 === 13.20 && Layout.F1_FRONT_FACADE.z2 === 13.50, '파사드 한 줄 상수');
+  // 2027-01-02 PR #43 후속 정면 벽 일직선 — 가운데 복도 막이 s2-center: s2-east(x -4.90~-4.60) ↔ s3-front(x 0.80~) 사이 x -4.60~0.80 · z 13.20~13.50 (s2-east 남면 z=13.50 과 0.00m 오차)
   const center = B('s2-center');
   assert.ok(center && center.until === 2); assert.deepEqual(center.rect, [-4.60, 0.80, 13.20, 13.50]);
   assert.equal(B('s2-east').rect[1], center.rect[0], 's2-east 동면에 맞닿음');
@@ -157,7 +164,7 @@ test('B2. 가벽 콜라이더 정의 — B1(입구+램프레이어7+B1하차구)
   for (const [f, ly] of [['floor:3F', 3], ['floor:4F', 4], ['floor:5F', 5]]) assert.equal(c[f][0].floor, ly);
   // 2027-01-02 — 1F 구역(zone:1f-s2/s3/s4) 경계 벽 콜라이더는 F1_STAGE_BARRIERS(두께 0.30m) → buildF1Stage 가 등록한다
   assert.equal(c['zone:1f-s3'], undefined, '구 3단계 빈틈 콜라이더 제거');
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 12, '경계 벽 12개(5+3+4)');
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 13, '경계 벽 13개(5+3+5)');
   assert.ok(Layout.F1_STAGE_BARRIERS.every((b) => b.until === 2 || b.until === 3 || b.until === 4));
   assert.match(storeSrc, /tag: 'f1stage-barrier-' \+ b\.id/);
 });
@@ -267,6 +274,22 @@ test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 13.20~13.50 · 
   assert.equal(open2.pointFree(0, -8.6, 3.0, 0.26), true, '뒤 북측 밴드(뷰티 코너) 열림');
   assert.equal(open2.pointFree(0, 3.0, 8.0, 0.26), false, '2단계에서도 명품관은 여전히 잠김');
   assert.ok(open2.findPath(-6.75, 14.25, 0, -11.0, 3.4, 0), '2단계 로비→향수 접근');
+  // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap (x 11.20~17.55 · z 13.20~13.50, until 4): Day 1~3 동측 띠→북측 홀 우회 진입 차단 · 4단계에서 철거
+  assert.match(String(day1.insideCollider(0, 16.0, 13.35)), /s4-east-cap/, '1단계 로비 동쪽 끝 벽 콜라이더');
+  assert.equal(day1.pointFree(0, 16.0, 13.35, 0.26), false, '1단계 동쪽 끝 벽 자리 통행 불가');
+  assert.equal(day1.findPath(0, 18.0, 0, 16.5, 12.0, 0), null, '1단계 로비→동측 띠 우회 경로 0');
+  assert.equal(day1.findPath(0, 18.0, 0, 0, 9.0, 0), null, '1단계 로비→벽 뒤 가운데 복도 우회 경로 0');
+  assert.equal(day1.findPath(-14.0, 15.0, 0, 0, -5.0, 0), null, '1단계 로비→북측 홀 우회 경로 0');
+  assert.equal(locked.pointFree(0, 16.0, 13.35, 0.26), false, '2단계에도 동쪽 끝 벽 잠김');
+  assert.equal(locked.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '2단계에도 로비 동쪽 끝 직선 통행은 벽에 막힘');
+  assert.equal(open3.pointFree(0, 16.0, 13.35, 0.26), false, '3단계에도 동쪽 끝 벽 잠김');
+  assert.equal(open3.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '3단계에도 로비 동쪽 끝 직선 통행은 벽에 막힘');
+  assert.equal(day1.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '1단계 동쪽 끝 벽에 막힘');
+  const open4 = buildWorld({ ...NEW_GAME, f1Unlocked: 4 });
+  assert.ok(!/s4-east-cap/.test(String(open4.insideCollider(0, 16.0, 13.35))), '4단계 해금 후 동쪽 끝 벽 철거');
+  assert.equal(open4.pointFree(0, 16.0, 13.35, 0.26), true, '4단계 해금 후 동쪽 끝 통행');
+  assert.equal(open4.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), true, '4단계 해금 후 동쪽 끝 직선 통행');
+  assert.ok(open4.findPath(0, 18.0, 0, 16.5, 12.0, 0), '4단계 해금 후 로비→동측 띠 경로 복구');
 });
 
 /* ================= D. master 모드 ================= */

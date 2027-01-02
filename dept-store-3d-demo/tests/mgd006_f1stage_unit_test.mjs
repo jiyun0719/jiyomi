@@ -75,9 +75,9 @@ check('A2b_base_room_single_rectangle_and_fashion_front_z13.5_flush',
   && near(Layout.L.zones.fashion.z2, 13.5) && near(16.6 - Layout.L.zones.fashion.z2, 3.1, 1e-6),
   { base: Layout.F1_STAGE_ZONES[1][0], fashionZ2: Layout.L.zones.fashion.z2, clearanceFromMat: +(16.6 - Layout.L.zones.fashion.z2).toFixed(2) });
 
-// 2027-01-02 PR #43 — 경계 벽 12개(두께 0.30m · 바닥→천장 7.75m): until2 5(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · until3 3 · until4 4
-check('A3_boundary_walls_12=until2_5_+_until3_3_+_until4_4_thickness_0.30',
-  BARRIERS.length === 12 && BARRIERS.filter((b) => b.until === 2).length === 5 && BARRIERS.filter((b) => b.until === 3).length === 3 && BARRIERS.filter((b) => b.until === 4).length === 4
+// 2027-01-02 PR #43 — 경계 벽 13개(두께 0.30m · 바닥→천장 7.75m): until2 5(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · until3 3 · until4 5(s4 + 로비 동쪽 끝 봉쇄 s4-east-cap)
+check('A3_boundary_walls_13=until2_5_+_until3_3_+_until4_5_thickness_0.30',
+  BARRIERS.length === 13 && BARRIERS.filter((b) => b.until === 2).length === 5 && BARRIERS.filter((b) => b.until === 3).length === 3 && BARRIERS.filter((b) => b.until === 4).length === 5
   && BARRIERS.every((b) => near(Math.min(b.rect[1] - b.rect[0], b.rect[3] - b.rect[2]), 0.30))
   && Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].h === 7.75,
   BARRIERS.map((b) => [b.id, b.until, b.rect]));
@@ -94,6 +94,7 @@ const centerWall = BARRIERS.find((b) => b.id === 's2-center');
 const s2east = BARRIERS.find((b) => b.id === 's2-east'), s3west = BARRIERS.find((b) => b.id === 's3-west');
 const s3front = BARRIERS.find((b) => b.id === 's3-front'), s4front = BARRIERS.find((b) => b.id === 's4-front');
 const s4div = BARRIERS.find((b) => b.id === 's4-divider'), s4east = BARRIERS.find((b) => b.id === 's4-east');
+const eastCap = BARRIERS.find((b) => b.id === 's4-east-cap');
 check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall_and_center_sealed',
   frontBlockers.length === 0
   && s1BarrierIds.length === 5 && backWalls.length === 1 && back.id === 's2-back'
@@ -107,8 +108,12 @@ check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall_and_cen
   && near(centerWall.rect[2], 13.20) && near(s3front.rect[2], 13.20) && near(s4front.rect[2], 13.20)
   && near(centerWall.rect[1], s3front.rect[0]) && near(s3front.rect[1], s4front.rect[0]) && near(s4front.rect[1], s4east.rect[1]) && near(s4front.rect[1], 11.20)
   // 세로 벽 3장 남단 z2 = 새 전면 벽 북면 13.20 (빈틈 0 · 전면 벽과 겹침 0)
-  && near(s3west.rect[3], 13.20) && near(s4div.rect[3], 13.20) && near(s4east.rect[3], 13.20),
-  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect, fronts: [s2east.rect, centerWall.rect, s3front.rect, s4front.rect].map((r) => [r[0], r[1], r[3]]) });
+  && near(s3west.rect[3], 13.20) && near(s4div.rect[3], 13.20) && near(s4east.rect[3], 13.20)
+  // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap: s4-front 동단 x 11.20 → 1F 동측 외벽 내면 17.55 · z 13.20~13.50 · until 4
+  && !!eastCap && eastCap.until === 4 && near(eastCap.rect[0], 11.20) && near(eastCap.rect[1], Layout.EAST_WALL_FACE['1F']) && near(eastCap.rect[1], 17.55)
+  && near(eastCap.rect[2], 13.20) && near(eastCap.rect[3], 13.50) && near(s4front.rect[1], eastCap.rect[0])
+  && !!Layout.F1_FRONT_FACADE && near(Layout.F1_FRONT_FACADE.x1, -4.90) && near(Layout.F1_FRONT_FACADE.x2, 17.55),
+  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect, eastCap: eastCap && eastCap.rect, fronts: [s2east.rect, centerWall.rect, s3front.rect, s4front.rect, eastCap.rect].map((r) => [r[0], r[1], r[3]]) });
 
 // v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
 //   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
@@ -262,6 +267,17 @@ check('C7_stage1_common_area_still_walkable_and_center_corridor_sealed', w1.poin
   && w3.pointFree(0, 4.0, 13.3, 0.29) === true && w3.pointFree(0, 9.0, 13.3, 0.29) === false
   && w4.pointFree(0, 9.0, 13.3, 0.29) === true
   && !!w1.findPath(0, 18.2, 0, -6.75, 14.25, 0), null);
+
+// 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap (x 11.20~17.55 · z 13.20~13.50 · until 4): 1단계는 우회 진입까지 0, 4단계에 철거되어 동측 통행 복구
+check('C8_east_end_cap_seals_bypass_until_stage4',
+  /s4-east-cap/.test(String(w1.insideCollider(0, 14.3, 13.3)))
+  && w1.pointFree(0, 14.3, 13.3, 0.29) === false && w1.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30) === false
+  && w1.pointFree(0, 11.4, 13.3, 0.29) === false
+  && w2.pointFree(0, 14.3, 13.3, 0.29) === false && w2.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30) === false
+  && w3.pointFree(0, 14.3, 13.3, 0.29) === false && w3.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30) === false
+  && !/s4-east-cap/.test(String(w4.insideCollider(0, 14.3, 13.3)))
+  && w4.pointFree(0, 14.3, 13.3, 0.29) === true && w4.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30) === true && !!w4.findPath(0, 18.2, 0, 16.5, 12.0, 0),
+  { day1: w1.insideCollider(0, 14.3, 13.3), d1free: w1.pointFree(0, 14.3, 13.3, 0.29), d1line: w1.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), d2free: w2.pointFree(0, 14.3, 13.3, 0.29), d3free: w3.pointFree(0, 14.3, 13.3, 0.29), d4free: w4.pointFree(0, 14.3, 13.3, 0.29) });
 
 /* =========================================================================================
    D~F. game.js 추출 함수 실행 — 거래 원자성·세이브 이관·재고 스냅샷
