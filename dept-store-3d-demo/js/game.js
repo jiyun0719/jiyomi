@@ -3374,6 +3374,132 @@ function processFill() {
   }
 }
 
+/* ================= PR #59 — 손님이 갈 수 있는 부스·계산대인가(해금·벽·층 도달) =================
+   지윤 님 제보(2027-01-02): 1F 확장 가림막 뒤 미해금 구역의 BOTANIC LAB 부스가 입점되면(active)
+   손님이 그 매대·카운터를 고르고 줄을 서서 벽 앞에서 길을 잃었다("이 아저씨 지금 갈곳 잃었어", 배너 21m).
+   · 해금 플래그(zone·floor)만으로는 부족하다 — 1F 스타터 룸 밖 북측 홀은 단계 게이트가 0(공용)으로 보여도
+     실제로는 가림막 벽으로 막혀 있어 입구에서 길찾기가 닿지 않는다.
+   · 그래서 '손님이 실제로 걸어갈 수 있는가'를 1F 로비 정문 안쪽 씨앗(EVENT_REACH_SEED 와 같은 자리)에서
+     격자 도달 그리드(BFS)로 확인한다. 결과는 (nav.version·해금 상태)마다 한 번만 계산해 캐시(매 프레임 비용 0).
+   · 3F~5F 는 엘리베이터 전용(램프 링크 없음) — 층이 열려 있고(layerOpen) 엘리베이터가 있으면 도달 가능. */
+const CUSTOMER_REACH_SEED = EVENT_REACH_SEED;
+let _reach1FCache = { key: '', nx: 0, nz: 0, seen: null };
+function custReachStateKey() {
+  const z = G.zones || {}, f = G.floors || {};
+  return [nav.version || 0, f1UnlockedStage(), z.starter ? 1 : 0, z.fashion ? 1 : 0, z.food ? 1 : 0, z.b1 ? 1 : 0,
+    z.floor2 ? 1 : 0, z.floor3 ? 1 : 0, z.floor4 ? 1 : 0, z.floor5 ? 1 : 0,
+    f['2F'] ? 1 : 0, f.B1 ? 1 : 0, f['3F'] ? 1 : 0, f['4F'] ? 1 : 0, f['5F'] ? 1 : 0,
+    G.transport && G.transport.elevator ? 1 : 0].join('|');
+}
+/* 1F 도달 그리드 — (nav.version·해금 상태)마다 입구 씨앗에서 4방향 BFS 한 번(11k칸, <1ms)하고 캐시.
+   가림막 벽·잠긴 단계 구역은 nav.blocked[0] 에서 막혀 있어 다른 연결 요소는 도달 불가로 남는다. */
+function pointReachable1F(x, z) {
+  const key = custReachStateKey();
+  if (_reach1FCache.key !== key) {
+    const nx = nav.nx, nz = nav.nz, blocked = nav.blocked && nav.blocked[0];
+    let seen = null;
+    if (blocked && nx > 0 && nz > 0 && typeof nav.ix === 'function' && typeof nav.iz === 'function') {
+      seen = new Uint8Array(nx * nz);
+      const sI = nav.ix(CUSTOMER_REACH_SEED.x), sJ = nav.iz(CUSTOMER_REACH_SEED.z);
+      const q = [];
+      if (sI >= 0 && sJ >= 0 && sI < nx && sJ < nz && !blocked[sJ * nx + sI]) { seen[sJ * nx + sI] = 1; q.push(sJ * nx + sI); }
+      for (let h = 0; h < q.length; h++) {
+        const k = q[h], j = (k / nx) | 0, i = k - j * nx;
+        if (i > 0 && !seen[k - 1] && !blocked[k - 1]) { seen[k - 1] = 1; q.push(k - 1); }
+        if (i < nx - 1 && !seen[k + 1] && !blocked[k + 1]) { seen[k + 1] = 1; q.push(k + 1); }
+        if (j > 0 && !seen[k - nx] && !blocked[k - nx]) { seen[k - nx] = 1; q.push(k - nx); }
+        if (j < nz - 1 && !seen[k + nx] && !blocked[k + nx]) { seen[k + nx] = 1; q.push(k + nx); }
+      }
+    }
+    _reach1FCache = { key, nx, nz, seen };
+  }
+  const R = _reach1FCache;
+  if (!R.seen) {
+    // 그리드 정보가 없는 특수 환경(단독 하네스) — 길찾기 폴백
+    try { return !!nav.findPath(CUSTOMER_REACH_SEED.x, CUSTOMER_REACH_SEED.z, 0, x, z, 0); } catch (e) { return false; }
+  }
+  const i0 = nav.ix(x), j0 = nav.iz(z);
+  const cellOk = (i, j) => i >= 0 && j >= 0 && i < R.nx && j < R.nz && R.seen[j * R.nx + i] === 1;
+  if (cellOk(i0, j0)) return true;
+  // 목표가 콜라이더에 걸린 좌표(주변 셀 막힘)면 — 반경 0.2m 통행 가능할 때만 인접 1칸까지 인정
+  if (typeof nav.pointFree === 'function' && !nav.pointFree(0, x, z, 0.2)) return false;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && cellOk(i0 + di, j0 + dj)) return true;
+  return false;
+}
+function customerPointReachable(layer, x, z) {
+  if (x == null || z == null) return false;
+  const ly = layer | 0;
+  if (typeof nav === 'undefined' || !nav) return false;
+  if (nav.layerOpen && !nav.layerOpen(ly)) return false;
+  if (ly === 0) {
+    if (typeof f1StageGate === 'function' && !f1StageGate(x, z, f1UnlockedStage())) return false;
+    return pointReachable1F(x, z);
+  }
+  // 2F·B1 — 해금 플래그(층·구역)가 전부(layerOpen 이 이미 검사) · 내부 잠금 구역 없음
+  if (ly === 1) return typeof floor2Open === 'function' ? floor2Open() : true;
+  if (ly === -1) return !!(G.zones && G.zones.b1);
+  // 3F~5F — 엘리베이터 전용(램프 링크 없음)
+  if (ly > 1) return !!(G.transport && G.transport.elevator);
+  return false;
+}
+let _boothByIdCache = null;
+function boothById(boothId) {
+  if (!boothId || !W || !W.booths) return null;
+  if (!_boothByIdCache || _boothByIdCache.size !== W.booths.length) {
+    _boothByIdCache = new Map(W.booths.map((b) => [b.id, b]));
+    SHELF_BOOTH_MAP = _boothByIdCache;
+  }
+  return _boothByIdCache.get(boothId) || null;
+}
+/* 부스가 지금 손님에게 열려 있는가 — 입점·표시·손님 도달 가능(미해금 구역·잠긴 층·벽 뒤 제외) */
+function boothCustomerOpen(booth) {
+  if (!booth) return false;
+  if (!booth.group || !booth.group.visible) return false;
+  if (!G.brands || !G.brands.has(booth.brand)) return false;
+  const mod = booth.mod || {};
+  const pt = mod.customer || mod.stand;
+  if (!pt) return false;
+  return customerPointReachable(booth.floor === undefined ? 0 : booth.floor, pt.x, pt.z);
+}
+function registerBooth(reg) {
+  if (!reg) return null;
+  if (reg.world && reg.world.booth) return reg.world.booth;
+  if (reg.booth) return reg.booth;
+  return reg.def && reg.def.boothId ? boothById(reg.def.boothId) : null;
+}
+function regBoothId(reg) {
+  if (!reg) return null;
+  if (reg.def && reg.def.boothId) return reg.def.boothId;
+  const b = registerBooth(reg);
+  return b ? b.id : null;
+}
+/* 이 계산대에 손님을 배정·대기·안내해도 되는가 — 미해금 부스 카운터는 배정 0 · 줄서기 0 · 배너 0 */
+function registerCustomerOpen(reg) {
+  if (!reg || !reg.active || !reg.def) return false;
+  const booth = registerBooth(reg);
+  if (booth) return boothCustomerOpen(booth);
+  // 부스 객체가 없는 레거시/QA 계산대 — 고객 자리 좌표 도달만 확인(좌표도 없으면 기존처럼 허용)
+  const pt = reg.def.customer;
+  if (!pt) return true;
+  return customerPointReachable(reg.def.floor || 0, pt.x, pt.z);
+}
+/* 장바구니·벨트 상품의 소속 부스 ID — 명시 boothId → 원 매대(fromShelfId)의 부스 → 상품 기본 부스 순 */
+function itemBoothId(it) {
+  if (!it) return null;
+  if (it.boothId) return it.boothId;
+  const sh = (it.fromShelfId && W && W.shelves) ? W.shelves.find((s) => s.id === it.fromShelfId) : null;
+  if (sh && sh.boothId) return sh.boothId;
+  const pid = it.pid || it.productId;
+  const p = (pid && typeof BY_ID !== 'undefined') ? BY_ID[pid] : null;
+  if (p && W && W.booths) {
+    const b = W.booths.find((x) => x.shelves && x.shelves.some((s) => (s.slotPid || []).includes(pid) || s.tier === pid || s.productId === pid));
+    if (b) return b.id;
+    const b2 = W.booths.find((x) => x.brand === p.brand && x.group && x.group.visible);
+    if (b2) return b2.id;
+  }
+  return null;
+}
+
 /* ================= 계산대 ================= */
 function initRegisters() {
   G.registers = W.registers.map((r) => {
@@ -3418,6 +3544,8 @@ function nearestWaitingRegister() {
   let best = null, bd = 1e9;
   for (const reg of G.registers) {
     if (!reg.active) continue;
+    // PR #59 — 미해금·도달 불가 부스 카운터는 안내 배너 후보에서도 제외(벽 뒤 BOTANIC LAB 21m 배너 0)
+    if (!registerCustomerOpen(reg)) continue;
     if (!reg.customer && !(reg.q && reg.q.length)) continue;
     const d = Math.hypot(player.pos.x - reg.def.cx, player.pos.z - reg.def.cz);
     // 같은 층 계산대를 먼저(가까운 순). 다른 층은 거리 페널티 없이 보조로만
@@ -3540,6 +3668,8 @@ function queueExtraSlots(reg) {
   return slots;
 }
 function layoutQueue(reg) {
+  // PR #59 — 미해금·도달 불가 부스 카운터는 줄을 배치하지 않는다
+  if (typeof registerCustomerOpen === 'function' && !registerCustomerOpen(reg)) return;
   const rf = reg.def.floor || 0;   // 2026-12-19: 계산대가 있는 층(1F 0 · B1 -1 · 2F 1 · 3F 3 · 4F 4)에서 줄을 선다
   reg.q.forEach((c, i) => {
     if (!c.alive || c.moving || c.state !== 'queue') return;
@@ -3551,16 +3681,23 @@ function layoutQueue(reg) {
     if (taken) return;
     if (G.time - (c.lastPathAt || 0) < 1.6) return;
     c.lastPathAt = G.time;
-    if (!c.goTo(s.x, s.z, rf)) { c.pos.set(s.x, 0, s.z); c.layer = rf; }
+    // PR #59 — 경로가 없을 때 자리로 순간이동(c.pos.set)시키지 않는다(벽 뒤·미해금 구역 텔레포트 방지).
+    //   제자리에서 queueWatchdog 이 재시도하고, 계속 못 가면 줄을 포기하고 정상 퇴장한다.
+    if (c.goTo(s.x, s.z, rf)) c._queueNoPath = 0;
+    else c._queueNoPath = (c._queueNoPath || 0) + 1;
   });
 }
 function joinQueue(c, reg) {
   if (!c.alive || c._leaving) return;
-  if (reg && !queueHasSpace(reg)) {
+  // PR #59 — ① 미해금·도달 불가 카운터는 대기 후보에서 제외 ② 대기 꽉 참 폴백도 같은 매장(부스) 계산대만
+  //   (다른 매장 계산대로 보내면 타 매장 물건 교차 결제가 된다)
+  const regOpen = (r) => (typeof registerCustomerOpen === 'function' ? registerCustomerOpen(r) : true);
+  if (reg && (!regOpen(reg) || !queueHasSpace(reg))) {
     // FB-012-FIX-01: 이 계산대 대기 공간(기본 3칸 + 추가 슬롯)이 꽉 찼으면 기존 슬롯에 겹쳐 배정하지 않는다 —
-    //   같은 층의 다른 활성 계산대 중 빈 슬롯이 있는 곳으로 보내고, 없으면 대기 불가로 정상 퇴장한다.
+    //   같은 층·같은 매장의 다른 활성 계산대 중 빈 슬롯이 있는 곳으로 보내고, 없으면 대기 불가로 정상 퇴장한다.
     const rf = reg.def.floor || 0;
-    const cands = G.registers.filter((r) => r !== reg && r.active && (r.def.floor || 0) === rf && queueHasSpace(r));
+    const sameB = (r) => ((r.def && r.def.boothId) || null) === ((reg.def && reg.def.boothId) || null);
+    const cands = G.registers.filter((r) => r !== reg && r.active && regOpen(r) && sameB(r) && (r.def.floor || 0) === rf && queueHasSpace(r));
     let alt = null, bs = 1e9;
     for (const r of cands) {
       const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.staff ? 0 : 0.8);
@@ -3574,18 +3711,22 @@ function joinQueue(c, reg) {
   }
   c.reg = reg;
   c.state = 'queue';
+  c.queueWait = 0;
   reg.q.push(c);
   layoutQueue(reg);
 }
 function chooseRegister(c) {
   // 2026-12-19: 손님이 지금 서 있는 층의 계산대를 먼저 고른다(3F·4F 손님은 그 층 계산대에서 결제 → 엘리베이터로 1F 퇴장).
-  //   그 층에 계산대가 없으면(5F 영화관 등) 1F 계산대로. 예전엔 층을 안 가려 1F 손님이 3F 계산대 줄에 서서 엉뚱한 곳에서 계산했다.
-  const all = G.registers.filter((r) => r.active);
+  // PR #59 — 해금·도달 가능한 계산대만, 그리고 손님 장바구니 상품의 매장(부스) 계산대에서만 결제한다(교차 결제 금지).
+  const all = G.registers.filter((r) => r.active && registerCustomerOpen(r));
   if (!all.length) return null;
+  const want = (c && c.basket && c.basket.length) ? itemBoothId(c.basket[0]) : null;
+  const own = want ? all.filter((r) => regBoothId(r) === want) : all;
+  if (!own.length) return null;
   const cf = c.layer | 0;
-  let cands = all.filter((r) => (r.def.floor || 0) === cf);
-  if (!cands.length) cands = all.filter((r) => (r.def.floor || 0) === 0);
-  if (!cands.length) cands = all;
+  let cands = own.filter((r) => (r.def.floor || 0) === cf);
+  if (!cands.length) cands = own.filter((r) => (r.def.floor || 0) === 0);
+  if (!cands.length) cands = own;
   let best = cands[0], bs = 1e9;
   for (const r of cands) {
     const score = r.q.length * 2 + (r.customer ? 2.4 : 0) + (r.staff ? 0 : 0.8) + Math.random() * 0.4;
@@ -3616,6 +3757,14 @@ function advanceQueues() {
 }
 function atRegister(c, reg) {
   if (!c.alive) return;
+  // PR #59 — 미해금·도달 불가 부스 카운터라면 손님을 붙이지 않고 다른 계산대로 돌려보낸다
+  if (typeof registerCustomerOpen === 'function' && !registerCustomerOpen(reg)) {
+    if (reg.q) reg.q = reg.q.filter((x) => x !== c);
+    if (reg.customer === c) reg.customer = null;
+    c.reg = null; c.state = 'walk';
+    later(0.05, () => { if (c.alive && !c._leaving) goCheckout(c); });
+    return;
+  }
   reg.q = reg.q.filter((x) => x !== c);
   layoutQueue(reg);
   // PR #55 — 결제수단은 손님이 고른다(카드 60% / 현금 40%). 스폰 때 정해 두고, 없으면(구세이브·QA) 여기서 1회 결정한다.
@@ -3625,13 +3774,28 @@ function atRegister(c, reg) {
   reg.items = [];
   reg.payRetryCust = null; reg.payFailN = 0; reg.payRetryWait = 0.6;   // P3: 새 손님 — 자동 결제 재시도 간격 초기화
   c.state = 'atRegister';
+  c.toRegSince = null; c.walkFailN = 0; c.walkFailT = 0;
   c.patience = (c.vip ? 200 : 150) * diff().patience;   // Phase C: 스캔 여유를 넉넉히(85 → 150초)
   c.queueWait = 0;
+  // PR #59 — 결제 동선: 도착 판정 0.45m 오차를 없애 카운터 정면 고객 자리에 정확히 서고 카운터를 바라본다
+  if (reg.def && reg.def.customer
+    && (typeof nav === 'undefined' || !nav.pointFree || nav.pointFree(reg.def.floor || 0, reg.def.customer.x, reg.def.customer.z, 0.2))) {
+    c.pos.x = reg.def.customer.x; c.pos.z = reg.def.customer.z;
+    if (reg.def.floor !== undefined) c.layer = reg.def.floor;
+  }
   c.group.rotation.y = reg.def.faceYaw ?? Math.PI;
   reg.customer.faceX = reg.def.customer.x;
-  // 벨트에 상품
-  c.basket.forEach((it, i) => addBeltItem(reg, it, i));
-  c.basket = [];
+  // PR #59 — 이 카운터(부스) 소속 상품만 벨트에 올린다.
+  //   다른 매장에서 집어온 상품은 장바구니에 남겨 두었다가(교차 결제 0) 그 매장 카운터에서 따로 결제한다.
+  const rb = regBoothId(reg);
+  const mine = [], others = [];
+  for (const it of (c.basket || [])) {
+    const ib = rb ? itemBoothId(it) : null;
+    if (!rb || !ib || ib === rb) mine.push(it); else others.push(it);
+  }
+  c.basket = others;
+  c.basketValue = c.basket.reduce((s, b) => s + (b.price || 0), 0);
+  mine.forEach((it, i) => addBeltItem(reg, it, i));
   refreshPOS(reg);
   audio.door();
   const shady = c.shady;
@@ -3660,7 +3824,7 @@ function addBeltItem(reg, it, slot) {
   g.add(hit);
   scene.add(g);
   const item = { group: g, productId: p.id, price: it.price, snapSale: !!it.snapSale, scanned: false, reg,
-    uid: it.uid || Econ.nextItemUid(G), fromShelfId: it.fromShelfId || null, boothId: it.boothId || null };
+    uid: it.uid || Econ.nextItemUid(G), fromShelfId: it.fromShelfId || null, boothId: it.boothId || (reg.def && reg.def.boothId) || null };
   Econ.logMove(G, { pid: p.id, qty: 1, uid: item.uid, from: it.uid ? 'basket' : 'direct', to: 'belt:' + (reg.def ? reg.def.id : '') });
   g.traverse((o) => { o.userData.beltRef = item; });
   reg.items.push(item);
@@ -3927,7 +4091,9 @@ function payRegister(reg, method, byStaff = false) {
       _payTry(() => { reg.customer = null; });
       _payTry(() => { reg.wrap = false; });
       _payTry(() => refreshPOS(reg));
-      _payTry(() => later(0.9, () => leaveStore(c)));
+      // PR #59 — 결제 후 동선: 줄 옆으로 비켜선 뒤(다른 매장 상품이 남았으면 그 매장 결제로 이어서) 퇴장한다.
+      //   (단독 추출 하네스처럼 leaveAfterCheckout 이 없는 환경에서는 기존 leaveStore 로 폴백)
+      _payTry(() => later(0.9, () => { if (typeof leaveAfterCheckout === 'function') leaveAfterCheckout(c, reg); else leaveStore(c); }));
       _payTry(() => later(1.2, () => { advanceQueues(); layoutQueue(reg); }));
     }
   }
@@ -4084,7 +4250,8 @@ function shelfSelectable(s, fromLayer = null) {
   if (!shelfZoneOpen(s.zone, floor)) return false;
   if (!floorUnlocked(floorIdOfCode(floor))) return false;
   const booth = shelfBooth(s);
-  if (!booth || !booth.group || !booth.group.visible) return false;                    // 매장 점유(열린 부스) 확인
+  // PR #59 — 매장 점유(열린 부스) + 손님이 실제로 걸어갈 수 있는 부스인지(미해금 구역·잠긴 층·가림막 뒤 제외)
+  if (!booth || !boothCustomerOpen(booth)) return false;
   if ((booth.floor ?? 0) !== floor) return false;
   if (!shelfHasStock(s)) return false;
   if (!shelfApproachFree(s)) return false;
@@ -4655,8 +4822,27 @@ function takeFromShelf(c, shelf, cb, snap = null) {
 }
 function goCheckout(c) {
   if (!c.alive || c._leaving) return;
+  // PR #59 — 계산대가 없는(미입점·미해금·도달 불가) 매장 상품은 계산 없이 들고 나가지 못하게 매장으로 돌려놓는다.
+  //   (예: 1F 확장 전 BOTANIC LAB 상품·다른 매장으로 교차 배정된 상품)
+  let dropped = 0;
+  if (Array.isArray(c.basket) && c.basket.length) {
+    const keep = [];
+    for (const it of c.basket) {
+      const bid = itemBoothId(it);
+      const ok = !!bid && G.registers.some((r) => r.active && regBoothId(r) === bid && registerCustomerOpen(r));
+      if (ok) keep.push(it);
+      else {
+        dropped += 1;
+        try { returnItemUnit(it, 'no_register'); } catch (e) { console.warn('[goCheckout] returnItemUnit', e); }
+      }
+    }
+    if (dropped) {
+      c.basket = keep;
+      c.basketValue = c.basket.reduce((s, b) => s + (b.price || 0), 0);
+    }
+  }
   if (!c.basket.length) {
-    c.bubble('오늘은 눈팅만…', 2.2);
+    c.bubble(dropped ? '계산할 곳이 없어 그건 내려놨어요' : '오늘은 눈팅만…', 2.2);
     return leaveStore(c);
   }
   const reg = chooseRegister(c);
@@ -4680,6 +4866,72 @@ function goCheckout(c) {
     return;
   }
   joinQueue(c, reg);
+}
+/* PR #59 — 결제 후 동선: 카운터 앞 고객 자리에서 대기줄 쪽으로 되돌아 나가지 않게 줄 축의 옆(통로)으로
+   한 발 비켜설 자리. 줄 축 = 고객 자리 → 첫 대기 슬롯(카운터 정면에서 손님 쪽 뒤로 곧게 선 줄).
+   좌/우 1.0~1.55m 후보 중 통행 가능하고 다른 손님과 가장 먼 자리를 고른다(줄과 겹치지 않게). */
+function checkoutSideStep(reg, c) {
+  const d = reg && reg.def ? reg.def : null;
+  if (!d || !d.customer) return null;
+  const cust = d.customer;
+  const floor = d.floor || 0;
+  let ax = 0, az = 1;
+  const qs = reg.world && reg.world.queueSlots;
+  if (qs && qs.length) {
+    const q0 = qs[0];
+    const dx = q0.x - cust.x, dz = q0.z - cust.z, dl = Math.hypot(dx, dz);
+    if (dl > 0.05) { ax = dx / dl; az = dz / dl; }
+  } else if (d.faceYaw != null) {
+    ax = Math.sin(d.faceYaw); az = Math.cos(d.faceYaw);
+  }
+  const px = -az, pz = ax;   // 줄 축의 수직(좌/우)
+  const fromX = c && c.pos ? c.pos.x : cust.x, fromZ = c && c.pos ? c.pos.z : cust.z;
+  let best = null, bs = -1e9;
+  for (const s of [1, -1]) {
+    for (const dist of [1.25, 1.0, 1.55]) {
+      const p = { x: cust.x + px * s * dist, z: cust.z + pz * s * dist };
+      if (typeof nav === 'undefined' || !nav || !nav.pointFree || !nav.pointFree(floor, p.x, p.z, 0.26)) continue;
+      // 지금 서 있는 자리 → 옆 자리까지 곧게 지나갈 수 있어야 한다(줄 뒤쪽으로 돌아가지 않게)
+      if (nav.lineFree && !nav.lineFree(floor, fromX, fromZ, p.x, p.z, 0.24)) continue;
+      let minD = 9;
+      for (const o of (G.customers || [])) {
+        if (!o || o === c || !o.alive || (o.layer | 0) !== (floor | 0)) continue;
+        minD = Math.min(minD, Math.hypot(o.pos.x - p.x, o.pos.z - p.z));
+      }
+      let sc = minD - Math.abs(Math.hypot(p.x - cust.x, p.z - cust.z) - 1.25) * 0.3;
+      // 다른 계산대의 줄·고객 자리와 겹치지 않게 크게 감점(이웃 매장 계산대 앞을 막지 않는다)
+      for (const r of (G.registers || [])) {
+        if (!r || r === reg || !r.world || (r.def && (r.def.floor || 0) !== floor)) continue;
+        for (const s2 of (r.world.queueSlots || [])) if (Math.hypot(s2.x - p.x, s2.z - p.z) < 0.9) sc -= 3;
+        if (r.def && r.def.customer && Math.hypot(r.def.customer.x - p.x, r.def.customer.z - p.z) < 0.9) sc -= 3;
+      }
+      if (sc > bs) { bs = sc; best = p; }
+    }
+  }
+  return best;
+}
+/* PR #59 — 결제 완료 손님의 다음 동선:
+   ① 줄 옆으로 비켜선다(다음 손님이 앞으로 나올 때 겹침 0)
+   ② 다른 매장 상품이 장바구니에 남아 있으면 그 매장 계산대로 이어서 결제(새 거래 ID) — 없으면 퇴장. */
+function leaveAfterCheckout(c, reg) {
+  if (!c || !c.alive) return;
+  c.reg = null;
+  if (c.state === 'atRegister' || c.state === 'toRegister' || c.state === 'queue') c.state = 'walk';
+  const next = () => {
+    if (!c.alive) return;
+    if (Array.isArray(c.basket) && c.basket.length) {
+      c._payTxId = null; c._payTxEpoch = null;
+      goCheckout(c);
+      return;
+    }
+    leaveStore(c);
+  };
+  const side = (reg && reg.def) ? checkoutSideStep(reg, c) : null;
+  if (side && typeof c.goTo === 'function') {
+    const rf = reg.def.floor || 0;
+    try { if (c.goTo(side.x, side.z, rf, next)) return; } catch (e) { console.warn('[leaveAfterCheckout] side step', e); }
+  }
+  next();
 }
 /* 퇴장 — 계산대·매대에 걸려도 복도 중앙 노드를 거쳐 정문으로 빠져나간다.
    · 몸이 콜라이더 안이면 먼저 가장 가까운 열린 칸으로 꺼낸다
@@ -4750,6 +5002,30 @@ function leaveStore(c) {
   }
   if (c.layer === 1 && !c.moving) inside();
 }
+/* PR #59 — 줄 선 손님 정렬: 카운터 정면(faceYaw)을 바라보고, 도착 판정 0.45m 오차로 앞사람과 가까워진
+   위치를 슬롯에 맞춰 고정한다(일렬 간격 유지 · separate 밀침 0). 다른 손님이 그 자리에 있으면 건드리지 않는다. */
+function alignQueueCustomer(c, dt) {
+  const reg = c && c.reg;
+  if (!reg || !reg.def) return;
+  const i = Array.isArray(reg.q) ? reg.q.indexOf(c) : 0;
+  if (i < 0) return;
+  const s = queueSlot(reg, i);
+  if (s && Math.hypot(c.pos.x - s.x, c.pos.z - s.z) <= 0.5) {
+    let taken = false;
+    for (const o of (G.customers || [])) {
+      if (!o || o === c || !o.alive || (o.layer | 0) !== (c.layer | 0)) continue;
+      if (Math.hypot(o.pos.x - s.x, o.pos.z - s.z) < 0.5) { taken = true; break; }
+    }
+    if (!taken && Math.hypot(c.pos.x - s.x, c.pos.z - s.z) > 0.05) { c.pos.x = s.x; c.pos.z = s.z; }
+  }
+  const fy = reg.def.faceYaw != null ? reg.def.faceYaw : null;
+  if (fy != null && c.group && c.group.rotation) {
+    let dy = fy - c.group.rotation.y;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    if (Math.abs(dy) > 0.02) c.group.rotation.y += dy * Math.min(1, dt * 5);
+  }
+}
 function updateCustomers(dt, t) {
   // 애니메이션 LOD — 카메라에서 먼 손님·다른 층 손님은 포즈 갱신을 줄인다
   const cx = player.pos.x, cz = player.pos.z, cf = player.floor;
@@ -4762,11 +5038,54 @@ function updateCustomers(dt, t) {
     // browse 이동 중 경로가 사라진 경우(repath 실패·스텍 복구 재경로 실패 등) — 도착하지 못한 채 멈추지 않게 안전 복귀
     if (c.alive && !c._leaving && c.state === 'browse' && c._browse && c._browse.phase === 'to' && !c.moving) failBrowse(c, c._browse);
     if (c._leaving && c.state !== 'leave') c.state = 'leave';
-    if (c.state === 'queue') { c.queueWait = (c.queueWait || 0) + dt; if (c._leaving) { c.state = 'leave'; } }
-    if (c.state === 'toRegister') {
-      if (!c.moving && c.reg) atRegister(c, c.reg);
+    if (c.state === 'queue') {
+      c.queueWait = (c.queueWait || 0) + dt;
+      if (c._leaving) { c.state = 'leave'; }
+      else if (c.reg) alignQueueCustomer(c, dt);   // PR #59 — 줄 정면 정렬·슬롯 고정
+    }
+    if (c.state === 'toRegister' && c.reg) {
+      const reg = c.reg;
+      if (!c.moving) {
+        const cd = (reg.def && reg.def.customer) ? Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) : 0;
+        if (cd <= 0.65) atRegister(c, reg);
+        else {
+          // PR #59 — 줄 앞 손님이 고객 자리로 가지 못하고 멈춰 있으면(경로 실패) 제자리에서 결제를 시작하지 않는다.
+          //   0.8초 간격으로 다시 걸어가게 하고, 2회 실패하거나 10초 넘게 못 서면 줄을 포기하고 정상 퇴장한다.
+          if (c.toRegSince == null) c.toRegSince = G.time;
+          c.walkFailT = (c.walkFailT || 0) + dt;
+          if (G.time - c.toRegSince > 10) {
+            c.toRegSince = null; c.walkFailN = 0; c.walkFailT = 0;
+            c.reg = null; c.state = 'walk';
+            c.bubble('죄송해요, 계산대로 못 가겠어요', 2.0);
+            leaveStore(c);
+          } else if (c.walkFailT >= 0.8) {
+            c.walkFailT = 0;
+            const okWalk = (reg.def && reg.def.customer) ? c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0) : false;
+            if (!okWalk) {
+              c.walkFailN = (c.walkFailN || 0) + 1;
+              if (c.walkFailN >= 2) {
+                c.walkFailN = 0; c.walkFailT = 0; c.toRegSince = null;
+                c.reg = null; c.state = 'walk';
+                c.bubble('죄송해요, 계산대로 못 가겠어요', 2.0);
+                leaveStore(c);
+              }
+            } else c.walkFailN = 0;
+          }
+        }
+      } else { c.walkFailT = 0; }
     }
     if (c.state === 'atRegister') {
+      // PR #59 — 구세이브·상태 변경으로 미해금·도달 불가 카운터에 남은 손님은 결제를 시작하지 않고 정리한다
+      if (c.reg && typeof registerCustomerOpen === 'function' && !registerCustomerOpen(c.reg)) {
+        const lr = c.reg;
+        returnBelt(lr, 'booth_locked');
+        (lr.items || []).forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
+        lr.items = []; if (lr.customer === c) lr.customer = null; lr.wrap = false;
+        try { refreshPOS(lr); } catch (e) {}
+        c.reg = null; c.state = 'leave';
+        leaveStore(c);
+        continue;
+      }
       c.patience -= dt;
       if (c.patience <= 0 && c.reg && c.reg.customer === c) {
         c.bubble('좀 오래 기다렸네요…', 2.2);
@@ -4777,7 +5096,7 @@ function updateCustomers(dt, t) {
         reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
         reg.items = []; reg.customer = null; reg.wrap = false;
         refreshPOS(reg);
-        later(0.6, () => leaveStore(c));
+        later(0.6, () => { if (typeof leaveAfterCheckout === 'function') leaveAfterCheckout(c, reg); else leaveStore(c); });
         later(1.0, () => { advanceQueues(); layoutQueue(reg); });
       }
     }
@@ -4822,7 +5141,19 @@ function updateRegisters(dt) {
 function queueWatchdog(dt) {
   for (const reg of G.registers) {
     if (!reg.active) continue;
-    for (const c of reg.q) {
+    // PR #59 — 미해금·도달 불가 부스 카운터의 대기열은 유령으로 남기지 않고 손님을 정상 퇴장시킨다
+    if (typeof registerCustomerOpen === 'function' && !registerCustomerOpen(reg)) {
+      if (reg.q && reg.q.length) {
+        for (const c of reg.q.slice()) {
+          if (!c || !c.alive || c._leaving) continue;
+          c.reg = null; c.state = 'walk';
+          leaveStore(c);
+        }
+        reg.q = [];
+      }
+      continue;
+    }
+    for (const c of reg.q.slice()) {
       if (!c.alive || c.state !== 'queue' || c.moving) { c.stuckT = 0; continue; }
       const s = queueSlot(reg, reg.q.indexOf(c));
       if (!s) { c.stuckT = 0; continue; }
@@ -4831,13 +5162,17 @@ function queueWatchdog(dt) {
       if (c.stuckT > 2.5) {
         c.stuckT = 0;
         const rf = reg.def.floor || 0;
-        if (!c.goTo(s.x, s.z, rf)) { c.pos.set(s.x, 0, s.z); c.layer = rf; }
+        // PR #59 — 경로가 없으면 자리로 순간이동(벽 뒤 텔레포트)시키지 않는다. 두 번 실패하면 줄 포기·정상 퇴장
+        if (!c.goTo(s.x, s.z, rf)) {
+          c._queueNoPath = (c._queueNoPath || 0) + 1;
+          if (c._queueNoPath >= 2) {
+            c._queueNoPath = 0;
+            c.reg = null; c.state = 'walk';
+            c.bubble('줄이 멀어서 다음에 올게요', 2.2);
+            leaveStore(c);
+          }
+        } else c._queueNoPath = 0;
       }
-    }
-    if (reg.customer && reg.customer.state === 'toRegister' && !reg.customer.moving) {
-      const c = reg.customer;
-      const d = Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z);
-      if (d > 1.2) atRegister(c, reg);
     }
   }
 }
