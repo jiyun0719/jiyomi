@@ -1973,15 +1973,15 @@ function updateHUD(force) {
   const _t = langTable();
   setText('phaseTag', G.sale.active ? _t.sale : G.phase === 'modal' ? _t.closing2 : G.closing ? _t.closing : G.lastCall ? '영업 종료 · 마감 대기' : G.open ? _t.openNow : _t.ready);
   updateBizButtons();
-  const chips = [
-    ['1F 뷰티', true], ['명품관', G.zones.fashion], ['2F 패션', G.zones.floor2],
-    ['3F 리빙', G.zones.floor3], ['4F 컬처', G.zones.floor4], ['5F 영화관', G.zones.floor5], ['B1 푸드', G.zones.b1], ['B2 주차', G.floors.B2],
-  ];
-  const key = chips.map((c) => c[1] ? 1 : 0).join('') + (G.popup ? 'P' : '');
-  if (force || hudCache.chips !== key) {
-    hudCache.chips = key;
-    $('zoneChips').innerHTML = chips.filter((c) => c[1] || force).map(([n, on]) => `<span class="chip ${on ? 'on' : 'off'}">${n}</span>`).join('')
-      + (G.popup ? `<span class="chip popup">팝업</span>` : '');
+  // PR #44 (2027-01-02) — 상단 HUD 사전 고정 층 이름 칩 제거. 팝업 이벤트 활성 시에만 '팝업' 칩 표시, 없으면 빈 상태 → 숨김
+  const popupChipKey = G.popup ? 'P' : '';
+  if (force || hudCache.chips !== popupChipKey) {
+    hudCache.chips = popupChipKey;
+    const zc = $('zoneChips');
+    if (zc) {
+      zc.innerHTML = G.popup ? '<span class="chip popup">팝업</span>' : '';
+      zc.classList.toggle('hidden', !G.popup);
+    }
   }
   const fl = FLOOR_BY_ID[currentFloorId()];
   setText('curFloorLabel', `${fl ? fl.id : '1F'} ${fl ? fl.kr : ''}`);
