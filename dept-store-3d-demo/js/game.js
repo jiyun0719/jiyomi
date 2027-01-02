@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildStore, setEslPriceLookup, refreshEslCards, buildAddedShelf } from './store.js';
 import { NavWorld } from './pathfind.js';
-import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
+import { Customer, Staff, Walker, makeCar, makePerson, poseHuman, trackMoveSpeed, WALK_ANIM_MIN_SPEED } from './actors.js';
 import { preloadPeople, attachPerson, poseAvatarMocap, mocapDebugInfo, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
 import { GameAudio } from './audio.js';
 import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
@@ -3768,7 +3768,17 @@ function advanceQueues() {
     while (reg.q.length && (!reg.q[0] || !reg.q[0].alive || reg.q[0]._leaving || reg.q[0].state === 'leave')) reg.q.shift();
     if (!reg.q.length) continue;
     const c = reg.q[0];
-    if (!c.alive || c.moving || c.state !== 'queue') continue;
+    if (!c.alive || c.state !== 'queue') continue;
+    // PR #66 (2027-01-03 지윤 님 제보 — LUMIÈRE 카운터 앞 줄 q[0] 제자리 걷기 데드락):
+    //   moving=true 여도 실측 이동 속도가 임계값 미만이면서 자기 슬롯 0.5m 안에 있으면 '도착'으로 간주하고
+    //   경로를 정리한 뒤 승격한다. (예전엔 moving=true 라는 이유만으로 승격 0 → 뒤 줄 전체 계산 불가)
+    if (c.moving) {
+      const s0 = (reg.world && reg.world.queueSlots) ? queueSlot(reg, 0) : null;
+      if (!s0) continue;
+      const slow = (c._actSpeed || 0) < WALK_ANIM_MIN_SPEED;
+      if (!(slow && Math.hypot(c.pos.x - s0.x, c.pos.z - s0.z) <= QUEUE_SETTLE_R)) continue;
+      settleQueueCustomer(c, reg, s0);
+    }
     // 대기열 맨 앞 손님 승격 — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
     //   혼잡 밀치기(separate)나 슬롯 도착 판정(0.5m) 때문에 손님이 고객 자리 0.52m 앞(z 12.18)에 멈추면
     //   거리 조건이 영원히 false → layoutQueue 도 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아
@@ -4489,6 +4499,7 @@ function releaseCustomerSeat(c) {
   }
   c._seated = false;
   c._stand = null;
+  c._seatAbort = null;
   if (seat && seat.by === c) seat.by = null;
   c._seat = null;
 }
@@ -4527,6 +4538,8 @@ function planShopping(c) {
       }
       seat.by = c; c._seat = seat;   // 좌석 예약 — 다른 손님이 같은 좌석을 고르지 않게
       c.state = 'sit';
+      // PR #66 — 좌석으로 가다 스턱하면 healCustomerStall 이 이 복구를 부른다(예약 해제 후 다음 단계)
+      c._seatAbort = () => { if (!c.alive || c._leaving) return; releaseCustomerSeat(c); c.state = 'walk'; afterFood(c); };
       const okSeat = c.goTo(sx2, sz2, tLayer, () => {
         if (!c.alive || c._leaving) { releaseCustomerSeat(c); return; }
         // P2: 좌석 좌표는 소파 콜라이더 안이라 경로가 가장자리에서 끝난다 — 도착하면 좌석으로 옮겨 앉히고 2.6초 뒤 원위치
@@ -4535,6 +4548,7 @@ function planShopping(c) {
         c.group.position.set(seat.x, c.group.position.y, seat.z);
         c.group.rotation.y = seat.yaw;
         c._seated = true;
+        c._seatAbort = null;
         c.bubble('오, 여기 맛있네', 2.6);
         audio.pop();
         later(2.6, () => {
@@ -4545,7 +4559,7 @@ function planShopping(c) {
         });
       });
       // 착석 경로 실패 — 앉은 척하지 않고 바로 다음 단계로 복귀
-      if (!okSeat) { releaseCustomerSeat(c); c.state = 'walk'; afterFood(c); }
+      if (!okSeat) { c._seatAbort = null; releaseCustomerSeat(c); c.state = 'walk'; afterFood(c); }
     });
   } else {
     const n = c.vip ? 2 + Math.floor(Math.random() * 2) : (c.basket.length ? 1 : 1 + (Math.random() > 0.55 ? 1 : 0));
@@ -4675,7 +4689,8 @@ function browse(c, shelf, cb, opts = {}) {
     const sx2 = target.x, sz2 = target.z;
     c.state = 'browse';
     const token = (c._browseSeq = (c._browseSeq || 0) + 1);
-    const snap = { token, shelfId: shelf.id, boothId: shelf.boothId, layer, sx: sx2, sz: sz2, standX: st.x, standZ: st.z, phase: 'to', timer: null, cb, failed: false };
+    // PR #66 — snap.arrive: 스턱 자가 치유(healCustomerStall)가 browse 도착 처리를 다시 부를 수 있게 콜백을 보관
+    const snap = { token, shelfId: shelf.id, boothId: shelf.boothId, layer, sx: sx2, sz: sz2, standX: st.x, standZ: st.z, phase: 'to', timer: null, cb, failed: false, arrive: null };
     c._browse = snap;
     const onArrive = () => {
       if (c._browse !== snap || snap.failed) return;   // 매대가 바뀐 뒤 도착한 stale 콜백은 무시
@@ -4711,6 +4726,7 @@ function browse(c, shelf, cb, opts = {}) {
         }, snap);
       });
     };
+    snap.arrive = onArrive;
     const ok = c.goTo(sx2, sz2, layer, onArrive);
     // 경로 실패 — goTo 가 도착 콜백을 부르지 않으므로 도착으로 취급하지 않고 다음 단계로 복귀
     if (!ok) failBrowse(c, snap);
@@ -5061,6 +5077,136 @@ function alignQueueCustomer(c, dt) {
     if (Math.abs(dy) > 0.02) c.group.rotation.y += dy * Math.min(1, dt * 5);
   }
 }
+/* ================= PR #66 — NPC 스턱 자가 치유 (2027-01-03 지윤 님 라이브 제보) =================
+   증상: LUMIÈRE 카운터 앞 줄에서 손님이 제자리 걷기(무한 대기) → 뒤 줄 전체 계산 불가(매출 0).
+   원인: 걷기 포즈·줄 승격·도착 판정이 모두 `moving`(경로 남음) 플래그만 봤는데,
+     스턱 탈출(npcRecoverStuck)이 우회 경유지로 재경로를 걸면 moving 은 true 로 남고 실제 이동은 0 이 된다.
+     → walk 애니메이션 계속(= 제자리 걷기), advanceQueues/layoutQueue 는 moving 손님을 건너뛰어 승격 0,
+       toRegister·browse(to) 는 `!c.moving` 일 때만 도착을 판정해 영구 정지.
+   해결: 실제 이동 속도(c._actSpeed, actors.js trackMoveSpeed)가 0.15m/s 미만인 채 1.5초 이어지면
+     상태별로 즉시 도착 처리(줄 슬롯 스냅) · 현재 목표로 재경로 · 안전 종료한다. 절대 영구 끼임 0. */
+const STALL_HEAL_SEC = 1.5;        // 실측 속도 < 0.15m/s 가 이만큼 이어지면 스턱 판정(초)
+const STALL_REPATH_MAX = 2;        // 재경로 재시도 횟수 — 그래도 막히면 도착 처리/안전 종료
+const QUEUE_SETTLE_R = 0.5;        // 줄 슬롯 도착 인정 반경(m) — layoutQueue·alignQueueCustomer 와 동일
+function queueSlotTakenByOther(c, reg, s) {
+  for (const o of (G.customers || [])) {
+    if (!o || o === c || !o.alive || (o.layer | 0) !== (c.layer | 0)) continue;
+    if (Math.hypot(o.pos.x - s.x, o.pos.z - s.z) < QUEUE_SETTLE_R) return true;
+  }
+  return false;
+}
+/* 줄 손님 도착 확정 — 경로·도착 콜백을 비우고(moving=false), 자리가 비어 통행 가능하면 슬롯에 스냅·정면 정렬 */
+function settleQueueCustomer(c, reg, s) {
+  c.path = []; c.moving = false; c.onArrive = null;
+  c._stallT = 0; c._stallN = 0;
+  if (!s) return;
+  const rf = (reg && reg.def && reg.def.floor) || 0;
+  if (!queueSlotTakenByOther(c, reg, s) && (typeof nav === 'undefined' || !nav || !nav.pointFree || nav.pointFree(rf, s.x, s.z, 0.2))) {
+    c.pos.x = s.x; c.pos.z = s.z;
+  }
+  if (reg && reg.def && reg.def.faceYaw != null && c.group && c.group.rotation) c.group.rotation.y = reg.def.faceYaw;
+}
+function healCustomerStall(c, dt) {
+  if (!c || !c.alive) return;
+  const stalled = !!c.moving && !!(c.path && c.path.length) && (c._actSpeed || 0) < WALK_ANIM_MIN_SPEED;
+  if (!stalled) { c._stallT = 0; if (!c.moving) c._stallN = 0; return; }
+  c._stallT = (c._stallT || 0) + dt;
+  if (c._stallT < STALL_HEAL_SEC) return;
+  c._stallT = 0;
+  c._stallN = (c._stallN || 0) + 1;
+  const n = c._stallN;
+  /* ① 계산대 줄(queue) — 슬롯 0.5m 안이면 즉시 도착 확정(승격 가능), 밖이면 지금 내 슬롯으로 재경로 */
+  if (c.state === 'queue' && c.reg && Array.isArray(c.reg.q)) {
+    const reg = c.reg;
+    if (typeof registerCustomerOpen === 'function' && !registerCustomerOpen(reg)) return;   // 잠긴 카운터는 queueWatchdog 이 정리
+    const idx = reg.q.indexOf(c);
+    if (idx < 0) { c.path = []; c.moving = false; c.onArrive = null; c._stallN = 0; return; }
+    const s = queueSlot(reg, idx);
+    if (!s) { c.path = []; c.moving = false; c.onArrive = null; c._stallN = 0; return; }
+    const rf = (reg.def && reg.def.floor) || 0;
+    const d = Math.hypot(c.pos.x - s.x, c.pos.z - s.z);
+    if (d <= QUEUE_SETTLE_R) { settleQueueCustomer(c, reg, s); return; }
+    if (n <= STALL_REPATH_MAX) {
+      // 경로가 낡았을 수 있다(앞 손님 승격으로 내 슬롯 번호가 바뀜) — now 내 슬롯으로 새 경로
+      c.onArrive = null;
+      if (c.goTo(s.x, s.z, rf)) return;
+      c.path = []; c.moving = false; c._stallN = 0;
+      return;
+    }
+    // 재경로도 막힘 — 슬롯이 비어 통행 가능하고 가까우면 슬롯에 정착, 아니면 줄 포기·정상 퇴장
+    if (d <= 1.5 && !queueSlotTakenByOther(c, reg, s) && (typeof nav === 'undefined' || !nav || !nav.pointFree || nav.pointFree(rf, s.x, s.z, 0.2))) {
+      settleQueueCustomer(c, reg, s);
+      return;
+    }
+    reg.q = reg.q.filter((x) => x !== c);
+    c.reg = null; c.state = 'walk'; c.path = []; c.moving = false; c.onArrive = null; c._stallT = 0; c._stallN = 0;
+    c.bubble('줄이 길어서 다음에 올게요', 2.2);
+    leaveStore(c);
+    return;
+  }
+  /* ② 계산대로 이동(toRegister) — 재경로, 반복 실패면 moving 을 비워 기존 !moving 분기(도착·재시도·10초 포기)에 맡김 */
+  if (c.state === 'toRegister' && c.reg && c.reg.def && c.reg.def.customer) {
+    const reg = c.reg;
+    if (n <= STALL_REPATH_MAX) {
+      c.onArrive = null;
+      if (c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0)) return;
+    }
+    c.path = []; c.moving = false; c.onArrive = null;
+    return;
+  }
+  /* ③ 매대로 이동(browse 'to') — 목표 0.7m 안이면 즉시 도착 처리(구경·집기), 아니면 재경로, 실패면 다음 단계 복귀 */
+  if (c.state === 'browse' && c._browse && c._browse.phase === 'to') {
+    const snap = c._browse;
+    const td = Math.hypot(c.pos.x - snap.sx, c.pos.z - snap.sz);
+    const sd = Math.hypot(c.pos.x - snap.standX, c.pos.z - snap.standZ);
+    if (td <= 0.7 && sd <= 2.0 && typeof snap.arrive === 'function') {
+      c.path = []; c.moving = false; c.onArrive = null; c._stallN = 0;
+      try { snap.arrive(c); } catch (e) { console.warn('[healCustomerStall] browse arrive', e); failBrowse(c, snap); }
+      return;
+    }
+    if (n <= STALL_REPATH_MAX && typeof snap.arrive === 'function' && c.goTo(snap.sx, snap.sz, snap.layer, snap.arrive)) return;
+    failBrowse(c, snap);
+    return;
+  }
+  /* ④ 그 밖의 이동(입장·좌석·엘리베이터·퇴장 등) — 목적지로 재경로, 반복 실패면 안전하게 다음 단계로 */
+  if (c.state === 'elevator' && c._browse) { failBrowse(c, c._browse); return; }
+  if (n <= STALL_REPATH_MAX && typeof c.repath === 'function') {
+    c._stuckT = 0; c._stuckSX = undefined; c._steerAng = 0; c._avoidHold = 0; c._avoidLockT = 0;
+    try { c.repath(); } catch (e) {}
+    if (c.moving) return;
+  }
+  // 마지막 안전망 — 여기서 멈추지 않고 상태에 맞는 다음 단계/정리를 한다(영구 끼임 0)
+  c.path = []; c.moving = false; c.onArrive = null; c._stallT = 0; c._stallN = 0;
+  if (c._leaving || c.state === 'leave') {
+    c._leaveStalls = (c._leaveStalls || 0) + 1;
+    try { if (typeof c.escapeToFreeNode === 'function') c.escapeToFreeNode(); } catch (e) {}
+    if (c._leaveStalls >= 3) {
+      // 세 번 재시도에도 퇴장 경로가 막힘 — 씬·목록에서 정리(차량 대기 해제)
+      try { if (c.car) c.car.leaveCheck = true; } catch (e) {}
+      c.alive = false; try { scene.remove(c.group); } catch (e) {}
+      G.customers = G.customers.filter((x) => x !== c);
+      return;
+    }
+    try { leaveStore(c); } catch (e) { console.warn('[healCustomerStall] leave', e); }
+    return;
+  }
+  if (c.state === 'enter') { try { planShopping(c); } catch (e) { console.warn('[healCustomerStall] enter', e); } return; }
+  if (c.state === 'sit') {
+    const ab = c._seatAbort; c._seatAbort = null;
+    if (typeof ab === 'function') { try { ab(); } catch (e) { console.warn('[healCustomerStall] sit', e); } return; }
+    try { if (typeof releaseCustomerSeat === 'function') releaseCustomerSeat(c); } catch (e) {}
+    c.state = 'walk';
+    try { goCheckout(c); } catch (e) {}
+    return;
+  }
+  if (c.state === 'walk' || c.state === 'toRegister' || c.state === 'atRegister' || c.state === 'browse' || c.state === 'queue') {
+    // 장바구니가 있으면 계산대로, 없으면 퇴장 — 어떤 상태에서 멈춰도 손님이 영구 정지하지 않는다
+    const inQ = (G.registers || []).find((r) => r.q && r.q.includes(c));
+    if (inQ) inQ.q = inQ.q.filter((x) => x !== c);
+    c.reg = null;
+    try { goCheckout(c); } catch (e) { console.warn('[healCustomerStall] goCheckout', e); }
+  }
+}
 function updateCustomers(dt, t) {
   // 애니메이션 LOD — 카메라에서 먼 손님·다른 층 손님은 포즈 갱신을 줄인다
   const cx = player.pos.x, cz = player.pos.z, cf = player.floor;
@@ -5070,6 +5216,7 @@ function updateCustomers(dt, t) {
   for (const c of [...G.customers]) {
     if (c.alive && !c.moving) unstickCustomer(c);
     c.update(dt, t);
+    healCustomerStall(c, dt);   // PR #66 — 실제 이동이 멈춘 손님 자가 치유(줄 도착 확정·재경로·안전 종료)
     // browse 이동 중 경로가 사라진 경우(repath 실패·스텍 복구 재경로 실패 등) — 도착하지 못한 채 멈추지 않게 안전 복귀
     if (c.alive && !c._leaving && c.state === 'browse' && c._browse && c._browse.phase === 'to' && !c.moving) failBrowse(c, c._browse);
     if (c._leaving && c.state !== 'leave') c.state = 'leave';
@@ -10569,8 +10716,13 @@ function updateAmbient(dt) {
         // 모델 정면은 +Z — dx>0(동쪽)으로 걸으려면 yaw = +π/2
         a.group.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
-      poseHuman(ud, t, 'walk', dt);
+      // PR #66 — 경비원도 실측 이동 속도 기준: 막혀 제자리면 걷기 대신 idle(제자리 걷기 0)
+      //   (단독 추출 테스트 하네스에 trackMoveSpeed 가 없으면 기존처럼 walk 로 폴백)
+      const gSpd = (typeof trackMoveSpeed === 'function') ? trackMoveSpeed(ud, a.group.position.x, a.group.position.z, dt) : 1;
+      const gWalk = !(typeof WALK_ANIM_MIN_SPEED === 'number' && gSpd < WALK_ANIM_MIN_SPEED);
+      poseHuman(ud, t, gWalk ? 'walk' : 'idle', dt);
     } else {
+      if (typeof trackMoveSpeed === 'function') trackMoveSpeed(ud, a.group.position.x, a.group.position.z, dt);
       poseHuman(ud, t, 'idle', dt);
     }
   }
