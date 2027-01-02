@@ -43,6 +43,9 @@ export class NavWorld {
     // MGD-EXPANSION-WALL-001 — 잠긴 층(레이어) 게이트(ly)=>통행 가능 여부. game.js 가 해금 상태로 주입한다.
     //   잠긴 층의 격자 전체가 막히고 pointFree·clearDist·findPath 가 모두 거졸한다.
     this.layerGate = null;
+    // 2027-01-03 PR #61 — 1F(layer 0) 창고 5칸 해금 게이트(x,z)=>통행 가능 여부(관리실 벽 보드 1클릭 해금 연결용 훅).
+    //   null(기본)이면 기존 2단계 게이트(l0Gate) 그대로 — 해금 상태를 꽂으면 layout.js f1WarehouseGateFn(state) 를 넣는다.
+    this.warehouseGate = null;
   }
 
   layerOpen(ly) { return !this.layerGate || !!this.layerGate(ly); }
@@ -66,6 +69,8 @@ export class NavWorld {
     if (!this.layerOpen(ly)) return false;
     // MGD-006 1F A안: 1F(layer 0)만 단계 게이트를 먼저 적용 — 잠긴 단계 구역은 통행 불가
     if (ly === 0 && this.l0Gate && !this.l0Gate(x, z)) return false;
+    // 2027-01-03 PR #61: 1F 창고 5칸 해금 게이트 — 훅 미주입(null)이면 통과, 상태를 주입하면 잠긴 창고 칸만 막는다.
+    if (ly === 0 && this.warehouseGate && !this.warehouseGate(x, z)) return false;
     // 엘리베이터 카 내부(d20) — 카 안까지 걸어 들어갈 수 있게 허용.
     //   카 벽·포켓은 콜라이더가, 닫힌 문은 가동 콜라이더(elevator-door)가 막는다.
     //   2027-01-03 PR #60: 층별 카 좌표(elevCabOf) · 문 여는 쪽(dir) 기준 — 1F 는 동쪽 코어 카(문 서쪽), 나머지 층은 서벽 매립 카.
@@ -104,8 +109,9 @@ export class NavWorld {
       //   기존 보행 영역(x -9.3 끝) 밖이던 서측 포장광장을 x -14.4~-8.8 · z 20.45~24.4 로 연다.
       //   동쪽 끝 -8.8 은 정문 앞 보도 띠(x > -9.3)와 겹쳐 실제 보행이 끊기지 않는다. 남벽·화분·볼라드·압축함은 콜라이더 담당.
       if (inLoadingDockWalk(x, z)) return true;
-      // 2027-01-03 PR #60: 1F 서쪽 서비스/창고 스트립(창고 C·B·A · 직원실 · 관리실) — 건물 서벽 바깥 1F 전용 통행역.
-      //   실제 출입은 서벽 문 4곳(F1_WEST_DOORS — 서벽 콜라이더 공백)으로만: 나머지 구간은 서벽 콜라이더가 막는다.
+      // 2027-01-03 PR #60 → PR #61: 1F 서쪽 서비스/창고 스트립(창고 1~5 · 직원실 · 관리실) — 건물 서벽 바깥 1F 전용 통행역.
+      //   실제 출입은 서벽 문 5곳(F1_WEST_DOORS — 서벽 콜라이더 공백)으로만: 나머지 구간은 서벽 콜라이더가 막는다.
+      //   창고 5 는 홀 쪽 문 없이 창고 4 내부 통로문으로만 들어간다(창고 1~5 개별 해금은 warehouseGate 훅).
       //   x 상한은 1F 실내 경계(L.floor.x1 + 0.35 = -17.2)까지 열어 두어야 문 자리에서 격자(0.5m)가 서벽을 건넌다.
       if (x > F1_SERVICE_STRIP.x1 + 0.30 && x < L.floor.x1 + 0.35 && z > F1_SERVICE_STRIP.z1 + 0.30 && z < F1_SERVICE_STRIP.z2 - 0.30) return true;
       return false;

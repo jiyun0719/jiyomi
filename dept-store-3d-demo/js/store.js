@@ -703,7 +703,7 @@ function buildShell(scene, W, M) {
   //   예전엔 통짜 벽이 카 안을 가로질러 미러를 가리고, 카메라가 벽 속으로 들어가면 backface 컬링으로 '뒷벽 뚫림'이 보였다.
   //   남는 벽: z [F.z1-0.3, EZ1]·[EZ2, F.z2+0.3] · 1F/2F 사이 y 3.63~4.00 · 상단 y 7.63~7.75.
   //   개구 끝단은 카 샤프트 외피(facadeStone)가 그대로 막는다.
-  // 2027-01-03 PR #60: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 4곳(F1_WEST_DOORS)만 뚫는다.
+  // 2027-01-03 PR #60 → PR #61: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 5곳(F1_WEST_DOORS — 창고 1~4 + 관리실)만 뚫는다.
   //   2F 카(서벽 매립) 개구부는 그대로 y 4.00~7.63 · z ELEV_OPEN.
   const SHELL_W_HOLES = [
     ...F1_WEST_DOORS.map((d) => ({ z1: d.z1, z2: d.z2, y1: 0, y2: d.h })),
@@ -730,7 +730,7 @@ function buildShell(scene, W, M) {
   //   이 벽 콜라이더는 전 층(floor:null)이라 카 문 개구부까지 막고 있었다 그 자리는 엘리베이터 코어가 자기 벽 콜라이더로 막는다.
   // d35: 이 외곽 벽 콜라이더는 1F 전용이다(floor 0). 예전엔 floor 미지정=전 층이라
   //   지하로 넓힌 B2 안(z ±20 부근)에 보이지 않는 벽 사각형이 생겨 주차장을 가로질러 막았다.
-  // 2027-01-03 PR #60: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 4곳만 뚫고 나머지를 막는다.
+  // 2027-01-03 PR #60 → PR #61: 1F 엘리베이터가 동쪽 코어로 이동 — 1F 서벽은 서비스 문 5곳(F1_WEST_DOORS)만 뚫고 나머지를 막는다.
   {
     let zPrev = F.z1;
     for (const d of [...F1_WEST_DOORS].sort((a, b) => a.z1 - b.z1)) {
@@ -859,7 +859,7 @@ function buildWallTrim(scene, M, F, gy) {
   const panelH = 0.95;
   // 2027-01-03 PR #60 — 동쪽 벽은 1F 화장실이 실내로 옮겨 1F 벽면 마감은 연속이고,
   //   2F 화장실 매립 블록(RB2) 자리만 2F 높이 띠(상단 몰딩)에서 비운다.
-  //   서쪽 벽은 1F 서비스 문 4곳(F1_WEST_DOORS)에서 하단 웨인스코트·황동 리빌을 비우고, 2F 엘리베이터 개구부(ELEV_OPEN)는 상단 몰딩에서 비운다.
+  //   서쪽 벽은 1F 서비스 문 5곳(F1_WEST_DOORS)에서 하단 웨인스코트·황동 리빌을 비우고, 2F 엘리베이터 개구부(ELEV_OPEN)는 상단 몰딩에서 비운다.
   const RB2 = REST_BLOCKS['2F'];
   const cutBy = (spans, cuts) => {
     let out = spans;
@@ -906,7 +906,7 @@ function buildWallTrim(scene, M, F, gy) {
       placeSpan(0.12, H - 0.42, 0.14, M.cream, 0, a, b);
       placeSpan(0.14, H - 0.5, 0.03, M.brassDim, 0, a, b);
     }
-    // 웨인스코트 세로 황동 조인트 — westDoorCuts(서쪽 1F 문 4곳 · ELEV_OPEN 포함) 안이면 세우지 않는다
+    // 웨인스코트 세로 황동 조인트 — westDoorCuts(서쪽 1F 문 5곳 = F1_WEST_DOORS) 안이면 세우지 않는다(ELEV_OPEN 은 2F 개구부라 상단 몰딩만 분할)
     const step = 2.6;
     const n = Math.max(1, Math.round(len / step));
     for (let i = 0; i <= n; i++) {
