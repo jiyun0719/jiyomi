@@ -70,8 +70,9 @@ test('S3. 소스 — game.js: pruneShadowCasters 뒤 대리 메시 설치 · 그
 });
 
 test('S4. 소스 — store.js: 등장 애니메이션 그룹은 _spAnim 으로 대리 메시 제외 · 파티션 이동 시작 시 재구성', () => {
-  assert.ok((storeSrc.match(/_spAnim = true;/g) || []).length >= 5, '_spAnim 설정 지점');
-  assert.ok((storeSrc.match(/_spAnim = false;/g) || []).length >= 5, '_spAnim 해제 지점');
+  // 2027-01-02 PR #58 — 단계 장식 가구 팝업 애니메이션(_spAnim 1지점) 제거로 5→4 (가림막·장식·CCTV·팝업 4지점 유지)
+  assert.ok((storeSrc.match(/_spAnim = true;/g) || []).length >= 4, '_spAnim 설정 지점');
+  assert.ok((storeSrc.match(/_spAnim = false;/g) || []).length >= 4, '_spAnim 해제 지점');
   assert.match(storeSrc, /if \(W\.shadowProxy\) W\.shadowProxy\.refresh\('partition'\);/);
 });
 
@@ -196,7 +197,8 @@ test('S9. 구조 불변 — shadowproxy.js 외에 new THREE.Mesh 추가 0 (T7 �
   //   → 164→152(−12) · InstancedMesh 1→2: MGD-ESCALATOR-TWIN-001(2027-01-01) A안 — 에스컬레이터 코드 메쉬 12개를 지우고 재질별 InstancedMesh 6개로 교체(store.js buildEscalatorLux) — P2 Step1 자체는 변경 0.
   //   game.js 46→48: PR #46(2027-01-02) 하역장 빛 기둥(pillar·ring 2개, 하역장 상자 대기 중일 때만 lazy 생성).
   assert.equal(cnt(floorsSrc, /new THREE\.Mesh\(/g), 171);
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 152);
+  //   → 152→149(−3): 2027-01-02 PR #58 — 1F LOUNGE 제거(top·post 2) + 단계 장식 가구 제거(addCyl 1) — P2 Step1 자체는 변경 0.
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 149);
   assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 2);
   assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 48);
 });
