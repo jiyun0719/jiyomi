@@ -1,14 +1,14 @@
 /* MGD-1F-RENEWAL-001 시안 A (클린 대칭 표준안) 단위 검증 — 2027-01-01
    실행: node --test dept-store-3d-demo/tests/1f_renewal_plan_a_unit_test.mjs
-   A. 보존 — 계산대 7곳(C1~C7) 좌표·대기열 3칸 불변 (layout.boothModule) · 1F 단계 구조(16 가림막·13 가구 — MGD-1F-CLEANUP-001 장식 3개 제거 후) 불변
+   A. 보존 — 계산대 7곳(C1~C7) 좌표·대기열 3칸 불변 (layout.boothModule) · 1F 단계 구조(경계 벽 13 · 2027-01-02 PR #58 장식 가구 0종) 불변
    B. 시즌 전시 — 겨울 트리 1F 중앙홀(-2.6, 0.4) → 앞 광장 데크로 이동
    C. 중앙 아트리움 — 천장형 골드 샹들리에(절차적·병합) · 기존 은빛 모빌 제거 · 메시/조명 생성 수 불변
    D. 바닥 유도선 — 무광 황동 · y 오프셋 0.027(z-fighting) · 중앙 홀/에스컬레이터 한정 · 1메시 병합
    E. 층별 안내도 키오스크 — 2027-01-02 PR #45로 제거 (정문 쪽 로비 우측 (4.95, 14.90) · 표지·히트박스·콜라이더·E/클릭 연결 없음)
    F. DIORR 행잉 기둥 시야 간섭 정리 — bo_atelier만 보드·기둥·암 숨김 + POS 스탠드, 계산대 좌표 유지
    G. 우측 뒤 빈 검정 판 — bo_atelier 월넛 옆 파티션(메시·콜라이더) 완전 제거
-   H. 톤 조화 — 샴페인·아이보리-골드 완충 재질(LUMIÈRE 부스·뷰티 카운터·중앙 매대 플린스)
-   I. 휴게 라운지 — 아트리움 옆 밀착(LX 5.88 · 러그 서측 4.18) + 러그 공간 구분 + 시각·콜라이더 일치 */
+   H. 톤 조화 — 샴페인·아이보리-골드 완충 재질(LUMIÈRE 부스·뷰티 카운터 · PR #58 매대 플린스·리스킨 제거)
+   I. 휴게 라운지 — 2027-01-02 PR #58 로 제거(러그·소파·테이블·화분·안내 스탠드·콜라이더·바닥 유도선 테두리 0) */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,8 +50,9 @@ test('A1. 1F 브랜드 계산대 7곳 — boothModule 좌표·대기열 3칸 불
   assert.ok(boutiques.length >= 7, '1F 부티크 7곳 정의');
   for (const id of ['bo_lum', 'bo_botan', 'bo_chic', 'bo_atelier', 'bo_maisonH', 'bo_ode', 'bo_urban']) assert.ok(productsSrc.includes(`id: '${id}'`), id + ' 유지');
   assert.equal(cnt(storeSrc, /W\.registers\.push\(/g), 1, '계산대 등록은 기존 1곳만');
-  // layout.js 1F 4단계 구조(13 경계 벽 — 2027-01-02 PR #43 가운데 복도 밀폐 s2-center + PR #43 2차 로비 동쪽 끝 봉쇄 s4-east-cap 추가: 두께 0.30m 직선 경계 벽 5+3+5 · 13 가구 · 4단계 비용) 불변
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 13); assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
+  // layout.js 1F 4단계 구조(13 경계 벽 — 2027-01-02 PR #43 가운데 복도 밀폐 s2-center + PR #43 2차 로비 동쪽 끝 봉쇄 s4-east-cap 추가: 두께 0.30m 직선 경계 벽 5+3+5 · 4단계 비용) 불변
+  //   2027-01-02 PR #58 — 확장 구역에 미리 놓인 장식 가구 13종 전부 제거(지윤 님 사진 요청) → 단계 가구 0종
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 13); assert.equal(Layout.F1_STAGE_FURNITURE.length, 0, 'PR #58 — 단계 장식 가구 0종');
   assert.deepEqual(Layout.F1_STAGES.map((s) => s.cost), [0, 10000, 15000, 10000]);
 });
 
@@ -88,7 +89,8 @@ test('C1. buildAtriumChandelier — 아트리움 중심·5F 천장(18.78) 스템
   // 씬 생성 수 — 163 + MGD-B1-RENEWAL-001 아치 게이트 보우(TorusGeometry) 1개 = 164
   //   → 152: MGD-ESCALATOR-TWIN-001(2027-01-01) A안 — 에스컬레이터 코드 메쉬 12개(installEscalator 6 · buildShaft 원통 유리 1 · buildB1Escalator 4 · mountEscalatorsGLB 1)를 지우고
   //      재질별 InstancedMesh 6개(buildEscalatorLux: frame·glass·gold·tread·led·landing)로 교체. (lighting_tone T7 · shadow_proxy S9 정합)
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 152, 'store.js Mesh 생성 수 152 (에스컬레이터 InstancedMesh 6콜 전환)');
+  //   152→149: 2027-01-02 PR #58 — 1F LOUNGE 제거(buildFoodCourt top·post 2개) + 단계 가구 제거(addCyl 1개) = −3 (런타임 생성 수 감소)
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 149, 'store.js Mesh 생성 수 149 (에스컬레이터 InstancedMesh 6콜 · PR #58 −3)');
   assert.equal(cnt(storeSrc, /new THREE\.PointLight\(/g), 12, 'store.js PointLight 생성 수 12 유지');
 });
 
@@ -190,7 +192,7 @@ test('G1. bo_atelier 옆 월넛 파티션(좌·우) 메시·콜라이더 완전 
 });
 
 /* ================= H. 톤 조화 (샴페인·아이보리-골드) ================= */
-test('H1. 샴페인 완충 재질 — LUMIÈRE(비럭셔리) 부티크·뷰티 카운터·중앙 매대 플린스에 적용', () => {
+test('H1. 샴페인 완충 재질 — LUMIÈRE(비럭셔리) 부티크·뷰티 카운터 (PR #58 — 매대 플린스·f1WalnutMat 리스킨은 제거)', () => {
   assert.match(storeSrc, /M\.champagne = new THREE\.MeshStandardMaterial\(\{ color: 0xd9c29b, roughness: 0\.46, metalness: 0\.42, envMapIntensity: 0\.9 \}\);/);
   assert.match(storeSrc, /M\.champagneStone = new THREE\.MeshStandardMaterial\(\{ map: fluted, color: 0xe7d4b0,/);
   assert.match(storeSrc, /M\.champagneOak = new THREE\.MeshStandardMaterial\(\{ map: oak, color: 0xa9885c,/);
@@ -203,36 +205,25 @@ test('H1. 샴페인 완충 재질 — LUMIÈRE(비럭셔리) 부티크·뷰티 �
   assert.match(seg, /lux \? M\.wallPanel : M\.champagnePanel/);
   // 뷰티(스타터) 1F 카운터 몸통 — 샴페인 오크
   assert.match(storeSrc, /const beauty1F = b\.floorId === '1F' && b\.zone === 'starter';\n    const bodyMat = beauty1F \? M\.champagneOak : M\.walnut;\n    \/\/ 카운터 본체\n    addBox\(g, CW, 0\.86, CD, bodyMat, 0, 0\.43, 0\);/);
-  // 중앙 매대(13종 · MGD-1F-CLEANUP-001 중복 장식 3개 제거 후) 플린스 — GLB 적용과 무관하게 유지되는 addBox
-  assert.match(storeSrc, /addBox\(g, w \+ 0\.10, 0\.045, d \+ 0\.10, M\.champagne, 0, 0\.0225, 0, \{ receive: false, cast: false \}\);/);
-  // f1WalnutMat 정의는 불변(기존 mega_batch B2 테스트 보존)
-  assert.match(storeSrc, /name: 'f1_dark_walnut', map: TEX\.woodTex\('#3d281a', \[1\.4, 1\.4\], 33\), color: 0xffffff, roughness: 0\.72/);
+  // 2027-01-02 PR #58 — 확장 구역 장식 가구 13종 제거로 매대 플린스·다크월넛 리스킨(f1WalnutMat · F1_WALNUT_KEYS)도 함께 삭제
+  const codeOnly = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  assert.ok(!/f1WalnutMat|F1_WALNUT_KEYS|f1_dark_walnut/.test(codeOnly), 'PR #58 — 매대 전용 다크월넛 리스킨 제거');
+  assert.ok(!/M\.champagne, 0, 0\.0225, 0/.test(codeOnly), 'PR #58 — 매대 플린스 제거');
+  // 다른 샴페인 재질 사용처(부티크·뷰티 카운터)는 위에서 그대로 확인
 });
 
 /* ================= I. 휴게 라운지 ================= */
-test('I1. buildFoodCourt — 아트리움 동측 밀착(LX 5.88 · 러그 서측 4.18) + 러그 3.4×3.6 + 시각·콜라이더 일치', () => {
-  const i = storeSrc.indexOf('function buildFoodCourt(');
-  const j = storeSrc.indexOf('function buildAtriumChandelier(', i) > 0 ? storeSrc.indexOf('function makeChandelierMesh(', i) : -1;
-  const k = storeSrc.indexOf('/* ================= 1F 무광 황동 바닥 유도선', i);
-  assert.ok(i > 0 && k > i, 'buildFoodCourt 구간 없음');
-  const seg = storeSrc.slice(i, k);
-  assert.match(seg, /const LX = 5\.88, LZ = -6\.90;/);
-  assert.match(seg, /const rug = plane\(3\.4, 3\.6, M\.carpet, \{ rx: -Math\.PI \/ 2, receive: true \}\);/);
-  assert.match(seg, /rug\.position\.y = 0\.02; g\.add\(rug\);/);
-  assert.match(seg, /W\.addCollider\(LX - 1\.15, LX \+ 1\.15, LZ \+ sofaZ - 0\.51, LZ \+ sofaZ \+ 0\.45, \{ floor: 0, tag: 'bench' \}\);/);
-  assert.match(seg, /W\.addCollider\(LX - 0\.48, LX \+ 0\.48, LZ \+ 0\.62 - 0\.48, LZ \+ 0\.62 \+ 0\.48, \{ floor: 0, tag: 'table' \}\);/);
-  const LX = 5.88, LZ = -6.90, sofaZ = -0.76;
-  const rug = [LX - 1.7, LX + 1.7, LZ - 1.8, LZ + 1.8];
-  assert.ok(rug[0] > 4.10, '러그 서측(4.18)이 아트리움 유도선(4.10) 밖에 밀착');
-  assert.ok(rug[0] > Layout.L.atrium.x2, '아트리움 경계(3.78) 밖');
-  const inside = (r) => r[0] >= rug[0] && r[1] <= rug[1] && r[2] >= rug[2] && r[3] <= rug[3];
-  assert.ok(inside([LX - 1.15, LX + 1.15, LZ + sofaZ - 0.51, LZ + sofaZ + 0.45]), '소파 콜라이더 러그 안');
-  assert.ok(inside([LX - 0.48, LX + 0.48, LZ + 0.62 - 0.48, LZ + 0.62 + 0.48]), '테이블 콜라이더 러그 안');
-  assert.ok(inside([LX + 1.18 - 0.36, LX + 1.18 + 0.36, LZ + 1.34 - 0.36, LZ + 1.34 + 0.36]), '화분 콜라이더 러그 안');
-  assert.ok(inside([LX - 1.22 - 0.21, LX - 1.22 + 0.21, LZ + 1.34 - 0.31, LZ + 1.34 + 0.31]), 'LOUNGE 스탠드 콜라이더 러그 안');
-  // content() 확장 배율을 더 이상 타지 않는다 (시각·콜라이더 불일치 원인 제거)
-  assert.match(storeSrc, /\n  buildFoodCourt\(scene, W, M\);\n  content\(\(g\) => buildFloor2\(g, W, M\)\);/);
-  assert.ok(!/content\(\(g\) => buildFoodCourt/.test(storeSrc));
-  // 무게중심 통로 확인용 — 라운지는 아트리움 동쪽, 중앙축(x -2.19~0.33) 침범 없음
-  assert.ok(rug[0] > 0.33);
+test('I1. PR #58 — 1F 휴게 라운지(buildFoodCourt) 제거: 러그·소파·테이블·화분·LOUNGE 안내 스탠드 메시·콜라이더·바닥 테두리 0', () => {
+  const codeOnly = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  assert.ok(!/buildFoodCourt/.test(codeOnly), 'buildFoodCourt 정의·호출 제거');
+  assert.ok(!/W\.lounge\s*=/.test(codeOnly), 'W.lounge 메타 제거');
+  assert.ok(!/'LOUNGE', 'REST AREA'/.test(codeOnly), 'LOUNGE / REST AREA 안내 스탠드 표지 제거');
+  assert.ok(!/tag: 'sign-stand'/.test(codeOnly), '안내 스탠드 콜라이더 제거');
+  assert.ok(!/floor: 0, tag: 'table'/.test(codeOnly), '라운지 테이블 콜라이더 제거');
+  assert.ok(!/LX - 1\.15/.test(codeOnly) && !/LZ \+ sofaZ/.test(codeOnly), '소파 콜라이더 제거');
+  // 라운지 중심 좌표(5.88, -6.90)와 러그 테두리 황동 라인(box4 5.88…) 잔존 0
+  assert.ok(!/5\.88/.test(codeOnly), '라운지 중심 좌표 잔존 0');
+  assert.ok(!/-6\.90/.test(codeOnly), '라운지 z 좌표 잔존 0');
+  // 2F 라운지(W.floor2Decor 쪽)는 그대로 — 가구·GLB 배선 유지
+  assert.ok(/lounge-chair/.test(codeOnly) && /2f-lounge-chair/.test(codeOnly), '2F 라운지 유지');
 });

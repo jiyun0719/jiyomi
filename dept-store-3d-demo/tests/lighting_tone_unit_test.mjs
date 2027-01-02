@@ -127,7 +127,8 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   assert.equal(cnt(floorsSrc, /new THREE\.PointLight\(/g), 10);
   assert.equal(cnt(floorsSrc, /new THREE\.Mesh\(/g), 171);
   assert.equal(cnt(storeSrc, /new THREE\.PointLight\(/g), 12);
-  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 152);
+  //   · store.js Mesh 152→149 (−3: 2027-01-02 PR #58 — 1F LOUNGE 제거(top·post 2) + 단계 장식 가구 제거(addCyl 1))
+  assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 149);
   assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 2);
   assert.equal(cnt(gameSrc, /new THREE\.PointLight\(/g), 1);
   assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 48);

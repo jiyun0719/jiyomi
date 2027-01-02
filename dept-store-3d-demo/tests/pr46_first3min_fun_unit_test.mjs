@@ -162,9 +162,9 @@ test('B4. 입고 안내문 정정 — "부스 전용 창고" → "1F 서측 하�
   assert.doesNotMatch(gameSrc, /부스 창고 \$\{bids\.size\}곳/);
   const dock1F = (gameSrc.match(/1F 서측 하역장/g) || []).length;
   assert.ok(dock1F >= 6, `1F 서측 하역장 문구 ${dock1F}곳`);
-  assert.match(gameSrc, /ord-note">발주한 상자는 12초 뒤 1F 서측 하역장/);
-  assert.match(gameSrc, /입고 대기 \$\{G\.orders\.length\}상자 — 발주 후 12초 뒤 1F 서측 하역장에 도착/);
-  assert.match(gameSrc, /입고 — \$\{dd\.floorId === '1F' \? '1F 서측 하역장\(정문 밖 왼쪽\)'/);
+  assert.match(gameSrc, /ord-note">발주한 상자는 즉시 1F 서측 하역장/);
+  assert.match(gameSrc, /입고 대기 \$\{G\.orders\.length\}상자 — 하역장 자리 부족으로 대기 중/);
+  assert.match(gameSrc, /입고 — \$\{dd\.floorId === '1F' \? '1F 서측 하역장\(정문 밖 오른쪽\)'/);
 });
 
 test('B5. first3minStep/first3minHint — ① 발주 → ② 하역장 → ③ 진열(꾹) → ④ 오픈 4단계 전환', () => {
@@ -184,13 +184,13 @@ test('B5. first3minStep/first3minHint — ① 발주 → ② 하역장 → ③ �
   let G = baseG(); G.orders = [{ productId: 'handcream', at: 12 }];
   api = mk(G, W0);
   assert.equal(api.first3minStep(), 2);
-  assert.match(api.first3minHint(), /12초 뒤 1F 서측 하역장 도착/);
+  assert.match(api.first3minHint(), /즉시 1F 서측 하역장 도착/);
   // ② 하역장 도착(상자 2개)
   G = baseG(); G.warehouse.depots[0][0] = { id: 'wbox:1', productId: 'handcream', units: 12 }; G.warehouse.depots[0][3] = { id: 'wbox:2', productId: 'lipbalm', units: 12 };
   api = mk(G, W0);
   assert.equal(api.dockBoxCount(), 2);
   assert.equal(api.first3minStep(), 2);
-  assert.match(api.first3minHint(), /상자 2개 줍기\(정문 밖 왼쪽\)/);
+  assert.match(api.first3minHint(), /상자 2개 줍기\(정문 밖 오른쪽\)/);
   // ③ 상자 들고 진열
   G = baseG(); G.holding = { productId: 'handcream', units: 12 };
   api = mk(G, W0);
@@ -213,13 +213,13 @@ test('B5. first3minStep/first3minHint — ① 발주 → ② 하역장 → ③ �
 
 test('B6. 힌트·하역장 방향 안내·빛 기둥·선물 포장 안내 배선', () => {
   // 시작 토스트 4단계 + 힌트 4단계 연결
-  assert.match(gameSrc, /toast\('빈 매장 — ① <b>Tab<\/b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장\(정문 밖 왼쪽\)에서 상자 수령 → ③ 매대 클릭 진열\(꾹=연속\) → ④ <b>O<\/b> 영업 오픈'/);
+  assert.match(gameSrc, /toast\('빈 매장 — ① <b>Tab<\/b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장\(정문 밖 오른쪽\)에서 상자 수령 → ③ 매대 클릭 진열\(꾹=연속\) → ④ <b>O<\/b> 영업 오픈'/);
   assert.match(gameSrc, /const onboard = first3minStep\(\) \? first3minHint\(\) : null;/);
   assert.match(gameSrc, /꾹 누르면 연속!`;/);
-  assert.match(gameSrc, /'클릭 = 1개 진열 · 꾹 누르면 연속 진열'/);
+  assert.match(gameSrc, /'좌클릭 = 1개 진열 · 꾹 누르면 연속 · 우클릭 = 1개 회수\(박스로\)'/);   // PR #55: 빈손 회수 제거·우클릭 회수 안내로 갱신
   // 하역장 방향·거리 안내 (checkoutGuide 재사용)
   assert.match(gameSrc, /📦 1F 서측 하역장 — 상자 \$\{dockN\}개 도착/);
-  assert.match(gameSrc, /정문 밖 왼쪽\(서측\) · \$\{Math\.max\(1, Math\.round\(dd\)\)\}m · E로 줍기/);
+  assert.match(gameSrc, /정문 밖 오른쪽\(서측\) · \$\{Math\.max\(1, Math\.round\(dd\)\)\}m · E로 줍기/);
   // 빛 기둥 — 하역장 상자 > 0 일 때만 보이고 stepSim 에서 갱신
   assert.ok(extractFn(gameSrc, 'ensureDockBeacon'));
   assert.ok(extractFn(gameSrc, 'updateDockBeacon'));

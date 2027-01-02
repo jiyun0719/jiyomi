@@ -17,26 +17,15 @@ const glbSrc = fs.readFileSync(path.join(jsDir, 'glb.js'), 'utf8');
 const actorsSrc = fs.readFileSync(path.join(jsDir, 'actors.js'), 'utf8');
 const Layout = await import(url.pathToFileURL(path.join(jsDir, 'layout.js')).href);
 
-/* ================= A. 1F 간판 문구 ================= */
-test('A1. 1F 가방 진열(f3_bag1·f3_bag2·f4_bag3) 간판은 LEATHER — 가방/가죽 존 · 장식 3개(카운터2·3·CHECKOUT)는 제거됨', () => {
-  const m = storeSrc.match(/const title = ([^;]+);/);
-  assert.ok(m, 'store.js buildF1Stage title 규칙 추출 실패');
-  const titleOf = new Function('f', `return (${m[1]});`);
-  const byId = Object.fromEntries(Layout.F1_STAGE_FURNITURE.map((f) => [f.id, f]));
-  assert.equal(titleOf(byId.f3_bag1), 'LEATHER', 'f3_bag1 간판');
-  assert.equal(titleOf(byId.f3_bag2), 'LEATHER', 'f3_bag2 간판');
-  assert.equal(titleOf(byId.f4_bag3), 'LEATHER', 'f4_bag3 간판');
-  // MGD-1F-CLEANUP-001 — 중복 장식 3개(LEATHER 카운터2·3 · 장식 CHECKOUT)는 단계 가구 목록에서 제거됨
-  for (const id of ['f3_counter2', 'f3_counter3', 'f3_checkoutF']) assert.equal(byId[id], undefined, id + ' 제거');
-  assert.equal(Layout.F1_STAGE_FURNITURE.some((f) => f.kind === 'checkout'), false, '장식 CHECKOUT 제거');
-  // 기존 규칙 유지 — 2단계 뷰티 존 카운터·향수 진열·상담
-  assert.equal(titleOf(byId.f2_counter1), 'PERFUME');
-  assert.equal(titleOf(byId.f2_perfume1), 'PERFUME');
-  assert.equal(titleOf(byId.f2_desk1), 'CONSULTING');
-  assert.equal(titleOf(byId.f4_desk2), 'CONSULTING');
-  // 1F 단계 가구 13개 전부 문구가 비어있지 않다
-  assert.equal(Layout.F1_STAGE_FURNITURE.length, 13);
-  for (const f of Layout.F1_STAGE_FURNITURE) assert.ok(typeof titleOf(f) === 'string' && titleOf(f).length > 0, f.id);
+/* ================= A. 1F 매대 간판 (2027-01-02 PR #58 — 단계 장식 가구 13종 전부 제거) ================= */
+test('A1. PR #58 — 1F 확장 구역 장식 가구 13종 전부 제거(가방·향수·테스터·쇼케이스·상담·카운터) · store.js title 규칙도 삭제', () => {
+  const storeCode = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  assert.equal(Layout.F1_STAGE_FURNITURE.length, 0, '단계 가구 0종');
+  for (const id of ['f3_bag1', 'f3_bag2', 'f4_bag3', 'f2_counter1', 'f2_perfume1', 'f2_perfume2', 'f2_desk1', 'f4_desk2', 'f2_tester1', 'f2_showcase1']) {
+    assert.equal(Layout.F1_STAGE_FURNITURE.some((f) => f.id === id), false, id + ' 제거');
+  }
+  assert.ok(!/const title = /.test(storeCode), 'store.js 매대 간판 title 규칙 제거');
+  assert.ok(!/f1stage-furn/.test(storeCode), 'f1stage-furn 콜라이더 제거');
 });
 
 /* ================= B. 태블릿 화면 UV ================= */

@@ -1,7 +1,7 @@
 /* Mega-Batch PR #15 단위 검증 — 1F 계산대·간판·갤러리아 매대·NPC 발 접지·B1 쟁반 (2026-12-31)
    실행: node --test dept-store-3d-demo/tests/mega_batch_pr15_unit_test.mjs
    A. B1 쟁반 내부 판 톤다운 — 흰 접시와 구분되는 웜 그레이/토프(#c9c2b8) · 흰 톤(0xf3efe6) 아님
-   B. 1F 계산대·중앙 매대 다크월넛 리스킨 — black_lacquer 버킷만 #3d281a · roughness 0.72 월넛 재질로 교체(치환 대상 키 6종 · leather 제외)
+   B. 1F 계산대·중앙 매대 다크월넛 리스킨 — 2027-01-02 PR #58 로 장식 매대 13종을 전부 제거해 리스킨(F1_WALNUT_KEYS·f1WalnutMat·onApplied) 폐기 확인
    C. bo_atelier 카운터 행잉 간판 뒷면 — 직원/사장님 쪽 빈 검정 판이던 보드에 뒷면 레터링 평면 추가(양면)
    D. 야외 NPC 발 접지 — outdoorY/surfaceY: 앞 광장 데크 0.16 · 중앙 보행로 0.16 · 인도 0.03 · 아스팔트 0.005 · 건물 안 0 유지 */
 import test from 'node:test';
@@ -29,37 +29,27 @@ test('A1. B1 쟁반 내부 판 — 웜 그레이/토프 #c9c2b8 (흰 접시와 �
   assert.match(floorsSrc, /const FOOD_TOP_Y = 0\.817;/);
 });
 
-/* ================= B. 1F 다크월넛 리스킨 ================= */
-test('B1. F1 리스킨 대상 키 — 중앙 매대 5종 + 계산대 F(black_lacquer 몸통) · leather 제외', () => {
-  const m = storeSrc.match(/const F1_WALNUT_KEYS = new Set\(\[([^\]]+)\]\);/);
-  assert.ok(m, 'F1_WALNUT_KEYS 추출 실패');
-  const keys = m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean);
-  for (const k of ['f1-perfume-counter', 'f1-display-counter', 'f1-tester-stand', 'f1-glass-showcase', 'f1-consultation-desk', 'f1-checkout-f']) {
-    assert.ok(keys.includes(k), k + ' 포함');
+/* ================= B. 1F 다크월넛 리스킨 (2027-01-02 PR #58 — 장식 매대 13종 제거로 폐기) ================= */
+const storeCode = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const glbSrc = fs.readFileSync(path.join(jsDir, 'glb.js'), 'utf8');
+test('B1. PR #58 — 1F 단계 장식 가구 13종 제거: 리스킨 키(F1_WALNUT_KEYS)·GLB 배치(FURN_GLB) 0 · glb.js 레지스트리는 유지', () => {
+  assert.ok(!/F1_WALNUT_KEYS/.test(storeCode), 'F1_WALNUT_KEYS 제거');
+  assert.ok(!/FURN_GLB/.test(storeCode), 'FURN_GLB 배치 매핑 제거');
+  for (const k of ['f1-perfume-counter', 'f1-display-counter', 'f1-tester-stand', 'f1-glass-showcase', 'f1-consultation-desk', 'f1-leather-counter', 'f1-checkout-f']) {
+    assert.ok(!storeCode.includes(k), k + ' store.js GLB 배치 잔존');
+    assert.ok(glbSrc.includes(`'${k}':`), k + ' glb.js 레지스트리 유지(후속 룸 공사용)');
   }
-  assert.ok(!keys.includes('f1-leather-counter'), 'leather counter 는 이미 walnut · 가방 소품 black_lacquer 보호');
-  assert.equal(keys.length, 6);
 });
 
-test('B2. 월넛 재질 수치 — #3d281a 계열 목재 텍스처 · 세미매트 roughness 0.72 · 금속 0.02', () => {
-  const m = storeSrc.match(/const f1WalnutMat = new THREE\.MeshStandardMaterial\(\{([\s\S]*?)\}\);/);
-  assert.ok(m, 'f1WalnutMat 추출 실패');
-  const body = m[1];
-  assert.match(body, /TEX\.woodTex\('#3d281a'/);
-  assert.match(body, /roughness: 0\.72/);
-  assert.match(body, /metalness: 0\.02/);
-  assert.match(body, /name: 'f1_dark_walnut'/);
+test('B2. PR #58 — 매대 전용 다크월넛 재질(f1WalnutMat) 제거 · 공용 월넛 재질은 유지', () => {
+  assert.ok(!/f1WalnutMat|f1_dark_walnut/.test(storeCode), 'f1WalnutMat 제거');
+  assert.match(storeSrc, /M\.walnut = new THREE\.MeshStandardMaterial\(\{ map: walnut, color: 0x6f5136, roughness: 0\.55/);
 });
 
-test('B3. onApplied — black_lacquer 버킷만 월넛 재질로 치환 · 투명 재질 castShadow=false 유지', () => {
-  const on = storeSrc.match(/onApplied: \(inst\) => \{([\s\S]*?)\n        \},/);
-  assert.ok(on, 'F1 가구 onApplied 블록 추출 실패');
-  const body = on[1];
-  assert.match(body, /const reskin = F1_WALNUT_KEYS\.has\(glbDef\.key\);/);
-  assert.match(body, /if \(reskin && o\.material\.name === 'black_lacquer'\) o\.material = f1WalnutMat;/);
-  assert.match(body, /if \(o\.material\.transparent \|\| o\.material\.opacity < 1\) o\.castShadow = false;/);
-  // 계산대·매대의 콜라이더/가구 등록(치수·좌표)은 그대로 — 기존 addCollider 한 줄 불변
-  assert.match(storeSrc, /const col = W\.addCollider\(x1, x2, z1, z2, \{ floor: 0, tag: 'f1stage-furn-' \+ f\.id, active: false, kind: 'f1stage-furn' \}\);/);
+test('B3. PR #58 — 장식 가구 콜라이더(f1stage-furn)·등장 애니메이션·GLB onApplied 리스킨 제거', () => {
+  assert.ok(!/f1stage-furn/.test(storeCode), 'f1stage-furn 콜라이더 제거');
+  assert.ok(!/F1_STAGE_FURNITURE/.test(storeCode), 'store.js 단계 가구 사용 0');
+  assert.match(storeCode, /furniture: \[\],/);
 });
 
 /* ================= C. 부스 카운터 행잉 간판 뒷면 ================= */

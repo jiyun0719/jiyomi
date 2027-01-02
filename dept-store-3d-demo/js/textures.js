@@ -1094,7 +1094,7 @@ export function drawPOS(ctx, W, H, info) {
   const by = 270, bh = 42;
   const foot = !customer ? { t: '손님을 기다리는 중 — 영업 대기', bg: '#d9d0ba', fg: '#26231b' }
     : pending > 0 ? { t: `클릭 · E 스캔  (남은 ${pending}개)`, bg: '#0c3327', fg: '#ffe58f' }
-      : { t: 'F2 현금 결제  ·  F3 카드 결제', bg: '#0a8a4c', fg: '#ffffff' };
+      : { t: (info.payMethod === 'cash' ? '손님: 현금 결제  ·  F2 현금 수령' : info.payMethod === 'card' ? '손님: 카드 결제  ·  F3 카드 확인' : 'F2 현금 결제  ·  F3 카드 결제'), bg: '#0a8a4c', fg: '#ffffff' };
   ctx.fillStyle = foot.bg; roundRect(ctx, 14, by, w - 28, bh, 12); ctx.fill();
   let ft = foot.t + (wrap ? '  ·  선물 포장 ON' : '');
   let fs = 23;
@@ -1213,7 +1213,7 @@ function drawPOSPortrait(ctx, w, h, info) {
   const by = 380, bh = 48;
   const foot = !customer ? { t: '손님을 기다리는 중 — 영업 대기', bg: '#d9d0ba', fg: '#26231b' }
     : pending > 0 ? { t: `클릭 · E 스캔  (남은 ${pending}개)`, bg: '#0c3327', fg: '#ffe58f' }
-      : { t: 'F2 현금 결제  ·  F3 카드 결제', bg: '#0a8a4c', fg: '#ffffff' };
+      : { t: (info.payMethod === 'cash' ? '손님: 현금 결제  ·  F2 현금 수령' : info.payMethod === 'card' ? '손님: 카드 결제  ·  F3 카드 확인' : 'F2 현금 결제  ·  F3 카드 결제'), bg: '#0a8a4c', fg: '#ffffff' };
   ctx.fillStyle = foot.bg; roundRect(ctx, 12, by, w - 24, bh, 13); ctx.fill();
   let fs = 19;
   ctx.font = `800 ${fs}px ${KFONT}`;

@@ -1022,6 +1022,11 @@ function updateStockHold(now) {
 }
 /* B1-STOCK-HOLD-END */
 canvas.addEventListener('mousedown', (e) => {
+  // PR #55 추가 요청 — 우클릭(RMB) = 박스를 들고 매대 상품 회수(되담기). 브라우저 컨텍스트 메뉴는 contextmenu 리스너에서 막는다.
+  if (e.button === 2) {
+    if (G.phase === 'play') rightClickInteract(e);
+    return;
+  }
   if (e.button !== 0) return;
   audio.init();
   if (performance.now() - uiDownAt < 350) return;   // HUD 클릭 직후의 잔여 캔버스 클릭 무시
@@ -1588,12 +1593,28 @@ function beltAtEvent(e) {
   // 벨트를 직접 맞혔거나, 계산 바가 떠 있는 동안의 클릭이면 포인터락을 요청하지 않는다(카메라 튐 방지)
   return beltRayPick(n.nx, n.ny) || beltAimPick(n.nx, n.ny, 0.94) || beltFallbackPick(n.nx, n.ny);
 }
+/* PR #55 — 결제 기기(하얀 POS 모니터·카드 단말·현금 트레이·셀프 계산대) 판별. */
+function isPayDeviceKind(k) { return k === 'pos' || k === 'card' || k === 'cash' || k === 'self'; }
 function clickInteract(e) {
   let nx = 0, ny = 0;
   const free = !pointerLocked() && e && typeof e.clientX === 'number';   // 포인터락 OFF — 커서 좌표로 직접 판정
   if (free) {
     const n = eventNdc(e);
     if (n) { nx = n.nx; ny = n.ny; }
+  }
+  // PR #55 (지윤 님 제보 '왼쪽 하얀 박스 누르면 알아서 계산돼') — 커서로 결제 기기를 직접 눌렀으면 벨트 스캔 fallback 보다
+  //   기기 판정을 먼저 한다. 미스캔 상품이 남아 있으면 결제·스캔 없이 "상품을 먼저 모두 스캔하세요" 안내만,
+  //   스캔을 마친 뒤에도 손님이 고른 결제수단과 같은 기기(또는 POS 모니터)를 눌렀을 때만 결제된다.
+  if (free) {
+    const dev = pickInteractableAt(nx, ny);
+    if (dev && isPayDeviceKind(dev.kind)) {
+      const prevDev = G.hover;
+      G.hover = dev;
+      interact();
+      G.hover = prevDev;
+      updateHoverUI();
+      return;
+    }
   }
   const bp = beltRayPick(nx, ny) || beltAimPick(nx, ny, 0.94) || beltFallbackPick(nx, ny);
   if (bp) { scanItem(bp.item); updateHoverUI(); return; }
@@ -1608,18 +1629,40 @@ function clickInteract(e) {
       updateHoverUI();
       return;
     }
+    // PR #55 — 커서 클릭이 아무 상호작용 대상도 맞히지 못했을 때(하얀 봉투·영수증 등 장식 박스), 시선 중심에 걸린
+    //   결제 기기로 결제가 튀지 않게 기기 호버면 무시한다(기기는 직접 눌렀을 때만 결제).
+    if (G.hover && isPayDeviceKind(G.hover.kind)) return;
   }
   interact();
+}
+/* PR #55 추가 요청 — 우클릭(RMB, button === 2) = 박스를 들고 매대 상품을 박스로 회수(되담기).
+   · 포인터락 OFF: 커서 좌표의 매대(조준판·ESL 아닌 선반)를 직접 판정, 벗어나면 시선 중심(G.hover)로 폴백.
+   · 포인터락 ON: 시선 중심(G.hover)만 사용. 매대가 아니면 아무 일도 하지 않는다(false). */
+function rightClickInteract(e) {
+  if (G.phase !== 'play' || G.placing) return false;
+  if (PL && PL.isActive()) return false;
+  if (PF.active) return false;
+  let hit = null;
+  if (!pointerLocked() && e && typeof e.clientX === 'number') {
+    const n = eventNdc(e);
+    if (n) hit = pickInteractableAt(n.nx, n.ny);
+  }
+  if (hit && hit.kind !== 'shelf') return false;
+  if (!hit) hit = (G.hover && G.hover.kind === 'shelf') ? G.hover : null;
+  if (!hit || hit.kind !== 'shelf' || !hit.shelf) return false;
+  retrieveToHolding(hit.shelf, hit.point || null);
+  return true;
 }
 /* 지정한 화면 좌표(NDC)의 상호작용 대상 — 커서로 직접 눌린 카드 단말·현금 트레이·POS 모니터·진열대·상자를 잡는다 */
 function pickInteractableAt(nx, ny) {
   if (G.phase !== 'play') return null;
   raycaster.setFromCamera(_beltNdc.set(nx, ny), camera);
   const hits = raycaster.intersectObjects(activeInteractables(), false);
-  // 사거리: 상자는 4.2m, 나머지는 3.6m. 미스캔 상품이 남은 계산대의 POS 모니터는 건너뛴다(벨트 스캔 방해 방지)
+  // 사거리: 상자는 4.2m, 나머지는 3.6m.
+  //   PR #55 — 예전엔 '미스캔 상품이 남은 계산대의 POS 모니터는 건너뛴다'였는데, 이제는 POS 를 눌러도 결제 대신
+  //   "상품을 먼저 모두 스캔하세요" 안내를 띄우기 위해 POS 히트를 그대로 잡는다(interact 의 결제 기기 분기에서 차단).
   const inRange = (h) => {
     const ud = h.object.userData;
-    if (ud.kind === 'pos') { const gr = gameRegisterOf(ud.reg); if (gr && gr.customer && gr.items.some((b) => !b.scanned)) return false; }
     return ud.kind === 'box'
       ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
       : h.distance <= 3.6;
@@ -1691,14 +1734,13 @@ function interact() {
   }
   const h = G.hover;
   // Phase C — 계산 바가 떠 있는 동안에는 E 도 벨트 스캔을 최우선으로 한다.
-  //   (POS·카드·현금에 시선이 가 있어도 미스캔 상품이 있으면 스캔 — 표 찍다 결제 경고만 뜨고 ₩0에 머무는 현상 방지)
   if (!h) {
     const regA = currentRegister();
     if (regA && regA.customer) {
       const it = beltAimPick(0, 0, 0.88) || beltFallbackPick(0, 0);
       if (it) { scanItem(it.item); return; }
-      // 결제 대기(모든 상품 스캔 완료) 상태에서 E — 즉시 카드 결제
-      if (regA.items.length && regA.items.every((b) => b.scanned)) { payRegister(regA, 'card'); return; }
+      // 결제 대기(모든 상품 스캔 완료) 상태에서 E — 손님이 고른 결제수단(payMethod)으로 결제 (PR #55)
+      if (regA.items.length && regA.items.every((b) => b.scanned)) { payRegister(regA, regA.customer.payMethod === 'cash' ? 'cash' : 'card'); return; }
     }
     return;
   }
@@ -1710,24 +1752,27 @@ function interact() {
   }
   if (h.kind === 'shelf') return fillShelf(h.shelf, h.point);
   if (h.kind === 'belt') return scanItem(h.item);
-  if (h.kind === 'pos' || h.kind === 'card' || h.kind === 'cash' || h.kind === 'self') {
-    const regP = currentRegister();
-    if (regP && regP.customer && regP.items.some((it) => !it.scanned)) {
-      const pick = beltAimPick(0, 0, 0.88) || beltFallbackPick(0, 0);
-      if (pick) { scanItem(pick.item); return; }
+  /* PR #55 — 결제 기기(POS 모니터·카드 단말·현금 트레이·셀프대)는 손님이 응대 중일 때만 특별 처리:
+     · 미스캔 상품이 남아 있으면 결제하지 않고 "상품을 먼저 모두 스캔하세요" 안내만 띄운다(하얀 박스 클릭 자동 결제 차단).
+     · 스캔 완료 뒤에는 손님이 고른 결제수단(payMethod)과 같은 기기(카드 단말/현금 트레이)이거나 POS 모니터일 때만 결제한다.
+     · 반대 수단의 기기를 누르면 손님이 고른 수단을 안내하는 토스트만 띄운다. */
+  if (isPayDeviceKind(h.kind)) {
+    const regP = (h.reg && gameRegisterOf(h.reg)) || currentRegister();
+    const custP = regP && regP.customer;
+    if (custP) {
+      if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
+      if (regP.items.some((it) => !it.scanned)) { toast('상품을 먼저 모두 스캔하세요', 'warn'); audio.error(); return; }
+      const pmP = custP.payMethod === 'cash' ? 'cash' : 'card';
+      if (h.kind === 'card' && pmP !== 'card') { toast('손님은 <b>현금 결제</b>입니다 — 현금 트레이 또는 <b>F2</b>로 받으세요', 'warn'); audio.error(); return; }
+      if (h.kind === 'cash' && pmP !== 'cash') { toast('손님은 <b>카드 결제</b>입니다 — 카드 단말 또는 <b>F3</b>으로 받으세요', 'warn'); audio.error(); return; }
+      payRegister(regP, pmP); return;
     }
+    if (h.kind === 'pos') { openTablet('order'); return; }
+    if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
+    // 카드·현금 조준 결제(손님 없음) — 상호작용 대상은 월드 레지스터를 담으므로 게임 레지스터로 바꿔 결제한다
+    if (h.kind === 'card') return payRegister(gameRegisterOf(h.reg), 'card');
+    if (h.kind === 'cash') return payRegister(gameRegisterOf(h.reg), 'cash');
   }
-  if (h.kind === 'pos') {
-    // 손님 응대 중(결제 대기)이면 즉시 카드 결제 — 손님이 없을 때만 매장 태블릿 발주 열기
-    const regPos = gameRegisterOf(h.reg);
-    if (regPos && regPos.customer) { payRegister(regPos, 'card'); return; }
-    openTablet('order'); return;
-  }
-  if (h.kind === 'self') { toast('셀프 계산대 — 손님이 직접 결제합니다', 'info'); return; }
-  // 카드·현금 조준 결제 — 상호작용 대상은 월드 레지스터를 담으므로 게임 레지스터로 바꿔 결제한다
-  if (h.kind === 'card') return payRegister(gameRegisterOf(h.reg), 'card');
-  if (h.kind === 'cash') return payRegister(gameRegisterOf(h.reg), 'cash');
-  if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
   if (h.kind === 'recycle') return useRecycler();   // MGD-WAREHOUSE-001 Phase 1 — 빈 박스 재활용 압축함
   if (h.kind === 'lost') {
@@ -2133,28 +2178,46 @@ function updateHoverUI() {
       const colPid = ci >= 0 ? s.plan[ci] : null;
       const cp = colPid ? BY_ID[colPid] : null;
       const need = cp ? cp.short : '상품';
-      if (!G.holding) { action = ci >= 0 && s.colCount(ci) > 0 ? '진열대 · 회수' : '진열대'; note = need + ' 자리 · 빈손 클릭 = 1개 회수'; }
-      else if (G.holding.productId === colPid) { action = '진열하기'; note = need + ' · ' + s.freeFor(G.holding.productId) + '개 여유 · 길게 누르면 연속'; }
+      if (!G.holding) { action = '진열대'; note = need + ' 자리 · 상자 들고 우클릭 = 회수'; }
+      else if (G.holding.productId === colPid) { action = '진열하기'; note = need + ' · ' + s.freeFor(G.holding.productId) + '개 여유 · 좌클릭 진열 · 우클릭 회수'; }
       else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
-      if (s.free() <= 0) { action = '가득 참'; note = '72칸 모두 진열 완료'; }
+      if (s.free() <= 0) { action = G.holding && G.holding.productId === colPid ? '가득 참 · 회수 가능' : '가득 참'; note = '72칸 모두 진열 완료' + (G.holding && G.holding.productId === colPid ? ' · 우클릭 회수' : ''); }
     } else {
       const _sp = BY_ID[s.productId] || BY_ID[s.tier];   // 빈 선반은 productId 가 null — 기본 상품명으로 안전하게
       const need = _sp ? _sp.short : '상품';
-      if (!G.holding) { action = '진열대'; note = need + ' 상자 필요'; }
-      else if (G.holding.productId === (s.productId || s.tier)) { action = '진열하기'; note = s.free() + '칸 비어 있음'; }
+      // PR #55 — 같은 브랜드 상품이면 빈 칸에 섞어 진열할 수 있다(한 매대 여러 종류)
+      const _hp = G.holding ? BY_ID[G.holding.productId] : null;
+      const _mixOk = !!(G.holding && _hp && s.brand && _hp.brand === s.brand);
+      const _holdPid = G.holding ? G.holding.productId : null;
+      const _hasMine = !!(G.holding && Array.isArray(s.slotPid) && s.slotPid.includes(_holdPid));
+      if (!G.holding) { action = '진열대'; note = need + ' 상자 필요 · 상자 들고 우클릭 = 회수'; }
+      else if (_holdPid === (s.productId || s.tier) || _mixOk) { action = '진열하기'; note = s.free() + '칸 비어 있음' + (_hasMine ? ' · 우클릭 회수' : ''); }
+      else if (_hasMine) { action = '회수하기'; note = '우클릭 — ' + (_hp ? _hp.short : _holdPid) + ' 1개를 박스로'; }
       else { action = '다른 상품'; note = '여긴 ' + need + ' 자리'; }
-      if (s.free() <= 0) { action = '가득 참'; note = need + ' 진열 완료'; }
+      if (s.free() <= 0) { action = _hasMine ? '가득 참 · 회수 가능' : '가득 참'; note = need + ' 진열 완료' + (_hasMine ? ' · 우클릭 회수' : ''); }
     }
   } else if (h.kind === 'pos') {
     const gr = gameRegisterOf(h.reg);
     if (gr && gr.customer) {
-      const ready = gr.items.length > 0 && gr.items.every((b) => b.scanned);
-      action = ready ? 'POS · 카드 결제' : 'POS · 스캔';
-      note = ready ? 'E / 클릭' : '벨트 상품을 스캔하세요';
+      const leftC = gr.items.filter((b) => !b.scanned).length;
+      const pmC = gr.customer.payMethod === 'cash' ? 'cash' : 'card';
+      if (leftC) { action = 'POS · 스캔 필요'; note = '상품을 먼저 모두 스캔하세요'; }
+      else if (pmC === 'cash') { action = 'POS · 현금 수령'; note = 'E / 클릭 · 손님: 현금 결제'; }
+      else { action = 'POS · 카드 결제'; note = 'E / 클릭 · 손님: 카드 결제'; }
     } else { action = 'POS · 태블릿'; note = 'E'; }
   }
-  else if (h.kind === 'card') { action = '카드 결제'; note = 'E / 클릭 · F3'; }
-  else if (h.kind === 'cash') { action = '현금 결제'; note = 'E / 클릭 · F2'; }
+  else if (h.kind === 'card') {
+    const gr = gameRegisterOf(h.reg);
+    if (gr && gr.customer && gr.items.some((b) => !b.scanned)) { action = '카드 단말'; note = '상품을 먼저 모두 스캔하세요'; }
+    else if (gr && gr.customer && gr.customer.payMethod === 'cash') { action = '카드 단말'; note = '손님은 현금 결제입니다'; }
+    else { action = '카드 결제 확인'; note = 'E / 클릭 · F3'; }
+  }
+  else if (h.kind === 'cash') {
+    const gr = gameRegisterOf(h.reg);
+    if (gr && gr.customer && gr.items.some((b) => !b.scanned)) { action = '현금 트레이'; note = '상품을 먼저 모두 스캔하세요'; }
+    else if (gr && gr.customer && gr.customer.payMethod !== 'cash') { action = '현금 트레이'; note = '손님은 카드 결제입니다'; }
+    else { action = '현금 수령 · 결제 완료'; note = 'E / 클릭 · F2'; }
+  }
   else if (h.kind === 'self') { action = '셀프 계산대'; note = '무인 운영'; }
   else if (h.kind === 'belt') { action = '바코드 스캔'; note = 'E / 클릭 · ' + BY_ID[h.item.productId].short + ' ' + fmt(h.item.price); }
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
@@ -2210,8 +2273,8 @@ function first3minHint() {
   const arrived = dockBoxCount();
   if (step === 1) return '① Tab 발주  ›  ② 1F 서측 하역장  ›  ③ 매대 진열  ›  ④ O 영업 오픈';
   if (step === 2) return arrived
-    ? `▶② 1F 서측 하역장 상자 ${arrived}개 줍기(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈`
-    : '▶② 12초 뒤 1F 서측 하역장 도착(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈';
+    ? `▶② 1F 서측 하역장 상자 ${arrived}개 줍기(정문 밖 오른쪽)  ›  ③ 매대 진열  ›  ④ O 오픈`
+    : '▶② 즉시 1F 서측 하역장 도착(정문 밖 오른쪽)  ›  ③ 매대 진열  ›  ④ O 오픈';
   if (step === 3) return '▶③ 빈 매대 클릭 = 1개 진열 · 꾹 누르면 연속!  ›  ④ O 영업 오픈';
   if (step === 4) return '▶④ O 영업 오픈 — 준비 끝! O를 누르면 손님이 입장합니다';
   return '';
@@ -2255,20 +2318,40 @@ function updateHintText(h) {
   if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개) · 꾹 누르면 연속!`;
   if (reg && reg.customer) {
     const left = reg.items.filter((b) => !b.scanned).length;
+    const pm = reg.customer.payMethod === 'cash' ? 'cash' : 'card';
     if (left) hint = `벨트 위 상품 ${left}개 — 클릭 또는 조준 후 E 스캔`;
-    else hint = '결제 대기 — 현금·카드 버튼, E, 또는 카드 단말·POS 모니터 클릭';
+    else hint = pm === 'cash'
+      ? '손님: 현금 결제 — 현금 트레이 클릭 · F2 · [현금 수령 · 결제 완료]'
+      : '손님: 카드 결제 — 카드 단말기 클릭 · F3 · [카드 결제 확인]';
   }
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
     else if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
-    else if (h.kind === 'shelf') hint = h.shelf && h.shelf.plan ? '클릭 = 1개 진열 · 길게 누르면 연속 채우기 · 빈손 클릭 = 1개 회수' : (G.holding ? '클릭 = 1개 진열 · 꾹 누르면 연속 진열' : '빈 진열대 — 상자를 들고 클릭하면 진열합니다');
+    else if (h.kind === 'shelf') {
+      if (h.shelf && h.shelf.plan) hint = G.holding ? '좌클릭 = 1개 진열 · 길게 누르면 연속 · 우클릭 = 1개 회수(박스로)' : '상자를 들고 좌클릭 = 진열 · 우클릭 = 회수';
+      else hint = G.holding ? '좌클릭 = 1개 진열 · 꾹 누르면 연속 · 우클릭 = 1개 회수(박스로)' : '상자를 들고 좌클릭하면 진열 · 우클릭하면 회수합니다';
+    }
     else if (h.kind === 'belt') hint = `E 또는 클릭 — ${BY_ID[h.item.productId].short} 바코드 스캔 (+${fmt(h.item.price)})`;
-    else if (h.kind === 'card') hint = '클릭 또는 E — 카드 결제 (F3)';
-    else if (h.kind === 'cash') hint = '클릭 또는 E — 현금 결제 (F2)';
+    else if (h.kind === 'card') {
+      const gr = gameRegisterOf(h.reg);
+      if (gr && gr.customer) {
+        if (gr.items.some((b) => !b.scanned)) hint = '상품을 먼저 모두 스캔하세요';
+        else hint = gr.customer.payMethod === 'cash' ? '손님은 현금 결제입니다 — 현금 트레이 또는 F2' : '클릭 또는 E — 카드 결제 확인 (F3)';
+      } else hint = '클릭 또는 E — 카드 결제 (F3)';
+    }
+    else if (h.kind === 'cash') {
+      const gr = gameRegisterOf(h.reg);
+      if (gr && gr.customer) {
+        if (gr.items.some((b) => !b.scanned)) hint = '상품을 먼저 모두 스캔하세요';
+        else hint = gr.customer.payMethod === 'cash' ? '클릭 또는 E — 현금 수령 · 결제 완료 (F2)' : '손님은 카드 결제입니다 — 카드 단말 또는 F3';
+      } else hint = '클릭 또는 E — 현금 결제 (F2)';
+    }
     else if (h.kind === 'pos') {
       const gr = gameRegisterOf(h.reg);
-      hint = (gr && gr.customer && gr.items.length && gr.items.every((b) => b.scanned))
-        ? 'POS 모니터 — 클릭 또는 E로 카드 결제 (F3)' : 'E — 매장 태블릿 · 발주 열기';
+      if (gr && gr.customer) {
+        if (gr.items.some((b) => !b.scanned)) hint = '상품을 먼저 모두 스캔하세요';
+        else hint = gr.customer.payMethod === 'cash' ? 'POS 모니터 — 클릭 또는 E로 현금 수령 (F2)' : 'POS 모니터 — 클릭 또는 E로 카드 결제 확인 (F3)';
+      } else hint = 'E — 매장 태블릿 · 발주 열기';
     }
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
@@ -2285,18 +2368,21 @@ function updateCheckoutUI() {
     co.classList.remove('hidden');
     const left = reg.items.filter((b) => !b.scanned).length;
     const ready = left === 0 && reg.items.length > 0;
-    $('coTitle').textContent = reg.customer.vip ? 'VIP 응대' : (left ? '계산 중' : '결제 대기');
-    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : '결제 대기 — 현금·카드 버튼 또는 E';
+    const pm = reg.customer.payMethod === 'cash' ? 'cash' : 'card';
+    // PR #55 — 현금/카드 선택은 손님 몫: 손님이 건넨 결제수단 1개만 표시하고 그 버튼·키로만 결제한다.
+    $('coTitle').textContent = left ? (reg.customer.vip ? 'VIP 응대' : '계산 중') : (pm === 'cash' ? '손님: 현금 결제' : '손님: 카드 결제');
+    $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔`
+      : (pm === 'cash' ? '손님이 현금을 냅니다 — [현금 수령 · 결제 완료] 또는 F2' : '손님이 카드를 냅니다 — [카드 결제 확인] 또는 F3');
     $('coTotal').textContent = registerScannedTotal(reg).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
     if (reg.customer.wantsGift) $('coGift').textContent = reg.wrap ? '🎀 선물 포장 ON' : '🎀 선물 포장 요청 — G로 포장';
     $('coWrap').classList.toggle('hidden', !reg.wrap);
-    // 하단 결제 칩 상태 — 포장 ON 하이라이트, 스캔이 끝나면 현금·카드 칩을 금색으로 강조
+    // 하단 결제 칩 상태 — 포장 ON 하이라이트, 손님이 고른 결제수단 칩 1개만 보이고 스캔이 끝나면 금색으로 강조
     const wrapBtn = $('coWrapBtn');
     if (wrapBtn) { wrapBtn.classList.toggle('on', !!reg.wrap); setText('coWrapLbl', reg.wrap ? '포장 ON' : '포장'); }
     const cashBtn = $('coCashBtn'), cardBtn = $('coCardBtn');
-    if (cashBtn) cashBtn.classList.toggle('ready', ready);
-    if (cardBtn) cardBtn.classList.toggle('ready', ready);
+    if (cashBtn) { cashBtn.classList.toggle('hidden', pm !== 'cash'); cashBtn.classList.toggle('ready', ready && pm === 'cash'); }
+    if (cardBtn) { cardBtn.classList.toggle('hidden', pm !== 'card'); cardBtn.classList.toggle('ready', ready && pm === 'card'); }
     $('hintBar').style.opacity = '0';
     if (guide) guide.classList.add('hidden');
     return;
@@ -2312,7 +2398,7 @@ function updateCheckoutUI() {
       const dd = Math.hypot(player.pos.x - LOADING_DOCK.cx, player.pos.z - LOADING_DOCK.cz);
       const gb0 = $('cgTitle'), gn0 = $('cgNote');
       if (gb0) gb0.textContent = `📦 1F 서측 하역장 — 상자 ${dockN}개 도착`;
-      if (gn0) gn0.textContent = dd < 3.2 ? '상자 앞에서 E 또는 클릭으로 줍기 · 매대를 꾹 누르면 연속 진열' : `정문 밖 왼쪽(서측) · ${Math.max(1, Math.round(dd))}m · E로 줍기`;
+      if (gn0) gn0.textContent = dd < 3.2 ? '상자 앞에서 E 또는 클릭으로 줍기 · 매대를 꾹 누르면 연속 진열' : `정문 밖 오른쪽(서측) · ${Math.max(1, Math.round(dd))}m · E로 줍기`;
       guide.classList.remove('hidden');
       return;
     }
@@ -2542,10 +2628,25 @@ function orderBox(pid, silent, confirmed) {
   let _destDef = null;
   try { if (typeof depotDef === 'function' && typeof arrivalDepotFloor === 'function') _destDef = depotDef(arrivalDepotFloor(booth.floor === undefined ? 0 : booth.floor)); } catch (e) { _destDef = null; }
   const _destId = _destDef ? _destDef.floorId : null;
+  const _ordIdx = G.orders.length;
   G.orders.push({ id: oid, productId: pid, boothId: booth.id, dest: _destId, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
+  // PR #56 — 발주 즉시 하역장 도착(대기 0초): 하역장(공용 창고)에 빈 자리가 있으면 대기(12s) 없이 그 자리로 바로 스폰한다.
+  //   슬롯이 가득 찼거나 즉시 입고가 불가하면 주문을 G.orders 대기 큐에 남겨 기존 stepSim 재시도(5초×3)→overflow 정책을 그대로 탄다.
+  let _deliveredNow = false;
+  if (typeof deliverBox === 'function') {
+    try { _deliveredNow = !!deliverBox(booth.id, pid, oid); } catch (e) { console.warn('[order] 즉시 입고 실패 — 대기 큐 유지', e); }
+  }
+  if (_deliveredNow) {
+    const _qi = (G.orders[_ordIdx] && G.orders[_ordIdx].id === oid) ? _ordIdx : G.orders.findIndex((o) => o && o.id === oid);
+    if (_qi >= 0) G.orders.splice(_qi, 1);
+  }
   audio.confirm();
-  if (!silent) toast(_destDef ? `<b>${p.short}</b> ${p.qty}개입 발주 — 12초 뒤 ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'}로 입고` : `<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
+  if (!silent) {
+    if (!_destDef) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 즉시 입고`);
+    else if (_deliveredNow) toast(`<b>${p.short}</b> ${p.qty}개입 발주 — 즉시 ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'} 도착`);
+    else toast(`<b>${p.short}</b> ${p.qty}개입 발주 — ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'} 자리 부족으로 입고 대기`);
+  }
   updateHUD(true);
   markSave();
   return true;
@@ -2721,7 +2822,7 @@ function deliverBox(boothId, pid, orderId = null) {
   Econ.logMove(G, { pid, qty: res.box.units, tx: orderId, from: 'order', to: 'dock:' + dd.floorId });
   syncWarehouseBoxes();
   audio.delivery();
-  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 서측 하역장(정문 밖 왼쪽)' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
+  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 서측 하역장(정문 밖 오른쪽)' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
   // P1-4: 태블릿 발주 탭을 열어 둔 채 입고되면 '창고 N개'가 즉시 갱신되게 한다
   if (G.phase === 'tablet' && tabletTab === 'order') { try { renderTablet(); } catch (e) { console.warn(e); } }
   // 하역장 입고 직후 — overflow 에 쌓인 상품을 매장 미니 재고함으로 회수 시도(남은 자리가 있으면)
@@ -3043,15 +3144,19 @@ function unifyShelf(shelf, pid, silent) {
   return { ok: filled > 0, filled };
 }
 /* ── B1 직접 채우기 규칙(A) ──────────────────────────────────────────
-   · 클릭 1회 = 1개 진열(예전엔 빈 칸 전부를 한 번에 채워 우유 8/8 이 순식간에 찼다)
+   · 좌클릭(또는 E) 1회 = 들고 있는 박스의 상품 1개 진열(예전엔 빈 칸 전부를 한 번에 채워 우유 8/8 이 순식간에 찼다)
    · 길게 누르면 연속 채우기(입력부 updateStockHold 가 fillShelf 를 일정 간격으로 반복 호출)
-   · 빈손 클릭 = 1개 회수(부스 창고로 반납) · 다른 상품으로 오클릭 = 거절 + 기존 진열 유지(창고로 통째로 날리던 버그 차단) */
+   · PR #55 추가 요청: 빈손 좌클릭·E 회수 금지(실수 회수 방지) — 회수는 박스를 들고 우클릭(RMB)으로만 (retrieveToHolding)
+   · 다른 상품으로 오클릭 = 거절 + 기존 진열 유지(창고로 통째로 날리던 버그 차단) */
 function fillShelf(shelf, point, opts = {}) {
   G.guideOrder = false;
   if (!shelf) return;
   if (!shelf.active) return;
-  // ① 빈손 클릭 = 1개 회수
-  if (!G.holding) { retrieveFromShelf(shelf, point); return; }
+  // ① 빈손 좌클릭·E — 회수하지 않는다(PR #55 추가 요청). 회수는 박스를 들고 우클릭(RMB).
+  if (!G.holding) {
+    toast('빈손입니다 — 상자를 든 채 <b>우클릭</b>하면 매대 상품을 박스로 회수합니다', 'info');
+    return;
+  }
   const pid = G.holding.productId;
   // ② 곤돌라(면별 지정 상품 plan) — 다른 상품으로 클릭하면 거절하고 기존 진열은 그대로 둔다
   if (shelf.plan) {
@@ -3073,10 +3178,15 @@ function fillShelf(shelf, point, opts = {}) {
     audio.place();
     return;
   }
-  // ③ 일반 진열대 — 이미 다른 상품이 있으면 거절 + 기존 진열 유지(창고로 통째로 비우지 않는다)
+  // ③ 일반 진열대 — PR #55: 같은 브랜드 상품이면 빈 칸에 섞어 진열할 수 있다(한 매대에 여러 종류 · 칸별 slotPid 기준).
+  //   다른 브랜드 상품은 예전처럼 거절하고 기존 진열을 유지한다(창고로 통째로 비우지 않는다).
   if (shelf.items.length && shelfHasOther(shelf, pid)) {
-    toast(`이 선반은 <b>${BY_ID[shelf.items[0].userData.pid].short}</b> 자리입니다 — 다른 상품은 진열할 수 없습니다`, 'warn');
-    audio.error(); return;
+    const _mp = BY_ID[pid];
+    const _mixOk = !!(_mp && _mp.brand && shelf.brand && _mp.brand === shelf.brand);
+    if (!_mixOk) {
+      toast(`이 선반은 <b>${BY_ID[shelf.items[0].userData.pid].short}</b> 자리입니다 — 다른 상품은 진열할 수 없습니다`, 'warn');
+      audio.error(); return;
+    }
   }
   const empties = shelf.emptySlots();
   if (!empties.length) { toast('이 선반은 가득 찼습니다', 'warn'); audio.error(); return; }
@@ -3095,41 +3205,67 @@ function fillShelf(shelf, point, opts = {}) {
   (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time, pid, slot: first, first: !opts.repeat });
   audio.place();
 }
-/* 빈손 클릭 = 1개 회수 — 조준한 면(일반 선반은 가장 가까운 칸)의 맨 앞 상품 1개를 부스 창고로 되돌린다(유실 0) */
-function retrieveFromShelf(shelf, point) {
+/* PR #55 추가 요청 — 매대 상품을 '들고 있는 박스'로 회수(되담기). 박스를 들고 우클릭(RMB, button === 2)할 때만 호출된다.
+   · 같은 상품 조건: 박스의 productId 와 매대 상품이 같아야 한다(빈 박스/상품 미지정이면 조준한 상품으로 채운다).
+   · 곤돌라(plan)는 조준한 면의 지정 상품만 — 박스 상품과 다른 면이면 안내 토스트만 띄우고 회수하지 않는다.
+   · 일반 선반은 박스 상품과 같은 상품이 진열돼 있을 때만 1개 회수한다(칸별 slotPid 기준 · 제고 총량 보존: 매대 -1, holding +1). */
+function retrieveToHolding(shelf, point) {
+  if (!shelf || !shelf.active) return;
+  if (!G.holding) { toast('상자를 들고 <b>우클릭</b>하면 매대 상품을 박스로 회수합니다', 'info'); return; }
+  const holdPid = G.holding.productId || null;
+  const boxEmpty = !holdPid || !(G.holding.units > 0);
   let pid = null, col = null;
   if (shelf.plan) {
     const ci = shelf.colAt && point ? shelf.colAt(point) : -1;
     if (ci < 0 || shelf.colCount(ci) <= 0) {
       const need = ci >= 0 && BY_ID[shelf.plan[ci]] ? BY_ID[shelf.plan[ci]].short : '상품';
-      toast(`빈 진열 칸입니다 — <b>${need}</b> 자리 (빈손 클릭은 진열된 상품 1개를 창고로 회수합니다)`, 'warn');
+      toast(`빈 진열 칸입니다 — <b>${need}</b> 자리에 진열된 상품이 없습니다`, 'warn');
       audio.error(); return;
     }
     col = ci; pid = shelf.plan[ci];
-  } else {
-    if (!shelf.items.length) { toast(`빈 진열 칸입니다 — ${brandName(shelf.brand)} 부스 창고에서 상자를 가져오세요`, 'warn'); audio.error(); return; }
-    let best = null, bd = Infinity;
-    for (const m of shelf.items) {
-      const sp = shelf.slots[m.userData.slotIndex];
-      const d = point && sp ? Math.hypot(sp.x - point.x, sp.z - point.z) : 0;
-      if (d < bd) { bd = d; best = m.userData.pid; }
+    if (!boxEmpty && pid !== holdPid) {
+      const hn = BY_ID[holdPid] ? BY_ID[holdPid].short : holdPid;
+      const pn = BY_ID[pid] ? BY_ID[pid].short : pid;
+      toast(`박스에는 <b>${hn}</b>만 담깁니다 — 이 면은 <b>${pn}</b> 자리입니다`, 'warn');
+      audio.error(); return;
     }
-    pid = best;
+  } else {
+    if (!shelf.items || !shelf.items.length) { toast('빈 진열 칸입니다 — 회수할 상품이 없습니다', 'warn'); audio.error(); return; }
+    if (boxEmpty) {
+      // 빈 박스 — 조준한 곳과 가장 가까운 칸의 상품을 담는다
+      let best = null, bd = Infinity;
+      for (const m of shelf.items) {
+        const sp = shelf.slots[m.userData.slotIndex];
+        const d = point && sp ? Math.hypot(sp.x - point.x, sp.z - point.z) : 0;
+        if (d < bd) { bd = d; best = m.userData.pid; }
+      }
+      pid = best;
+    } else {
+      pid = holdPid;
+      if (Array.isArray(shelf.slotPid) && !shelf.slotPid.includes(pid)) {
+        const hn = BY_ID[pid] ? BY_ID[pid].short : pid;
+        toast(`이 매대에는 <b>${hn}</b>가 없습니다 — 같은 상품만 박스로 회수할 수 있습니다`, 'warn');
+        audio.error(); return;
+      }
+    }
   }
   const got = col != null ? shelf.takeItem(pid, col) : shelf.takeItem(pid);
   if (!got) { audio.error(); return; }
   const short = BY_ID[got] ? BY_ID[got].short : got;
   try {
-    // 원 소속 매대 → 부스 창고 → 실패 시 overflow 순으로 보존(returnUnits) — 어느 경우도 상품을 버리지 않는다
-    returnUnits(got, 1, 'retrieve', shelf.boothId, 'retrieve');
-    toast(`<b>${short}</b> 1개를 부스 창고로 회수했습니다`);
+    if (!boxEmpty && G.holding.productId && G.holding.productId !== got) throw new Error('box product mismatch');
+    if (!G.holding.productId) G.holding.productId = got;
+    G.holding.units = (G.holding.units || 0) + 1;
+    if (typeof updateCarry === 'function') updateCarry();
+    toast(`<b>${short}</b> 1개를 박스로 회수했습니다 (${G.holding.units}개)`);
   } catch (e) {
-    console.warn('[retrieve] 반환 실패 — 진열대로 되돌림', e);
+    console.warn('[retrieve] 박스 회수 실패 — 진열대로 되돌림', e);
     try { shelf.addItem(false, got, col != null ? col : null); } catch (e2) { console.warn(e2); }
     toast('회수 실패 — 진열대에 그대로 둡니다', 'warn');
+    audio.error(); return;
   }
   audio.pop();
-  markSave();
+  if (typeof markSave === 'function') markSave();
 }
 /* 세이브 복원 중 못 넣은 상품(매대 ID 변경·칸 축소·부스 삭제·미등록 상품 ID)을 버리지 않고 overflow 에 보관.
    복원 도중 예외로 불러오기가 중단되지 않게 overflow·원장 기록 실패를 격리한다(유실 0·예외 0).
@@ -3260,9 +3396,10 @@ function gameRegisterOf(wreg) {
   if (wreg.items && wreg.def) return wreg;
   return G.registers.find((g) => g.world === wreg || (g.def && wreg.def && g.def.id === wreg.def.id)) || null;
 }
-/* 계산대 응대 판정 — 부스 안(계산원 자리)이든 밖(손님 쪽 카운터 앞)이든 카운터 공간 반경 4.4m 안이면 잡는다.
-   예전엔 계산원 자리(def.player)에서 3.4m 로 좁아, 부스 밖에 선 플레이어가 바로 계산대에 못 붙는 일이 있었다. */
-const REGISTER_ZONE_R = 4.4;
+/* 계산대 응대 판정 — 계산대 바로 앞/뒤(카운터 중심 또는 계산원 자리에서 반경 1.8m)에 서야만 잡는다.
+   PR #55 (2027-01-02, 지윤 님 제보): 예전 4.4m 는 계산대에서 멀리 떨어져 있어도 결제 UI(checkoutBar)가 뜨고 스캔·결제가 됐다.
+   → 1.8m 로 좁혀 '계산 위치' 마커 앞뒤에서만 currentRegister() 가 잡히게 한다(멀리 있으면 결제 UI·스캔·결제 불가). */
+const REGISTER_ZONE_R = 1.8;
 function registerDist(reg) {
   const d1 = Math.hypot(player.pos.x - reg.def.cx, player.pos.z - reg.def.cz);
   const d2 = Math.hypot(player.pos.x - reg.def.player.x, player.pos.z - reg.def.player.z);
@@ -3483,6 +3620,8 @@ function atRegister(c, reg) {
   if (!c.alive) return;
   reg.q = reg.q.filter((x) => x !== c);
   layoutQueue(reg);
+  // PR #55 — 결제수단은 손님이 고른다(카드 60% / 현금 40%). 스폰 때 정해 두고, 없으면(구세이브·QA) 여기서 1회 결정한다.
+  if (c.payMethod !== 'card' && c.payMethod !== 'cash') c.payMethod = Math.random() < 0.6 ? 'card' : 'cash';
   reg.customer = c;
   reg.wrap = false;
   reg.items = [];
@@ -3545,9 +3684,12 @@ function refreshPOS(reg) {
   const total = registerScannedTotal(reg);
   const pending = reg.items.length - scannedItems.length;
   reg.posTotal = total; reg.posLines = lines; reg.posPending = pending;   // POS 표시 금액 스냅샷(QA 대조용)
+  // PR #55 — 손님이 고른 결제수단을 POS 화면에도 그대로 보여 준다(카드/현금 선택은 손님 몫).
+  const posPayMethod = reg.customer ? (reg.customer.payMethod === 'cash' ? 'cash' : 'card') : null;
+  reg.posPayMethod = posPayMethod;
   if (reg.world.pos) {
     drawPOSLocal(reg.world.pos, {
-      lines, total, customer: !!reg.customer, wrap: reg.wrap, pending,
+      lines, total, customer: !!reg.customer, wrap: reg.wrap, pending, payMethod: posPayMethod,
       brandName: reg.def && reg.def.brand ? brandName(reg.def.brand) : '',
     });
   }
@@ -3591,7 +3733,21 @@ function toggleWrap() {
   if (G.phase === 'play') updateHintUI();
   toast(reg.wrap ? '🎀 선물 포장 ON — 결제하면 팁을 받습니다' : '선물 포장 OFF');
 }
-function payCurrent(method) { const reg = currentRegister(); if (reg) payRegister(reg, method); }
+/* PR #55 — F2/F3 키·계산 바 칩이 부르는 진입점. 손님이 고른 결제수단(payMethod)과 다른 키를 누르면 결제하지 않고 안내 토스트만 띄운다.
+   payRegister(reg, method) 자체는 기존처럼 명시한 method 로 결제하는 하위 호환 API 로 남긴다. */
+function payCurrent(method) {
+  const reg = currentRegister();
+  if (!reg || !reg.customer) return;
+  const pm = reg.customer.payMethod === 'cash' ? 'cash' : 'card';
+  if (reg.items.some((b) => !b.scanned)) { toast('상품을 먼저 모두 스캔하세요', 'warn'); audio.error(); return; }
+  if (method && method !== pm) {
+    toast(pm === 'cash'
+      ? '손님은 <b>현금 결제</b>입니다 — <b>[현금 수령 · 결제 완료]</b> 또는 <b>F2</b>로 받으세요'
+      : '손님은 <b>카드 결제</b>입니다 — <b>[카드 결제 확인]</b> 또는 <b>F3</b>으로 받으세요', 'warn');
+    audio.error(); return;
+  }
+  payRegister(reg, pm);
+}
 function payRegister(reg, method, byStaff = false) {
   if (!reg || !reg.customer) { toast('계산할 손님이 없습니다', 'warn'); return; }
   if (!reg.items.length) { toast('벨트에 상품이 없습니다', 'warn'); audio.error(); return; }
@@ -3723,7 +3879,7 @@ function payRegister(reg, method, byStaff = false) {
     if (openRunPt) _payTry(() => { G.pt += openRunPt; G.stats.dayPt += openRunPt; G.stats.pt += openRunPt; });
     // ── 계산 손맛: 차임(콤보 피치 상승) + 카운터 방향 금액 팝업 — 연출 구간: 개별 try/catch
     // QA 검증용 결제 기록 — 표시 합(total)과 실제 반영(paid)의 차액을 바로 대조할 수 있다
-    _payTry(() => { G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, openRunBonus, openRunPt, paid, snapshotSale: _paySold.some((b) => b.snapSale), at: +G.time.toFixed(2) }; });
+    _payTry(() => { G.lastPay = { regId: reg.def ? reg.def.id : null, total, tip, popBonus, openRunBonus, openRunPt, paid, method: method === 'cash' ? 'cash' : 'card', snapshotSale: _paySold.some((b) => b.snapSale), at: +G.time.toFixed(2) }; });
     const spot = _payTry(() => registerPopupSpot(reg));
     if (byStaff) {
       // 직원 자동 계산은 화면에 보이는 내 층 카운터에서만 가볍게 표시(콤보는 내가 직접 계산할 때만)
@@ -4651,7 +4807,8 @@ function updateRegisters(dt) {
       if (reg.autoT >= wait) {
         reg.autoT = 0;
         const cust = reg.customer;
-        payRegister(reg, 'card', true);
+        // PR #55 — 자동 계산(부스 캐셔)도 손님이 고른 결제수단으로 처리한다(카드 없으면 현금 40% 고객도 그대로 현금 결제)
+        payRegister(reg, cust.payMethod === 'cash' ? 'cash' : 'card', true);
         // 실패 = 같은 손님이 계산대·벨트 상품을 그대로 점유(성공하면 payRegister 가 customer·items 를 비운다)
         if (reg.customer === cust && reg.items && reg.items.length > 0) {
           reg.payFailN = (reg.payFailN || 0) + 1;
@@ -6625,7 +6782,7 @@ function orderCartCheckout() {
     }
   }
   for (const pid of boughtPids) orderCart.delete(pid);
-  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 12초 뒤 1F 서측 하역장으로 입고`, 'ok');
+  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 즉시 1F 서측 하역장으로 입고`, 'ok');
   if (short) toast('잔고가 부족해 일부 상자는 발주하지 못했습니다', 'warn');
   if (noBooth) toast('납품할 부스가 없는 상품이 있습니다', 'warn');
   updateHUD(true);
@@ -6695,7 +6852,7 @@ function viewOrderBoard() {
     </div>
   </div>
   <div class="ord-list">${items.map(row).join('')}</div>
-  <p class="ord-note">발주한 상자는 12초 뒤 1F 서측 하역장(정문 밖 왼쪽)으로 입고됩니다 — 하역장에서 상자를 들어 매대에 진열하세요. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
+  <p class="ord-note">발주한 상자는 즉시 1F 서측 하역장(정문 밖 오른쪽)으로 입고됩니다 — 하역장에서 상자를 들어 매대에 진열하세요. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
 }
 
 function viewOrderCartBar() {
@@ -6707,7 +6864,7 @@ function viewOrderCartBar() {
   return `<div class="ord-cart ${n ? 'has' : ''}" aria-live="polite">
     <div class="oc-info">
       <b class="oc-n">장바구니 ${n}상자</b>
-      <span class="oc-dest">${n ? `배송지 · ${dest} · 발주 12초 후 입고` : '상품의 ＋ 를 눌러 장바구니에 담으세요'}</span>
+      <span class="oc-dest">${n ? `배송지 · ${dest} · 발주 즉시 입고` : '상품의 ＋ 를 눌러 장바구니에 담으세요'}</span>
       ${pending ? `<em class="oc-pending">입고 대기 ${pending}상자</em>` : ''}
     </div>
     <div class="oc-total"><span>합계</span><b>${fmt(total)}</b>${n && short ? `<em>잔고 부족 ${fmt(short)}</em>` : ''}</div>
@@ -7089,7 +7246,7 @@ function viewStats() {
   return `<section class="stat-alert ${alerts.length ? 'has' : 'calm'}">
       <div class="sa-head"><h3>${alerts.length ? '재고 경고' : '재고 상태'}</h3><span>${alerts.length ? `품절 ${outN}곳 · 부족 ${lowN}곳` : '경고 없음'}</span></div>
       ${alertHTML}
-      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 발주 후 12초 뒤 1F 서측 하역장에 도착</p>` : ''}
+      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 하역장 자리 부족으로 대기 중(자리가 나면 순서대로 도착)</p>` : ''}
     </section>
     <section class="stat-kpis">
       <div class="sk sk-main"><span>오늘 매출</span><b>${fmt(sales)}</b><p>결제 ${payCount}건 · ${qty}개${autoCount ? ` · 자동매출 ${autoCount}건 ${fmt(autoAmt)}` : ''}</p></div>
@@ -7737,7 +7894,7 @@ function startGame(resume) {
   prepareOpenRunForDay();      // 🏃 첫날(또는 마스터) 오픈런 예고 — 정문 앞 대기줄
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
-  toast('빈 매장 — ① <b>Tab</b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장(정문 밖 왼쪽)에서 상자 수령 → ③ 매대 클릭 진열(꾹=연속) → ④ <b>O</b> 영업 오픈', 'info');
+  toast('빈 매장 — ① <b>Tab</b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장(정문 밖 오른쪽)에서 상자 수령 → ③ 매대 클릭 진열(꾹=연속) → ④ <b>O</b> 영업 오픈', 'info');
 }
 
 /* ================= 마스터 확인 모드 상태 만들기 =================
@@ -10621,8 +10778,8 @@ function animate() {
       else if (heldPid && s.plan.includes(heldPid) && s.freeFor(heldPid) > 0) target = 0.07;
       else if (!heldPid && s.free() > 0) target = 0.04 + Math.sin(G.time * 2 + s.slots[0].z) * 0.012;
     }
-    else if (hoverMe) target = G.holding && G.holding.productId === (s.productId || s.tier) ? 0.45 : 0.2;
-    else if (G.holding && G.holding.productId === (s.productId || s.tier) && s.free() > 0) target = 0.14;
+    else if (hoverMe) target = G.holding && (G.holding.productId === (s.productId || s.tier) || (BY_ID[G.holding.productId] && BY_ID[G.holding.productId].brand === s.brand)) ? 0.45 : 0.2;
+    else if (G.holding && (G.holding.productId === (s.productId || s.tier) || (BY_ID[G.holding.productId] && BY_ID[G.holding.productId].brand === s.brand)) && s.free() > 0) target = 0.14;
     else if (!G.holding && s.free() > 0) target = 0.06 + Math.sin(G.time * 2 + s.slots[0].z) * 0.02;
     s.hlMat.opacity += (target - s.hlMat.opacity) * Math.min(1, dt * 8);
     s.highlight.visible = s.hlMat.opacity > 0.004 && s.active;
@@ -11088,6 +11245,8 @@ if ($('placeRemove')) $('placeRemove').addEventListener('click', (e) => {
   if (PL) { PL.removeAimed(); updateHoverUI(); }
 });
 window.addEventListener('contextmenu', (e) => { if (PL && PL.isActive()) { e.preventDefault(); PL.escape(); } });
+// PR #55 추가 요청 — 플레이 중 캔버스 우클릭은 매대 회수(RMB) 전용 — 브라우저 컨텍스트 메뉴를 열지 않는다(contextmenu preventDefault).
+canvas.addEventListener('contextmenu', (e) => { if (G.phase === 'play') e.preventDefault(); });
 $('floorRail').addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 $('startBtn').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -12396,7 +12555,7 @@ window.__DEPT__ = {
       reg.items.forEach((b) => { scene.remove(b.group); beltMeshes = beltMeshes.filter((x) => x !== b.group); });
       reg.items = []; reg.customer = null; reg.wrap = false; reg.autoMode = null;
     }
-    const c = new Customer(GAME, { vip: !!opts.vip, shady: !!opts.shady });
+    const c = new Customer(GAME, { vip: !!opts.vip, shady: !!opts.shady, payMethod: opts.payMethod });
     c.group.position.set(reg.def.customer.x, 0, reg.def.customer.z);
     c.group.rotation.y = Math.PI;
     c.wantsGift = opts.gift !== undefined ? !!opts.gift : c.wantsGift;
@@ -12433,7 +12592,7 @@ window.__DEPT__ = {
       hover: G.hover ? { kind: G.hover.kind, pid: G.hover.item ? G.hover.item.productId : null, dist: G.hover.dist ? +G.hover.dist.toFixed(2) : null } : null,
       pitchDeg: +(player.pitch * 180 / Math.PI).toFixed(1),
       regs: G.registers.filter((r) => r.active).map((r) => ({
-        id: r.def.id, customer: !!r.customer, queue: r.q.length, markerVisible: !!(r.world.marker && r.world.marker.root.visible),
+        id: r.def.id, customer: !!r.customer, payMethod: r.customer ? r.customer.payMethod || null : null, posPayMethod: r.posPayMethod || null, queue: r.q.length, markerVisible: !!(r.world.marker && r.world.marker.root.visible),
         items: r.items.map((b) => ({ pid: b.productId, price: b.price, scanned: b.scanned, pos: [+b.group.position.x.toFixed(2), +b.group.position.y.toFixed(2), +b.group.position.z.toFixed(2)], kids: b.group.children.length, tag: !!(b.group.userData.beltProduct) })),
         pos: r.world.pos ? { w: r.world.pos.canvas.width, h: r.world.pos.canvas.height } : null,
       })),

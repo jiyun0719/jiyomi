@@ -5,7 +5,7 @@
    - js/game.js 원문에서 spendCash·buyF1Stage·f1UnlockedStage·f1DeriveZones·f1ApplyWorld·f1NextStage·f1StageDef·
      hasExpansion 만 추출해 가짜 세계(env)로 실행한다(기존 MGD-012 테스트와 같은 방식).
    - 검증 범위:
-     A. 1F A안 v2 권위값(면적·비용·경계 벽 11(PR #42 1자 직선)·가구 13(MGD-1F-CLEANUP-001 장식 3개 제거 후)·보존 자산)
+     A. 1F A안 v2 권위값(면적·비용·경계 벽 13 · 단계 가구 0종(2027-01-02 PR #58 — 장식 13종 전부 제거)·보존 자산)
      B. 단계 게이트(f1StageAt/f1StageGate) + 세이브 이관(resolveF1SaveState) 정책
      C. 실제 NavWorld + 단계 게이트 + 1단계/3단계 A* (v2 통과 경로 재현) + 2단계 철거(비차단 2번)
      D. 확장 거래: 순차 구매(10k/15k/10k=35k)·중복 차감 0·재구매 0·잔고 부족 거절·실패 시 롤백
@@ -121,31 +121,24 @@ check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall_and_cen
   && !!Layout.F1_FRONT_FACADE && near(Layout.F1_FRONT_FACADE.x1, -4.90) && near(Layout.F1_FRONT_FACADE.x2, 17.55) && near(Layout.F1_FRONT_FACADE.x1, centerWall.rect[0]),
   { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect, westOuter: westOuter && westOuter.rect, eastCap: eastCap && eastCap.rect, fronts: [s2east.rect, centerWall.rect, s3front.rect, s4front.rect, eastCap.rect].map((r) => [r[0], r[1], r[3]]) });
 
-// v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
-//   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
-//   LEATHER 카운터2 (1.95, 11.33) · 결제 불가 CHECKOUT (5.30, 11.28))를 제거해 구 v2 16종 → 13종(2단계 7 · 3단계 3 · 4단계 3).
-const V2_FURN = [
-  ['향수1', 2, [-11.5, -9.1, 2.5, 2.95]], ['향수2', 2, [-8.9, -6.5, 2.5, 2.95]], ['카운터1', 2, [-6.3, -4.8, 2.5, 3.15]],
-  ['테스터1', 2, [-16.99, -16.09, 5.0, 6.8]], ['쇼케이스1', 2, [-12.81, -12.26, 11.65, 12.85]], ['상담1', 2, [-9.9, -8.7, 11.6, 13.2]],
-  ['테스터2', 2, [-5.55, -4.65, 7.0, 8.8]],
-  ['가방1', 3, [1.2, 3.6, 2.5, 3.0]], ['가방2', 3, [3.8, 6.2, 2.5, 3.0]], ['테스터3', 3, [3.0, 4.8, 5.0, 5.9]],
-  ['가방3', 4, [7.4, 9.8, 2.5, 3.0]], ['쇼케이스2', 4, [8.0, 9.2, 4.65, 5.2]], ['상담2', 4, [8.8, 10.4, 10.2, 11.4]],
+// 2027-01-02 PR #58 — 확장 구역(s2·s3·s4)에 미리 놓여 있던 판매 기능 없는 장식 가구 13종 전부 제거(지윤 님 사진 요청).
+//   MGD-1F-CLEANUP-001 (2027-01-01)에서 중복 장식 3개(LEATHER 카운터2·3 · CHECKOUT)를 뺀 13종 → PR #58 에서 0종.
+const FORMER_FURN = [
+  ['f2_perfume1', '향수1', 2], ['f2_perfume2', '향수2', 2], ['f2_counter1', '카운터1', 2],
+  ['f2_tester1', '테스터1', 2], ['f2_showcase1', '쇼케이스1', 2], ['f2_desk1', '상담1', 2], ['f2_tester2', '테스터2', 2],
+  ['f3_bag1', '가방1', 3], ['f3_bag2', '가방2', 3], ['f3_tester3', '테스터3', 3],
+  ['f4_bag3', '가방3', 4], ['f4_showcase2', '쇼케이스2', 4], ['f4_desk2', '상담2', 4],
 ];
-const furnMatch = V2_FURN.every(([name, stage, body]) => {
-  const f = FURN.find((x) => x.name === name);
-  return f && f.stage === stage && f.body.every((v, i) => near(v, body[i]));
-});
-check('A5_furniture_13_coords_match_v2_7_3_3', FURN.length === 13 && furnMatch
-  && FURN.filter((f) => f.stage === 2).length === 7 && FURN.filter((f) => f.stage === 3).length === 3 && FURN.filter((f) => f.stage === 4).length === 3,
-  FURN.map((f) => [f.name, f.stage, f.body]));
+check('A5_furniture_removed_pr58_zero_furniture', FURN.length === 0
+  && FORMER_FURN.every(([id, name]) => !FURN.some((f) => f.id === id || f.name === name)),
+  { len: FURN.length });
 
-// MGD-1F-CLEANUP-001 — 중복 장식 매대 3개 제거 확인(판매 기능 없는 장식만 빠졌는지 · 가방 1~3은 유지)
+// MGD-1F-CLEANUP-001(장식 3개) + PR #58(나머지 13종) — 판매 기능 없는 1F 장식 가구 전부 제거 확인
 const removedIds = ['f3_counter3', 'f3_counter2', 'f3_checkoutF'];
 const removedNames = ['카운터2', '카운터3', '계산대F'];
-check('A6_cleanup_decorative_3_removed_bags_kept',
+check('A6_all_1f_decor_furniture_removed',
   removedIds.every((id) => !FURN.some((f) => f.id === id)) && removedNames.every((n) => !FURN.some((f) => f.name === n))
-  && !FURN.some((f) => f.kind === 'checkout')
-  && ['가방1', '가방2', '가방3'].every((n) => FURN.some((f) => f.name === n && f.kind === 'display')),
+  && FURN.length === 0 && !FURN.some((f) => ['checkout', 'display', 'counter', 'tester', 'showcase', 'desk'].includes(f.kind)),
   { ids: FURN.map((f) => f.id) });
 
 /* =========================================================================================
@@ -196,10 +189,9 @@ const FIXED = [
   ['esc_shaft_W', [-15.19, -14.99, 1.93, 13.5]], ['esc_shaft_E', [-13.01, -12.81, 1.93, 13.5]],
   ['esc_b1_hole', [-15.0, -13.0, 2.85, 12.85]], ['esc_b1_edge_W', [-15.05, -14.58, 2.3, 2.85]], ['esc_b1_edge_E', [-13.42, -12.95, 2.3, 2.85]],
   ['esc_floor2_gate', [-15.02, -12.98, 13.34, 13.66]], ['esc_partition_stairsL', [-15.0, -13.0, 12.88, 13.12]],
-  ['pillar1', [-17.20, -16.50, 16.15, 16.85]],
   // (PR #43 s2-center 벽은 BARRIERS 쪽에서 자동 등록 — FIXED 에 넣지 않는다)
   // PR #50 (2027-01-02): 동측 로비 기둥 pillar2 (9.0,16.5 → [8.65,9.35]×[16.15,16.85]) 제거 — FIXED 에서 뺀다.
-  ['pillar3', [-13.05, -12.35, 0.45, 1.15]], ['pillar4', [10.45, 11.15, 0.85, 1.55]],
+  // PR #58 (2027-01-02): 남은 흰 링 장식 기둥 3개 전부 제거(colSpots = []) — pillar1(서벽 모서리)·pillar3(델리)·pillar4(명품관) FIXED 에서 뺀다.
   ['planter', [-4.539, -3.961, 14.011, 14.589]],
 ];
 /* 2027-01-02 PR #42 — 위 FIXED 중 에스컬레이터 관련 9종(esc_side_W/E · esc_shaft_W/E · esc_b1_hole · esc_b1_edge_W/E · esc_floor2_gate · esc_partition_stairsL)은
@@ -244,11 +236,13 @@ check('C3_stage1_locked_regions_open_base_room_and_lobby_free',
   && w1.pointFree(0, -8.6, 6.2, 0.26) === true,
   { s3: w1.pointFree(0, 2.0, 8.0, 0.26), s2north: w1.pointFree(0, -8.6, 3.0, 0.26), s2northW: w1.pointFree(0, -15.5, 3.0, 0.26), s1west: w1.pointFree(0, -16.0, 8.0, 0.26), well: w1.pointFree(0, -14.0, 8.0, 0.26), eastWall: w1.pointFree(0, -4.8, 8.0, 0.26), wait: w1.pointFree(0, -10.75, 12.5, 0.26), front1: w1.pointFree(0, -12.0, 13.6, 0.26) });
 
-// 2단계 해금 — 1단계 가림막 12개 전부 철거(측벽·z=13.5 전면 포함). 쇼케이스1 접근 공간이 열린다.
-check('C4_stage2_tears_down_all_stage1_barriers_showcase1_access_free',
+// 2단계 해금 — 1단계 가림막 5개(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이) 전부 철거.
+//   2027-01-02 PR #58 — 미리 놓여 있던 장식 가구 13종 제거로 2단계 밴드(구 향수1 자리 포함)는 빈 바닥으로 열린다.
+check('C4_stage2_tears_down_all_stage1_barriers_empty_band_free',
   w2.pointFree(0, -11.39, 12.0, 0.26) === true && w2.pointFree(0, -12.0, 13.6, 0.26) === true
-  && w2.pointFree(0, 3.0, 8.0, 0.26) === false && w2.pointFree(0, -10.3, 2.7, 0.26) === false   // 향수1 본체 충돌
-  && w2.pointFree(0, -11.0, 3.4, 0.26) === true                                                  // 향수1 접근 공간
+  && w2.pointFree(0, 3.0, 8.0, 0.26) === false            // 3단계 구역은 아직 잠김
+  && w2.pointFree(0, -10.3, 2.7, 0.26) === true            // PR #58 — 구 향수1 본체 자리도 장애물 0 (빈 바닥)
+  && w2.pointFree(0, -11.0, 3.4, 0.26) === true
   && !!w2.findPath(-6.75, 14.25, 0, -11.0, 3.4, 0),
   { sh1acc: w2.pointFree(0, -11.39, 12.0, 0.26), front: w2.pointFree(0, -12.0, 13.6, 0.26), s3: w2.pointFree(0, 3.0, 8.0, 0.26), perfBody: w2.pointFree(0, -10.3, 2.7, 0.26), perfAcc: w2.pointFree(0, -11.0, 3.4, 0.26) });
 
@@ -499,10 +493,14 @@ if (Object.values(have).every(Boolean)) {
   const total = wall + (isl ? Number(isl[1]) : 0);
   const hasIds = /id: 'bo_lum'/.test(productsSrc) && /handcream/.test(block) && /lipbalm/.test(block) && /perfume/.test(block) && /brand: 'lumiere'/.test(block);
   const rackYs = /const rackYs = \[([^\]]+)\]/.exec(storeSrc);
-  const rackN = rackYs ? rackYs[1].split(',').length * 3 : 0;
+  const rackXs = /const rackXs = \[([^\]]+)\]/.exec(storeSrc);
+  // PR #57: 하부 스톡 캐비닛 6칸 → 12칸 (2줄×6열) — 행·열 수를 원문에서 읽어 곱한다
+  const rackRows = rackYs ? rackYs[1].split(',').filter((s) => s.trim()).length : 0;
+  const rackCols = rackXs ? rackXs[1].split(',').filter((s) => s.trim()).length : 0;
+  const rackN = rackRows * rackCols;
   const shelfSuffix = /cfg\.id \+ '_'/.test(storeSrc) && /cfg\.id \+ '_island'/.test(storeSrc);
-  check('G1_bo_lum_29_slots_6_rack_ids_preserved', total === 29 && wall === 21 && Number(isl && isl[1]) === 8 && rackN === 6 && hasIds && shelfSuffix,
-    { levels, wall, island: isl && Number(isl[1]), total, rackN, hasIds });
+  check('G1_bo_lum_29_slots_12_rack_ids_preserved', total === 29 && wall === 21 && Number(isl && isl[1]) === 8 && rackN === 12 && hasIds && shelfSuffix,
+    { levels, wall, island: isl && Number(isl[1]), total, rackRows, rackCols, rackN, hasIds });
 }
 
 console.log('SUMMARY ' + JSON.stringify({ src: srcPath, pass: results.pass, fail: results.fail, total: results.pass + results.fail }));
