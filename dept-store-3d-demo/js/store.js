@@ -2566,6 +2566,7 @@ function buildBoutique(scene, W, M, cfg) {
 
   // ── 중앙 아일랜드 매대 (테스터 · 거울 · 6칸)
   const ig = new THREE.Group();
+  ig.name = 'booth-island-rig:' + cfg.id;
   ig.position.set(0, 0, islZ);
   group.add(ig);
   // 실사형 1차 교체: 아일랜드 몸통은 GLB 로 바뀐다(준비 전·실패 시 아래 대리석 몸통이 폴백)
@@ -2667,9 +2668,13 @@ function buildBoutique(scene, W, M, cfg) {
       islLocals.push(new THREE.Vector3(-0.72 + i * 0.48, islH + 0.045, islZ + (r === 0 ? 0.26 : -0.14)));
     }
   }
-  shelves.push(makeShelfObj(W, group, {
+  /* PR #48 자유 배치 MVP — 아일랜드 매대의 조준판·하이라이트·ESL·진열 상품을 아일랜드 전용 리그(ig)에 매단다.
+     ig 를 옮기거나 90° 돌리면 자식(상품 포함)이 통째로 따라오고, s.group 은 가시성 판정용으로 부스 group 을 그대로 둔다.
+     좌표(zOffset=islZ)는 부스 로컬 → ig 로컬로 makeShelfObj 안에서 옮긴다. */
+  shelves.push(makeShelfObj(W, ig, {
     id: cfg.id + '_island', level: 3, brand: cfg.brand, boothId: cfg.id, zone, floor: fl,
     tier: cfg.island.pid, label: BY_ID[cfg.island.pid].short, localSlots: islLocals, cfg, island: true,
+    visGroup: group, zOffset: islZ,
     stand: (() => { const w = localToWorld(cfg, 0, islZ + islD / 2 + 0.62); return { x: w.x, z: w.z, yaw: faceYaw + Math.PI }; })(),
     hl: { w: islW - 0.2, h: islD - 0.2, x: 0, y: islH + 0.06, z: islZ, flat: true },
     aim: { w: islW + 0.1, h: 0.52, d: islD + 0.1, x: 0, y: islH - 0.04, z: islZ },
@@ -2685,11 +2690,13 @@ function buildBoutique(scene, W, M, cfg) {
     const co = Math.cos(yaw), sn = Math.sin(yaw);
     const pts = [[lx1, lz1], [lx1, lz2], [lx2, lz1], [lx2, lz2]].map(([lx, lz]) => [cfg.x + lx * co + lz * sn, cfg.z - lx * sn + lz * co]);
     const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
-    bo.colliders.push(W.addCollider(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), { floor: fl, tag, active: false, kind: 'booth' }));
+    const col = W.addCollider(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), { floor: fl, tag, active: false, kind: 'booth' });
+    bo.colliders.push(col);
+    return col;
   };
   // Phase A: 선반 판 깊이(0.42m)까지 콜라이더를 늘려 플레이어가 진열장 안으로 파고들지 못하게 한다
   addRect(-w / 2, w / 2, zB - 0.05, zF + 0.46, 'booth-display-' + cfg.id);
-  addRect(-islW / 2 - 0.12, islW / 2 + 0.12, islZ - islD / 2 - 0.12, islZ + islD / 2 + 0.12, 'booth-island-' + cfg.id);
+  const islandCol = addRect(-islW / 2 - 0.12, islW / 2 + 0.12, islZ - islD / 2 - 0.12, islZ + islD / 2 + 0.12, 'booth-island-' + cfg.id);
   for (const sx of [-1, 1]) {
     if (cfg.id === 'bo_atelier') continue;   // bo_atelier 옆 파티션 제거에 맞춰 콜라이더도 뺴다
     addRect(sx * (w / 2 - 0.10), sx * (w / 2), zB, zB + BQ.sideZ, 'booth-side-' + cfg.id);
@@ -2697,13 +2704,16 @@ function buildBoutique(scene, W, M, cfg) {
 
   W.booths.push({
     ...cfg, group, shelves, colliders: bo.colliders, mod, rack,
+    island: { group: ig, collider: islandCol },   // PR #48 자유 배치 — 아일랜드 매대 리그·콜라이더(bo_lum MVP 대상)
     floorY: y0, floor: fl, floorId: fdef.id, zone, boutique: true,
   });
 }
 
 /* 부티크·부스 공용 진열대 객체 — buildBooths 의 진열대와 같은 API */
 function makeShelfObj(W, group, o) {
-  const localSlots = o.localSlots;
+  // PR #48 — zOffset: 부스 로컬 좌표로 적힌 옵션(hl·aim·esl·localSlots)을 부모 group(아일랜드 리그) 로컬로 옮긴다.
+  const _zo = o.zOffset || 0;
+  const localSlots = _zo ? o.localSlots.map((v) => new THREE.Vector3(v.x, v.y, v.z - _zo)) : o.localSlots;
   const n = localSlots.length;
   const slots = localSlots.map((v) => {
     const wv = group.localToWorld(v.clone());
@@ -2713,14 +2723,14 @@ function makeShelfObj(W, group, o) {
   const s = {
     id: o.id, boothId: o.boothId, brand: o.brand, productId: null, tier: o.tier, zone: o.zone, floor: o.floor,
     max: n, items: [], slots, localSlots, active: false, level: o.level || 0, y: localSlots[0].y,
-    label: o.label, booth: o.cfg, group, slotPid: new Array(n).fill(null), everStocked: false,
+    label: o.label, booth: o.cfg, group: o.visGroup || group, slotPid: new Array(n).fill(null), everStocked: false,
     stand: o.stand || { x: group.position.x, z: group.position.z, yaw: group.rotation.y + Math.PI },
     isIsland: !!o.island,
   };
   // 조준 타깃
   const aim = o.aim;
   const target = new THREE.Mesh(new THREE.BoxGeometry(aim.w, aim.h, aim.d), M_INVISIBLE());
-  target.position.set(aim.x, aim.y, aim.z);
+  target.position.set(aim.x, aim.y, aim.z - _zo);
   target.userData = { kind: 'shelf', shelf: s };
   group.add(target);
   W.interactables.push(target);
@@ -2728,11 +2738,11 @@ function makeShelfObj(W, group, o) {
   const hMat = new THREE.MeshBasicMaterial({ color: 0xffcf6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const hl = o.hl.flat ? new THREE.Mesh(new THREE.PlaneGeometry(o.hl.w, o.hl.h), hMat) : new THREE.Mesh(new THREE.PlaneGeometry(o.hl.w, o.hl.h), hMat);
   if (o.hl.flat) hl.rotation.x = -Math.PI / 2;
-  hl.position.set(o.hl.x, o.hl.y, o.hl.z);
+  hl.position.set(o.hl.x, o.hl.y, o.hl.z - _zo);
   group.add(hl);
   s.highlight = hl; s.hlMat = hMat; s.target = target;
   // 매대 ESL 가격표 — 선반 앞면 카드 + 클릭 히트박스(kind 'pricetag')
-  if (o.esl) addShelfEsl(W, group, s, o.esl.x, o.esl.y, o.esl.z, o.esl.w || 0.34, o.esl.h || 0.128);
+  if (o.esl) addShelfEsl(W, group, s, o.esl.x, o.esl.y, o.esl.z - _zo, o.esl.w || 0.34, o.esl.h || 0.128);
 
   s.emptySlots = () => { const out = []; for (let i = 0; i < s.max; i++) if (s.slotPid[i] == null) out.push(i); return out; };
   s.addItem = (animate = true, pid = null, slotIndex = null) => {
