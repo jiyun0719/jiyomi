@@ -74,9 +74,9 @@ check('A2b_base_room_single_rectangle_and_fashion_lobby_clearance',
   && near(Layout.L.zones.fashion.z2, 11.45) && 16.6 - Layout.L.zones.fashion.z2 >= 5.0,
   { base: Layout.F1_STAGE_ZONES[1][0], fashionZ2: Layout.L.zones.fashion.z2, clearanceFromMat: +(16.6 - Layout.L.zones.fashion.z2).toFixed(2) });
 
-// 2027-01-02 PR #42 — 경계 벽 11개(두께 0.30m · 바닥→천장 7.75m): until2 4(뒤 1자 벽 + 외곽 3면) · until3 3 · until4 4
-check('A3_boundary_walls_11=until2_4_+_until3_3_+_until4_4_thickness_0.30',
-  BARRIERS.length === 11 && BARRIERS.filter((b) => b.until === 2).length === 4 && BARRIERS.filter((b) => b.until === 3).length === 3 && BARRIERS.filter((b) => b.until === 4).length === 4
+// 2027-01-02 PR #43 — 경계 벽 12개(두께 0.30m · 바닥→천장 7.75m): until2 5(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · until3 3 · until4 4
+check('A3_boundary_walls_12=until2_5_+_until3_3_+_until4_4_thickness_0.30',
+  BARRIERS.length === 12 && BARRIERS.filter((b) => b.until === 2).length === 5 && BARRIERS.filter((b) => b.until === 3).length === 3 && BARRIERS.filter((b) => b.until === 4).length === 4
   && BARRIERS.every((b) => near(Math.min(b.rect[1] - b.rect[0], b.rect[3] - b.rect[2]), 0.30))
   && Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].h === 7.75 && Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].h === 7.75,
   BARRIERS.map((b) => [b.id, b.until, b.rect]));
@@ -85,14 +85,19 @@ const s1BarrierIds = BARRIERS.filter((b) => b.until === 2).map((b) => b.id);
 // 지윤 님 절대 규칙 — 로비에서 열린 LUMIÈRE 1자 오픈 매장 정면(z=13.5 · 전면 x -17.0~-4.6 · 12.1m) 앞 통로에는 가벽 0 (0% 가림)
 const frontBlockers = BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -17.0 && cx < -4.6 && b.rect[2] > 11.45; });
 // 매장 안을 가로질러 로비에서 보이는 경계 벽면은 `s2-back` 한 장뿐 — 폭 12.7m(x -17.30~-4.60) 1자 직선(꺾임 0)
-const backWalls = BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9);
+const backWalls = BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9 && (b.rect[0] + b.rect[1]) / 2 > -17.0 && (b.rect[0] + b.rect[1]) / 2 < -4.6);
 const back = backWalls[0];
-check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall',
+// 2027-01-02 PR #43 — 가운데 복도 막이 s2-center: 스타터 동벽 s2-east(x -4.90~-4.60) ↔ 명품관 서벽 s3-west(x 0.80~1.10) 사이를 s3-front 라인(z 11.15~11.45)으로 한 줄 연결
+const centerWall = BARRIERS.find((b) => b.id === 's2-center');
+check('A4_no_wall_in_front_of_open_lumiere_and_single_straight_back_wall_and_center_sealed',
   frontBlockers.length === 0
-  && s1BarrierIds.length === 4 && backWalls.length === 1 && back.id === 's2-back'
+  && s1BarrierIds.length === 5 && backWalls.length === 1 && back.id === 's2-back'
   && near(back.rect[0], -17.30) && near(back.rect[1], -4.60) && near(back.rect[2], 4.05) && near(back.rect[3], 4.35)
-  && ['s2-back', 's2-north-top', 's2-west-outer', 's2-east'].every((id) => s1BarrierIds.includes(id)),
-  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect });
+  && ['s2-back', 's2-north-top', 's2-west-outer', 's2-east', 's2-center'].every((id) => s1BarrierIds.includes(id))
+  && !!centerWall && centerWall.until === 2 && near(centerWall.rect[0], -4.60) && near(centerWall.rect[1], 0.80)
+  && near(centerWall.rect[2], 11.15) && near(centerWall.rect[3], 11.45)
+  && near(BARRIERS.find((b) => b.id === 's2-east').rect[1], centerWall.rect[0]) && near(BARRIERS.find((b) => b.id === 's3-west').rect[0], centerWall.rect[1]),
+  { frontBlockers: frontBlockers.map((b) => b.id), s1BarrierIds, back: back.rect, center: centerWall && centerWall.rect });
 
 // v2 §4 가구 좌표표 그대로인지 대조 (본체 AABB)
 //   MGD-1F-CLEANUP-001 (2027-01-01) 1F 로비 최소 정돈 — 판매 기능 없는 중복 장식 3개(LEATHER 카운터3 (1.70, 5.33) ·
@@ -170,6 +175,7 @@ const FIXED = [
   ['esc_b1_hole', [-15.0, -13.0, 2.85, 12.85]], ['esc_b1_edge_W', [-15.05, -14.58, 2.3, 2.85]], ['esc_b1_edge_E', [-13.42, -12.95, 2.3, 2.85]],
   ['esc_floor2_gate', [-15.02, -12.98, 13.34, 13.66]], ['esc_partition_stairsL', [-15.0, -13.0, 12.88, 13.12]],
   ['pillar1', [-17.20, -16.50, 16.15, 16.85]], ['pillar2', [8.65, 9.35, 16.15, 16.85]],
+  // (PR #43 s2-center 벽은 BARRIERS 쪽에서 자동 등록 — FIXED 에 넣지 않는다)
   ['pillar3', [-13.05, -12.35, 0.45, 1.15]], ['pillar4', [10.45, 11.15, 0.85, 1.55]],
   ['planter', [-4.539, -3.961, 14.011, 14.589]],
 ];
@@ -236,8 +242,10 @@ const p4b = w4.findPath(4.45, 10.75, 0, 9.0, 7.0, 0);
 check('C6_stage4_open_and_paths_pass', w4.pointFree(0, 9.0, 7.0, 0.26) === true && !!p4a && !!p4b,
   { s4: w4.pointFree(0, 9.0, 7.0, 0.26), s4b: w4.pointFree(0, 9.5, 5.0, 0.26), a: p4a && p4a.length, b: p4b && p4b.length, bpath: p4b && p4b.map((p) => [+p.x.toFixed(2), +p.z.toFixed(2)]) });
 
-// 기존 1F 공용 동선(남측 홀·정문·중앙 홀)은 단계와 무관하게 유지
-check('C7_stage1_common_area_still_walkable', w1.pointFree(0, 0, 11.5, 0.29) === true && w1.pointFree(0, 0, 18.2, 0.29) === true
+// 기존 1F 공용 동선(남측 홀·정문·로비)은 단계와 무관하게 유지 · PR #43 가운데 복도는 1단계에서 s2-center 벽이 막고 2단계에 열린다
+check('C7_stage1_common_area_still_walkable_and_center_corridor_sealed', w1.pointFree(0, 0, 12.6, 0.29) === true && w1.pointFree(0, 0, 18.2, 0.29) === true
+  && w1.pointFree(0, 0, 11.3, 0.29) === false && w1.lineFree(0, 0, 12.6, 0, 9.0, 0.30) === false
+  && w2.pointFree(0, 0, 11.3, 0.29) === true && w2.lineFree(0, 0, 12.6, 0, 9.0, 0.30) === true
   && !!w1.findPath(0, 18.2, 0, -6.75, 14.25, 0), null);
 
 /* =========================================================================================
