@@ -4,7 +4,7 @@
    A. 데이터 구조(layout.js) — 창고 1~5 균일(5.85×3.95=23.11㎡≈7평) · 중립 이름(브랜드 고정 이름표 0)
       · 해금 비용/상태 헬퍼(f1WarehouseBoard·Next·Unlocked·Gate·Sign)
    B. 실제 NavWorld(0.5m 격자) — 5칸 내부 문·홀 쪽 문 연결성 · Day 1 봉쇄 유지 · warehouseGate 훅으로 칸별 잠금/해금
-   C. 소스 배선 — layout.js · pathfind.js · shop_in_shop.js(사인 갱신) · PR #60 동쪽 코어/ELV 이동 불변 */
+   C. 소스 배선 — layout.js · pathfind.js · shop_in_shop.js(창고 사인 0개·민무늬 · applyWarehouseUnlock 상태 기록만 · 직원실·관리실 사인 유지) · PR #60 동쪽 코어/ELV 이동 불변 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,6 +26,8 @@ const {
 const layoutSrc = read('layout.js');
 const pathSrc = read('pathfind.js');
 const shopSrc = read('shop_in_shop.js');
+/* 주석(// · block)을 제거해 코드·문자열만 검사한다 */
+const shopCode = shopSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
 const S = F1_SERVICE_STRIP;
 const EPS = 1e-9;
@@ -109,7 +111,7 @@ test('A1. 창고 5칸 균일 분할 — 한 칸 5.85 × 3.95 = 23.11㎡ ≈ 7평
   assert.equal(new Set(S.rooms.map((r) => r.stripe)).size, 7, '구역별 색 띠 7색');
 });
 
-test('A2. 브랜드 고정 이름표 완전 제거 — 창고 5칸 방·사인·외부 간판에 브랜드/창고 A·B·C 문구 0', () => {
+test('A2. 창고 글씨 전면 제거 — 브랜드 고정 이름표·창고 A/B/C·창고 1~5 사인 문구 0 (직원실·관리실 사인만 유지)', () => {
   for (const b of F1_WAREHOUSE_BAYS) {
     assert.equal(b.label, `창고 ${b.number}`);
     assert.equal(b.lockedLabel, `창고 ${b.number} · 미해금`);
@@ -121,9 +123,12 @@ test('A2. 브랜드 고정 이름표 완전 제거 — 창고 5칸 방·사인·
   assert.doesNotMatch(roomsBlock, /CHANELLA|BOTANIC|LUMI[ÈE]RE|전용 창고|창고 ?[ABC]/);
   // shop_in_shop.js 전체(사인 조립 포함)에 브랜드 고정 이름표·옛 창고 A/B/C 0
   assert.doesNotMatch(shopSrc, /CHANELLA|BOTANIC|LUMI[ÈE]RE|창고 ?[ABC]|warehouse-[abc]\b/);
-  assert.match(shopSrc, /'SERVICE & STAFF', '창고 1~5 · 직원실 · 관리실'/);
-  assert.match(shopSrc, /f1WarehouseSign\(rec\.roomId/);
-  assert.match(shopSrc, /f1WarehouseSign\(r\.id, st == null \? true : f1WarehouseUnlocked\(r\.id, st\)\)/);
+  // 2027-01-03 지윤 님 "창고에 글씨 없애달라고" — shop_in_shop.js 코드(주석 제외)에 창고 글씨 자체가 0
+  assert.doesNotMatch(shopCode, /창고/, 'shop_in_shop.js 코드·문자열에 창고 글씨 0');
+  assert.doesNotMatch(shopCode, /보관 창고|미해금|벽 보드에서 해금|f1WarehouseSign/);
+  // 외부 간판(서쪽 주차장 면)은 직원실·관리실만 — 창고 1~5 문구 제거
+  assert.match(shopSrc, /'SERVICE & STAFF', '직원실 · 관리실'/);
+  assert.doesNotMatch(shopSrc, /'SERVICE & STAFF', '[^']*창고/);
 });
 
 test('A3. 해금 비용 — F1_WAREHOUSE_UNLOCK 잠정 기준(10,000원부터 +2,000원씩 · 5칸 합 70,000원)', () => {
@@ -349,17 +354,29 @@ test('C2. pathfind.js — NavWorld.warehouseGate 훅(기본 null) · inRegion l0
   assert.equal(nav.warehouseGate, null);
 });
 
-test('C3. shop_in_shop.js — 해금 사인 갱신(W.applyWarehouseUnlock)·signPlane px 저장·setSignText · 브랜드 하드코딩 0', () => {
-  assert.match(shopSrc, /F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,\n  f1WarehouseSign, f1WarehouseUnlocked, f1WarehouseUnlockedList,/);
-  assert.match(shopSrc, /m\.userData\.sign = \{ main, sub: sub \|\| '', tone: tex\.tone \|\| 'light', w, h, aspect: \+\(w \/ h\)\.toFixed\(3\), px: res \};/);
-  assert.match(shopSrc, /function setSignText\(mesh, main, sub\) \{/);
-  assert.match(shopSrc, /W\.applyWarehouseUnlock = \(state\) => \{/);
-  assert.match(shopSrc, /W\.warehouseSigns = warehouseSigns;/);
-  assert.match(shopSrc, /if \(r\.kind === 'warehouse'\) warehouseSigns\.push\(\{ roomId: r\.id, mesh: sgn \}\);/);
-  assert.match(shopSrc, /if \(room\.kind === 'warehouse'\) warehouseSigns\.push\(\{ roomId: room\.id, mesh: hs \}\);/);
-  assert.match(shopSrc, /W\.warehouseUnlocked = next;/);
-  // 스트립 방 사인은 방 정의 라벨/해금 헬퍼로만 만든다(하드코딩 브랜드 0)
-  assert.doesNotMatch(shopSrc.slice(shopSrc.indexOf('export function buildServiceStrip1F'), shopSrc.indexOf('buildRest2FPlinth')), /CHANELLA|BOTANIC|LUMI[ÈE]RE|창고 ?[ABC]/);
+test('C3. shop_in_shop.js — 창고 사인 0개(민무늬 벽·문) · applyWarehouseUnlock 상태 기록만(no-op) · 직원실·관리실 사인 유지 · 브랜드 하드코딩 0', () => {
+  // import — 창고 사인 문구 헬퍼(f1WarehouseSign·f1WarehouseUnlocked) 제거, 목록 정규화만 남김
+  assert.match(shopSrc, /F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,\n  f1WarehouseUnlockedList,\n\} from '\.\/layout\.js';/);
+  assert.doesNotMatch(shopCode, /f1WarehouseSign|f1WarehouseUnlocked\b|setSignText|signTextOf/, '창고 사인 텍스트 생성·갱신 코드 0');
+  // 스트립 빌더에서 signPlane 은 총 4개 — 외부 간판(직원실·관리실) + 직원실·관리실 큰 벽면 사인 + 번호판 + 관리실 문 간판. 창고용 사인 호출 0
+  const stripFn = shopCode.slice(shopCode.indexOf('export function buildServiceStrip1F'), shopCode.indexOf('export function buildRest2FPlinth'));
+  const stripSrc = shopSrc.slice(shopSrc.indexOf('export function buildServiceStrip1F'), shopSrc.indexOf('export function buildRest2FPlinth'));
+  assert.ok(stripFn.length > 500, 'buildServiceStrip1F 추출');
+  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 4, '스트립 사인 4개(전부 직원실·관리실·외부 간판)');
+  assert.doesNotMatch(stripFn, /warehouseSigns\.push/, '창고 사인 수집 0');
+  // 벽면 큰 사인·번호판은 !isWarehouse 가드, 홀 쪽 문 간판은 room.kind !== 'warehouse' 가드 안에서만
+  assert.match(stripFn, /const isWarehouse = r\.kind === 'warehouse';/);
+  assert.match(stripFn, /if \(!isWarehouse\) \{\n      const sgn = signPlane\(2\.4, 0\.66, r\.label, r\.sub, \{ tone: 'light', glow: 0\.8, px: 1024, mesh: \{ ry: Math\.PI \/ 2 \} \}\);/);
+  assert.match(stripFn, /if \(!isWarehouse\) \{\n      const num = signPlane\(0\.55, 0\.5, r\.label, '1F SERVICE', \{ tone: 'dark', glow: 0\.45, px: 512, mesh: \{ ry: Math\.PI \/ 2 \} \}\);/);
+  assert.match(stripFn, /if \(room\.kind !== 'warehouse'\) \{\n      const hs = signPlane\(Math\.min\(1\.3, w \+ 0\.1\), 0\.32, room\.label, room\.sub, \{ tone: 'light', glow: 0\.75, px: 512, mesh: \{ ry: Math\.PI \/ 2 \} \}\);/);
+  // 창고 5칸 벽 상단 색 띠·바닥 톤은 그대로 유지(가드 밖)
+  assert.match(stripSrc, /구역 색 띠\(벽 상단\) — 창고 포함 7칸 모두 유지\n    addBox\(g, 0\.03, 0\.10, len - 0\.4, new THREE\.MeshStandardMaterial\(\{ color: r\.stripe/);
+  // 해금 상태 기록 — applyWarehouseUnlock 은 사인 없이 상태만 저장하고 정규화 목록 반환(호환 유지)
+  assert.match(stripFn, /W\.applyWarehouseUnlock = \(state\) => \{\n    const next = state == null \? null : state;\n    W\.warehouseUnlocked = next;\n    return next == null \? \[\] : f1WarehouseUnlockedList\(next\);\n  \};/);
+  assert.match(stripSrc, /const warehouseSigns = \[\];\s+\/\/ 하위 호환용 빈 배열/);
+  assert.match(stripSrc, /W\.warehouseSigns = warehouseSigns;\s+\/\/ 항상 빈 배열/);
+  // 스트립 빌더 바깥(방 사인 등)에도 브랜드 하드코딩 0
+  assert.doesNotMatch(stripFn, /CHANELLA|BOTANIC|LUMI[ÈE]RE|창고 ?[ABC]/);
 });
 
 test('C4. PR #60 동쪽 코어·ELV 이동 되돌리기 0 — F1_EAST_CORE·ELEV_CAB_1F·나머지 층 서쪽 카 불변', () => {
