@@ -1,5 +1,5 @@
 // 격자 기반 A* 길찾기 — B2~5F 7개 층 + 에스컬레이터 램프(2) 레이어를 하나의 그래프로 연결한다.
-import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB, inRestBlock, inLoadingDockWalk } from './layout.js';
+import { L, STAIRS, B1_STAIRS, surfaceY, inRamp, INTERIOR_LAYERS, FLOOR_BY_CODE, inPRampLanding, ELEV_CAB, elevCabOf, inElevCabRegion, inRestBlock, inLoadingDockWalk, F1_SERVICE_STRIP } from './layout.js';
 
 // 에스컬레이터 방향 분리 — 0→1(올라가기)은 UP 계단만, 1→0(내려가기)은 DOWN 계단만 탄다.
 // 1F↔B1 도 0→-1 은 DOWN 계단, -1→0 은 UP 계단만.
@@ -66,11 +66,10 @@ export class NavWorld {
     if (!this.layerOpen(ly)) return false;
     // MGD-006 1F A안: 1F(layer 0)만 단계 게이트를 먼저 적용 — 잠긴 단계 구역은 통행 불가
     if (ly === 0 && this.l0Gate && !this.l0Gate(x, z)) return false;
-    // 엘리베이터 카 내부(d20) — 서벽에 매립된 카 안까지 걸어 들어갈 수 있게 허용.
+    // 엘리베이터 카 내부(d20) — 카 안까지 걸어 들어갈 수 있게 허용.
     //   카 벽·포켓은 콜라이더가, 닫힌 문은 가동 콜라이더(elevator-door)가 막는다.
-    if (INTERIOR_LAYERS.includes(ly)
-      && x > ELEV_CAB.x1 + 0.07 && x < ELEV_CAB.x2 + 0.25
-      && z > ELEV_CAB.z1 + 0.05 && z < ELEV_CAB.z2 - 0.05) return true;
+    //   2027-01-03 PR #60: 층별 카 좌표(elevCabOf) · 문 여는 쪽(dir) 기준 — 1F 는 동쪽 코어 카(문 서쪽), 나머지 층은 서벽 매립 카.
+    if (INTERIOR_LAYERS.includes(ly) && inElevCabRegion(elevCabOf(ly), x, z, 0.07, 0.25, 0.05)) return true;
     if (ly === 1) {
       if (inRestBlock(1, x, z)) return true;   // d38: 2F 화장실 매립 블록 내부·수유실
       if (x > L.floor.x1 + 0.35 && x < L.floor.x2 - 0.35 && z > L.floor.z1 + 0.35 && z < L.floor.slabZMax - 0.02) return true;
@@ -105,6 +104,10 @@ export class NavWorld {
       //   기존 보행 영역(x -9.3 끝) 밖이던 서측 포장광장을 x -14.4~-8.8 · z 20.45~24.4 로 연다.
       //   동쪽 끝 -8.8 은 정문 앞 보도 띠(x > -9.3)와 겹쳐 실제 보행이 끊기지 않는다. 남벽·화분·볼라드·압축함은 콜라이더 담당.
       if (inLoadingDockWalk(x, z)) return true;
+      // 2027-01-03 PR #60: 1F 서쪽 서비스/창고 스트립(창고 C·B·A · 직원실 · 관리실) — 건물 서벽 바깥 1F 전용 통행역.
+      //   실제 출입은 서벽 문 4곳(F1_WEST_DOORS — 서벽 콜라이더 공백)으로만: 나머지 구간은 서벽 콜라이더가 막는다.
+      //   x 상한은 1F 실내 경계(L.floor.x1 + 0.35 = -17.2)까지 열어 두어야 문 자리에서 격자(0.5m)가 서벽을 건넌다.
+      if (x > F1_SERVICE_STRIP.x1 + 0.30 && x < L.floor.x1 + 0.35 && z > F1_SERVICE_STRIP.z1 + 0.30 && z < F1_SERVICE_STRIP.z2 - 0.30) return true;
       return false;
     }
     // 7 : 1F↔B1 푸드홀 에스컬레이터 램프 위 (승강구 앞 0.65m 완충 — 한 걸음에 레이어가 넘어가게)
