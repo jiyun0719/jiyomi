@@ -446,8 +446,8 @@ test('E3. store.js buildAddedShelf — 기존 makeShelfObj·addBox·signPlane �
   assert.ok(body.includes('addBox(rig,'), '기존 addBox 헬퍼 재사용');
   assert.ok(body.includes('signPlane('), '기존 signPlane 헬퍼 재사용');
   assert.equal(body.includes('mountGLB('), false, '신규 GLB 의존 없음');
-  // 생성자 절대 수 불변 (T7: store.js Mesh 152)
-  assert.equal((storeSrc.match(/new THREE\.Mesh\(/g) || []).length, 152);
+  // 생성자 절대 수 불변 (T7: store.js Mesh 149 — PR #58 이후 기준 · game.js 48)
+  assert.equal((storeSrc.match(/new THREE\.Mesh\(/g) || []).length, 149);
   assert.equal((gameSrc.match(/new THREE\.Mesh\(/g) || []).length, 48);
 });
 
