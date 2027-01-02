@@ -8,14 +8,15 @@
 
    PR #49 — 1F 스타터룸(LUMIÈRE) 카운터 존 vs 매대 설치 구역 분리 (2027-01-02 · 지윤 님 승인: "슈퍼마켓 투게더처럼
    카운터랑 설치구역 나누면 좋을듯" → 바닥 톤/테두리선 구분 + 구역별 배치 제한)
-   · 스타터룸 실내 바닥 = x [-17.00, -4.90] · z [4.35, 13.50] (서벽 내면 · 동벽 내면 · 북벽 내면 · 남측 열린 전면).
-     - 카운터 존(앞쪽 · z 10.0~13.5 · 12.1m × 3.5m = 42.35㎡): 기본 계산대 c_bo_lum(-10.825, 11.01)·손님 대기열 쪽. 계산대(register) 전용.
-     - 설치 구역(안쪽 · z 4.35~10.0 · 12.1m × 5.65m = 68.365㎡): 기본 아일랜드 매대 bo_lum_island(-8.6, 7.42)와 회전·이동 여유. 매대(shelf) 전용.
-     두 구역은 경계 z=10.0 에서 맞닿기만 하고 겹침 0(면적 합 = 실내 110.715㎡ 그대로).
+   PR #54 — 스타터룸 동벽 x=-4.90 → x=0.80 확장에 맞춰 배치 구역 x2 도 0.80 으로 넓혔다(구역 경계는 layout.js F1_STARTER_EAST_X 단일 출처).
+   · 스타터룸 실내 바닥 = x [-17.00, 0.80] · z [4.35, 13.50] (서벽 내면 · 동벽 내면 · 북벽 내면 · 남측 열린 전면).
+     - 카운터 존(앞쪽 · z 10.0~13.5 · 17.8m × 3.5m = 62.30㎡): 기본 계산대 c_bo_lum(-10.825, 11.01)·손님 대기열 쪽. 계산대(register) 전용.
+     - 설치 구역(안쪽 · z 4.35~10.0 · 17.8m × 5.65m = 100.57㎡): 기본 아일랜드 매대 bo_lum_island(-8.6, 7.42)와 회전·이동 여유. 매대(shelf) 전용.
+     두 구역은 경계 z=10.0 에서 맞닿기만 하고 겹침 0(면적 합 = 실내 162.87㎡ 그대로).
    · 평소: 바닥 톤(카운터=차분한 웜 그레이 타일 / 설치 구역=따뜻한 아이보리·샌드) + 얇은 테두리선(황동/브론즈), polygonOffset 으로 z-fighting 0.
    · B 배치 모드에서 유닛을 들면: 허용 구역만 초록 틴트 + 0.25m 격자선(지연 생성), 금지 구역은 붉은 틴트. 구역 밖 후보는 SUBZONE 으로 거절.
    · 구역 밖 저장값(구세이브)은 복원 시 기본 자리(home)로 폴백하고 안내 토스트를 띄운다(resolvePlacementSave report). */
-import { F1_STAGE_ZONES, F1_STAGE_SPLIT_X } from './layout.js';
+import { F1_STAGE_ZONES, F1_STAGE_SPLIT_X, F1_STARTER_EAST_X } from './layout.js';
 
 export const PLACE_VERSION = 1;
 export const PLACE_GRID = 0.25;
@@ -38,8 +39,8 @@ export const PLACE_REASON = Object.freeze({
 /* ================= PR #49 카운터 존 / 매대 설치 구역 (단일 소스) ================= */
 export const PLACE_ZONE_SPLIT_Z = 10.0;   // 카운터 존(앞쪽, z>=10) / 설치 구역(안쪽, z<10) 경계
 export const PLACE_ZONES = Object.freeze({
-  counter: Object.freeze({ id: 'counter', name: '카운터 존', side: '앞쪽', x1: -17.0, x2: -4.9, z1: PLACE_ZONE_SPLIT_Z, z2: 13.5 }),
-  display: Object.freeze({ id: 'display', name: '설치 구역', side: '안쪽', x1: -17.0, x2: -4.9, z1: 4.35, z2: PLACE_ZONE_SPLIT_Z }),
+  counter: Object.freeze({ id: 'counter', name: '카운터 존', side: '앞쪽', x1: -17.0, x2: F1_STARTER_EAST_X, z1: PLACE_ZONE_SPLIT_Z, z2: 13.5 }),
+  display: Object.freeze({ id: 'display', name: '설치 구역', side: '안쪽', x1: -17.0, x2: F1_STARTER_EAST_X, z1: 4.35, z2: PLACE_ZONE_SPLIT_Z }),
 });
 export const PLACE_SUBZONE = Object.freeze({
   register: Object.freeze({

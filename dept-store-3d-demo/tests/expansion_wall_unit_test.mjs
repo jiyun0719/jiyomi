@@ -75,43 +75,70 @@ test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(
   const zones = P.filter((p) => p.kind === 'zone').map((p) => p.id).sort();
   assert.deepEqual(zones, ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']);
   for (const p of P) assert.ok(Layout.EXPANSION_WALL_PANELS[p.id], p.id + ' 시각 스펙');
-  // 2027-01-02 PR #43 — 경계 벽 13개(두께 0.30m): 5개(until 2)=zone:1f-s2(뒤 1자 벽 + 외곽 3면 + 가운데 복도 막이 s2-center) · 3개(until 3)=zone:1f-s3 · 5개(until 4)=zone:1f-s4(+ 로비 동쪽 끝 봉쇄 s4-east-cap)
+  // 2027-01-02 PR #54 — 경계 벽 11개(두께 0.30m): 2개(until 2)=zone:1f-s2(뒤 1자 벽 s2-back + 서측 외곽 s2-west-outer) · 2개(until 3)=zone:1f-s3(s3-west·s3-front) · 7개(until 4)=s4 4장 + 북측 외곽선 3장(s2-north-top·s3-north·s4-north)
   const until2 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2).length;
   const until3 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 3).length;
   const until4 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 4).length;
-  assert.equal(until2, 5); assert.equal(until3, 3); assert.equal(until4, 5);
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 11);
+  assert.equal(until2, 2); assert.equal(until3, 2); assert.equal(until4, 7);
   const B = (id) => Layout.F1_STAGE_BARRIERS.find((b) => b.id === id);
+  // 2027-01-02 PR #54 — s2-east(구 동벽) · s2-center(구 복도 막이) 삭제: s3-west 가 Day 1~2 스타터룸 동벽을 겸하고, 복도는 스타터룸 실내가 됐다
+  assert.equal(B('s2-east'), undefined, 's2-east 삭제(s3-west 로 일원화)');
+  assert.equal(B('s2-center'), undefined, 's2-center 삭제(복도 = 스타터룸 실내)');
   // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap: s4-front 동단(x 11.20) → 1F 동측 외벽 내면(x 17.55) · z 13.20~13.50 · until 4
   const cap = B('s4-east-cap');
   assert.ok(cap && cap.until === 4); assert.deepEqual(cap.rect, [11.20, 17.55, 13.20, 13.50]);
   assert.equal(cap.rect[0], B('s4-front').rect[1], 's4-front 동면 = s4-east-cap 서면 (빈틈 0)');
   assert.equal(cap.rect[1], Layout.EAST_WALL_FACE['1F'], 's4-east-cap 동면 = 1F 동측 외벽 내면 (빈틈 0)');
   assert.equal(cap.rect[3], 13.50, '남면 z=13.50 한 줄');
-  assert.ok(Layout.F1_FRONT_FACADE && Layout.F1_FRONT_FACADE.x1 === -4.90 && Layout.F1_FRONT_FACADE.x2 === 17.55 && Layout.F1_FRONT_FACADE.z1 === 13.20 && Layout.F1_FRONT_FACADE.z2 === 13.50, '파사드 한 줄 상수');
-  // 2027-01-02 PR #51 모서리·끝단 일자 정렬 — 사진 1: s2-east 남단 z2 13.50→13.20(전면 벽 북면과 일직선) · s2-center 서단 x1 -4.60→-4.90(파사드 한 줄 = x -4.90~0.80)
-  const center = B('s2-center');
-  assert.ok(center && center.until === 2); assert.deepEqual(center.rect, [-4.90, 0.80, 13.20, 13.50]);
-  assert.equal(center.rect[0], Layout.F1_FRONT_FACADE.x1, 's2-center 서단 = 파사드 서단(-4.90)');
-  const eastWall = B('s2-east');
-  assert.deepEqual(eastWall.rect, [-4.90, -4.60, 2.20, 13.20]);
-  assert.equal(eastWall.rect[3], center.rect[2], 's2-east 남단 = 전면 벽 북면 z=13.20 (빈틈·돌출 0)');
-  assert.equal(eastWall.rect[0], center.rect[0], 's2-east 서면 = 전면 벽 서단 x=-4.90 (모서리 상자 0)');
-  assert.equal(B('s3-west').rect[0], center.rect[1], 's3-west 서면에 맞닿음');
-  // 전면 벽 4장 남면 z=13.50 한 줄(s2-center·s3-front·s4-front·s4-east-cap) · 세로 벽 4장 남단 z2=13.20(전면 벽 북면에 빈틈 0)
-  assert.equal(eastWall.rect[3], 13.20); assert.equal(center.rect[3], 13.50);
+  // PR #54 — 파사드 한 줄 x 0.80~17.55 (서단 = 스타터룸 동벽 모서리 = s3-front 서단)
+  assert.ok(Layout.F1_FRONT_FACADE && Layout.F1_FRONT_FACADE.x1 === 0.80 && Layout.F1_FRONT_FACADE.x2 === 17.55 && Layout.F1_FRONT_FACADE.z1 === 13.20 && Layout.F1_FRONT_FACADE.z2 === 13.50, '파사드 한 줄 상수(PR #54: x1 0.80)');
+  assert.equal(Layout.F1_STARTER_EAST_X, 0.80, '스타터룸 동측 기준선 상수');
+  assert.equal(Layout.F1_EAST_WALL_FACE, 1.10, '동벽 동면 = 0.80 + 0.30');
+  const s3west = B('s3-west'), northTop = B('s2-north-top'), back0 = B('s2-back'), s3north = B('s3-north'), s4north = B('s4-north');
+  // 스타터룸 동벽 = s3-west (x 0.80~1.10 · z 2.50~13.20 · until 3) — 3단계 전까지 x>0.80 완전 차단
+  assert.deepEqual(s3west.rect, [0.80, 1.10, 2.50, 13.20]);
+  assert.equal(s3west.until, 3, 's3-west 는 3단계에서만 철거');
+  assert.equal(s3west.rect[0], Layout.F1_STARTER_EAST_X, 's3-west 서면 = 스타터룸 동벽 기준선 0.80');
+  assert.equal(s3west.rect[0], Layout.F1_FRONT_FACADE.x1, 's3-west 서면 = 파사드 서단 0.80');
+  assert.equal(s3west.rect[3], 13.20, 's3-west 남단 z2=13.20 = 전면 벽 북면');
+  // s2-back — x -17.55~0.80 (폭 18.35m) 1자 직선 · 동단 = s3-west 서면(빈틈·겹침 0) · until 2 (2단계에서 철거 → 밴드 z 2.50~4.05 개방, 3단계(x>0.80)는 그대로)
+  assert.deepEqual(back0.rect, [-17.55, 0.80, 4.05, 4.35]);
+  assert.equal(back0.until, 2, 's2-back: 2단계에서 철거(2단계 직사각형 밴드를 연다)');
+  assert.equal(back0.rect[1], s3west.rect[0], 's2-back 동단 = s3-west 서면 (빈틈·겹침 0)');
+  assert.equal(B('s2-west-outer').until, 2);
+  assert.equal(s3west.rect[2], 2.50, 's3-west 북단 z1=2.50 = s3-north 남면');
+  // 북측 외곽선 3장 — z 2.20~2.50 · x -17.55~11.20 · 전부 until 4 (1F 완료 전까지 뒤쪽 홀 z<2.20 이 열리지 않는다)
+  assert.deepEqual(northTop.rect, [-17.55, 0.80, 2.20, 2.50]);
+  assert.deepEqual(s3north.rect, [0.80, 7.00, 2.20, 2.50]);
+  assert.deepEqual(s4north.rect, [7.00, 11.20, 2.20, 2.50]);
+  for (const b of [northTop, s3north, s4north]) assert.equal(b.until, 4, b.id + ' 북측 외곽선은 until 4');
+  assert.equal(northTop.rect[1], s3west.rect[0], 's2-north-top 동단 = s3-west 서면 (겹침 0 · 틈 0)');
+  assert.equal(s3north.rect[3], s3west.rect[2], 's3-north 남면 z=2.50 = s3-west 북단 (겹침 0 · 틈 0)');
+  assert.equal(s3north.rect[1], s4north.rect[0], 's3-north 동면 = s4-north 서면');
+  assert.equal(s3north.rect[0], northTop.rect[1], 's2-north-top 동면 = s3-north 서면');
+  // 전면 벽 3장 남면 z=13.50 한 줄(s3-front·s4-front·s4-east-cap) · 세로 벽(s3-west·s4-divider·s4-east) 남단 z2=13.20(전면 벽 북면에 빈틈 0)
   assert.deepEqual(B('s3-front').rect, [0.80, 7.00, 13.20, 13.50]);
   assert.deepEqual(B('s4-front').rect, [7.00, 11.20, 13.20, 13.50]);
-  assert.equal(B('s3-west').rect[3], 13.20); assert.equal(B('s4-divider').rect[3], 13.20); assert.equal(B('s4-east').rect[3], 13.20);
-  assert.equal(center.rect[1], B('s3-front').rect[0], 's2-center 동면 = s3-front 서면 (빈틈 0)');
+  assert.equal(B('s3-front').rect[0], Layout.F1_STARTER_EAST_X, 's3-front 서단 = 스타터룸 동벽 기준선 0.80');
+  assert.equal(B('s4-divider').rect[3], 13.20); assert.equal(B('s4-east').rect[3], 13.20);
   assert.equal(B('s3-front').rect[1], B('s4-front').rect[0], 's3-front 동면 = s4-front 서면 (빈틈 0)');
   assert.equal(B('s4-front').rect[1], B('s4-east').rect[1], 's4-front 동면 = s4-east 동면');
-  // PR #51 합집합 풋프린트 불변 — s2-east(0.30×11.00=3.30) + s2-center(5.70×0.30=1.71) = 5.01 m² (이전 3.39+1.62=5.01 · 겹침 0)
-  const areaOfRect = (r) => (r[1] - r[0]) * (r[3] - r[2]);
-  assert.ok(Math.abs(areaOfRect(eastWall.rect) - 3.30) < 1e-9 && Math.abs(areaOfRect(center.rect) - 1.71) < 1e-9);
-  assert.ok(Math.abs(areaOfRect(eastWall.rect) + areaOfRect(center.rect) - 5.01) < 1e-9, 's2-east ∪ s2-center 면적 5.01 m² 불변');
-  assert.ok(eastWall.rect[3] <= center.rect[2] + 1e-9, 's2-east 와 s2-center 겹침 0 (z=13.20 에서 맞닿기만)');
-  // 2027-01-02 PR #51 사진 2: s2-west-outer 를 1F 외벽 필라스터 면(x=-17.415)에 일치 — 외벽 두께 안으로 0.135m 겹침(틈 0 · 돌출 0), s2-back 서단 = 외벽 안쪽 면(-17.55)
-  const westWall = B('s2-west-outer'), northTop = B('s2-north-top'), back0 = B('s2-back');
+  // 다른 until 그룹끼리 몸통이 겹치지 않는다(기하 겹침 0) — 단 PR #51 서쪽 모서리 키잉(s2-west-outer ↔ s2-back/s2-north-top: x 0.135m 겹침)만 예외
+  const rectsOverlap = (a, b) => a[0] < b[1] - 1e-9 && a[1] > b[0] + 1e-9 && a[2] < b[3] - 1e-9 && a[3] > b[2] + 1e-9;
+  for (const a of Layout.F1_STAGE_BARRIERS) for (const b of Layout.F1_STAGE_BARRIERS) {
+    if (a === b || a.until === b.until) continue;
+    if (!rectsOverlap(a.rect, b.rect)) continue;
+    if (a.id === 's2-west-outer' || b.id === 's2-west-outer') {
+      const w = a.id === 's2-west-outer' ? a : b, o = a.id === 's2-west-outer' ? b : a;
+      const ox = Math.min(w.rect[1], o.rect[1]) - Math.max(w.rect[0], o.rect[0]);
+      assert.ok(ox > 0 && ox <= 0.135 + 1e-9 && Math.abs(o.rect[0] - Layout.F1_WEST_OUTER) < 1e-9, 'PR #51 서쪽 모서리 키잉만 허용: ' + a.id + '∩' + b.id + ' ox=' + ox.toFixed(3));
+      continue;
+    }
+    assert.equal(rectsOverlap(a.rect, b.rect), false, a.id + '(' + a.until + ') ∩ ' + b.id + '(' + b.until + ') = 0');
+  }
+  // 2027-01-02 PR #51 사진 2 유지: s2-west-outer 를 1F 외벽 필라스터 면(x=-17.415)에 일치 — 외벽 두께 안으로 0.135m 겹침(틈 0 · 돌출 0), s2-back 서단 = 외벽 안쪽 면(-17.55)
+  const westWall = B('s2-west-outer');
   assert.deepEqual(westWall.rect, [-17.715, -17.415, 2.20, 13.50]);
   assert.equal(westWall.rect[1], Layout.F1_WEST_PILASTER_FACE, 's2-west-outer 동면 = 서벽 필라스터 바깥 면(-17.415)');
   assert.equal(westWall.rect[0], Layout.F1_WEST_WALL_FACE, 's2-west-outer 서면(-17.715)');
@@ -126,12 +153,12 @@ test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].until, 2);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].until, 3);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].until, 4);
-  // 1자 오픈 매장 정면(남측 z=13.5 · 전면 x -17.0~-4.6) 앞에는 경계 벽 0 (LUMIÈRE 0% 가림)
-  assert.equal(Layout.F1_STAGE_BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -17.0 && cx < -4.6 && b.rect[2] > 11.45; }).length, 0);
-  // 로비에서 매장 안을 가로질러 보이는 경계 벽면은 s2-back 1장뿐 — PR #51: x -17.55~-4.60 폭 12.15m 1자 직선(서단 = 1F 외벽 안쪽 면)
-  const backWalls = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9 && (b.rect[0] + b.rect[1]) / 2 > -17.0 && (b.rect[0] + b.rect[1]) / 2 < -4.6);
+  // 1자 오픈 매장 정면(남측 z=13.5 · 전면 x -17.0~0.80) 앞에는 경계 벽 0 (LUMIÈRE 0% 가림)
+  assert.equal(Layout.F1_STAGE_BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -17.0 && cx < 0.80 && b.rect[2] > 11.45; }).length, 0);
+  // 로비에서 매장 안을 가로질러 보이는 경계 벽면은 s2-back 1장뿐 — PR #54: x -17.55~0.80 폭 18.35m 1자 직선(서단 = 1F 외벽 안쪽 면 · 동단 = s3-west 서면)
+  const backWalls = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9 && (b.rect[0] + b.rect[1]) / 2 > -17.0 && (b.rect[0] + b.rect[1]) / 2 < 0.80);
   assert.equal(backWalls.length, 1); assert.equal(backWalls[0].id, 's2-back');
-  assert.deepEqual(backWalls[0].rect, [-17.55, -4.60, 4.05, 4.35]);
+  assert.deepEqual(backWalls[0].rect, [-17.55, 0.80, 4.05, 4.35]);
 });
 
 test('A2. 층별 독립 개폐 — B1만 열어도 2F·B2·3F~5F는 잠김 (서로 따로 열림)', () => {
@@ -186,7 +213,7 @@ test('B2. 가벽 콜라이더 정의 — B1(입구+램프레이어7+B1하차구)
   for (const [f, ly] of [['floor:3F', 3], ['floor:4F', 4], ['floor:5F', 5]]) assert.equal(c[f][0].floor, ly);
   // 2027-01-02 — 1F 구역(zone:1f-s2/s3/s4) 경계 벽 콜라이더는 F1_STAGE_BARRIERS(두께 0.30m) → buildF1Stage 가 등록한다
   assert.equal(c['zone:1f-s3'], undefined, '구 3단계 빈틈 콜라이더 제거');
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 13, '경계 벽 13개(5+3+5)');
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 11, '경계 벽 11개(PR #54: 2+2+7)');
   assert.ok(Layout.F1_STAGE_BARRIERS.every((b) => b.until === 2 || b.until === 3 || b.until === 4));
   assert.match(storeSrc, /tag: 'f1stage-barrier-' \+ b\.id/);
 });
@@ -214,12 +241,21 @@ test('C1. 새 게임 — 1F↔B1 · 광장↔B2 · 1F↔2F·B1↔2F 네 방향 �
 test('C2. 해금 즉시 경로 복구 — B1만 열면 1F↔B1(램프 7 경유) 복구 · 2F는 그대로 잠김', () => {
   const st = { ...NEW_GAME, floors: { ...NEW_GAME.floors, B1: true }, zones: { ...NEW_GAME.zones, b1: true } };
   const nav = buildWorld(st);
+  // PR #54 — 1단계 잠금 상태에서는 서측 UP 계단(x -15~-13) 1F 도착지가 뒤쪽 홀(z<2.2) 쪽이라, 뒤쪽 홀↔B1 만 이어진다(뒤쪽 홀은 1단계에서 로비와 단절).
+  //   동측 DOWN 계단(1F 출발 z2=13.5 남단)은 로비에서 바로 진입한다.
   const down = nav.findPath(0, 11, 0, 0, -10, -1);
-  const up = nav.findPath(0, -10, -1, 0, 11, 0);
-  assert.ok(down && down.length && layersOf(down).includes(7), '1F→B1 램프 7 경유');
-  assert.ok(up && up.length && layersOf(up).includes(7), 'B1→1F 램프 7 경유');
+  assert.ok(down && down.length && layersOf(down).includes(7), '1F→B1 램프 7 경유(동측 DOWN 계단 — 로비 쪽 출발)');
+  const upNorth = nav.findPath(0, -10, -1, -8.6, -5.0, 0);
+  assert.ok(upNorth && upNorth.length && layersOf(upNorth).includes(7), 'B1→1F 램프 7 경유(서측 UP 계단 → 1F 뒤쪽 홀)');
+  assert.equal(nav.findPath(0, -10, -1, 0, 11, 0), null, '1단계 잠금 상태: UP 도착지(뒤쪽 홀)가 로비와 단절 → 로비 복귀 0');
   assert.equal(nav.findPath(0, 11, 0, 0, -5, 1), null, 'B1 해금만으로 2F 는 열리지 않는다');
   assert.equal(Layout.expansionLayerOpen(1, st), false);
+  // 실제 게임처럼 1F 4단계 완료 후 B1 을 열면(floor:B1 선행 조건 = zone:1f-s4) 로비↔B1 왕복이 복구된다
+  const st4 = { ...st, f1Unlocked: 4 };
+  const nav4 = buildWorld(st4);
+  const up4 = nav4.findPath(0, -10, -1, 0, 11, 0);
+  assert.ok(up4 && up4.length && layersOf(up4).includes(7), '4단계+B1 해금: B1→1F 램프 7 경유 → 로비');
+  assert.equal(nav4.findPath(0, 11, 0, 0, -5, 1), null, '2F 는 여전히 잠김');
 });
 
 test('C3. 해금 즉시 경로 복구 — 2F만 열면 1F↔2F(램프 2 경유) 복구 · B1·B2는 그대로 잠김', () => {
@@ -254,65 +290,74 @@ test('C5. 잠긴 구역 NPC 목표 — 미해금 명품관(3,8) 은 가벽 밖 �
   assert.equal(nav3.findPath(0, 11, 0, 9.0, 7.0, 0), null, '4단계 전 명품관 동측은 여전히 거절');
 });
 
-test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 13.20~13.50 · 스타터 북 밴드 · 가운데 복도 s2-center), 단계 해금 시 철거되어 통행', () => {
-  // PR #43 후속 — 1단계: 가운데 복도 [x -4.60~0.80 · z 13.20~13.50] 벽이 로비→뒤쪽 홀 시야와 통행을 막는다 · 2단계 해금과 함께 철거
+test('C6. 1F 경계 벽 — Day 1 스타터룸(x -17.0~0.80) 동벽·뒤쪽 벽·북측 외곽선이 막고, 2·3단계는 한 칸씩만 열린다 (PR #54)', () => {
+  // PR #54 — Day 1: 스타터룸 = x -17.0~0.80 · z 4.35~13.5 (17.8m 전면이 통째로 열림) · 동벽 s3-west(x 0.80~1.10 · until 3) · 뒤쪽 1자 벽 s2-back(z 4.05~4.35 · x -17.55~0.80 · until 2)
   const day1 = buildWorld(NEW_GAME);
-  assert.match(String(day1.insideCollider(0, 0, 13.3)), /s2-center/, '1단계 가운데 복도 벽 콜라이더');
   assert.equal(day1.pointFree(0, 0, 14.4, 0.26), true, '벽 앞 로비 통행');
-  assert.equal(day1.lineFree(0, 0, 14.4, 0, 9.0, 0.30), false, '1단계 정면 직선(로비→가운데 복도) 벽에 막힘');
-  assert.equal(day1.pointFree(0, 0, 13.3, 0.26), false, '1단계 벽 자리 통행 불가');
-  // PR #51 합집합 콜라이더 불변 — 스타터룸 동남 모서리(-4.75, 13.35)는 이제 s2-center, 그 북쪽(-4.75, 13.1)은 s2-east 가 막는다(1단계 동일 차단 · 2단계 함께 철거)
-  assert.match(String(day1.insideCollider(0, -4.75, 13.35)), /s2-center/, 'PR #51 모서리 자리는 s2-center 콜라이더');
-  assert.match(String(day1.insideCollider(0, -4.75, 13.1)), /s2-east/, 'PR #51 s2-east 남단은 z=13.20 까지');
-  assert.equal(day1.pointFree(0, -4.75, 13.35, 0.05), false, 'PR #51 모서리 통행 불가 유지');
-  assert.equal(day1.pointFree(0, -4.75, 13.1, 0.05), false, 'PR #51 동벽 통행 불가 유지');
-  assert.equal(day1.pointFree(0, -4.75, 14.2, 0.05), true, 'PR #51 동벽 남쪽 로비는 열림');
-  assert.ok(!/s2-east|s2-center/.test(String(day1.insideCollider(0, -17.2, 8.0))), 'PR #51 Day1 서쪽 0.2m(구 벽 자리)은 이제 매장 안 통행');
+  assert.equal(day1.lineFree(0, 0, 14.4, 0, 9.0, 0.30), true, 'Day 1 로비→스타터룸 직선 통행(전면 17.8m 열림)');
+  assert.equal(day1.pointFree(0, 0, 13.3, 0.26), true, 'Day 1 복도 자리(z 13.3)는 이제 스타터룸 실내');
+  assert.equal(day1.pointFree(0, -4.75, 13.1, 0.05), true, 'Day 1 구 s2-east 자리(-4.75, 13.1)는 매장 안 통행');
+  assert.equal(day1.pointFree(0, 0.5, 8.0, 0.26), true, 'Day 1 x -4.6~0.80 도 매장 안 통행');
+  assert.match(String(day1.insideCollider(0, -8.6, 4.2)), /s2-back/, 'Day 1 뒤쪽 1자 벽 s2-back(z 4.05~4.35 · x -17.55~0.80)');
+  assert.match(String(day1.insideCollider(0, 0.4, 4.2)), /s2-back/, 'Day 1 s2-back 동단이 0.80까지 연장(구 복도 뒤쪽도 막힘)');
+  assert.equal(day1.pointFree(0, -8.6, 3.0, 0.26), false, 'Day 1 밴드(z 2.2~4.35) 잠김');
+  assert.equal(day1.pointFree(0, 0.4, 3.0, 0.26), false, 'Day 1 밴드 동측(x 0.4)도 잠김');
+  assert.equal(day1.pointFree(0, -8.6, 2.1, 0.26), false, 'Day 1 북측 외곽선 s2-north-top(z 2.20~2.50) 막힘');
+  assert.match(String(day1.insideCollider(0, 0.95, 8.0)), /s3-west/, 'Day 1 동벽 s3-west(x 0.80~1.10)');
+  assert.equal(day1.pointFree(0, 0.95, 8.0, 0.05), false, 'Day 1 x>0.80 막힘');
+  assert.ok(day1.findPath(0, 14.4, 0, 0.5, 8.0, 0), 'Day 1 로비→넓어진 동측 매장 안 경로');
+  assert.equal(day1.findPath(-14.0, 15.0, 0, 0, -5.0, 0), null, 'Day 1 로비→북측 홀 우회 경로 0');
+  assert.equal(day1.findPath(0, 14.4, 0, 3.0, 8.0, 0), null, 'Day 1 로비→명품관 우회 경로 0');
+  assert.ok(!/s2-east|s2-center/.test(String(day1.insideCollider(0, -17.2, 8.0))), 'PR #51 Day1 서쪽 0.2m(구 벽 자리)은 매장 안 통행');
   assert.match(String(day1.insideCollider(0, -17.55, 8.0)), /s2-west-outer/, 'PR #51 s2-west-outer 서면이 -17.55(외벽 안쪽 면)에서 시작');
   assert.equal(day1.pointFree(0, -17.6, 8.0, 0.05), false, 'PR #51 s2-west-outer 몸통(x -17.715~-17.415) 막힘');
+
+  // 2단계 — s2-back · s2-west-outer 2장만 철거: 스타터룸 + 밴드(z 2.50~4.05) 한 칸만 열리고
+  //   뒤쪽 홀(z<2.20)은 s2-north-top(until 4), 오른쪽(x>0.80)은 s3-west(until 3)가 그대로 막는다
   const day2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
-  assert.ok(!/s2-center/.test(String(day2.insideCollider(0, 0, 13.3))), '2단계 해금 후 가운데 복도 벽 철거');
-  assert.equal(day2.pointFree(0, 0, 13.3, 0.26), true, '2단계 해금 후 가운데 복도 통행');
-  assert.equal(day2.lineFree(0, 0, 14.4, 0, 9.0, 0.30), true, '2단계 해금 후 로비→가운데 복도 직선 통행');
-  assert.ok(day2.findPath(0, 14.4, 0, 0, 9.0, 0), '2단계 해금 후 로비→가운데 복도 경로');
-  // 잠겼던 명품관 서벽은 2단계에서도 그대로 — 가운데 복도가 잠긴 구역으로 이어지지 않는다
-  assert.equal(day2.pointFree(0, 0.7, 9.0, 0.26), false, '가운데 복도 동측은 명품관 서벽 s3-west 로 막힘');
-  const locked = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
-  assert.match(String(locked.insideCollider(0, 3.9, 13.3)), /s3-front/, '잠금 중 명품관 전면 벽 콜라이더');
-  assert.equal(locked.pointFree(0, 4.6, 11.0, 0.2), false, '잠금 중 명품관 서·중앙 진입 불가');
-  assert.equal(locked.pointFree(0, 3.0, 14.2, 0.2), true, '전면 벽 앞 로비(매트 앞 3m+)는 열린 통행');
-  // 2단계 잔존 모서리: s3-west 남단 z2=13.20 과 s3-front 북면 z1=13.20 이 빈틈 0 — 모서리 (0.95, 13.35) 는 s3-front 벽으로 막힘(부유·구멍 0)
-  assert.match(String(locked.insideCollider(0, 0.95, 13.35)), /s3-front/, '2단계 s3-west↔s3-front 모서리 빈틈 0');
-  assert.equal(locked.pointFree(0, 0.95, 13.1, 0.05), false, '2단계 s3-west 남단 콜라이더');
-  assert.equal(locked.pointFree(0, 7.15, 13.35, 0.1), false, '2단계에도 s4-front 잠김');
-  const locked1 = buildWorld(NEW_GAME);
-  assert.equal(locked1.pointFree(0, -8.6, 3.0, 0.2), false, '잠금 중 스타터 북 밴드 진입 불가');
-  assert.equal(locked1.pointFree(0, -8.6, 8.0, 0.2), true, '1단계 기본 룸 안은 열린 통행');
-  assert.equal(locked1.pointFree(0, -8.6, 12.5, 0.2), true, '기본 룸 남측(로비 쪽 열린 입구)도 열림');
+  assert.ok(!/s2-back/.test(String(day2.insideCollider(0, -8.6, 4.2))), '2단계 해금 후 s2-back 철거');
+  assert.ok(!/s2-back/.test(String(day2.insideCollider(0, 0.4, 4.2))), '2단계: s2-back 동단(0.4)도 함께 철거');
+  assert.equal(day2.pointFree(0, -8.6, 3.0, 0.26), true, '2단계: 뒤 북측 밴드(뷰티 코너) 열림');
+  assert.ok(day2.findPath(-6.75, 14.25, 0, -11.0, 3.4, 0), '2단계 로비→향수 접근');
+  assert.equal(day2.pointFree(0, -8.6, 2.1, 0.26), false, '2단계: 북측 외곽선 s2-north-top(until 4) 그대로 막힘');
+  assert.match(String(day2.insideCollider(0, -8.6, 2.35)), /s2-north-top/, '2단계: s2-north-top 콜라이더 유지');
+  assert.match(String(day2.insideCollider(0, 0.4, 2.35)), /s2-north-top/, '2단계: s2-north-top 동단(x 0.4) 콜라이더 유지');
+  assert.equal(day2.findPath(-6.75, 14.25, 0, -8.6, -5.0, 0), null, '2단계: 뒤쪽 홀(z<2.2) 도달 경로 0 (PR #54)');
+  assert.equal(day2.pointFree(0, 0.95, 8.0, 0.26), false, '2단계: x>0.80 은 s3-west 로 막힘');
+  assert.equal(day2.pointFree(0, 3.0, 8.0, 0.26), false, '2단계에서도 명품관은 여전히 잠김');
+
+  // 2단계 명품관 전면·모서리(PR #43·#51 유지)
+  assert.match(String(day2.insideCollider(0, 3.9, 13.3)), /s3-front/, '잠금 중 명품관 전면 벽 콜라이더');
+  assert.equal(day2.pointFree(0, 4.6, 11.0, 0.2), false, '잠금 중 명품관 서·중앙 진입 불가');
+  assert.equal(day2.pointFree(0, 3.0, 14.2, 0.2), true, '전면 벽 앞 로비(매트 앞 3m+)는 열린 통행');
+  assert.match(String(day2.insideCollider(0, 0.95, 13.35)), /s3-front/, '2단계 s3-west↔s3-front 모서리 빈틈 0');
+  assert.equal(day2.pointFree(0, 0.95, 13.1, 0.05), false, '2단계 s3-west 남단 콜라이더');
+  assert.equal(day2.pointFree(0, 7.15, 13.35, 0.1), false, '2단계에도 s4-front 잠김');
+  assert.equal(day2.pointFree(0, -11.39, 12.0, 0.26), true);
+  assert.equal(day2.pointFree(0, -5.5, 8.0, 0.26), true, '1자 오픈 매장 동측 통행');
+  assert.equal(day2.pointFree(0, 0.5, 8.0, 0.26), true, 'PR #54 넓어진 동측(x -4.6~0.80) 통행');
+  assert.equal(day1.pointFree(0, -8.6, 12.5, 0.2), true, '기본 룸 남측(로비 쪽 열린 입구)도 열림');
+
+  // 3단계 — s3-west · s3-front 만 철거: 명품관 서·중앙(x 0.80~7.00)이 열리고, 북측 s3-north(until 4)는 그대로 막는다
   const open3 = buildWorld({ ...NEW_GAME, f1Unlocked: 3 });
   assert.ok(!/s3-front/.test(String(open3.insideCollider(0, 3.9, 13.3))), '3단계 해금 후 명품관 전면 벽 철거');
+  assert.ok(!/s3-west/.test(String(open3.insideCollider(0, 0.95, 8.0))), '3단계 해금 후 s3-west 철거');
   assert.equal(open3.pointFree(0, 4.6, 13.3, 0.1), true, '3단계 해금 후 전면 벽 자리 통행');
+  assert.equal(open3.pointFree(0, 0.5, 8.0, 0.26), true, '3단계: 스타터룸 ↔ 명품관 서·중앙 이어짐');
   assert.ok(open3.findPath(4.75, 14.25, 0, 4.45, 10.75, 0), '3단계 로비→명품관 경로');
-  // 3단계 잔존 모서리: s4-divider 남단 z2=13.20 ↔ s4-front 북면 z1=13.20 — 모서리 (7.15, 13.35) 는 s4-front 벽으로 막힘(빈틈 0)
+  assert.match(String(open3.insideCollider(0, 3.0, 2.35)), /s3-north/, '3단계: 북측 s3-north(until 4) 그대로 막힘');
+  assert.equal(open3.findPath(4.75, 14.25, 0, 3.0, -5.0, 0), null, '3단계: 뒤쪽 홀(z<2.2) 도달 경로 0 (PR #54)');
   assert.match(String(open3.insideCollider(0, 7.15, 13.35)), /s4-front/, '3단계 s4-divider↔s4-front 모서리 빈틈 0');
   assert.match(String(open3.insideCollider(0, 7.15, 13.1)), /s4-divider/, '3단계 s4-divider 남단 콜라이더');
   assert.equal(open3.pointFree(0, 9.0, 7.0, 0.2), false, '4단계 전 명품관 동측은 잠김');
-  // 2단계 해금 시 스타터 경계 벽 5개(뒤 s2-back + 외곽 3면 + 가운데 복도 s2-center) 전부 철거 → 1자 매장과 뒤 북측 밴드·가운데 복도가 하나로 열린다
-  const open2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
-  assert.equal(open2.pointFree(0, -11.39, 12.0, 0.26), true);
-  assert.equal(open2.pointFree(0, -12.0, 13.6, 0.26), true);
-  assert.equal(open2.pointFree(0, -5.5, 8.0, 0.26), true, '1자 오픈 매장 동측 통행');
-  assert.equal(open2.pointFree(0, -8.6, 3.0, 0.26), true, '뒤 북측 밴드(뷰티 코너) 열림');
-  assert.equal(open2.pointFree(0, 3.0, 8.0, 0.26), false, '2단계에서도 명품관은 여전히 잠김');
-  assert.ok(open2.findPath(-6.75, 14.25, 0, -11.0, 3.4, 0), '2단계 로비→향수 접근');
-  // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap (x 11.20~17.55 · z 13.20~13.50, until 4): Day 1~3 동측 띠→북측 홀 우회 진입 차단 · 4단계에서 철거
+
+  // 2027-01-02 PR #43 2차 — 로비 동쪽 끝 봉쇄 s4-east-cap (x 11.20~17.55 · z 13.20~13.50, until 4): Day 1~3 동측 띠→북측 홀 우회 진입 차단
   assert.match(String(day1.insideCollider(0, 16.0, 13.35)), /s4-east-cap/, '1단계 로비 동쪽 끝 벽 콜라이더');
   assert.equal(day1.pointFree(0, 16.0, 13.35, 0.26), false, '1단계 동쪽 끝 벽 자리 통행 불가');
   assert.equal(day1.findPath(0, 18.0, 0, 16.5, 12.0, 0), null, '1단계 로비→동측 띠 우회 경로 0');
-  assert.equal(day1.findPath(0, 18.0, 0, 0, 9.0, 0), null, '1단계 로비→벽 뒤 가운데 복도 우회 경로 0');
-  assert.equal(day1.findPath(-14.0, 15.0, 0, 0, -5.0, 0), null, '1단계 로비→북측 홀 우회 경로 0');
-  assert.equal(locked.pointFree(0, 16.0, 13.35, 0.26), false, '2단계에도 동쪽 끝 벽 잠김');
-  assert.equal(locked.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '2단계에도 로비 동쪽 끝 직선 통행은 벽에 막힘');
+  assert.equal(day1.findPath(0, 18.0, 0, 0, 9.0, 0) !== null, true, '1단계 로비→매장 안(0,9)은 이제 정면으로 열림(PR #54)');
+  assert.equal(day2.pointFree(0, 16.0, 13.35, 0.26), false, '2단계에도 동쪽 끝 벽 잠김');
+  assert.equal(day2.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '2단계에도 로비 동쪽 끝 직선 통행은 벽에 막힘');
   assert.equal(open3.pointFree(0, 16.0, 13.35, 0.26), false, '3단계에도 동쪽 끝 벽 잠김');
   assert.equal(open3.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '3단계에도 로비 동쪽 끝 직선 통행은 벽에 막힘');
   assert.equal(day1.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), false, '1단계 동쪽 끝 벽에 막힘');
@@ -321,8 +366,11 @@ test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 13.20~13.50 · 
   assert.equal(open4.pointFree(0, 16.0, 13.35, 0.26), true, '4단계 해금 후 동쪽 끝 통행');
   assert.equal(open4.lineFree(0, 16.0, 14.4, 16.0, 12.5, 0.30), true, '4단계 해금 후 동쪽 끝 직선 통행');
   assert.ok(open4.findPath(0, 18.0, 0, 16.5, 12.0, 0), '4단계 해금 후 로비→동측 띠 경로 복구');
+  // 4단계(1F 완료) — 북측 외곽선 3장(s2-north-top·s3-north·s4-north)이 비로소 철거되어 뒤쪽 홀(z<2.2)과 이어진다
+  assert.equal(open4.pointFree(0, -8.6, 2.1, 0.26), true, '4단계: s2-north-top 철거');
+  assert.ok(open4.findPath(-6.75, 14.25, 0, -8.6, -5.0, 0), '4단계: 로비→뒤쪽 홀(z<2.2) 경로 열림');
+  assert.ok(open4.findPath(4.75, 14.25, 0, 3.0, -5.0, 0), '4단계: 명품관→뒤쪽 홀 경로 열림');
 });
-
 /* ================= D. master 모드 ================= */
 test('D1. ?master=1 전 층·전 구역 개방 — 가벽 전부 열림 · 레이어 게이트 전부 열림 · NEXT 0', () => {
   for (const p of P) assert.equal(Layout.expansionWallOpen(p.id, ALL_OPEN), true, p.id);

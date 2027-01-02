@@ -993,8 +993,9 @@ function buildLuxuryFillers(scene, W, M) {
   // 2026-12-19: 에스컬레이터 옆 좁은 복도(동쪽 x≈16.9) 화분 2개 제거 — 통로를 막던 문제
   // 2027-01-02 PR #42 — 스타터룸 1자 오픈 매장 정면(로비 가운데)을 비운다: 화분을 매장 동측 벽 모서리 옆으로 옮김.
   //   ※ 이 블록은 content() 확장 배율(EXP 1.35)을 타므로 설계 좌표 = 월드 좌표 ÷ EXP (월드 (-4.25, 14.30)).
+  // 2027-01-02 PR #54 — 스타터룸 동벽이 x=-4.90 → 0.80 으로 밀려(동측 모서리 = 파사드 서단 x=0.80) 화분도 같은 거리만큼 동쪽으로: 월드 (-4.25 → 1.15, 14.30) = 새 모서리 옆(벽면 0.80 + 0.35).
   const plantSpots = [
-    [-4.25 / EXP, 14.30 / EXP, 0.85],
+    [1.15 / EXP, 14.30 / EXP, 0.85],
   ];
   for (const [x, z, sc] of plantSpots) {
     const g = new THREE.Group();
@@ -1588,13 +1589,15 @@ function buildF1Stage(scene, W, M) {
   const S = { current: 1, barriers: [], furniture: [] };
   W.f1Stage = S;
 
-  // ── 1F 경계 벽 13개(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
+  // ── 1F 경계 벽 11장(두께 0.30m · 높이 7.75m) — 시각 메시는 expansion_walls.js 가 until 배치(2·3·4)별 1메시로 병합해 그린다.
   //   (2027-01-02 PR #42 스타터룸 1자 직선 정리 — until 2는 4개: 뒤 s2-back 1자 벽 + 외곽 3면)
   //   (2027-01-02 PR #43 가운데 복도 완전 밀폐 — until 2에 s2-center 1장 추가 → until 2는 5개)
   //   (2027-01-02 PR #43 후속 정면 벽 일직선 — s2-center·s3-front·s4-front 를 전부 z 13.20~13.50 으로 당겨 남면 z=13.50 한 줄 · s3-west·s4-divider·s4-east 는 z2 13.20 연장)
   //   (2027-01-02 PR #43 2차 동쪽 끝 봉쇄 — until 4에 s4-east-cap [11.20~17.55 × 13.20~13.50] 추가 → until 4는 5개 · 로비 정면 파사드 x -4.90~17.55 한 줄)
   //   (2027-01-02 PR #51 모서리·끝단 일자 정렬 — s2-east 남단 z2 13.50→13.20 + s2-center 서단 x1 -4.60→-4.90(합집합 풋프린트·콜라이더 동일) ·
   //    s2-west-outer 를 1F 외벽 필라스터 면(x=-17.415)에 밀어 넣고(x -17.715~-17.415) · s2-back 서단 -17.30→-17.55(외벽 안쪽 면)로 확장)
+  //   (2027-01-02 PR #54 스타터룸 x=0.80 일자 확장 — s2-east·s2-center 삭제(s3-west 가 동벽 겸용 · 전면 개구부 17.8m) · s2-back 동단 0.80 연장 ·
+  //    북측 외곽선 s2-north-top·s3-north·s4-north 전부 until 4 → 2·3단계 해금이 뒤쪽 홀(z<2.20)로 안 뚫린다 · 계 11장 = until 2(2) + until 3(2) + until 4(7))
   //   여기서는 해금 단계별 콜라이더와 QA 메타만 만든다(충돌 활성 상태는 applyF1Stage 에서만 바뀐다).
   for (const b of F1_STAGE_BARRIERS) {
     const [x1, x2, z1, z2] = b.rect;
