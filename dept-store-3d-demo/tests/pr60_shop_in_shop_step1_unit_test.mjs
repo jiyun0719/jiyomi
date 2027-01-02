@@ -1,7 +1,7 @@
-/* PR #60 1F 샵인샵 Step 1 — 동쪽 코어(1F 화장실 남향 · ELV 타워) + 서쪽 서비스/창고 스트립 구조 검증 (2027-01-03)
+/* PR #60 1F 샵인샵 Step 1 — 동쪽 코어(1F 화장실 남향 · ELV 타워) + 서쪽 서비스/창고 스트립 구조 검증 (2027-01-03 · PR #65 갱신)
    실행: node --test dept-store-3d-demo/tests/pr60_shop_in_shop_step1_unit_test.mjs
 
-   A. 좌표 단일 출처(layout.js) — 예약 영역 · 남향 화장실 · 동쪽 카 · 서쪽 스트립 7칸(창고 1~5 균일) · 서벽 문 5곳 정합
+   A. 좌표 단일 출처(layout.js) — 예약 영역 · 남향 화장실 · 동쪽 카 · 서쪽 스트립 6칸(PR #65 2배 폭 7.90m · 창고 1~5 6.75m + 관리실 · 직원실 제거) · 서벽 개구부 5곳 정합
    B. 1F 화장실 API 모양(applyRestroomState 호환) · 소스 연결(store → shop_in_shop → floorGroups['1F'])
    C. 실제 NavWorld(0.5m 격자) — 1단계 잠금(우회 0) · 2단계 개방(문 5곳 통과 · 스트립 일직선 · 화장실 남향 출입 · ELV 문 앞/카 내부)
    D. 동쪽 카 콜라이더 — 닫힘 문 차단 / 열림 통과, 서쪽 카(2F~5F·B1·B2) 불변, 카 내부 판정(inElevCabRegion)
@@ -21,6 +21,7 @@ const {
   L, FLOORS, FLOOR_BY_ID, ELEV_CAB, ELEV_OPEN, ELEV_CAB_1F, elevCabOf, inElevCabRegion,
   F1_EAST_CORE, F1_REST_LAYOUT, F1_SERVICE_STRIP, F1_WEST_DOORS, F1_REST_2F_PLINTH, REST_BLOCKS, F1_STAGE_BARRIERS,
   f1StageAt, f1StageGate, f1WarehouseSign, F1_WAREHOUSE_UNLOCK, F1_WAREHOUSE_WALLS, f1WarehouseWallOpen,
+  f1OfficeGateOpen, f1WarehouseGateFn,
 } = Layout;
 const storeSrc = read('store.js');
 const floorsSrc = read('floors.js');
@@ -91,18 +92,18 @@ function buildColliders1F(opts = {}) {
     // PR #62 — ELV 타워 블록도 CAB1 파생(동벽 flush)
     add(CAB1.x1 + 0.02, CAB1.x2 + 0.21, CAB1.z1 - 0.96, CAB1.z1 - 0.21, 'elv-core'); add(CAB1.x1 + 0.02, CAB1.x2 + 0.21, CAB1.z2 + 0.21, CAB1.z2 + 1.48, 'elv-core');
   }
-  // 4) 서쪽 서비스/창고 스트립 — 창고 1~5 사이 경계 벽(해금형) · 직원실↔창고1 · 직원실↔관리실은 깔끔한 출입구
+  // 4) 서쪽 서비스/창고 스트립(PR #65) — 창고 1~5 사이 해금형 경계 벽 4장 + 관리실↔창고 1 고정 분리 벽(양쪽 날개 고정 · 가운데 통로는 창고 1 해금 시 열림)
   {
-    const I = S.inner, D = S.doorX, dt = S.divT;
+    const I = S.inner, dt = S.divT, OB = S.officeBoundary, OP = OB.passage;
     add(S.x1, I.x1, I.z1, I.z2, 'service-wall'); add(I.x1, -18.05, S.z1, I.z1, 'service-wall'); add(I.x1, -18.05, I.z2, S.z2, 'service-wall');
     for (const wall of F1_WAREHOUSE_WALLS) {
       if (f1WarehouseWallOpen(wall.id, opts.unlocked || [])) continue;   // 해금된 경계 벽 OFF
       add(I.x1, -18.05, wall.z - dt / 2, wall.z + dt / 2, 'service-divider');
     }
-    for (const zd of S.dividers) {
-      if (F1_WAREHOUSE_WALLS.some((w) => Math.abs(w.z - zd) < 1e-6)) continue;
-      add(I.x1, D.x1, zd - dt / 2, zd + dt / 2, 'service-divider'); add(D.x2, -18.05, zd - dt / 2, zd + dt / 2, 'service-divider');
-    }
+    // 관리실↔창고 1 경계(z 13.50): 양쪽 날개 벽은 영구 고정(해금 토글 무관) · 가운데 통로는 창고 1 이 잠긴 동안만 패널로 막힌다
+    add(I.x1, OP.x1, OB.z - dt / 2, OB.z + dt / 2, 'service-divider');
+    add(OP.x2, -18.05, OB.z - dt / 2, OB.z + dt / 2, 'service-divider');
+    if (!f1OfficeGateOpen(opts.unlocked || [])) add(OP.x1, OP.x2, OB.z - dt / 2, OB.z + dt / 2, 'service-divider');
   }
   // 5) 부티크(활성 가정) · 가벽(단계 미달)
   for (const b of BOOTH_ACTIVE) add(b.x1, b.x2, b.z1, b.z2, b.tag);
@@ -113,6 +114,7 @@ function navFor(stage, opts = {}) {
   const nav = new PF.NavWorld({ x1: -26, x2: 26, z1: -36, z2: 40.5 }, 0.5);
   nav.l0Gate = (x, z) => f1StageGate(x, z, stage);
   nav.layerGate = (ly) => ly === 0;
+  if (opts.warehouseGate !== undefined) nav.warehouseGate = opts.warehouseGate;
   nav.rebuild(buildColliders1F({ stage, ...opts }));
   return nav;
 }
@@ -126,8 +128,10 @@ test('A1. 예약 영역 — 화장실(동북) · ELV(화장실 남쪽·에스컬
   assert.ok(F1_EAST_CORE.elv.z2 < 2.03, 'ELV 영역 남단이 에스컬레이터 웰(z 2.03~) 북쪽');
   assert.ok(F1_EAST_CORE.rest.z2 < F1_EAST_CORE.elv.z1, '화장실은 ELV 북쪽');
   assert.equal(F1_EAST_CORE.rest.x2, L.floor.x2, '동쪽 외벽 내면에 붙는다');
-  // 스트립 — x -21.5 ~ -17.55 · z -20.25 ~ 18.0 · 건물 서벽(x -17.85~-17.55) 바깥
-  assert.equal(S.x1, -21.50); assert.equal(S.x2, -17.55); assert.equal(S.z1, -20.25); assert.equal(S.z2, 18.00);
+  // 스트립(PR #65 2배 폭) — x -25.45 ~ -17.55 (폭 7.90m) · z -20.25 ~ 18.0 · 건물 서벽(x -17.85~-17.55) 바깥
+  assert.equal(S.x1, -25.45); assert.equal(S.x2, -17.55); assert.equal(S.z1, -20.25); assert.equal(S.z2, 18.00);
+  assert.ok(Math.abs((S.x2 - S.x1) - 7.90) < EPS, '스트립 폭 7.90m = 기존 3.95m × 2');
+  assert.equal(S.inner.x1, -25.25); assert.equal(S.inner.x2, -17.85);
   assert.ok(S.inner.x2 <= L.floor.x1 - 0.3, '스트립 안쪽 동면이 건물 서벽 바깥면(-17.85)에 닿음');
   assert.ok(S.inner.x1 > S.x1 && S.inner.z2 < S.z2, '스트립 안쪽은 외벽 두께 안쪽');
   // 기존 정문(door z 20.25)과 분리
@@ -173,68 +177,83 @@ test('A3. 1F 화장실(남향) — 문 2곳이 정면(z=-13.05) 안에 · 칸막
   assert.ok(F1_REST_2F_PLINTH.x1 <= 17.55 && F1_REST_2F_PLINTH.x2 >= 22.35 && F1_REST_2F_PLINTH.z1 <= -8.6 && F1_REST_2F_PLINTH.z2 >= -0.47, '기단이 2F 화장실 풋프린트를 받친다');
 });
 
-test('A4. 서쪽 스트립 7칸 — 창고 1~5 균일(5.85×3.95≈23.1㎡) + 직원실·관리실 · 브랜드 고정 이름표 제거 · 문 5곳이 각 방 안에 정확히', () => {
-  assert.equal(S.rooms.length, 7);
-  assert.deepEqual(S.rooms.map((r) => r.id), ['warehouse-5', 'warehouse-4', 'warehouse-3', 'warehouse-2', 'warehouse-1', 'staff-lounge', 'office']);
+test('A4. 서쪽 스트립 6칸(PR #65) — 창고 1~5 균일(6.75×7.90≈53.3㎡·16.1평) + 관리실(4.50×7.90≈35.6㎡·10.8평) · 직원실 제거 · 개구부 5곳이 각 방 안에 정확히', () => {
+  assert.equal(S.rooms.length, 6, '직원실 제거 → 창고 1~5 + 관리실 6칸');
+  assert.deepEqual(S.rooms.map((r) => r.id), ['warehouse-5', 'warehouse-4', 'warehouse-3', 'warehouse-2', 'warehouse-1', 'office']);
+  assert.equal(S.rooms.some((r) => r.id === 'staff-lounge' || r.kind === 'staff'), false, '직원실(직원휴게실) 정의 없음');
   assert.deepEqual(S.bays.map((b) => b.id), ['warehouse-1', 'warehouse-2', 'warehouse-3', 'warehouse-4', 'warehouse-5']);
+  assert.deepEqual(S.dividers, [-13.50, -6.75, 0.00, 6.75, 13.50], '칸 경계 5개 = 해금형 4 + 관리실 고정 분리 벽 1');
   // 칸 경계 = 칸막이(zd ± 0.08)에 빈틈 없이 맞닿음
   const divH = S.divT / 2;
   for (let i = 0; i < S.rooms.length - 1; i++) {
     assert.ok(Math.abs(S.rooms[i].z2 - (S.dividers[i] - divH)) < 1e-6, `${S.rooms[i].id} 남단 = 칸막이 북면`);
     assert.ok(Math.abs(S.rooms[i + 1].z1 - (S.dividers[i] + divH)) < 1e-6, `${S.rooms[i + 1].id} 북단 = 칸막이 남면`);
   }
-  assert.equal(S.rooms[0].z1, S.inner.z1); assert.equal(S.rooms[6].z2, S.inner.z2);
-  // PR #61 창고 5칸 균일 분할 — 구역 경계(zone) 5.85m × 폭 3.95m = 23.11㎡ ≈ 7평
-  const zoneExpect = { 1: [3.15, 9.00], 2: [-2.70, 3.15], 3: [-8.55, -2.70], 4: [-14.40, -8.55], 5: [-20.25, -14.40] };
+  assert.equal(S.rooms[0].z1, S.inner.z1); assert.equal(S.rooms[5].z2, S.inner.z2);
+  // PR #65 창고 5칸 균일 — 33.75m ÷ 5 = 6.75m × 7.90m = 53.325㎡ ≈ 16.1평
+  const zoneExpect = { 1: [6.75, 13.50], 2: [0.00, 6.75], 3: [-6.75, 0.00], 4: [-13.50, -6.75], 5: [-20.25, -13.50] };
   for (const b of S.bays) {
     assert.deepEqual([b.zone.z1, b.zone.z2], zoneExpect[b.number], `창고 ${b.number} 구역`);
-    assert.ok(Math.abs((b.zone.z2 - b.zone.z1) - 5.85) < 1e-9, `창고 ${b.number} 폭 5.85m`);
+    assert.ok(Math.abs((b.zone.z2 - b.zone.z1) - 6.75) < 1e-9, `창고 ${b.number} 칸 폭 6.75m`);
+    const area = 6.75 * (S.x2 - S.x1);
+    assert.ok(Math.abs(area - 53.325) < 1e-6 && Math.abs(area / 3.305785 - 16.13) < 0.05, '창고 칸 면적 ≈ 53.3㎡ · 16.1평');
     assert.equal(b.label, `창고 ${b.number}`);
   }
-  assert.ok(Math.abs((S.x2 - S.x1) - 3.95) < 1e-9, '스트립 폭 3.95m');
-  const l = S.rooms[5], o = S.rooms[6];
-  assert.equal(l.z1, 9.08); assert.equal(l.z2, 13.42); assert.equal(o.z1, 13.58); assert.equal(o.z2, 17.80);
-  assert.ok(Math.abs((13.50 - 9.00) - 4.50) < 1e-9 && Math.abs((18.00 - 13.50) - 4.50) < 1e-9, '직원실·관리실 각 4.50m');
+  assert.equal(S.bayCount, 5); assert.equal(S.baySpan, 6.75); assert.equal(S.bayWidth, 7.90);
+  assert.equal(S.bayArea, 53.33); assert.equal(S.bayPyeong, 16.1);
+  assert.ok(Math.abs((S.x2 - S.x1) - 7.90) < 1e-9, '스트립 폭 7.90m');
+  const o = S.rooms[5];
+  assert.equal(o.z1, 13.58); assert.equal(o.z2, 17.80);
+  assert.ok(Math.abs((18.00 - 13.50) - 4.50) < 1e-9, '관리실 4.50m');
+  assert.equal(S.officeSpan, 4.50); assert.equal(S.officeArea, 35.55); assert.equal(S.officePyeong, 10.8);
+  assert.ok(Math.abs(4.50 * 7.90 - 35.55) < 1e-9, '관리실 35.55㎡ ≈ 10.8평');
+  assert.ok(Math.abs((S.rooms[4].zone.z2) - 13.50) < 1e-9, '창고 1 남측 경계 = 관리실 경계 13.50');
+  assert.ok(Math.abs((S.z2 - S.z1) - 38.25) < 1e-9, '전체 길이 38.25m = 창고 33.75 + 관리실 4.50');
   // 사인/바닥 톤이 구역마다 다르다
-  assert.equal(new Set(S.rooms.map((r) => r.tone)).size, 7, '구역별 바닥 톤 7색');
-  assert.equal(new Set(S.rooms.map((r) => r.stripe)).size, 7, '구역별 색 띠 7색');
+  assert.equal(new Set(S.rooms.map((r) => r.tone)).size, 6, '구역별 바닥 톤 6색');
+  assert.equal(new Set(S.rooms.map((r) => r.stripe)).size, 6, '구역별 색 띠 6색');
   for (const r of S.rooms) { assert.ok(r.label && r.sub, '구역 라벨·설명'); }
-  assert.match(l.sub, /휴게실/); assert.match(o.sub, /관리실|확장|스킬/);
-  // PR #61 — 브랜드 고정 이름표 완전 제거: 창고 5칸 사인·정의 어디에도 브랜드 고정 문구가 없다
+  assert.match(o.sub, /관리실|확장|스킬/);
+  // PR #61 — 브랜드 고정 이름표 완전 제거
   for (const b of S.bays) {
     assert.doesNotMatch(`${b.label} ${b.sub} ${b.lockedLabel} ${b.lockedSub}`, /CHANELLA|BOTANIC|LUMIÈRE|창고 [ABC]/);
     assert.equal(f1WarehouseSign(b.id, true).main, `창고 ${b.number}`);
     assert.equal(f1WarehouseSign(b.id, false).main, `창고 ${b.number} · 미해금`);
   }
-  // 내부 통로문 — 칸막이 6장마다 폭 1.0 문, 칸 안쪽 폭 안
-  assert.equal(S.dividers.length, 6);
-  assert.ok(S.doorX.x1 > S.inner.x1 + 0.5 && S.doorX.x2 < S.inner.x2 - 0.5, '내부 문이 안쪽 폭 가운데');
-  assert.ok(S.doorX.x2 - S.doorX.x1 >= 1.0 - EPS);
-  // 서벽 문 5곳 — 각각 자기 방의 z 범위 안, 폭 ≥ 0.9, 문끼리 겹침 0, 어떤 칸막이도 가로지르지 않는다
+  // 관리실↔창고 1 고정 분리 벽 + 가운데 열린 통로(2.60m) — 날개 벽 2장은 영구 고정
+  const OB = S.officeBoundary, OP = OB.passage;
+  assert.equal(OB.z, 13.50);
+  assert.ok(Math.abs(OP.w - 2.60) < 1e-9 && Math.abs((OP.x2 - OP.x1) - 2.60) < 1e-9, '가운데 통로 폭 2.60m');
+  assert.ok(OP.w >= 2.2 && OP.w <= 2.6, '통로 2.2~2.6m');
+  assert.ok(Math.abs(OB.wingWest.x2 - OP.x1) < 1e-9 && Math.abs(OP.x2 - OB.wingEast.x1) < 1e-9, '날개 벽이 통로 양옆에 빈틈 0');
+  assert.equal(OB.wingWest.x1, S.inner.x1); assert.equal(OB.wingEast.x2, S.inner.x2);
+  assert.ok(Math.abs((OB.wingWest.x2 - OB.wingWest.x1) - 2.40) < 1e-9 && Math.abs((OB.wingEast.x2 - OB.wingEast.x1) - 2.40) < 1e-9);
+  // 서벽 개구부 5곳 — 각각 자기 방의 z 범위 안, 폭 ≥ 0.9, 문끼리 겹침 0, 어떤 칸막이도 가로지르지 않는다
   assert.equal(F1_WEST_DOORS.length, 5);
   assert.deepEqual(F1_WEST_DOORS.map((d) => d.room), ['warehouse-4', 'warehouse-3', 'warehouse-2', 'warehouse-1', 'office']);
   for (const d of F1_WEST_DOORS) {
     const room = S.rooms.find((r) => r.id === d.room);
     assert.ok(room, `${d.id} 대상 방`);
-    assert.ok(d.z1 >= room.z1 && d.z2 <= room.z2 + 0.02, `${d.id} 문이 ${room.id} 범위 안`);
+    assert.ok(d.z1 >= room.z1 && d.z2 <= room.z2 + 0.02, `${d.id} 개구부가 ${room.id} 범위 안`);
     assert.ok(d.z2 - d.z1 >= 0.9 - EPS, `${d.id} 폭 ≥ 0.9`);
-    assert.ok(d.h >= 2.2, `${d.id} 문 높이`);
-    for (const zd of S.dividers) assert.ok(d.z2 <= zd - divH + 1e-9 || d.z1 >= zd + divH - 1e-9, `${d.id} 문이 칸막이 z=${zd} 를 가로지르지 않는다`);
+    assert.ok(Math.abs((d.z2 - d.z1) - d.w) < 0.011, `${d.id} 폭 = w`);
+    assert.ok(d.h >= 2.2, `${d.id} 높이`);
+    for (const zd of S.dividers) assert.ok(d.z2 <= zd - divH + 1e-9 || d.z1 >= zd + divH - 1e-9, `${d.id} 개구부가 칸막이 z=${zd} 를 가로지르지 않는다`);
   }
   for (let i = 0; i < F1_WEST_DOORS.length; i++) for (let j = i + 1; j < F1_WEST_DOORS.length; j++) {
     const p = F1_WEST_DOORS[i], q = F1_WEST_DOORS[j];
-    assert.ok(p.z2 <= q.z1 || q.z2 <= p.z1, `${p.id}·${q.id} 문 겹침 0`);
+    assert.ok(p.z2 <= q.z1 || q.z2 <= p.z1, `${p.id}·${q.id} 개구부 겹침 0`);
   }
-  // 창고 5 는 홀 쪽 문이 없다 — 창고 4 내부 통로문으로만 들어간다. 창고 4 문은 두 부티크 사이 통로에 면한다
+  // 창고 5 는 홀 쪽 문이 없다 — 창고 4|5 경계(z -13.50) 해금 시에만 이어진다
   assert.equal(F1_WEST_DOORS.some((d) => d.room === 'warehouse-5'), false, '창고 5 홀 쪽 문 0');
   const sc = F1_WEST_DOORS.find((d) => d.id === 'svc-w4');
-  assert.ok(sc.z2 <= -12.45 && sc.z1 >= -13.5, '창고 4 문 = 두 부티크 사이 통로');
-  // 옛 1F ELV 개구부(ELEV_OPEN)는 창고 2|3 칸막이(z -2.70)와 겹쳐 더 이상 서비스 도어가 아니다(2F ELV 개구부는 위층에 그대로)
+  assert.ok(sc.z2 <= -12.40 + 1e-9 && sc.z1 >= -13.40 - 1e-9, '창고 4 개구부 = 두 부티크 사이 통로(-13.40~-12.40) 안');
+  assert.ok(sc.z1 < -12.75 && sc.z2 > -12.75, '격자 통행 칸 z −12.75 가 개구부 안');
+  // 옛 1F ELV 개구부(ELEV_OPEN)는 서비스 도어가 아니다 — 어떤 개구부도 겹치지 않는다(2F ELV 개구부는 위층에 그대로)
   assert.equal(F1_WEST_DOORS.some((d) => d.z1 < ELEV_OPEN.z2 && d.z2 > ELEV_OPEN.z1), false, '옛 ELV 개구부 도어 잔존 0');
-  assert.ok(ELEV_OPEN.z1 < -2.70 && ELEV_OPEN.z2 > -2.70, '옛 ELV 개구부가 창고 2|3 경계와 겹침');
-  // 관리실 문은 2단계 가벽(s2-west-outer z 2.2~13.5) 남쪽 로비 구간
+  // 관리실 개구부는 2단계 가벽(s2-west-outer z 2.2~13.5) 남쪽 로비 구간
   const so = F1_WEST_DOORS.find((d) => d.id === 'svc-office');
-  assert.ok(so.z1 > 13.5, '관리실 문이 로비 서쪽(가벽 밖)');
+  assert.ok(so.z1 > 13.5, '관리실 개구부가 로비 서쪽(가벽 밖)');
 });
 
 /* ================= B. API 모양 · 모듈 배선 ================= */
@@ -279,22 +298,21 @@ test('C1. 1단계(Day 1) — 서쪽 스트립 잠금(f1StageAt=2) · 로비→�
   assert.equal(hasPath(nav, -16.0, 0.25, -19.6, 0.25), false, '1단계 홀→창고 2 문 0');
 });
 
-test('C2. 2단계 — 로비↔관리실 문 · 스트립 7칸(창고 1~5 전부 해금 시 일직선) · 창고 문 4곳↔홀 · 화장실 남향 출입 · ELV 문 앞까지 도보', () => {
+test('C2. 2단계(PR #65) — 로비↔관리실 · 관리실↔창고 1 고정 벽 가운데 통로 · 창고 1~5 연속 해금 시 일직선 · 창고 문 4곳↔홀 · 화장실 남향 출입 · ELV 문 앞까지 도보', () => {
   const nav = navFor(2, { doorOpen: true, unlocked: F1_WAREHOUSE_UNLOCK.ids });
   const P = [
-    ['로비→관리실(서벽 svc-office 문)', -8.6, 16.8, -19.0, 16.0],
-    ['관리실→직원실(내부 문)', -19.0, 16.0, -19.6, 11.2],
-    ['직원실→창고 1', -19.6, 11.2, -19.6, 6.0],
-    ['창고 1→창고 2', -19.6, 6.0, -19.6, 0.25],
-    ['창고 2→창고 3', -19.6, 0.25, -19.6, -5.6],
-    ['창고 3→창고 4', -19.6, -5.6, -19.6, -11.5],
-    ['창고 4→창고 5', -19.6, -11.5, -19.6, -17.3],
-    ['스트립 남단→북단 일직선', -19.0, 16.0, -19.6, -17.3],
-    ['창고 1 문↔홀 (svc-w1)', -16.0, 6.75, -19.6, 6.75],
-    ['창고 2 문↔홀 (svc-w2)', -16.0, 0.25, -19.6, 0.25],
-    ['창고 3 문↔홀 (svc-w3)', -16.0, -6.0, -19.6, -6.0],
-    ['창고 4 문↔홀 (svc-w4)', -16.0, -12.95, -19.6, -12.95],
-    ['북측 홀→화장실 앞(동쪽 통로 경유)', -16.0, -12.95, 16.5, -12.2],
+    ['로비→관리실(서벽 svc-office 개구부)', -8.6, 16.8, -21.5, 16.0],
+    ['관리실→창고 1(고정 분리 벽 가운데 열린 통로)', -21.5, 16.0, -21.5, 10.0],
+    ['창고 1→창고 2', -21.5, 10.0, -21.5, 3.4],
+    ['창고 2→창고 3', -21.5, 3.4, -21.5, -3.4],
+    ['창고 3→창고 4', -21.5, -3.4, -21.5, -10.1],
+    ['창고 4→창고 5', -21.5, -10.1, -21.5, -16.9],
+    ['스트립 남단→북단 일직선', -21.5, 16.0, -21.5, -16.9],
+    ['창고 1 문↔홀 (svc-w1 z 6.95~8.05)', -16.0, 7.5, -21.5, 7.5],
+    ['창고 2 문↔홀 (svc-w2 z 0.20~1.30)', -16.0, 0.75, -21.5, 0.75],
+    ['창고 3 문↔홀 (svc-w3 z -6.55~-5.45)', -16.0, -6.0, -21.5, -6.0],
+    ['창고 4 문↔홀 (svc-w4 z -13.40~-12.41)', -16.0, -12.9, -21.5, -12.9],
+    ['북측 홀→화장실 앞(동쪽 통로 경유)', -16.0, -12.9, 16.5, -12.2],
     ['화장실 남자 문 앞(손님 목적지)', -8.6, 10.0, R.doorFront.x, R.doorFront.z],
     ['화장실 여자 문 앞', 16.5, -12.2, 16.35, -12.4],
     ['화장실 앞→ELV 문 앞 패드', 14.4, -12.2, CAB1.pad.x, CAB1.pad.z],
@@ -313,22 +331,34 @@ test('C2. 2단계 — 로비↔관리실 문 · 스트립 7칸(창고 1~5 전부
   assert.equal(nav.pointFree(0, 14.0, -17.4, 0.26), false, '남자 변기 칸 0 막힘');
 });
 
-test('C3. 서벽 문 5곳 — 0.5m 격자 통행 칸이 문 안에 들어온다(부티크 콜라이더 활성 최악 조건)', () => {
+test('C3. 서벽 개구부 5곳 — 0.5m 격자 통행 칸이 개구부 안에 들어온다(부티크 콜라이더 활성 최악 조건) · 관리실↔창고 1 고정 분리 벽(양쪽 날개 고정 · 가운데 통로만 창고 1 해금 시 열림)', () => {
   const nav = navFor(2, { doorOpen: true, unlocked: F1_WAREHOUSE_UNLOCK.ids });
   const grid = []; for (let j = 0; j < 153; j++) grid.push(-26 + (j + 0.5) * 0.5);
   for (const d of F1_WEST_DOORS) {
     const zs = grid.filter((z) => z > d.z1 && z < d.z2);
     const ok = zs.some((z) => nav.pointFree(0, -17.75, z, 0.26) && nav.pointFree(0, -17.25, z, 0.26));
-    assert.ok(ok, `${d.id} 문 — 격자 통행 칸 없음(문 z ${d.z1}~${d.z2})`);
+    assert.ok(ok, `${d.id} 개구부 — 격자 통행 칸 없음(문 z ${d.z1}~${d.z2})`);
   }
-  // PR #62 — 깔끔한 출입구 2곳(직원실↔창고1 z 9.00 · 직원실↔관리실 z 13.50)은 항상 열림(해금 무관)
-  for (const zd of [9.00, 13.50]) {
-    assert.ok(nav.pointFree(0, -19.75, zd, 0.26), `깔끔한 출입구 z=${zd} 통행 칸`);
-    assert.ok(nav.pointFree(0, -19.75, zd - 0.5, 0.26) && nav.pointFree(0, -19.75, zd + 0.5, 0.26), `출입구 z=${zd} 양옆 칸`);
-  }
-  // 창고 1~5 사이 경계 벽 4장은 해금 전 기본 = 막힌 벽(전 칸 해금 시에만 열림 — 상세는 PR #62 테스트)
+  // 창고 1~5 사이 경계 벽 4장은 해금 전 기본 = 막힌 벽
   const locked = navFor(2, { doorOpen: true, unlocked: [] });
-  for (const w of F1_WAREHOUSE_WALLS) assert.equal(locked.pointFree(0, -19.75, w.z, 0.26), false, `잠긴 경계 벽 z=${w.z} 통행 불가`);
+  for (const w of F1_WAREHOUSE_WALLS) assert.equal(locked.pointFree(0, -21.55, w.z, 0.26), false, `잠긴 경계 벽 z=${w.z} 통행 불가`);
+  const OB = S.officeBoundary, OP = OB.passage;
+  // 관리실↔창고 1 경계: 양쪽 날개 벽은 해금 여부와 무관하게 영구 고정(통행 0)
+  for (const [label, nav0] of [['잠김', locked], ['전 칸 해금', nav]]) {
+    assert.equal(nav0.pointFree(0, -24.0, OB.z, 0.26), false, `${label}: 서쪽 날개 벽 통행 0`);
+    assert.equal(nav0.pointFree(0, -19.0, OB.z, 0.26), false, `${label}: 동쪽 날개 벽 통행 0`);
+    assert.equal(nav0.lineFree(0, -24.0, OB.z - 0.6, -24.0, OB.z + 0.6, 0.2), false, `${label}: 서쪽 날개 벽 직선 통과 0`);
+    assert.equal(nav0.lineFree(0, -19.0, OB.z - 0.6, -19.0, OB.z + 0.6, 0.2), false, `${label}: 동쪽 날개 벽 직선 통과 0`);
+  }
+  // 가운데 통로: 창고 1 이 잠긴 동안에는 잠금 패널이 막고, 창고 1 해금 시 열린다
+  assert.equal(locked.pointFree(0, -21.55, OB.z, 0.26), false, '창고 1 잠김: 관리실↔창고 1 통로 패널 막힘');
+  assert.equal(locked.lineFree(0, -21.55, OB.z - 0.8, -21.55, OB.z + 0.8, 0.2), false, '창고 1 잠김: 통로 직선 통과 0');
+  const lockedGated = navFor(2, { doorOpen: true, unlocked: [], warehouseGate: f1WarehouseGateFn([]) });
+  assert.ok(hasPath(lockedGated, -8.6, 16.8, -21.5, 16.0), '관리실은 창고가 잠겨도 로비 개구부로 들어간다');
+  assert.equal(hasPath(lockedGated, -21.5, 16.0, -21.5, 10.0), false, '창고 1 잠김(게이트 포함): 관리실→창고 1 경로 0');
+  assert.ok(nav.pointFree(0, -21.55, OB.z, 0.26), '전 칸 해금: 가운데 통로 통행');
+  assert.ok(nav.lineFree(0, -21.55, OB.z - 0.8, -21.55, OB.z + 0.8, 0.2), '전 칸 해금: 통로 직선 통과');
+  for (const z of [-0.5, 0.5]) assert.ok(nav.pointFree(0, -21.55 + z, OB.z, 0.26), `통로 폭 안 x ${(-21.55 + z).toFixed(2)}`);
 });
 
 /* ================= D. 엘리베이터 카 판정 ================= */

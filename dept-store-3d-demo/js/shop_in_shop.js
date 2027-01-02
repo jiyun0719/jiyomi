@@ -1,4 +1,4 @@
-// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03 → PR #61 창고 5칸 균일·해금형 → PR #64 서쪽 스트립 글씨·문틀 전부 0) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
+// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03 → PR #61 창고 5칸 균일·해금형 → PR #65 서쪽 스트립 2배 폭(7.90m)·직원실 제거·관리실↔창고 고정 분리 벽+통로·글씨/문틀 0) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
 //   · 좌표 단일 출처: layout.js 의 F1_REST_LAYOUT · F1_EAST_CORE · F1_SERVICE_STRIP · F1_WEST_DOORS · F1_REST_2F_PLINTH.
 //   · 기존 store.js/floors.js 의 개체 생성 수 가드(lighting_tone T7)를 건드리지 않도록 새 구조물은 이 모듈에서만 짓는다.
 //   · 콜라이더는 모두 floor 0(1F) 이며 기존 외벽 콜라이더 띠(서벽 x -18.05~-17.2 · 동벽 17.2~18.05 · 북벽 z -20.75~-19.9)와
@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import * as TEX from './textures.js';
 import {
   L, F1_REST_LAYOUT as RS, F1_SERVICE_STRIP as SP, F1_WEST_DOORS, F1_REST_2F_PLINTH as PL,
-  ELEV_CAB_1F, F1_WAREHOUSE_WALLS, f1WarehouseWallOpen, f1WarehouseUnlockedList,
+  ELEV_CAB_1F, F1_WAREHOUSE_WALLS, f1WarehouseWallOpen, f1WarehouseUnlockedList, f1OfficeGateOpen,
 } from './layout.js';
 import { mergeStaticGroup } from './floors.js';
 
@@ -362,7 +362,9 @@ export function buildElvTower1F(scene, W, host) {
 }
 
 /* ==========================================================================================
-   3. 서쪽 서비스/창고 스트립 — 창고 1~5(5칸 균일·해금형) · 직원실(휴게실) · 관리실 (x -21.5~-17.85 · z -20.25~18.0)
+   3. 서쪽 서비스/창고 스트립 — 창고 1~5(5칸 균일·해금형) · 관리실 (x -25.45~-17.55 · 안쪽 x -25.25~-17.85 · z -20.25~18.0)
+      PR #65 (2027-01-03): 전체 2배 폭 확장(7.90m) · 직원실 제거 · 관리실↔창고 1 고정 분리 벽 + 가운데 열린 통로(2.60m)
+      · 글씨/사인 0개 · 문짝/문틀 0개 (민무늬 벽 · 열린 직각 개구부만)
    ========================================================================================== */
 export function buildServiceStrip1F(scene, W, host) {
   const M = W.M, S = SP, I = S.inner;
@@ -371,9 +373,8 @@ export function buildServiceStrip1F(scene, W, host) {
   const hideTop = topHider(W);
   const wallIn = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.9 });
   const stone = M.facadeStone || M.wall;
-  const cx = (I.x1 + I.x2) / 2;                         // -19.575
-  // 2027-01-03 PR #61 — 창고 1~5 벽·문·외부 간판의 글씨(사인/텍스트) 전부 제거(지윤 님 "창고에 글씨 없애달라고").
-  //   창고 5칸은 민무늬 벽·문으로만 남기고 사인은 직원실·관리실에만 둔다. 해금 상태는 W.applyWarehouseUnlock(state) 로만 기록한다(그릴 사인 0).
+  const cx = (I.x1 + I.x2) / 2;                         // -21.55
+  // 2027-01-03 PR #61 → PR #65: 서쪽 스트립(창고 1~5 · 관리실 · 외부) 글씨/사인 0개 · 문짝/문틀 0개(민무늬 벽 · 열린 개구부만).
   const warehouseSigns = [];   // 하위 호환용 빈 배열 — 창고 사인 0개
 
   // ── 구역별 바닥(톤 차이) + 중앙 색 띠 + 천장 패널
@@ -402,8 +403,7 @@ export function buildServiceStrip1F(scene, W, host) {
   addBox(g, S.x2 - S.x1 + 0.02, 0.95, 0.06, M.deepGreen, (S.x1 + S.x2) / 2, 0.475, S.z2 + 0.03, { receive: false });
   addBox(g, S.x2 - S.x1 + 0.04, 0.04, 0.08, M.brass, (S.x1 + S.x2) / 2, 0.98, S.z2 + 0.04, { receive: false });
   addBox(g, S.x2 - S.x1 + 0.04, 0.14, 0.1, M.cream, (S.x1 + S.x2) / 2, H - 0.2, S.z2 + 0.05, { receive: false });
-  // 2027-01-03 PR #64 (지윤 님 "관리실 글씨 써있는것도 없애라했어") — 서쪽 스트립 텍스트 사인(signPlane) 전부 0개:
-  //   외부 간판 · 직원실·관리실 벽면 사인 · 번호판 · 홀 쪽 문 위 간판을 모두 제거했다(민무늬 벽만).
+  // PR #65: 외부 간판까지 전부 제거 — 글씨/사인 0개(민무늬 외벽).
 
   // ── 지붕 slab(y CY~H) · 천장(CY) — 탑뷰에서는 숨긴다
   const roof = addBox(g, S.x2 - S.x1, H - CY, S.z2 - S.z1, stone, (S.x1 + S.x2) / 2, (CY + H) / 2, (S.z1 + S.z2) / 2, { receive: false });
@@ -412,9 +412,9 @@ export function buildServiceStrip1F(scene, W, host) {
   ceilP.position.set(cx, CY, (S.z1 + S.z2) / 2);
   g.add(hideTop(ceilP));
 
-  // ── 구획 경계 — 창고 1~5 사이 4장은 해금형 경계 벽(문·금색 문틀 없음) / 직원실↔창고1 · 직원실↔관리실 2곳은 깔끔한 출입구
-  //   2027-01-03 PR #62 지윤 님 "창고들 문 다 없애고 이제 해금할때마다 바로 나오는구조로하자"
-  const D = S.doorX, dh = S.doorH, dt = S.divT;
+  // ── 창고 1~5 사이 경계 벽 4장(해금형 — 문·금색 문틀 없음): 잠김 기본 ON, 양옆 두 칸이 모두 해금되면 통째로 OFF
+  //   2027-01-03 PR #62 지윤 님 "창고들 문 다 없애고 이제 해금할때마다 바로 나오는구조로하자" → PR #65 6.75m 칸 경계로 이동
+  const dt = S.divT;
   const toggleWalls = [];       // 해금 상태로 여닫는 경계 벽(동적 그룹 — 정적 메시 병합에서 제외)
   for (const wall of F1_WAREHOUSE_WALLS) {
     const zd = wall.z;
@@ -423,35 +423,38 @@ export function buildServiceStrip1F(scene, W, host) {
     const col = W.addCollider(I.x1, -18.05, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
     toggleWalls.push({ id: wall.id, z: zd, between: wall.between, group: wg, collider: col, open: false });
   }
-  const cleanDividers = S.dividers.filter((zd) => !F1_WAREHOUSE_WALLS.some((w) => Math.abs(w.z - zd) < 1e-6));
-  for (const zd of cleanDividers) {
-    // 깔끔한 출입구: 문 자리 좌우 + 문 위 인방만, 금색 문틀 없음
-    addBox(g, D.x1 - I.x1, H, dt, wallIn, (I.x1 + D.x1) / 2, H / 2, zd);
-    addBox(g, I.x2 - D.x2, H, dt, wallIn, (D.x2 + I.x2) / 2, H / 2, zd);
-    addBox(g, D.x2 - D.x1, H - dh, dt, wallIn, (D.x1 + D.x2) / 2, dh + (H - dh) / 2, zd);
-    // 콜라이더: 좌·우 조각 (출입구 자리는 비움) — 건물 서벽 콜라이더(x -18.05~-17.2)와 겹치지 않게 -18.05 까지
-    W.addCollider(I.x1, D.x1, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
-    W.addCollider(D.x2, -18.05, zd - dt / 2, zd + dt / 2, { floor: 0, tag: 'service-divider' });
-  }
+
+  // ── 관리실 ↔ 창고 1 경계(z 13.50) — 2027-01-03 PR #65 (지윤 님 확정 "관리실하고 창고는 벽 있게" → "가운데 열린 통로")
+  //    · 전 폭(안쪽 7.40m) 분리 벽: 양쪽 날개 벽 2장은 영구 고정(콜라이더 포함 · applyWarehouseUnlock 토글 대상 아님).
+  //    · 가운데 열린 통로(폭 2.60m · 바닥~천장 · 문짝·문틀·금속판·글씨 0): 창고 1 이 잠겨 있는 동안에만
+  //      깔끔한 잠금 패널(해금형 경계 벽과 같은 민무늬 벽)로 막히고, 창고 1 해금 시 패널이 사라져 열린 개구부가 된다.
+  const OB = S.officeBoundary, OP = OB.passage;
+  addBox(g, OP.x1 - I.x1, H, dt, wallIn, (I.x1 + OP.x1) / 2, H / 2, OB.z);           // 서쪽 날개 벽(영구 고정)
+  addBox(g, I.x2 - OP.x2, H, dt, wallIn, (OP.x2 + I.x2) / 2, H / 2, OB.z);           // 동쪽 날개 벽(영구 고정)
+  W.addCollider(I.x1, OP.x1, OB.z - dt / 2, OB.z + dt / 2, { floor: 0, tag: 'service-divider' });
+  W.addCollider(OP.x2, -18.05, OB.z - dt / 2, OB.z + dt / 2, { floor: 0, tag: 'service-divider' });
+  const officeGateGroup = new THREE.Group(); officeGateGroup.name = 'office-boundary-gate'; g.add(officeGateGroup);
+  addBox(officeGateGroup, OP.x2 - OP.x1, H, dt, wallIn, (OP.x1 + OP.x2) / 2, H / 2, OB.z);   // 통로 잠금 패널(창고 1 해금 시 OFF)
+  const officeGateCol = W.addCollider(OP.x1, OP.x2, OB.z - dt / 2, OB.z + dt / 2, { floor: 0, tag: 'service-divider' });
+  const officeGate = { group: officeGateGroup, collider: officeGateCol, open: false };
+
   // 바깥 벽 콜라이더 (서 · 북 · 남) — 기존 건물 콜라이더와 겹침 0
   W.addCollider(S.x1, I.x1, I.z1, I.z2, { floor: 0, tag: 'service-wall' });
   W.addCollider(I.x1, -18.05, S.z1, I.z1, { floor: 0, tag: 'service-wall' });
   W.addCollider(I.x1, -18.05, I.z2, S.z2, { floor: 0, tag: 'service-wall' });
 
-  // ── PR #64: 서쪽 스트립 텍스트 사인 0개 · 문틀/문짝 0개 ──
-  //   지윤 님 "관리실 글씨 써있는것도 없애라했어" · "문 금속판 제거가 아니고 문 자체를 아예 제거하라고"
-  //   → 벽면 사인·번호판·문 위 간판(signPlane) 전부 제거, 서벽 문 5곳(F1_WEST_DOORS)의 황동/나무 문틀·문짝도
-  //     전부 제거해 군더더기 없는 직각 개구부(열린 통로)만 남긴다. 콜라이더·문 개구부 좌표는 layout.js 그대로 보존.
+  // ── 구역 색 띠(벽 상단)만 유지 — 글씨·사인 0개 · 문짝/문틀 0개(민무늬 벽 + 색 띠 · 서벽 개구부 5곳은 직각 개구부만)
   for (const r of S.rooms) {
     const zc = (r.z1 + r.z2) / 2, len = r.z2 - r.z1;
-    // 구역 색 띠(벽 상단)만 유지 — 글씨·사인 0(창고 포함 7칸 모두 민무늬 벽 + 색 띠)
     addBox(g, 0.03, 0.10, len - 0.4, new THREE.MeshStandardMaterial({ color: r.stripe, roughness: 0.5, emissive: r.stripe, emissiveIntensity: 0.25 }), I.x1 + 0.016, 2.78, zc, { cast: false, receive: false });
   }
 
-  /* 창고 5칸 해금 — 경계 벽 개폐 연결(2027-01-03 PR #62 지윤 님 "해금할때마다 바로 나오는구조로하자").
+  /* 창고 5칸 해금 — 경계 벽 개폐 연결(2027-01-03 PR #62 → PR #65 관리실 경계 패널 포함).
      state = 해금된 창고 id 배열(['warehouse-1', ...]) · Set · { unlocked:[...] } · null/undefined(전부 잠김 기본).
-     잠긴 칸 경계 벽 ON(보임·콜라이더 활성) / 양옆 두 칸이 모두 해금된 경계 벽 OFF(숨김·콜라이더 비활성). */
+     잠긴 칸 경계 벽 ON(보임·콜라이더 활성) / 양옆 두 칸이 모두 해금된 경계 벽 OFF(숨김·콜라이더 비활성).
+     관리실↔창고 1 통로 잠금 패널은 창고 1 이 해금될 때만 OFF(양쪽 날개 벽은 영구 고정). */
   W.warehouseWalls = toggleWalls;
+  W.officeBoundary = { z: OB.z, passage: OP, gate: officeGate };
   W.applyWarehouseUnlock = (state) => {
     const next = state == null ? null : state;
     W.warehouseUnlocked = next;
@@ -462,23 +465,27 @@ export function buildServiceStrip1F(scene, W, host) {
       w.collider.active = !open;
       w.open = open;
     }
+    const officeOpen = f1OfficeGateOpen(next);
+    officeGate.group.visible = !officeOpen;
+    officeGate.collider.active = !officeOpen;
+    officeGate.open = officeOpen;
     if (typeof W.requestNavRebuild === 'function') W.requestNavRebuild();
     return opened;
   };
   W.warehouseSigns = warehouseSigns;   // 항상 빈 배열 — 창고 사인 0
-  W.applyWarehouseUnlock(null);        // 기본 = 전 칸 잠김(경계 벽 ON)
+  W.applyWarehouseUnlock(null);        // 기본 = 전 칸 잠김(경계 벽 ON · 관리실↔창고 1 통로 패널 ON)
 
-  // ── 조명 3개 — 띠처럼 긴 스트립을 11m 간격으로 나눠 담당(옛 1F 화장실 조명 4개 제거와 상계)
+  // ── 조명 3개 — 2배로 넓어진 스트립(7.90m × 38.25m)을 구역별로 나눠 담당(개수 변화 0)
   const lightHost = W.floorLights && W.floorLights['1F'] ? W.floorLights['1F'] : null;
-  for (const [lx, lz, inten] of [[-19.6, -13.5, 22], [-19.6, 1.5, 26], [-19.6, 13.5, 22]]) {
-    const l = new THREE.PointLight(0xfff0dc, inten, 13, 2);
+  for (const [lx, lz, inten] of [[cx, -16.9, 26], [cx, -3.4, 30], [cx, 10.1, 26]]) {
+    const l = new THREE.PointLight(0xfff0dc, inten, 16, 2);
     l.position.set(lx, CY - 0.35, lz);
     g.add(l);
     if (lightHost) lightHost.push(l);
   }
 
-  // 정적 메시 병합 (조명 제외 · 간판 · 해금형 경계 벽 그룹은 제외)
-  const stats = mergeStaticGroup(g, { skip: new Set(W.interactables || []), skipSubtree: new Set(toggleWalls.map((w) => w.group)) });
+  // 정적 메시 병합 (조명 제외 · 해금형 경계 벽 그룹 · 관리실 경계 통로 패널 그룹은 제외 · 날개 벽은 병합)
+  const stats = mergeStaticGroup(g, { skip: new Set(W.interactables || []), skipSubtree: new Set([...toggleWalls.map((w) => w.group), officeGate.group]) });
   return stats;
 }
 

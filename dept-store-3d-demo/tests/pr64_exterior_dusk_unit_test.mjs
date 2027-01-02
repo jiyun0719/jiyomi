@@ -4,7 +4,7 @@
    A. 외관 모듈(exterior_dusk.js) — 겉피복 전용(콜라이더 0 · 문 개구부/하역장/서쪽 스트립 보존) · 아치창 20(2F 5 + 3F~5F 15) · 필라스터 축이 기존 piers 와 일치 · 60fps 저부하(그림자 캐스터 0 · 점광 2개 · 텍스처 캐시)
    B. sky / 광장 / 시간대 발광 — game.js applySkyTime → W.setExteriorDusk · 하늘 toneMapped:false 블루 아워 · 광장 = 석재 타일(plazaStoneTex) + 데크 3조각 · 새 하늘 그라데이션 지평선 y=H/2
    C. PR #64 스티어링(서쪽 스트립) — signPlane 0개 · 문틀/문짝 0개 · svc-office · svc-w1~w4 개구부/좌표 100% 보존
-   D. 절대 보존 — F1_WEST_DOORS 5곳 · LOADING_DOCK.recycler(-20.0, 22.6) · 서쪽 조경 x<-22.0 규칙(PR #62) · buildTower 무수정
+   D. 절대 보존 — F1_WEST_DOORS 5곳 · LOADING_DOCK.recycler(-20.0, 22.6) · 서쪽 조경 x<-26.0 규칙(PR #65 2배 폭 반영) · buildTower 무수정
    E. 새 텍스처 8종 export · store.js buildEntrance 정리(딥그린 멀리언·옛 캐노피·2F 통유리 멀리언 0 · 자동문 6짝 유지) */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -135,27 +135,27 @@ test('C2. 서쪽 스트립 문 — svc-office · svc-w1~w4 문틀/문짝 0 (황�
   assert.match(storeSrc, /for \(const d of \[\.\.\.F1_WEST_DOORS\]\.sort\(\(a, b\) => a\.z1 - b\.z1\)\) \{/);
 });
 
-/* ================= D. 절대 보존 ================= */
-test('D1. F1_WEST_DOORS 5곳 좌표 불변(svc-w4/w3/w2/w1/office) · 개구부 폭·높이 그대로', () => {
+/* ================= D. 절대 보존 (PR #65 병합 반영: 서쪽 스트립 2배 폭 7.90m · 6.75m 칸 경계 · 조경 x<-26.0) ================= */
+test('D1. F1_WEST_DOORS 5곳 좌표 — PR #65 6.75m 칸 경계 기준 재배치 · 개구부 폭·높이 그대로', () => {
   assert.deepEqual(F1_WEST_DOORS.map((d) => d.id), ['svc-w4', 'svc-w3', 'svc-w2', 'svc-w1', 'svc-office']);
   assert.deepEqual(F1_WEST_DOORS.map((d) => [d.z1, d.z2, d.h]), [
-    [-13.45, -12.46, 2.30], [-6.55, -5.45, 2.30], [-0.30, 0.80, 2.30], [6.20, 7.30, 2.30], [15.40, 16.50, 2.40],
+    [-13.40, -12.41, 2.30], [-6.55, -5.45, 2.30], [0.20, 1.30, 2.30], [6.95, 8.05, 2.30], [15.40, 16.50, 2.40],
   ]);
 });
 
-test('D2. 하역장 — LOADING_DOCK.recycler(-20.0, 22.6) · walk(-21.3~-8.8, 20.45~24.4) 불변 · 서쪽 조경 x<-22.0 규칙 유지', () => {
+test('D2. 하역장 — LOADING_DOCK.recycler(-20.0, 22.6) · walk(-21.3~-8.8, 20.45~24.4) 불변 · 서쪽 조경 x<-26.0 규칙 유지(PR #65)', () => {
   assert.equal(LOADING_DOCK.recycler.x, -20.0); assert.equal(LOADING_DOCK.recycler.z, 22.6);
   assert.deepEqual({ ...LOADING_DOCK.walk }, { x1: -21.3, x2: -8.8, z1: 20.45, z2: 24.4 });
-  assert.match(storeSrc, /const wx = sx < 0 \? -24\.2 : 26\.6;/);
-  assert.match(storeSrc, /const inner = sx < 0 \? -22\.7 : 25\.1;/);
-  assert.match(storeSrc, /const bolX = sx < 0 \? -22\.95 : 25\.0;/);
+  assert.match(storeSrc, /const wx = sx < 0 \? -27\.8 : 26\.6;/);
+  assert.match(storeSrc, /const inner = sx < 0 \? -26\.35 : 25\.1;/);
+  assert.match(storeSrc, /const bolX = sx < 0 \? -26\.55 : 25\.0;/);
   // 외관 모듈은 하역장/광장 소품 위에 아무것도 두지 않는다(하역장 좌표 참조 0)
   assert.doesNotMatch(duskCode, /LOADING_DOCK|recycler/);
 });
 
-test('D3. 서쪽 스트립 구조·창고 해금형 경계 벽 4장 불변(PR #61/#62) · 조경·스킨이 1F 서벽 문 개구부를 덮지 않음', () => {
-  assert.deepEqual(F1_WAREHOUSE_WALLS.map((w) => w.z), [-14.40, -8.55, -2.70, 3.15]);
-  assert.equal(S.x1, -21.50); assert.equal(S.x2, -17.55); assert.equal(S.z1, -20.25); assert.equal(S.z2, 18.00);
+test('D3. 서쪽 스트립 구조·창고 해금형 경계 벽 4장 — PR #65 6.75m 칸 경계·2배 폭(7.90m) · 조경·스킨이 1F 서벽 문 개구부를 덮지 않음', () => {
+  assert.deepEqual(F1_WAREHOUSE_WALLS.map((w) => w.z), [-13.50, -6.75, 0.00, 6.75]);
+  assert.equal(S.x1, -25.45); assert.equal(S.x2, -17.55); assert.equal(S.z1, -20.25); assert.equal(S.z2, 18.00);
   // 서측 스킨은 1F(z −20.25~18.0)에 깔지 않는다 — 남은 조각 z 18.0~20.56 만 석재(문 개구부 보존)
   assert.match(duskSrc, /stonePlane\(2\.56, F\.h1, XW, F\.h1 \/ 2, 18\.0 \+ 1\.28, -Math\.PI \/ 2\);/);
   // 서측 아치창 패널은 2F(4.0) 이상에서만 — 1F 서비스 스트립 위를 침범하지 않는다
