@@ -3034,7 +3034,6 @@ function fillShelf(shelf, point, opts = {}) {
     if (G.fillTasks && G.fillTasks.some((t) => t.shelf === shelf && t.pid === pid)) return;   // 같은 틱 중복 예약 방지
     (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time, pid, slot: room[0], first: !opts.repeat });
     audio.place();
-    popupText(`${BY_ID[pid].short} 진열`, 'info');
     return;
   }
   // ③ 일반 진열대 — 이미 다른 상품이 있으면 거절 + 기존 진열 유지(창고로 통째로 비우지 않는다)
@@ -3058,7 +3057,6 @@ function fillShelf(shelf, point, opts = {}) {
   // ★ 클릭 1회 = 1개만 예약 (우유 8/8 한 번에 채우기 버그 수정)
   (G.fillTasks = G.fillTasks || []).push({ shelf, at: G.time, pid, slot: first, first: !opts.repeat });
   audio.place();
-  popupText(`${BY_ID[pid].short} 진열`, 'info');
 }
 /* 빈손 클릭 = 1개 회수 — 조준한 면(일반 선반은 가장 가까운 칸)의 맨 앞 상품 1개를 부스 창고로 되돌린다(유실 0) */
 function retrieveFromShelf(shelf, point) {
