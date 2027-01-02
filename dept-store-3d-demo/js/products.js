@@ -570,7 +570,7 @@ export const DECOR = [
   { id: 'chandelier', name: '로비 샹들리에', price: 15000, kind: 'chandelier', zone: 'lobby', x: 0.81, z: 16.88, y: 3.9, desc: '황동 샹들리에 · 고급도 +2', prestige: 2 },
   { id: 'plant1', name: '대형 화분 (로비)', price: 4000, kind: 'plant', zone: 'lobby', x: 16.2, z: 16.24, y: 0, desc: '로비 대형 화분 · 고급도 +1', prestige: 1 },   // 2027-01-01 쌍둥이 에스컬레이터(2F▲ x 15.2~17.2 · z 2.03~13.5) 자리 회피 — 로비 동측으로 이동
   { id: 'plant2', name: '대형 화분 (코너)', price: 4000, kind: 'plant', zone: 'lobby', x: 11.34, z: 14.18, y: 0, desc: '코너 대형 화분 · 고급도 +1', prestige: 1 },
-  { id: 'signboard', name: '안내 사인보드', price: 5000, kind: 'signboard', zone: 'lobby', x: 8.37, z: 18.77, y: 0, desc: '층별 안내 사인 · 고급도 +1', prestige: 1 },
+  { id: 'signboard', name: '안내 사인보드', price: 5000, kind: 'signboard', zone: 'lobby', x: 8.37, z: 18.77, y: 0, desc: '로비 웰컴 사인 · 고급도 +1', prestige: 1 },   // 2027-01-02 PR #45: 층 이름 목록(DIRECTORY) 제거 — 해금 전 층 이름을 미리 알리지 않는다
   { id: 'mannequin1', name: '디스플레이 마네킹', price: 9000, kind: 'mannequin', zone: 'fashion', x: 6.21, z: 14.58, y: 0, desc: '패션관 마네킹 · 고급도 +2', prestige: 2, requires: 'fashion' },
   { id: 'mannequin2', name: '디스플레이 마네킹', price: 9000, kind: 'mannequin', zone: 'fashion', x: 2.16, z: 8.64, y: 0, desc: '패션관 마네킹 · 고급도 +2', prestige: 2, requires: 'fashion' },
   { id: 'plant3', name: '대형 화분 (2F)', price: 5000, kind: 'plant', zone: 'floor2', x: 15.12, z: -1.35, y: 4.0, desc: '2F 대형 화분 · 고급도 +1', prestige: 1, requires: 'floor2' },

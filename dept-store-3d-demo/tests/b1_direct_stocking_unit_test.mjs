@@ -612,7 +612,7 @@ test('E3. store.js buildFoodBooth dairy — 다크차콜 프레임/하부장 · 
 test('E4. store.js buildB1GourmetArch — 다크차콜 아치 게이트 · GOURMET 양면 사인 · 콜라이더 0', () => {
   const i = storeSrc.indexOf('function buildB1GourmetArch(');
   assert.ok(i > 0, 'buildB1GourmetArch 정의');
-  const j = storeSrc.indexOf('\n/* ================= 정문 옆 층별 안내도', i);
+  const j = storeSrc.indexOf('\n/* ================= 샹들리에 · CCTV 모델', i);
   const seg = storeSrc.slice(i, j > i ? j : i + 5000);
   assert.match(storeSrc, /buildFloors\(scene, W\);\s*\n\s*buildB1GourmetArch\(scene, W, M\);/, 'buildStore 배선');
   assert.match(seg, /const AX = -13\.9, AZ = 14\.75;/, '에스컬레이터 착지부 바로 남쪽');

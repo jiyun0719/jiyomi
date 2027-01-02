@@ -4,7 +4,7 @@
    B. 시즌 전시 — 겨울 트리 1F 중앙홀(-2.6, 0.4) → 앞 광장 데크로 이동
    C. 중앙 아트리움 — 천장형 골드 샹들리에(절차적·병합) · 기존 은빛 모빌 제거 · 메시/조명 생성 수 불변
    D. 바닥 유도선 — 무광 황동 · y 오프셋 0.027(z-fighting) · 중앙 홀/에스컬레이터 한정 · 1메시 병합
-   E. 층별 안내도 키오스크 — 정문 쪽 로비 우측 (4.95, 14.90) · userData.kind='kiosk' · E/클릭 상호작용 연결
+   E. 층별 안내도 키오스크 — 2027-01-02 PR #45로 제거 (정문 쪽 로비 우측 (4.95, 14.90) · 표지·히트박스·콜라이더·E/클릭 연결 없음)
    F. DIORR 행잉 기둥 시야 간섭 정리 — bo_atelier만 보드·기둥·암 숨김 + POS 스탠드, 계산대 좌표 유지
    G. 우측 뒤 빈 검정 판 — bo_atelier 월넛 옆 파티션(메시·콜라이더) 완전 제거
    H. 톤 조화 — 샴페인·아이보리-골드 완충 재질(LUMIÈRE 부스·뷰티 카운터·중앙 매대 플린스)
@@ -95,7 +95,7 @@ test('C1. buildAtriumChandelier — 아트리움 중심·5F 천장(18.78) 스템
 /* ================= D. 무광 황동 바닥 유도선 ================= */
 test('D1. buildFloorGuides — 무광 황동·y 0.027·중앙 홀/에스컬레이터 한정·1메시 병합·콜라이더 0', () => {
   const i = storeSrc.indexOf('function buildFloorGuides(');
-  const j = storeSrc.indexOf('function buildFloorKiosk(', i);
+  const j = storeSrc.indexOf('\n/* ================= B1 고메이494', i);
   assert.ok(i > 0 && j > i, 'buildFloorGuides 구간 없음');
   const seg = storeSrc.slice(i, j);
   assert.match(seg, /name: 'f1-matte-brass-guide', color: 0xb79a62, roughness: 0\.62, metalness: 0\.52, envMapIntensity: 0\.45/);
@@ -113,27 +113,22 @@ test('D1. buildFloorGuides — 무광 황동·y 0.027·중앙 홀/에스컬레�
   assert.match(storeSrc, /buildFloorGuides\(scene, W, M\);/);
 });
 
-/* ================= E. 층별 안내도 키오스크 ================= */
-test('E1. buildFloorKiosk — (4.95, 14.90) 정문 쪽 로비 우측 · kind=kiosk · E/클릭 토스트 연결', () => {
-  const i = storeSrc.indexOf('function buildFloorKiosk(');
-  const j = storeSrc.indexOf('/* ================= 샹들리에 · CCTV 모델', i);
-  assert.ok(i > 0 && j > i, 'buildFloorKiosk 구간 없음');
-  const seg = storeSrc.slice(i, j);
-  assert.match(seg, /const KX = 4\.95, KZ = 14\.90;/);
-  assert.match(seg, /hit\.userData = \{ kind: 'kiosk' \};/);
-  assert.match(seg, /W\.interactables\.push\(hit\);/);
-  assert.match(seg, /W\.addCollider\(KX - 0\.46, KX \+ 0\.46, KZ - 0\.46, KZ \+ 0\.46, \{ floor: 0, tag: 'kiosk' \}\);/);
-  assert.match(seg, /'FLOOR GUIDE'/);
-  assert.match(storeSrc, /buildFloorKiosk\(scene, W, M\);/);
-  // 중앙 통로(x -2.19~0.33 축) 밖 + 정문(x ±5.94) 안쪽 옆자리
-  assert.ok(4.95 - 0.46 > 0.33, '중앙축 유도선 바깥');
-  assert.ok(14.90 - 0.46 > 13.54, '단계 가림막(z 13.46~13.54) 북측 여유');
-  // game.js — E/클릭 상호작용
-  assert.match(gameSrc, /function openFloorGuide\(\)/);
-  assert.match(gameSrc, /if \(h\.kind === 'kiosk'\) return openFloorGuide\(\);/);
-  assert.match(gameSrc, /else if \(h\.kind === 'kiosk'\) \{ action = '층별 안내도';/);
-  assert.match(gameSrc, /else if \(h\.kind === 'kiosk'\) hint = 'E 또는 클릭 — 층별 안내도 \(B2~5F 매장 안내\)';/);
-  assert.match(gameSrc, /🏛 층별 안내 · 현재 \$\{cur\}/);
+/* ================= E. 층별 안내도 키오스크 (2027-01-02 PR #45 제거) ================= */
+test('E1. PR #45 — 로비 우측 층별 안내도 키오스크(4.95, 14.90) 제거: 표지·히트박스·콜라이더·E/클릭 연결 없음', () => {
+  // store.js — 표지·상호작용 히트박스·콜라이더·참조 모두 제거
+  assert.ok(!/buildFloorKiosk/.test(storeSrc), 'buildFloorKiosk 제거');
+  assert.ok(!/kind === 'kiosk'|kind: 'kiosk'|tag: 'kiosk'/.test(storeSrc), 'kiosk 상호작용·콜라이더 태그 제거');
+  assert.ok(!/W\.kiosk\b/.test(storeSrc), 'W.kiosk 참조 제거');
+  assert.ok(!/'FLOOR GUIDE'/.test(storeSrc), '층 이름 목록(FLOOR GUIDE) 표지 제거');
+  assert.ok(!/'DIRECTORY'/.test(storeSrc), '층 이름 목록(DIRECTORY) 표지 제거');
+  assert.ok(!/B2 PARKING\\nB1 FOOD HALL/.test(storeSrc), '로비 표지에 7개 층 이름 목록 없음');
+  assert.match(storeSrc, /PR #45 — 정문 옆 층별 안내도 키오스크\(4\.95, 14\.90\) 제거/);
+  // game.js — E/클릭 상호작용 잔재 없음
+  assert.ok(!/openFloorGuide/.test(gameSrc), 'openFloorGuide 제거');
+  assert.ok(!/kind === 'kiosk'/.test(gameSrc), 'kiosk 상호작용 분기 제거');
+  assert.ok(!/층별 안내도/.test(gameSrc), '층별 안내도 문구 제거');
+  // 꾸미기 '안내 사인보드' — 층 이름 목록 대신 웰컴 사인(층 이름 미노출 · 아이템 유지)
+  assert.match(storeSrc, /signPlane\(0\.8, 1\.4, 'WELCOME', 'LOBBY · INFORMATION'/);
 });
 
 /* ================= F. DIORR 행잉 기둥 시야 간섭 정리 ================= */
