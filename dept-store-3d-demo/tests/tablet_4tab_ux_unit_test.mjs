@@ -77,7 +77,11 @@ test('C1 주문 탭 — 카테고리 칩 · 수량 스테퍼 · 합계/배송지
   const v = fn('viewOrderBoard'), bar = fn('viewOrderCartBar');
   assert.ok(v.includes('data-obrand='), '브랜드(카테고리) 칩');
   assert.ok(v.includes('data-cartplus=') && v.includes('data-cartminus=') && v.includes('class="ord-step"'), '수량 스테퍼 −/+');
-  assert.ok(v.includes('data-pminus=') && v.includes('data-pplus=') && v.includes('data-pinput='), '판매가 편집 보존');
+  // MGD-PRICETAG-001: 판매가 입력칸은 주문 카드에서 분리됐다(읽기 전용 ord-price 줄) — 수정은 매대 ESL 클릭
+  assert.ok(v.includes('class="ord-facts"') && v.includes('class="ord-price"'), '원가·재고·판매가 분리 줄');
+  assert.equal(v.includes('data-pinput='), false, '주문 카드 판매가 입력 제거');
+  assert.equal(v.includes('data-pminus='), false, '주문 카드 판매가 − 버튼 제거');
+  assert.equal(v.includes('data-pplus='), false, '주문 카드 판매가 + 버튼 제거');
   assert.ok(v.includes('data-cartall='), '브랜드 전체 담기');
   assert.ok(v.includes('data-relief='), '긴급 운영 지원금 보존');
   assert.ok(bar.includes('배송지 · ${dest}') && bar.includes('합계') && bar.includes('data-cartbuy') && bar.includes('data-cartclear'), '장바구니 합계/배송지/발주/비우기');
