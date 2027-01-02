@@ -620,17 +620,23 @@ export const F1_FRONT_FACADE = Object.freeze({ x1: -4.90, x2: EAST_WALL_FACE['1F
      가방3 [7.4,9.8,2.5,3.0] · 쇼케이스2 [8.0,9.2,4.65,5.2] · 상담2 [8.8,10.4,10.2,11.4] */
 export const F1_STAGE_FURNITURE = [];
 
-/* ================= 1F 서쪽 서비스/창고 스트립 (2027-01-03 PR #60 → PR #61 창고 5칸 균일·해금형) =================
+/* ================= 1F 서쪽 서비스/창고 스트립 (2027-01-03 PR #60 → PR #61 → PR #65 2배 폭 확장) =================
    정문과 분리된 서쪽 전용 서비스 라인 — 건물 서벽(x -17.85~-17.55) 바깥에 붙인 1층 스트립.
-   · 예약 영역 x -21.50 ~ -17.55 (폭 3.95m) · z -20.25 ~ 18.00 (38.25m) · 안쪽 유효 폭 x -21.30~-17.85 (3.45m).
-   · 7칸이 z 축으로 일직선 연결(내부 통로문 1.0m 씩): 창고 5 → 창고 4 → 창고 3 → 창고 2 → 창고 1 → 직원실(휴게실) → 관리실(확장 지도·스킬 트리 보드).
-   · PR #61 (지윤 님 지시 "창고A라고 쓰지말고 그냥 해금하는걸로하자" · "창고도 해금하듯이 하면 좋을거같아" · "그럼 5칸해보고 별로면 바꾸자"):
+   · 2027-01-03 PR #65 (지윤 님 확정 — 서쪽 스트립 전체 2배 폭 확장):
+     - 예약 영역 x -25.45 ~ -17.55 (폭 7.90m = 기존 3.95m × 2) · z -20.25 ~ 18.00 (38.25m) · 안쪽 유효 폭 x -25.25~-17.85 (7.40m).
+     - 직원실(직원휴게실) 제거(다른 곳에 별도 배치) → 6칸: 창고 1~5 + 관리실.
+     - 창고 1~5 균일 5칸: 기존 29.25m + 직원실 4.50m = 33.75m ÷ 5 = 칸당 6.75m × 7.90m = 53.33㎡(약 16.1평).
+       z -20.25~-13.50(5) · -13.50~-6.75(4) · -6.75~0.00(3) · 0.00~6.75(2) · 6.75~13.50(1).
+     - 관리실: z 13.50~18.00 (4.50m) × 7.90m = 35.55㎡(약 10.8평).
+     - 창고 1~5 사이 경계 벽 4장(F1_WAREHOUSE_WALLS — 해금형 토글) + 관리실↔창고 1 경계(z 13.50)는
+       전 폭 영구 고정 분리 벽(F1_OFFICE_BOUNDARY)으로 세우고 가운데에만 열린 통로(2.60m · 바닥~천장)를 둔다.
+       통로는 창고 1 이 잠겨 있는 동안 깔끔한 잠금 패널(문·문틀·금속판·글씨 0)로 막히고, 창고 1 해금 시 열린다.
+     - 서쪽 스트립 글씨/사인 0개 · 문짝/문틀 0개(민무늬 · 열린 개구부만).
+   · PR #61 (지윤 님 지시 "창고A라고 쓰지말고 그냥 해금하는걸로하자" · "창고도 해금하듯이 하면 좋을거같아"):
      - 브랜드 고정 이름표(창고 A/B/C · 전용 창고) 완전 제거 → 중립 이름 '창고 1' ~ '창고 5'.
-     - 창고 5칸 균일 분할: 한 칸 5.85m × 3.95m ≈ 23.1㎡(약 7평) — z 3.15~9.00(1) · -2.70~3.15(2) · -8.55~-2.70(3) · -14.40~-8.55(4) · -20.25~-14.40(5).
-     - 남측 z 9.00~13.50 직원실(4.50m) · z 13.50~18.00 관리실(4.50m).
-     - 해금형: 5칸 모두 중립 '창고 N · 미해금' 상태에서 시작해 관리실 벽 보드에서 한 칸씩 구매·해금하는 구조 — 데이터·비용·판정 헬퍼는 아래 F1_WAREHOUSE_UNLOCK 블록.
-   · 공용 로비와는 건물 서벽을 뚫는 문 5곳(F1_WEST_DOORS)으로만 통한다: 창고 1~4 문 + 관리실 문(로비 연결). 창고 5는 홀 쪽 문이 없어 창고 4 내부 통로문으로만 들어간다.
-   · Step 1 은 구조(바닥·벽·천장·조명·콜라이더·도착 경로·구역 톤·사인)만 — 물류 카트·운반 직원 등 시스템은 후속 Step. */
+     - 해금형: 5칸 모두 잠금 상태에서 시작해 관리실 벽 보드에서 한 칸씩 구매·해금하는 구조 — 데이터·비용·판정 헬퍼는 아래 F1_WAREHOUSE_UNLOCK 블록.
+   · 공용 로비와는 건물 서벽을 뚫는 개구부 5곳(F1_WEST_DOORS)으로만 통한다: 창고 1~4 + 관리실(로비 연결). 창고 5는 홀 쪽 문이 없어 창고 4 경계 벽이 해금되면 함께 이어진다.
+   · Step 1 은 구조(바닥·벽·천장·조명·콜라이더·도착 경로·구역 톤)만 — 물류 카트·운반 직원 등 시스템은 후속 Step. */
 /* 창고 5칸 해금 구조 — 관리실 왼쪽 벽 보드에서 한 칸씩 구매·해금(해금 UI 는 후속 연결, 여기서는 데이터·비용·판정 헬퍼만).
    · 비용은 잠정 기준(창고 1: 10,000원 → 한 칸마다 +2,000원 · 5칸 합 70,000원) — 정책 확정 시 이 블록 한 곳만 바꾼다.
    · 잠금 상태(state)를 넘기지 않으면(null/undefined) 기존 1F 2단계 게이트 그대로 동작한다 —
@@ -643,10 +649,10 @@ export const F1_WAREHOUSE_UNLOCK = Object.freeze({
   requiresStage: 2,
   ids: Object.freeze(['warehouse-1', 'warehouse-2', 'warehouse-3', 'warehouse-4', 'warehouse-5']),
 });
-const F1_STRIP_IN = Object.freeze({ x1: -21.30, x2: -17.85, z1: -20.05, z2: 17.80 });
+const F1_STRIP_IN = Object.freeze({ x1: -25.25, x2: -17.85, z1: -20.05, z2: 17.80 });
 const F1_STRIP_DIV_T = 0.16;
 
-/* 창고 칸 1개 — zone(구역 경계 = 칸막이 중심선) 5.85m · 방 안쪽(z1/z2)은 칸막이 반두께(0.08) 안쪽. */
+/* 창고 칸 1개 — zone(구역 경계 = 칸막이 중심선) 6.75m · 방 안쪽(z1/z2)은 칸막이 반두께(0.08) 안쪽. */
 const f1StripBay = (n, zNorth, zSouth, tone, stripe) => Object.freeze({
   id: `warehouse-${n}`, kind: 'warehouse', number: n,
   label: `창고 ${n}`, sub: '보관 창고',
@@ -658,45 +664,59 @@ const f1StripBay = (n, zNorth, zSouth, tone, stripe) => Object.freeze({
   tone, stripe,
 });
 const F1_SERVICE_ROOMS = Object.freeze([
-  f1StripBay(5, -20.25, -14.40, 0x77828f, 0x3d5a80),
-  f1StripBay(4, -14.40, -8.55, 0x7e8e7f, 0x2f6b4a),
-  f1StripBay(3, -8.55, -2.70, 0x8a8a92, 0x555a78),
-  f1StripBay(2, -2.70, 3.15, 0x9b907e, 0x8a6a3a),
-  f1StripBay(1, 3.15, 9.00, 0x968a86, 0x6b4f45),
-  Object.freeze({ id: 'staff-lounge', kind: 'staff', label: '직원실', sub: '휴게실 · STAFF LOUNGE', z1: 9.08, z2: 13.42, tone: 0xb09a7f, stripe: 0x1d3b31 }),
+  f1StripBay(5, -20.25, -13.50, 0x77828f, 0x3d5a80),
+  f1StripBay(4, -13.50, -6.75, 0x7e8e7f, 0x2f6b4a),
+  f1StripBay(3, -6.75, 0.00, 0x8a8a92, 0x555a78),
+  f1StripBay(2, 0.00, 6.75, 0x9b907e, 0x8a6a3a),
+  f1StripBay(1, 6.75, 13.50, 0x968a86, 0x6b4f45),
   Object.freeze({ id: 'office', kind: 'office', label: '관리실', sub: '확장 지도 · 스킬 트리 보드', z1: 13.58, z2: 17.80, tone: 0xa89d8a, stripe: 0x5a4632 }),
 ]);
+/* 관리실 ↔ 창고 1 경계(z 13.50) — 2027-01-03 PR #65 (지윤 님 확정 "관리실하고 창고는 벽 있게 나눠줘야돼" → "꽉 막힌 분리벽 말고 가운데 열린 통로").
+   · 관리실과 인접 창고(창고 1) 사이는 전 폭(x -25.25~-17.85 · 안쪽 폭 7.40m)을 막는 고정 분리 벽. 양쪽 날개 벽은 영구 고정(콜라이더 포함 · applyWarehouseUnlock 토글 대상 아님).
+   · 가운데에만 열린 통로(폭 2.60m · 바닥~천장 · 문짝·문틀·금속판·글씨 0)를 둔다 — 정중앙(x -21.55) 기준 x -22.85~-20.25.
+   · 창고 1 이 잠겨 있는 동안에는 통로 자리에 깔끔한 잠금 패널(해금형 경계 벽과 같은 민무늬 벽)이 서고,
+     창고 1 이 해금되면 패널이 사라져 관리실 ↔ 창고 1 이 열린 통로로 이어진다(f1OfficeGateOpen). */
+export const F1_OFFICE_BOUNDARY = Object.freeze({
+  id: 'office-boundary',
+  z: 13.50,
+  passage: Object.freeze({ x1: -22.85, x2: -20.25, w: 2.60 }),                 // 가운데 열린 통로(항상 뚫린 구조 · 잠금 패널만 토글)
+  wingWest: Object.freeze({ x1: -25.25, x2: -22.85, w: 2.40 }),                // 서쪽 날개 벽 — 영구 고정
+  wingEast: Object.freeze({ x1: -20.25, x2: -17.85, w: 2.40 }),                // 동쪽 날개 벽 — 영구 고정
+});
 export const F1_SERVICE_STRIP = Object.freeze({
-  x1: -21.50, x2: -17.55, z1: -20.25, z2: 18.00,
+  x1: -25.45, x2: -17.55, z1: -20.25, z2: 18.00,
   wall: 0.20, height: 3.60, ceilY: 3.45,
   inner: F1_STRIP_IN,
-  // 칸 경계(칸막이 중심선) — 북→남: 창고5|4 · 4|3 · 3|2 · 2|1 · 창고1|직원실 · 직원실|관리실
+  // 칸 경계(칸막이 중심선) — 북→남: 창고5|4 · 4|3 · 3|2 · 2|1 · 창고1|관리실
   // 앞 4개(창고 1~5 사이)는 문틀 없는 경계 벽 — 잠김 상태 기본 ON, 양옆 칸이 모두 해금되면 통째로 OFF(F1_WAREHOUSE_WALLS).
-  // 뒤 2개(직원실↔창고 1 · 직원실↔관리실)는 금색 문틀 없는 깔끔한 출입구(항상 열림 · S.doorX 폭).
-  dividers: Object.freeze([-14.40, -8.55, -2.70, 3.15, 9.00, 13.50]),
+  // 마지막 1개(창고 1|관리실, z 13.50)는 영구 고정 분리 벽 + 가운데 열린 통로(F1_OFFICE_BOUNDARY — 잠금 패널만 창고 1 해금 시 OFF).
+  dividers: Object.freeze([-13.50, -6.75, 0.00, 6.75, 13.50]),
   divT: F1_STRIP_DIV_T,
-  doorX: Object.freeze({ x1: -20.10, x2: -19.10 }),        // 깔끔한 출입구(직원실↔창고1 · 직원실↔관리실) 폭 1.0m · 항상 열림
-  doorH: 2.20,
-  bayCount: 5, baySpan: 5.85, bayWidth: 3.95, bayArea: 23.11, bayPyeong: 7.0,   // 창고 5칸 균일(5.85 × 3.95 = 23.11㎡ ≈ 7평)
-  rooms: F1_SERVICE_ROOMS,                                                      // 북→남 z 오름차순 7칸
+  bayCount: 5, baySpan: 6.75, bayWidth: 7.90, bayArea: 53.33, bayPyeong: 16.1,   // 창고 5칸 균일(6.75 × 7.90 = 53.325㎡ ≈ 16.1평)
+  officeSpan: 4.50, officeWidth: 7.90, officeArea: 35.55, officePyeong: 10.8,   // 관리실(4.50 × 7.90 = 35.55㎡ ≈ 10.8평)
+  officeBoundary: F1_OFFICE_BOUNDARY,
+  rooms: F1_SERVICE_ROOMS,                                                      // 북→남 z 오름차순 6칸(창고 1~5 + 관리실 · 직원실 없음)
   bays: Object.freeze(F1_SERVICE_ROOMS.filter((r) => r.kind === 'warehouse').slice().sort((a, b) => a.number - b.number)),   // 창고 1→5 번호순
 });
 export const F1_WAREHOUSE_BAYS = F1_SERVICE_STRIP.bays;
-/* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 문 5곳 — 서쪽 스트립 ↔ 1F 홀/로비 (2027-01-03 PR #61).
-   · 창고 1~4 문(svc-w1..svc-w4) + 관리실 문(svc-office). 창고 5는 홀 쪽 문이 없다 —
-     서벽 앞 부티크 진열장(z -19.0~-13.40)과 북벽 사이 0.9m 통로가 0.5m 격자 반경 0.26m 통과 폭에 못 들어가
-     홀과 직접 통하지 못한다. 창고 4|5 경계 벽(z −14.40)이 해금되면 그 칸 경계가 통째로 열려 함께 이어진다(창고 1→5 번호순 해금).
+/* 건물 서벽(x -17.85~-17.55)을 뚫는 1F 개구부 5곳 — 서쪽 스트립 ↔ 1F 홀/로비 (2027-01-03 PR #61 → PR #65 6.75m 칸 경계에 맞춰 재배치).
+   · 창고 1~4 개구부(svc-w1..svc-w4) + 관리실 개구부(svc-office). 문짝·문틀 없이 열린 직각 개구부만 둔다(PR #65 글씨/사인 0개 · 문틀 0개).
+   · 창고 5는 홀 쪽 문이 없다 — 서벽 앞 부티크 진열장(z -19.0~-13.40)과 북벽 사이 0.9m 통로가 0.5m 격자 반경 0.26m 통과 폭에 못 들어간다.
+     창고 4|5 경계 벽(z −13.50)이 해금되면 그 칸 경계가 통째로 열려 함께 이어진다(창고 1→5 번호순 해금).
    · svc-w4(창고 4)는 CHANELLA(z≤-13.40)·BOTANIC LAB(z≥-12.40) 사이 통로(z -13.40~-12.40)에 면한다 —
-     부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 문 안에 들어오도록 z -13.45~-12.46.
-   · svc-w1(창고 1)은 스타터 룸 서쪽 벽(z 4.35~9.00)에 면하고, 2단계에서 s2-west-outer 가벽이 철거되면 격자 통행 칸(z 6.75)이 열린다.
-   · svc-w2(창고 2)·svc-w3(창고 3)는 북측 홀 서쪽 벽에 면한다(옛 svc-a·svc-b 자리에서 5칸 경계에 맞춰 재배치).
-     옛 1F ELV 개구부 ELEV_OPEN(z -3.51~-1.49)은 창고 2|3 칸막이(z −2.70)와 겹쳐 더 이상 서비스 도어로 쓰지 않는다(2F ELV 개구부는 그대로).
-   · svc-office(관리실)는 로비 서쪽(z 13.50 남쪽 · 2단계 가벽 밖)에서 바로 들어오는 문. */
+     부티크 콜라이더가 켜진 상태에서도 0.5m 격자 통행 칸(z −12.75)이 개구부 안에 들어오도록 z -13.40~-12.41(폭 0.99 · 새 경계 벽 z −13.50 날개면 -13.42 와 0.02 여유).
+   · svc-w3(창고 3)은 기존 자리(z -6.55~-5.45) 그대로 — 새 창고 3(-6.75~0.00) 안, 경계 벽(z -6.75) 남면과 0.12 여유.
+   · svc-w2(창고 2)는 새 경계 z 0.00 을 가로지르던 -0.30~0.80 → 창고 2 안 z 0.20~1.30 으로 이동(경계 벽 날개면 0.08 과 0.12 여유 · 격자 통행 칸 0.25·0.75·1.25).
+   · svc-w1(창고 1)은 새 경계 z 6.75 를 가로지르던 6.20~7.30 → 창고 1 안 z 6.95~8.05 로 이동(경계 벽 날개면 6.83 과 0.12 여유 · 격자 통행 칸 7.25·7.75).
+     스타터 룸 서쪽 벽(z 4.35~13.50)에 면하며, 2단계에서 s2-west-outer 가벽이 철거되면 홀 x -16.75 격자 통행 칸이 열린다.
+   · 옛 1F ELV 개구부 ELEV_OPEN(z -3.51~-1.49)은 창고 2|3 칸막이(z 0.00 → 옛 경계 -2.70 에서 이동)와 겹치지 않는 서벽 앞 통로 쪽이라
+     더 이상 서비스 도어로 쓰지 않는다(2F ELV 개구부는 그대로).
+   · svc-office(관리실)는 로비 서쪽(z 13.50 남쪽 · 2단계 가벽 밖)에서 바로 들어오는 개구부 — 관리실은 이 문과 관리실↔창고 1 가운데 통로로만 통한다. */
 export const F1_WEST_DOORS = Object.freeze([
-  Object.freeze({ id: 'svc-w4', room: 'warehouse-4', z1: -13.45, z2: -12.46, h: 2.30, w: 0.99 }),
+  Object.freeze({ id: 'svc-w4', room: 'warehouse-4', z1: -13.40, z2: -12.41, h: 2.30, w: 0.99 }),
   Object.freeze({ id: 'svc-w3', room: 'warehouse-3', z1: -6.55, z2: -5.45, h: 2.30, w: 1.10 }),
-  Object.freeze({ id: 'svc-w2', room: 'warehouse-2', z1: -0.30, z2: 0.80, h: 2.30, w: 1.10 }),
-  Object.freeze({ id: 'svc-w1', room: 'warehouse-1', z1: 6.20, z2: 7.30, h: 2.30, w: 1.10 }),
+  Object.freeze({ id: 'svc-w2', room: 'warehouse-2', z1: 0.20, z2: 1.30, h: 2.30, w: 1.10 }),
+  Object.freeze({ id: 'svc-w1', room: 'warehouse-1', z1: 6.95, z2: 8.05, h: 2.30, w: 1.10 }),
   Object.freeze({ id: 'svc-office', room: 'office', z1: 15.40, z2: 16.50, h: 2.40, w: 1.10 }),
 ]);
 
@@ -735,13 +755,13 @@ export function f1WarehouseUnlocked(idOrNumber, state) {
 /* 월드 좌표 (x,z)가 속한 창고 칸 — 스트립 예약 영역(서벽 문턱 x +0.35 포함) 안에서 구역 경계(칸막이 중심선)로 나눈다. 창고 칸이 아니면 null */
 export function f1WarehouseAt(x, z) {
   if (x < F1_SERVICE_STRIP.x1 || x > F1_SERVICE_STRIP.x2 + 0.35) return null;
-  const south = F1_WAREHOUSE_BAYS[0].zone.z2;   // 창고 1 남측 경계 = 9.00 (그 남쪽은 직원실·관리실)
+  const south = F1_WAREHOUSE_BAYS[0].zone.z2;   // 창고 1 남측 경계 = 13.50 (그 남쪽은 관리실 — PR #65 직원실 제거)
   if (z < F1_SERVICE_STRIP.z1 || z >= south) return null;
   for (const b of F1_WAREHOUSE_BAYS) if (z >= b.zone.z1 && z < b.zone.z2) return b;
   return null;
 }
 /* 창고 해금 게이트 — state == null 이면 기존 2단계 동작 그대로(전 칸 통행 true).
-   state 를 넘기면 잠긴 창고 칸만 false, 직원실·관리실·홀 등 창고 밖은 항상 true. */
+   state 를 넘기면 잠긴 창고 칸만 false, 관리실·홀 등 창고 밖은 항상 true. */
 export function f1WarehouseGate(x, z, state) {
   if (state == null) return true;
   const bay = f1WarehouseAt(x, z);
@@ -789,16 +809,17 @@ export function f1WarehouseSign(idOrNumber, unlocked = true) {
     : { main: b.lockedLabel, sub: b.lockedSub, locked: true };
 }
 
-/* ---------- 창고 1~5 경계 벽(해금형) — 2027-01-03 PR #62 ----------
+/* ---------- 창고 1~5 경계 벽(해금형) — 2027-01-03 PR #62 → PR #65 6.75m 칸 경계로 이동 ----------
    지윤 님 "창고들 문 다 없애고 이제 해금할때마다 바로 나오는구조로하자":
-   · 창고 1~5 사이 경계(z -14.40 · -8.55 · -2.70 · 3.15)에는 문·문틀이 없다. 잠김 기본 상태 = 깔끔한 막힌 벽(ON).
+   · 창고 1~5 사이 경계(z -13.50 · -6.75 · 0.00 · 6.75)에는 문·문틀이 없다. 잠김 기본 상태 = 깔끔한 막힌 벽(ON).
    · 양옆 두 칸이 모두 해금되면 그 경계 벽이 통째로 열린다(OFF) — 창고들이 하나의 넓은 연속 창고로 확장된다.
-   · 해금 목록 state 는 f1WarehouseUnlockedList 와 같은 형식(배열·Set·{unlocked}·null). null/[] = 전부 잠김(벽 ON). */
+   · 해금 목록 state 는 f1WarehouseUnlockedList 와 같은 형식(배열·Set·{unlocked}·null). null/[] = 전부 잠김(벽 ON).
+   · 관리실↔창고 1 경계(z 13.50)는 이 토글에 속하지 않는다 — F1_OFFICE_BOUNDARY 의 영구 고정 분리 벽 + 가운데 열린 통로(잠금 패널만 창고 1 해금 시 OFF). */
 export const F1_WAREHOUSE_WALLS = Object.freeze([
-  Object.freeze({ id: 'warehouse-wall-5-4', z: -14.40, between: Object.freeze(['warehouse-5', 'warehouse-4']) }),
-  Object.freeze({ id: 'warehouse-wall-4-3', z: -8.55, between: Object.freeze(['warehouse-4', 'warehouse-3']) }),
-  Object.freeze({ id: 'warehouse-wall-3-2', z: -2.70, between: Object.freeze(['warehouse-3', 'warehouse-2']) }),
-  Object.freeze({ id: 'warehouse-wall-2-1', z: 3.15, between: Object.freeze(['warehouse-2', 'warehouse-1']) }),
+  Object.freeze({ id: 'warehouse-wall-5-4', z: -13.50, between: Object.freeze(['warehouse-5', 'warehouse-4']) }),
+  Object.freeze({ id: 'warehouse-wall-4-3', z: -6.75, between: Object.freeze(['warehouse-4', 'warehouse-3']) }),
+  Object.freeze({ id: 'warehouse-wall-3-2', z: 0.00, between: Object.freeze(['warehouse-3', 'warehouse-2']) }),
+  Object.freeze({ id: 'warehouse-wall-2-1', z: 6.75, between: Object.freeze(['warehouse-2', 'warehouse-1']) }),
 ]);
 /* 경계 벽 정의 — id 또는 z 좌표로 찾는다(없으면 null) */
 export function f1WarehouseWall(idOrZ) {
@@ -816,6 +837,11 @@ export function f1WarehouseWallOpen(idOrZ, state) {
 export function f1WarehouseOpenWalls(state) {
   return F1_WAREHOUSE_WALLS.filter((w) => f1WarehouseWallOpen(w.id, state)).map((w) => w.id);
 }
+/* 관리실 ↔ 창고 1 경계(z 13.50) 가운데 통로의 잠금 패널 열림 여부 — 창고 1 이 해금되면 true(패널 OFF = 통로 열림).
+   관리실 쪽은 항상 열린 구역(2단계)이므로 창고 1 한 칸만 보면 된다. state == null(기본) = 잠김(패널 ON). */
+export function f1OfficeGateOpen(state) {
+  return f1WarehouseUnlocked('warehouse-1', state);
+}
 
 // 1F 도면의 점 (x,z)가 속한 단계 — 0 = 단계 구역 아님(1F 공용: 남측 홀·중앙 홀·뒤쪽 라운지 등), 1..4 = 해당 단계 구역
 export function f1StageAt(x, z) {
@@ -825,8 +851,8 @@ export function f1StageAt(x, z) {
     return 2;
   }
   if (x >= fs.x1 && x <= fs.x2 && z >= fs.z1 && z <= fs.z2) return x < F1_SPLIT_X ? 3 : 4;
-  // 2027-01-03 PR #60 → PR #61: 서쪽 서비스/창고 스트립(창고 1~5 · 직원실 · 관리실)은 2단계(뷰티 코너 확장)와 함께 열린다.
-  //   Day 1 봉쇄(로비→북측 홀 우회 0)를 지키기 위해 1단계에서는 f1StageGate=false — 문은 있으나 잠긴 구역이다.
+  // 2027-01-03 PR #60 → PR #61 → PR #65: 서쪽 서비스/창고 스트립(창고 1~5 · 관리실)은 2단계(뷰티 코너 확장)와 함께 열린다.
+  //   Day 1 봉쇄(로비→북측 홀 우회 0)를 지키기 위해 1단계에서는 f1StageGate=false — 개구부는 있으나 잠긴 구역이다.
   //   창고 5칸의 개별 해금은 f1WarehouseGate(state) 가 맡는다(state 미지정 = 이 2단계 게이트 그대로).
   if (x >= F1_SERVICE_STRIP.x1 && x <= F1_SERVICE_STRIP.x2 + 0.35 && z >= F1_SERVICE_STRIP.z1 && z <= F1_SERVICE_STRIP.z2) return 2;
   return 0;

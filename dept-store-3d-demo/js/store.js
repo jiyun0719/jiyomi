@@ -4730,18 +4730,21 @@ function buildExterior(scene, W, M) {
   // 주차장 서쪽 보도 + 경계석 + 볼라드 + 가로등 — 동쪽 보도·연석·볼라드는 램프 입구를 막고 있어 걷어냈다
   //   2027-01-03 PR #62: 서쪽 보도·경석·볼라드·화분·가로등이 1F 서쪽 서비스/창고 스트립 안으로 관통하던 문제
   //   (x -21.8~-17.55 · z -20.5~18.2) → 서쪽 스트립 바깥 x < -22.0 으로 통째로 이동(보도 wx-3.4, 연석·볼라드·화분·가로등 함께).
+  //   2027-01-03 PR #65: 서쪽 스트립이 2배 폭(x -25.45~-17.55)으로 넓어짐 → 보도·연석·볼라드·화분·가로등을 스트립 바깥 x < -26.0 으로 다시 이동.
+  //   · 보도 wx -27.8 (폭 3.0 → x -29.3~-26.3) · 연석 inner -26.35 (최대 -26.24) · 볼라드 bolX -26.55 (최대 -26.42) · 화분 -27.1±0.42 (최대 -26.68) · 가로등 -28.4/-28.0 (최대 -27.55) — 전부 < -26.0.
+  //   · 서쪽 스트립 서벽(x -25.45~-25.25 · z -20.25~18.0)을 따라 z -16.1~13.9 구간에 나란히 — 남쪽 외곽 배경 상가(z≥16 · x≤-26)와 겹치지 않는다.
   for (const sx of [-1]) {
     // Phase A: 동쪽 보도(·가로등·화분·볼라드)는 지하주차장 램프(x 18.3~22.7)와 겹쳐 공중에 떠 있었다 → 램프 바깥(동쪽)으로 옮긴다
-    const wx = sx < 0 ? -24.2 : 26.6;
-    const inner = sx < 0 ? -22.7 : 25.1;
-    const bolX = sx < 0 ? -22.95 : 25.0;
-    const walk = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 14.0), new THREE.MeshStandardMaterial({ map: TEX.sidewalkTex(), roughness: 0.9 }));
+    const wx = sx < 0 ? -27.8 : 26.6;
+    const inner = sx < 0 ? -26.35 : 25.1;
+    const bolX = sx < 0 ? -26.55 : 25.0;
+    const walk = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 30.0), new THREE.MeshStandardMaterial({ map: TEX.sidewalkTex(), roughness: 0.9 }));
     walk.rotation.x = -Math.PI / 2;
-    walk.position.set(wx, 0.03, 21.5);
+    walk.position.set(wx, 0.03, -1.1);
     scene.add(walk);
-    addBox(scene, 0.22, 0.16, 14.0, M.steel, inner, 0.08, 21.5, { receive: true });
+    addBox(scene, 0.22, 0.16, 30.0, M.steel, inner, 0.08, -1.1, { receive: true });
     for (let i = 0; i < 4; i++) {
-      const lz = 16.4 + i * 3.6;
+      const lz = -14.6 + i * 7.5;
       addBox(scene, 0.09, 4.6, 0.09, M.darkMetal, wx + sx * 0.6, 2.3, lz, { receive: false });
       addBox(scene, 0.9, 0.09, 0.09, M.darkMetal, wx + sx * 0.2, 4.55, lz, { receive: false });
       addBox(scene, 0.34, 0.1, 0.24, M.lightPanel, wx, 4.5, lz, { receive: false });
