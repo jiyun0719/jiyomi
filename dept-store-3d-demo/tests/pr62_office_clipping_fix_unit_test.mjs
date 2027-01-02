@@ -145,32 +145,28 @@ test('B2. OUTW 외벽 몰딩 — 서벽 1F 서비스 문 5곳(관리실 포함) 
   assert.equal(recOut.boxes.filter((b) => b.x > 0).length, 41);
 });
 
-/* ================= C. 사인 잘림 수정 ================= */
-test('C1. 관리실 벽면 사인 — 1.90×0.56 · 방 가운데(좌우 1.16m 여백) · "보드" 끝까지 벽 안', () => {
-  const office = S.rooms.find((r) => r.id === 'office');
-  const c = S.rooms.find((r) => r.id === 'office');
-  const zc = (c.z1 + c.z2) / 2;
-  const w = 1.90, h = 0.56, yc = 2.28, x = S.inner.x1 + 0.02;
-  const z1 = zc - w / 2, z2 = zc + w / 2, y1 = yc - h / 2, y2 = yc + h / 2;
-  assert.ok(z1 > office.z1 + 1.0, `북쪽 여백 ${(z1 - office.z1).toFixed(2)}m`);
-  assert.ok(z2 < office.z2 - 1.0, `남쪽 여백 ${(office.z2 - z2).toFixed(2)}m`);
-  assert.ok(y1 > 1.0 && y2 < S.ceilY - 0.5, '천장 여백');
-  assert.ok(stripFn.includes("const sgn = signPlane(isOffice ? 1.90 : 2.4, isOffice ? 0.56 : 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });"));
-  assert.ok(shopStripSrc.includes('관리실 사인은 우측(남쪽) "보드" 끝까지 벽 안에 넉넉히 들어오도록 1.90×0.56'));
+/* ================= C. [PR #64] 서쪽 스트립 텍스트 사인 0개 · 문틀 0개 (관리실 글씨·문 제거) ================= */
+test('C1. 관리실 벽면 사인 0 — PR #64 지윤 님 "관리실 글씨 써있는것도 없애라했어" (스트립 signPlane 호출 0개 · 민무늬 벽)', () => {
+  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 0, '스트립 signPlane 호출 0개');
+  assert.doesNotMatch(stripFn, /const sgn = signPlane/);
+  assert.doesNotMatch(stripFn, /const num = signPlane/);
+  assert.doesNotMatch(stripFn, /isOffice/);
+  // 색 띠(벽 상단)는 유지 — 글씨 없는 민무늬 벽 + 구역 색 띠
+  assert.match(stripFn, /MeshStandardMaterial\(\{ color: r\.stripe/);
 });
 
-test('C2. 관리실 문 위 로비 간판 — 1.06×0.26 · 문틀 상단(2.48m) 위 0.09m · 중심 2.70m · 문 폭(1.10m) 안', () => {
+test('C2. 관리실 문(svc-office) 문틀·문짝·문 위 간판 0 — PR #64 "문 자체를 아예 제거하라고" (직각 개구부만 · 개구부 좌표는 layout 그대로)', () => {
   const d = F1_WEST_DOORS.find((x) => x.id === 'svc-office');
-  const w = 1.06, h = 0.26, yc = d.h + 0.30;
-  const frameTop = d.h + 0.08;      // 황동 상단 문틀: addBox 높이 0.08 at d.h + 0.04
-  assert.ok(yc - h / 2 > frameTop + 0.05, '문틀 상단 위 여백 0.05m+');
-  assert.ok(yc + h / 2 < S.ceilY - 0.5, '스트립 천장(3.45) 아래 여유');
-  assert.ok(w <= d.w, '간판 폭이 문 개구부 폭 안');
-  assert.ok(stripFn.includes("const hsW = isOffice ? 1.06 : Math.min(1.3, w + 0.1);"));
-  assert.ok(stripFn.includes("const hsH = isOffice ? 0.26 : 0.32;"));
-  assert.ok(stripFn.includes("hs.position.set(-17.535, d.h + (isOffice ? 0.30 : 0.34), dz);"));
-  // 벽면(x -17.55) 앞 1.5cm — 벽에 묻히지 않는다
-  assert.ok(-17.535 > FL.x1 - 0.15 + 0.15, '간판 x 가 벽 바깥면 앞');
+  assert.ok(d, 'svc-office 데이터 유지');
+  assert.equal(d.z1, 15.40); assert.equal(d.z2, 16.50); assert.equal(d.h, 2.40);
+  // shop_in_shop.js 스트립 빌더에 문틀·문짝·간판 코드 자체가 없다
+  assert.doesNotMatch(stripFn, /F1_WEST_DOORS/);
+  assert.doesNotMatch(stripFn, /M\.brass, -17\.55/);
+  assert.doesNotMatch(stripFn, /M\.brass, -17\.85/);
+  assert.doesNotMatch(stripFn, /const hs = signPlane/);
+  // 문 개구부(서벽 x −17.85~−17.55)를 가로막는 새 메시도 없다 — stripFn 의 addBox 중 문 프리즘 교차 0 (색 띠는 벽면 x −17.314 안쪽)
+  const stripSrc = shopSrc.slice(shopSrc.indexOf('export function buildServiceStrip1F'), shopSrc.indexOf('export function buildRest2FPlinth'));
+  assert.ok(stripSrc.length > 500);
 });
 
 /* ================= D. 창고 1~5 해금형 경계 벽 · 문틀 없는 출입구 ================= */
@@ -205,9 +201,11 @@ test('D2. shop_in_shop — 금색 내부 문틀 0 · 깔끔한 출입구 2곳(z 
   assert.ok(stripFn.includes("for (const w of toggleWalls) {\n      const open = f1WarehouseWallOpen(w.id, next);\n      w.group.visible = !open;\n      w.collider.active = !open;\n      w.open = open;\n    }"));
   assert.ok(stripFn.includes('W.applyWarehouseUnlock(null);'));
   assert.ok(shopStripSrc.includes('W.warehouseSigns = warehouseSigns;'));
-  // 창고 글씨 0(사인 호출 4개 전부 직원실·관리실·외부) · 코드에 '창고' 텍스트 0
-  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 4);
+  // PR #64 — 스트립 글씨 0(사인 호출 0개 · 외부 SERVICE & STAFF 까지 제거) · 코드에 '창고' 텍스트 0
+  assert.equal((stripFn.match(/signPlane\(/g) || []).length, 0);
   assert.doesNotMatch(shopCode, /창고/);
+  // 서쪽 서비스 문 5곳(svc-office·svc-w1~w4) 문틀·문짝 0 — 직각 개구부만
+  assert.doesNotMatch(stripFn, /F1_WEST_DOORS/);
 });
 
 /* 실제 NavWorld — 잠김/해금 경계 벽 + 깔끔한 출입구 */

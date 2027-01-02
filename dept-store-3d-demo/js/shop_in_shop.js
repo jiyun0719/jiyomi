@@ -1,4 +1,4 @@
-// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03 → PR #61 서쪽 창고 5칸 균일·해금형·창고 글씨 제거) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
+// 1F 샵인샵 Step 1 (PR #60 · 2027-01-03 → PR #61 창고 5칸 균일·해금형 → PR #64 서쪽 스트립 글씨·문틀 전부 0) — 동쪽 코어 화장실(남향)·ELV 타워 + 서쪽 서비스/창고 스트립 + 2F 화장실 기단.
 //   · 좌표 단일 출처: layout.js 의 F1_REST_LAYOUT · F1_EAST_CORE · F1_SERVICE_STRIP · F1_WEST_DOORS · F1_REST_2F_PLINTH.
 //   · 기존 store.js/floors.js 의 개체 생성 수 가드(lighting_tone T7)를 건드리지 않도록 새 구조물은 이 모듈에서만 짓는다.
 //   · 콜라이더는 모두 floor 0(1F) 이며 기존 외벽 콜라이더 띠(서벽 x -18.05~-17.2 · 동벽 17.2~18.05 · 북벽 z -20.75~-19.9)와
@@ -402,10 +402,8 @@ export function buildServiceStrip1F(scene, W, host) {
   addBox(g, S.x2 - S.x1 + 0.02, 0.95, 0.06, M.deepGreen, (S.x1 + S.x2) / 2, 0.475, S.z2 + 0.03, { receive: false });
   addBox(g, S.x2 - S.x1 + 0.04, 0.04, 0.08, M.brass, (S.x1 + S.x2) / 2, 0.98, S.z2 + 0.04, { receive: false });
   addBox(g, S.x2 - S.x1 + 0.04, 0.14, 0.1, M.cream, (S.x1 + S.x2) / 2, H - 0.2, S.z2 + 0.05, { receive: false });
-  // 외부 간판(서쪽 주차장 면)
-  const outSign = signPlane(3.0, 0.62, 'SERVICE & STAFF', '직원실 · 관리실', { tone: 'light', glow: 0.6, px: 1024, mesh: { ry: -Math.PI / 2 } });
-  outSign.position.set(S.x1 - 0.065, 2.5, 12.6);
-  g.add(outSign);
+  // 2027-01-03 PR #64 (지윤 님 "관리실 글씨 써있는것도 없애라했어") — 서쪽 스트립 텍스트 사인(signPlane) 전부 0개:
+  //   외부 간판 · 직원실·관리실 벽면 사인 · 번호판 · 홀 쪽 문 위 간판을 모두 제거했다(민무늬 벽만).
 
   // ── 지붕 slab(y CY~H) · 천장(CY) — 탑뷰에서는 숨긴다
   const roof = addBox(g, S.x2 - S.x1, H - CY, S.z2 - S.z1, stone, (S.x1 + S.x2) / 2, (CY + H) / 2, (S.z1 + S.z2) / 2, { receive: false });
@@ -440,48 +438,14 @@ export function buildServiceStrip1F(scene, W, host) {
   W.addCollider(I.x1, -18.05, S.z1, I.z1, { floor: 0, tag: 'service-wall' });
   W.addCollider(I.x1, -18.05, I.z2, S.z2, { floor: 0, tag: 'service-wall' });
 
-  // ── 구역별 벽면 사인(서벽 안쪽 면 · 동쪽을 향함) + 입구 간판(홀 쪽 서벽 면) — 창고 1~5 는 민무늬(사인 0)
-  const roomByZ = (z) => S.rooms.find((r) => z >= r.z1 && z <= r.z2) || S.rooms[0];
+  // ── PR #64: 서쪽 스트립 텍스트 사인 0개 · 문틀/문짝 0개 ──
+  //   지윤 님 "관리실 글씨 써있는것도 없애라했어" · "문 금속판 제거가 아니고 문 자체를 아예 제거하라고"
+  //   → 벽면 사인·번호판·문 위 간판(signPlane) 전부 제거, 서벽 문 5곳(F1_WEST_DOORS)의 황동/나무 문틀·문짝도
+  //     전부 제거해 군더더기 없는 직각 개구부(열린 통로)만 남긴다. 콜라이더·문 개구부 좌표는 layout.js 그대로 보존.
   for (const r of S.rooms) {
     const zc = (r.z1 + r.z2) / 2, len = r.z2 - r.z1;
-    const isWarehouse = r.kind === 'warehouse';
-    // 큰 벽면 사인 — 직원실·관리실만, 창고는 글씨 없이 민무늬 벽
-    //   관리실 사인은 우측(남쪽) "보드" 끝까지 벽 안에 넉넉히 들어오도록 1.90×0.56 으로 줄여 방 가운데 둔다(좌우 여백 1.16m).
-    if (!isWarehouse) {
-      const isOffice = r.id === 'office';
-      const sgn = signPlane(isOffice ? 1.90 : 2.4, isOffice ? 0.56 : 0.66, r.label, r.sub, { tone: 'light', glow: 0.8, px: 1024, mesh: { ry: Math.PI / 2 } });
-      sgn.position.set(I.x1 + 0.02, 2.28, zc);
-      g.add(sgn);
-    }
-    // 구역 색 띠(벽 상단) — 창고 포함 7칸 모두 유지
+    // 구역 색 띠(벽 상단)만 유지 — 글씨·사인 0(창고 포함 7칸 모두 민무늬 벽 + 색 띠)
     addBox(g, 0.03, 0.10, len - 0.4, new THREE.MeshStandardMaterial({ color: r.stripe, roughness: 0.5, emissive: r.stripe, emissiveIntensity: 0.25 }), I.x1 + 0.016, 2.78, zc, { cast: false, receive: false });
-    // 구역 표지판(바닥 모서리) — 작은 번호판(직원실·관리실만, 창고는 없음)
-    if (!isWarehouse) {
-      const num = signPlane(0.55, 0.5, r.label, '1F SERVICE', { tone: 'dark', glow: 0.45, px: 512, mesh: { ry: Math.PI / 2 } });
-      num.position.set(I.x1 + 0.02, 1.62, r.z1 + 0.42);
-      g.add(num);
-    }
-  }
-  // 건물 서벽을 뚫는 문 5곳 — 홀 쪽 간판·문틀(문 자체는 열린 출입구)
-  for (const d of F1_WEST_DOORS) {
-    const room = roomByZ((d.z1 + d.z2) / 2);
-    const dz = (d.z1 + d.z2) / 2, w = d.z2 - d.z1;
-    // 홀 쪽(x -17.55 면) 황동 문틀 + 간판
-    for (const sz of [d.z1 + 0.04, d.z2 - 0.04]) addBox(g, 0.10, d.h + 0.06, 0.08, M.brass, -17.55 + 0.03, (d.h + 0.06) / 2, sz, { receive: false, cast: false });
-    addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.55 + 0.03, d.h + 0.04, dz, { receive: false, cast: false });
-    // 홀 쪽 문 위 간판 — 창고 1~4 문은 민무늬(글씨 0), 관리실 문만 유지
-    //   관리실 문 간판은 문틀 상단(2.48m) 위에 작게(1.06×0.26 · 중심 2.70m) — 윗부분이 잘리지 않게 문틀과 여백을 두고 내렸다.
-    if (room.kind !== 'warehouse') {
-      const isOffice = room.id === 'office';
-      const hsW = isOffice ? 1.06 : Math.min(1.3, w + 0.1);
-      const hsH = isOffice ? 0.26 : 0.32;
-      const hs = signPlane(hsW, hsH, room.label, room.sub, { tone: 'light', glow: 0.75, px: 1024, mesh: { ry: Math.PI / 2 } });
-      hs.position.set(-17.535, d.h + (isOffice ? 0.30 : 0.34), dz);
-      g.add(hs);
-    }
-    // 반대편(스트립 안쪽 x -17.85 면)에도 문틀
-    for (const sz of [d.z1 + 0.04, d.z2 - 0.04]) addBox(g, 0.10, d.h + 0.06, 0.08, M.brass, -17.85 - 0.03, (d.h + 0.06) / 2, sz, { receive: false, cast: false });
-    addBox(g, 0.10, 0.08, w + 0.08, M.brass, -17.85 - 0.03, d.h + 0.04, dz, { receive: false, cast: false });
   }
 
   /* 창고 5칸 해금 — 경계 벽 개폐 연결(2027-01-03 PR #62 지윤 님 "해금할때마다 바로 나오는구조로하자").
