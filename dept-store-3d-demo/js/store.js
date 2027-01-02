@@ -2501,7 +2501,8 @@ function buildBoutique(scene, W, M, cfg) {
   addBox(group, wDisp - 0.10, 0.86, 0.03, cabBackMat, 0, 0.52, zB + 0.11, flat);
   addBox(group, wDisp - 0.26, 0.02, 0.03, M.lightStrip, 0, 0.86, zB + D - 0.06, flat);
   addBox(group, wDisp - 0.26, 0.02, 0.03, M.lightStrip, 0, 0.50, zB + D - 0.07, flat);
-  for (const sx of [-0.66, 0.66]) addBox(group, 0.035, 0.84, D - 0.08, M.brassDim, sx, 0.52, zB + D / 2 - 0.02, flat);
+  // PR #57: 하부 캐비닛 6열 확장에 맞춰 황동 구분판 2개를 상자 2·3열 / 4·5열 사이 간격(±0.60)에 정렬한다
+  for (const sx of [-0.60, 0.60]) addBox(group, 0.035, 0.84, D - 0.08, M.brassDim, sx, 0.52, zB + D / 2 - 0.02, flat);
 
   // ── 벽면 진열 선반 3단 — 단의 상품이 옷걸이형(garment)이면 선반 판을 빼고 행거 봉만 둔다
   //   (예전엔 코트·원피스가 아래 선반 판을 그대로 뚫고 내려왔다)
@@ -2635,10 +2636,14 @@ function buildBoutique(scene, W, M, cfg) {
 
   group.updateMatrixWorld(true);
 
-  // ── 스톡 캐비닛 6칸 (진열장 하부)
+  // ── 스톡 캐비닛 12칸 (진열장 하부 · PR #57: 2줄×6열)
+  //   내부 클리어 폭 = wDisp 4.0 - 좌우 측판 0.09×2 = 3.82m(±1.91)
+  //   상자 0.42m×6열 · 균등 간격 0.60m → 끝 상자 바깥 ±1.71(측판 여유 0.20) · 인접 상자 간 0.18m
+  //   세로는 아래줄 0.12~0.42 · 위줄 0.58~0.88 (밑판 윗면 0.10 · 선반 판 밑면 0.92 안에 수납)
   const rack = { slots: [], boxes: [] };
   const rackYs = [0.58, 0.12];   // S1: 위 칸(손닿는 높이)부터 채운다 — 예전엔 맨 아래 0.12m 부터 차서 어두운 바닥 쪽 상자가 안 보였다
-  for (const y of rackYs) for (const sx of [-1.2, 0, 1.2]) rack.slots.push({ local: new THREE.Vector3(sx, y, zB + 0.34) });
+  const rackXs = [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5];   // PR #57: 6열 균등(간격 0.60m · 상자 폭 0.42m)
+  for (const y of rackYs) for (const sx of rackXs) rack.slots.push({ local: new THREE.Vector3(sx, y, zB + 0.34) });
   rack.group = group;
   rack.shelfYs = rackYs;
   mod.boxStand = localToWorld(cfg, 0, zF + 0.92);

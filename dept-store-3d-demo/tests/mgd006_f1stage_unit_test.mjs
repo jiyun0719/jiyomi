@@ -499,10 +499,14 @@ if (Object.values(have).every(Boolean)) {
   const total = wall + (isl ? Number(isl[1]) : 0);
   const hasIds = /id: 'bo_lum'/.test(productsSrc) && /handcream/.test(block) && /lipbalm/.test(block) && /perfume/.test(block) && /brand: 'lumiere'/.test(block);
   const rackYs = /const rackYs = \[([^\]]+)\]/.exec(storeSrc);
-  const rackN = rackYs ? rackYs[1].split(',').length * 3 : 0;
+  const rackXs = /const rackXs = \[([^\]]+)\]/.exec(storeSrc);
+  // PR #57: 하부 스톡 캐비닛 6칸 → 12칸 (2줄×6열) — 행·열 수를 원문에서 읽어 곱한다
+  const rackRows = rackYs ? rackYs[1].split(',').filter((s) => s.trim()).length : 0;
+  const rackCols = rackXs ? rackXs[1].split(',').filter((s) => s.trim()).length : 0;
+  const rackN = rackRows * rackCols;
   const shelfSuffix = /cfg\.id \+ '_'/.test(storeSrc) && /cfg\.id \+ '_island'/.test(storeSrc);
-  check('G1_bo_lum_29_slots_6_rack_ids_preserved', total === 29 && wall === 21 && Number(isl && isl[1]) === 8 && rackN === 6 && hasIds && shelfSuffix,
-    { levels, wall, island: isl && Number(isl[1]), total, rackN, hasIds });
+  check('G1_bo_lum_29_slots_12_rack_ids_preserved', total === 29 && wall === 21 && Number(isl && isl[1]) === 8 && rackN === 12 && hasIds && shelfSuffix,
+    { levels, wall, island: isl && Number(isl[1]), total, rackRows, rackCols, rackN, hasIds });
 }
 
 console.log('SUMMARY ' + JSON.stringify({ src: srcPath, pass: results.pass, fail: results.fail, total: results.pass + results.fail }));
