@@ -1,6 +1,7 @@
 // MGD-EXPANSION-WALL-001 (Phase 1 + 2027-01-02 스타터룸 완전 밀폐) — 미해금 구역 경계 벽 렌더 + 개폐 + 콜라이더 + 에스컬레이터 토글.
 //   · 2027-01-02 재설계(지윤 님 확정 스케치 · Supermarket Together 방식):
-//     - 1F 기본 스타터 룸 = 직사각형 1칸 [x -12.81~-5.65 · z 4.35~13.5]. 남측(z=13.5)은 로비로 열린 입구 — 가벽 0.
+//     - 1F 기본 스타터 룸 = 스타터 코너 남측 1자 오픈 매장 [x -17.00~-4.60 · z 4.35~13.5]. 남측(z=13.5) 12.1m 전면은 로비로 통째로 열린 입구 — 가벽 0.
+//       (PR #42 '1자 직선' 정리 — 잠긴 2단계는 매장 뒤쪽 북측 밴드 하나뿐, 로비에서 보이는 경계 벽은 s2-back 한 장의 직선)
 //     - 미개방 구역(스타터 나머지 · 명품관 서/동측)은 잠긴 동안에만 **두께 0.30m 진짜 벽**(바닥→천장 7.75m)으로
 //       빈틈 0 봉쇄한다. 해금되면 그 구역 벽이 통째로 사라져 열린 매장으로 이어진다(직선 경계 벽이 바깥으로 밀려나는 방식).
 //     - floor:B1 / floor:2F: 잠금 중에는 에스컬레이터·유리 난간·안내 간판·바닥 구멍을 전부 숨기고 대리석 슬래브로 덮는다.
@@ -12,7 +13,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import {
   L, F1_STAGE_BARRIERS, EXPANSION_WALL_POINTS, EXPANSION_WALL_PANELS, EXPANSION_WALL_COLLIDERS,
-  expansionWallOpen, expansionNextPoints,
+  expansionWallOpen, expansionNextPoints, setF1RampActive,
 } from './layout.js';
 
 const ATLAS_COLS = 4, ATLAS_ROWS = 8, TW = 512, TH = 256;
@@ -259,9 +260,9 @@ export function buildExpansionWalls(scene, W, M) {
     }
     const cap = new THREE.CylinderGeometry(0.10, 0.16, 0.22, 12); cap.translate(cx, 5.40, cz); goldGeos.push(cap);
     const ball = new THREE.SphereGeometry(0.12, 10, 8); ball.translate(cx, 5.05, cz); glowGeos.push(ball);
-    // 크라운 코브 발광 띠 — 기본 룸 3면(북·서·동) 벽면 상단(y 7.42)
+    // 크라운 코브 발광 띠 — 기본 룸 3면(북 s2-back · 서 s2-west-outer · 동 s2-east) 벽면 상단(y 7.42, PR #42 1자 오픈 매장 폭 12.1m 기준)
     const strip = (w, d, x, y, z) => { const b = new THREE.BoxGeometry(w, 0.05, d); b.translate(x, y, z); glowGeos.push(b); };
-    strip(6.9, 0.05, cx, 7.42, 4.38); strip(0.05, 8.9, -12.78, 7.42, 8.92); strip(0.05, 8.9, -5.68, 7.42, 8.92);
+    strip(11.96, 0.05, -10.95, 7.42, 4.38); strip(0.05, 9.05, -16.96, 7.42, 8.93); strip(0.05, 9.05, -4.94, 7.42, 8.93);
     const g = new THREE.Group(); g.name = 'starter-boutique-chandelier';
     const merge = (arr, mat, name) => {
       if (!mat || !arr.length) return;
@@ -414,11 +415,14 @@ export function buildExpansionWalls(scene, W, M) {
       const open = !!openMap[id];
       for (const c of recs[id].colliders) c.active = c.escFloor0 ? false : !open;
     }
-    // 2F: 기존 buildShaft 게이트(W.floor2Gate) · 계단 파티션 콜라이더도 같은 상태로
-    //   (파티션 태그는 'partition-stairsL'·'partition-stairsR' — 접두 일치로 둘 다 처리)
-    const o2 = !!openMap['floor:2F'];
-    if (W.floor2Gate) for (const c of W.floor2Gate) c.active = !o2;
-    for (const c of W.colliders) if (String(c.tag).indexOf('partition-stairs') === 0) c.active = !o2;
+    // 2F: 기존 buildShaft 게이트(W.floor2Gate) · 계단 파티션 콜라이더('partition-stairsL'·'partition-stairsR').
+    //   · 2027-01-02 PR #42 — 1자 오픈 매장 안으로 서측 웰 자리가 들어온다. B1·2F 가 둘 다 잠금이면 웰은 대리석 슬래브로 덮인
+    //     평평한 바닥이므로(에스컬레이터·램프·구멍 전부 숨김) 이 게이트를 끄고 매장 안을 자유롭게 걷는다.
+    //   · B1 만 열고 2F 가 잠긴 상태(=예전과 같은 조건, !o2)에는 서측 웰 남측 승강구를 예전처럼 게이트로 막는다.
+    //   · 2F 가 열리면 기존과 같이 비활성 — 램프·측면 콜라이더 escalator-side/ramp · escShaft 가 그 역할을 맡는다.
+    const gateOn = !!openMap['floor:B1'] && !openMap['floor:2F'];
+    if (W.floor2Gate) for (const c of W.floor2Gate) c.active = gateOn;
+    for (const c of W.colliders) if (String(c.tag).indexOf('partition-stairs') === 0) c.active = gateOn;
   }
 
   function refreshRenderable(openMap) {
@@ -443,6 +447,8 @@ export function buildExpansionWalls(scene, W, M) {
       state = { floors: { ...(st && st.floors) }, zones: { ...(st && st.zones) }, f1Unlocked: Math.max(1, Math.min(4, Math.round(Number(st && st.f1Unlocked) || 1))) };
       const openMap = {};
       for (const p of EXPANSION_WALL_POINTS) openMap[p.id] = expansionWallOpen(p.id, state);
+      // 2027-01-02 PR #42 — 2F 잠금 중엔 램프·에스컬레이터 숨김 + 슬래브 덮개 → 1F surfaceY 가 덮인 웰 바닥을 램프로 보지 않는다
+      setF1RampActive(!!openMap['floor:2F']);
       for (const p of EXPANSION_WALL_POINTS) setPointVisible(p.id, !openMap[p.id], !!opts.animate);
       applyColliders(openMap);
       refreshRenderable(openMap);
@@ -462,6 +468,7 @@ export function buildExpansionWalls(scene, W, M) {
       state = { ...base, f1Unlocked: Math.max(1, Math.min(4, Math.round(Number(stage) || 1))) };
       const openMap = {};
       for (const p of EXPANSION_WALL_POINTS) openMap[p.id] = expansionWallOpen(p.id, state);
+      setF1RampActive(!!openMap['floor:2F']);
       for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) setPointVisible(id, !openMap[id], !!opts.animate);
       for (const id of ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']) for (const c of (recs[id] ? recs[id].colliders : [])) c.active = c.escFloor0 ? false : !openMap[id];
       updateBadges(state);

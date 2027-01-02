@@ -176,9 +176,10 @@ test('B4. 첫 매장(1F 1단계 LUMIÈRE 입구 -6.75, 12.6) → 하역장(-12, 
   let len = 0; let px = -6.75, pz = 12.6;
   for (const q of p) { len += Math.hypot(q.x - px, q.z - pz); px = q.x; pz = q.z; }
   assert.ok(len >= Math.hypot(5.25, 9.9) - 0.1, `경로 길이 ${len.toFixed(1)}m`);
-  // 잠긴 1F 스타터 나머지(2단계 구역)는 여전히 보행 불가 — 인클레이브 밖 스타터(-15.5, 6.0) = 2단계
-  assert.equal(Layout.f1StageAt(-15.5, 6.0), 2);
-  assert.equal(nav.inRegion(0, -15.5, 6.0), false, '잠긴 1F 2단계 구역');
+  // 잠긴 1F 스타터 나머지(2단계 구역)는 여전히 보행 불가 — PR #42 1자 정리 후 2단계는 매장 뒤 북측 밴드(z 2.2~4.35)
+  assert.equal(Layout.f1StageAt(-15.5, 6.0), 1, '구 2단계 서측 밴드는 1단계 1자 오픈 매장으로 편입');
+  assert.equal(Layout.f1StageAt(-15.5, 3.0), 2);
+  assert.equal(nav.inRegion(0, -15.5, 3.0), false, '잠긴 1F 2단계 구역(북측 밴드)');
   assert.equal(Layout.f1StageAt(3.0, 8.0), 3);
   assert.equal(nav.inRegion(0, 3.0, 8.0), false, '잠긴 1F 명품관 서·중앙(3단계)');
   assert.equal(Layout.f1StageAt(8.0, 8.0), 4);

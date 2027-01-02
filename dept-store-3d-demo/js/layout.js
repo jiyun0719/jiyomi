@@ -347,11 +347,18 @@ export function outdoorY(x, z) {
   if (z <= 50.7) return 0.002;
   return null;
 }
+/* 2027-01-02 PR #42 — 2F 잠금 중에는 2F 에스컬레이터·램프를 아예 숨기고 1F 웰 바닥을 대리석 슬래브로 덮어 평평한 바닥이다.
+   (1자 오픈 매장 안으로 서측 웰 자리 x -15~-13 · z 4.35~13.5 가 들어온다)
+   → 1F(floor 0)의 surfaceY 가 덮인 바닥을 램프 높이(rampY)로 올려 잡지 않도록 "2F 램프 활성" 스위치 하나를 둔다.
+   expansion_walls.applyState 가 floor:2F 개방 여부로 갱신하고, 기본값 true = 기존 동작(2F 개방·테스트 단독 실행). */
+let f1RampActive = true;
+export function setF1RampActive(on) { f1RampActive = !!on; }
+export function f1RampActiveNow() { return f1RampActive; }
 export function surfaceY(x, z, floor) {
   const c = floor === null || floor === undefined ? 0 : floor;
   if (c === 6) return pRampY(z);
   if (c === 7) return b1RampY(z, x);
-  if (c === 2 || ((c === 0 || c === 1) && inRamp(x, z))) return rampY(z);
+  if (c === 2 || (inRamp(x, z) && (c === 1 || (c === 0 && f1RampActive)))) return rampY(z);
   if (c === 0) { const oy = outdoorY(x, z); if (oy !== null) return oy; }   // 1F 바깥 광장 포장 높이
   return floorY(c);
 }
@@ -446,15 +453,19 @@ export function boothModule(cfg) {
      정책 확정 전까지 2F/B1 개방 조건·후반 확장비·3F 자동매출 정책은 현행 유지.
    ========================================================================================== */
 /* 2027-01-02 스타터룸 완전 밀폐 + 에스컬레이터 봉쇄 (지윤 님 확정 스케치)
-   · 1F 기본 스타터 룸 = 직사각형 1칸 [x -12.81~-5.65 · z 4.35~13.5] — 남측(z=13.5)은 로비로 열린 입구(가벽 0).
-     (구 입구·대기 회랑 + 그 사이 전면 가림막을 없애고 하나의 직사각형 매장으로 합쳤다 — LUMIÈRE 정면 시야 100% 확보)
    · 미개방 구역(스타터 나머지 · 명품관 서/동측)은 잠긴 동안에만 바닥→천장(7.75m)까지 꽉 막힌 두께 0.30m 경계 벽으로 둘러싼다.
      해금되면 그 구역의 경계 벽이 통째로 사라져 열린 매장으로 이어진다(직선 경계 벽이 바깥으로 밀려나는 방식).
-   · 명품관 z2 = 11.45 로 당겨 정문 매트 앞 입구 로비를 5.15m 이상 트이게 했다. */
-const F1_S1_ENCL  = { id: 'enclave',  x1: -12.81, x2: -5.65, z1: 4.35,  z2: 13.5 };    // 기본 스타터 룸(직사각형 1칸)
+   · 명품관 z2 = 11.45 로 당겨 정문 매트 앞 입구 로비를 5.15m 이상 트이게 했다.
+   · 2027-01-02 PR #42 스타터룸 '1자 직선' 정리 (지윤 님 피드백: "가운데 말고 그냥 1자로 쭉")
+     — 기본 스타터 룸을 스타터 코너 남측 전체 [x -17.00~-4.60 · z 4.35~13.5] 한 칸으로 펼쳤다.
+       남측 z=13.5 전면 12.1m(서벽 안쪽 -17.00 ~ 동벽 안쪽 -4.90)가 통째로 로비로 열린 1자 오픈 매장이고,
+       좌우로 튀어나오던 기본 룸 3면 벽(구 base-west/north/east)과 전면 벽조각(front-west/front-east)은 없앴다.
+     — 잠긴 2단계(뷰티 코너)는 매장 뒤쪽 북측 밴드 [x -17.00~-4.60 · z 2.20~4.35] 하나만 남는다.
+       로비에서 매장 안을 가로질러 보이는 유일한 경계 벽면 = `s2-back` 한 장(x -17.30~-4.60 · z 4.05~4.35)의 1자 직선. */
+const F1_S1_ENCL  = { id: 'enclave',  x1: -17.0, x2: -4.6, z1: 4.35,  z2: 13.5 };      // 기본 스타터 룸 = 스타터 코너 남측 1자 오픈 매장(전면 12.1m)
 const F1_SPLIT_X = 7.0;                                                                  // 3단계(서·중앙) / 4단계(동측) 경계
 
-// 단계 구역 — 1: 기본 직사각형 룸, 2: 스타터 코너 나머지(ESC 웰 제외), 3: 명품관 서·중앙, 4: 명품관 동측
+// 단계 구역 — 1: 기본 스타터 룸(남측 1자 오픈 매장), 2: 스타터 코너 나머지(북측 밴드 · ESC 웰 제외), 3: 명품관 서·중앙, 4: 명품관 동측
 export const F1_STAGE_ZONES = {
   1: [F1_S1_ENCL],
   2: [{ id: 'starter_rest', x1: L.zones.starter.x1, x2: L.zones.starter.x2, z1: L.zones.starter.z1, z2: L.zones.starter.z2 }],
@@ -466,12 +477,12 @@ export const F1_STAGE_ANCHORS = { enclave: F1_S1_ENCL, entrance: F1_S1_ENCL, wai
 
 // 4단계 정의 — cost 는 잠정 기준(총액 35,000원 = 현행 EXPANSIONS.fashion 35,000원과 동일)
 export const F1_STAGES = [
-  { stage: 1, cost: 0, area: 65.514, areaDoc: 65.51, cumDoc: 65.51,
+  { stage: 1, cost: 0, area: 95.16, areaDoc: 95.16, cumDoc: 95.16,
     label: '1F 1단계 · LUMIÈRE 스타터 룸',
-    desc: 'LUMIÈRE 부티크 스타터 룸(직사각형 1칸 · 65.51㎡). 기본 개방 구역입니다.' },
-  { stage: 2, cost: 10000, area: 52.006, areaDoc: 52.01, cumDoc: 117.52,
+    desc: 'LUMIÈRE 부티크 스타터 룸(1자 오픈 매장 · 95.16㎡). 로비에 12.1m 전면이 통째로 열린 기본 개방 구역입니다.' },
+  { stage: 2, cost: 10000, area: 22.36, areaDoc: 22.36, cumDoc: 117.52,
     label: '1F 2단계 · 뷰티 코너 확장',
-    desc: '스타터 코너 나머지(52.01㎡)와 향수·카운터·테스터·쇼케이스·상담 가구 7종. 스타터 경계 벽을 전부 철거해 스타터 코너 전체(117.52㎡)를 엽니다.' },
+    desc: '스타터룸 뒤쪽 뷰티 코너(22.36㎡)와 향수·카운터·테스터·쇼케이스·상담 가구 7종. 매장 뒤쪽 1자 경계 벽을 철거해 스타터 코너 전체(117.52㎡)를 엽니다.' },
   { stage: 3, cost: 15000, area: 57.35, areaDoc: 57.35, cumDoc: 174.87,
     label: '1F 3단계 · 명품관 서·중앙',
     desc: '명품관 서·중앙(57.35㎡)과 테스터·가방 가구 3종. bo_atelier 예약구역은 보존(비활성)됩니다.' },
@@ -482,19 +493,16 @@ export const F1_STAGES = [
 
 /* 1F 경계 벽(진짜 벽 0.30m 두께 · 높이 7.75m = 2F 천장까지) — until = 이 단계 이상에서 철거(충돌 비활성 + 벽 메시 철거).
    · rect [x1,x2,z1,z2] 는 벽이 차지하는 풋프린트(잠긴 구역 쪽에 세운다 — 열린 매장·로비 쪽 면이 경계선에 딱 맞는다).
-   · zone:1f-s2 (until 2): 기본 룸을 감싸는 스타터 나머지(북 밴드·서 밴드·동 밴드)의 외곽 + 기본 룸 3면(북·서·동) 벽. 남측 입구는 열어 둔다.
+   · zone:1f-s2 (until 2): 스타터 코너 외곽 3면(북·서·동) + 매장 뒤쪽 `s2-back` 1자 경계 벽 1장. 남측 z=13.5 전면 12.1m 는 통째로 열린 오픈 매장(가벽 0).
+     잠긴 2단계(뷰티 코너) = 뒤쪽 북측 밴드 하나 — 사방(북 s2-north-top · 서 s2-west-outer · 동 s2-east · 남 s2-back)이 바닥→천장 벽으로 완전 밀폐된다.
    · zone:1f-s3 (until 3): 명품관 서·중앙(서·북·전면) 벽.  zone:1f-s4 (until 4): 명품관 동측(칸막이 x=7 · 북·동·전면) 벽.
    · 잠금 중에는 s3벽 ∪ s4벽 = 명품관 전체 외곽 박스, 3단계 해금 후에는 s4 벽만 남아 동측 칸을 닫는다. */
 export const F1_STAGE_BARRIERS = [
-  // ── zone:1f-s2 — until 2 (8개)
-  { id: 's2-north-top',  section: '스타터 북측 외곽',       until: 2, rect: [-17.55, -4.60, 2.20, 2.50] },
-  { id: 's2-west-outer', section: '스타터 서측 외곽',       until: 2, rect: [-17.30, -17.00, 2.20, 13.50] },
-  { id: 's2-east',       section: '스타터 동측 외곽',       until: 2, rect: [-4.90, -4.60, 2.20, 13.50] },
-  { id: 's2-front-west', section: 'z=13.5 전면(서측 밴드)', until: 2, rect: [-17.55, -12.81, 13.20, 13.50] },
-  { id: 's2-front-east', section: 'z=13.5 전면(동측 밴드)', until: 2, rect: [-5.65, -4.60, 13.20, 13.50] },
-  { id: 's2-base-north', section: '기본 룸 북측 벽',        until: 2, rect: [-12.81, -5.65, 4.05, 4.35] },
-  { id: 's2-base-west',  section: '기본 룸 서측 벽',        until: 2, rect: [-13.11, -12.81, 4.35, 13.50] },
-  { id: 's2-base-east',  section: '기본 룸 동측 벽',        until: 2, rect: [-5.65, -5.35, 4.35, 13.50] },
+  // ── zone:1f-s2 — until 2 (4개): 매장 뒤쪽 1자 경계 벽 + 스타터 코너 외곽 3면
+  { id: 's2-north-top',  section: '스타터 북측 외곽(2단계 밴드 뒤)',      until: 2, rect: [-17.55, -4.60, 2.20, 2.50] },
+  { id: 's2-west-outer', section: '스타터 서측 외곽(매장 서벽)',          until: 2, rect: [-17.30, -17.00, 2.20, 13.50] },
+  { id: 's2-east',       section: '스타터 동측 외곽(매장 동벽)',          until: 2, rect: [-4.90, -4.60, 2.20, 13.50] },
+  { id: 's2-back',       section: '매장 뒤쪽 1자 경계 벽(2단계 밴드 앞)', until: 2, rect: [-17.30, -4.60, 4.05, 4.35] },
   // ── zone:1f-s3 — until 3 (3개)
   { id: 's3-west',       section: '명품관 서측(중앙 통로 쪽)', until: 3, rect: [0.80, 1.10, 2.20, 11.45] },
   { id: 's3-north',      section: '명품관 서·중앙 북측',     until: 3, rect: [0.80, 7.00, 2.20, 2.50] },
@@ -685,8 +693,8 @@ export const EXPANSION_WALL_COLLIDERS = {
    · plaques = 벽면에 붙는 작은 안내판(가로:세로 2:1 · w = 가로 폭 m · ry = 면 방향, 0=+z · π/2=+x · -π/2=-x · π=-z). */
 export const EXPANSION_WALL_H1F_CEIL = 7.75;
 export const EXPANSION_WALL_PANELS = {
-  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.75, badge: { x: -5.125, y: 2.17, z: 13.512 },
-    plaques: [{ x: -5.125, y: 1.42, z: 13.512, ry: 0, w: 0.9 }, { x: -14.6, y: 1.42, z: 13.512, ry: 0, w: 1.3 }] },
+  'zone:1f-s2': { kind: 'stageBarriers', until: 2, floor: '1F', h: 7.75, badge: { x: -14.2, y: 2.17, z: 4.362 },
+    plaques: [{ x: -14.6, y: 1.42, z: 4.362, ry: 0, w: 1.3 }, { x: -5.35, y: 1.42, z: 4.362, ry: 0, w: 0.7 }] },
   'zone:1f-s3': { kind: 'stageBarriers', until: 3, floor: '1F', h: 7.75, badge: { x: 3.9, y: 2.17, z: 11.462 },
     plaques: [{ x: 3.9, y: 1.42, z: 11.462, ry: 0, w: 1.3 }, { x: 0.788, y: 1.42, z: 7.0, ry: -Math.PI / 2, w: 1.3 }] },
   'zone:1f-s4': { kind: 'stageBarriers', until: 4, floor: '1F', h: 7.75, badge: { x: 9.1, y: 2.17, z: 11.462 },

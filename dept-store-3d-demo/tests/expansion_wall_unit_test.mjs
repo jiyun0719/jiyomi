@@ -55,12 +55,9 @@ function buildWorld(state, opts = {}) {
       if (f1 < b.until) cols.push({ x1: b.rect[0], x2: b.rect[1], z1: b.rect[2], z2: b.rect[3], floor: 0, tag: 'f1stage-barrier-' + b.id, active: true });
     }
   }
-  if (!Layout.expansionWallOpen('floor:2F', state)) {
-    for (const S of Layout.STAIRS) {
-      cols.push({ x1: S.x1 - 0.02, x2: S.x2 + 0.02, z1: S.z2 - 0.16, z2: S.z2 + 0.16, floor: 0, tag: 'floor2-gate', active: true });
-      cols.push({ x1: S.x1, x2: S.x2, z1: S.z1 - 0.02, z2: S.z1 + 0.22, floor: 1, tag: 'floor2-gate', active: true });
-    }
-  }
+  // floor2-gate · partition-stairs 콜라이더: 2027-01-02 PR #42 — B1·2F 둘 다 잠금이면 웰이 대리석 슬래브로 덮인 평평한 바닥이라
+  //   게임(expansion_walls.applyColliders)이 끄고, B1 만 열고 2F 가 잠길 때만(gateOn) 켜진다.
+  //   이 테스트 세계는 B1 이 잠금인 상태만 다루므로 게이트 콜라이더를 세우지 않는다(실제 Day-1 월드와 동일).
   const nav = new PF.NavWorld({ x1: -26.0, x2: 26.0, z1: -36.0, z2: 40.5 }, 0.5);
   nav.l0Gate = (x, z) => Layout.f1StageGate(x, z, f1);
   nav.layerGate = (ly) => Layout.expansionLayerOpen(ly, state);
@@ -78,16 +75,20 @@ test('A1. 가벽 포인트 9개 — 층 6(B1·B2·2F·3F·4F·5F) + 1F 구역 3(
   const zones = P.filter((p) => p.kind === 'zone').map((p) => p.id).sort();
   assert.deepEqual(zones, ['zone:1f-s2', 'zone:1f-s3', 'zone:1f-s4']);
   for (const p of P) assert.ok(Layout.EXPANSION_WALL_PANELS[p.id], p.id + ' 시각 스펙');
-  // 2027-01-02 스타터룸 완전 밀폐 — 직선 경계 벽 15개(두께 0.30m): 8개(until 2)=zone:1f-s2 · 3개(until 3)=zone:1f-s3 · 4개(until 4)=zone:1f-s4
+  // 2027-01-02 PR #42 스타터룸 1자 직선 — 경계 벽 11개(두께 0.30m): 4개(until 2)=zone:1f-s2(뒤 1자 벽 + 외곽 3면) · 3개(until 3)=zone:1f-s3 · 4개(until 4)=zone:1f-s4
   const until2 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2).length;
   const until3 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 3).length;
   const until4 = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 4).length;
-  assert.equal(until2, 8); assert.equal(until3, 3); assert.equal(until4, 4);
+  assert.equal(until2, 4); assert.equal(until3, 3); assert.equal(until4, 4);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s2'].until, 2);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s3'].until, 3);
   assert.equal(Layout.EXPANSION_WALL_PANELS['zone:1f-s4'].until, 4);
-  // 열린 기본 룸(남측 z=13.5 · x -12.81~-5.65) 정면 앞에는 경계 벽 0 (LUMIÈRE 0% 가림)
-  assert.equal(Layout.F1_STAGE_BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -12.81 && cx < -5.65 && b.rect[2] > 11.45; }).length, 0);
+  // 1자 오픈 매장 정면(남측 z=13.5 · 전면 x -17.0~-4.6) 앞에는 경계 벽 0 (LUMIÈRE 0% 가림)
+  assert.equal(Layout.F1_STAGE_BARRIERS.filter((b) => { const cx = (b.rect[0] + b.rect[1]) / 2; return cx > -17.0 && cx < -4.6 && b.rect[2] > 11.45; }).length, 0);
+  // 로비에서 매장 안을 가로질러 보이는 경계 벽면은 s2-back 1장뿐 — x -17.30~-4.60 폭 12.7m 1자 직선
+  const backWalls = Layout.F1_STAGE_BARRIERS.filter((b) => b.until === 2 && b.rect[2] > 3.9);
+  assert.equal(backWalls.length, 1); assert.equal(backWalls[0].id, 's2-back');
+  assert.deepEqual(backWalls[0].rect, [-17.30, -4.60, 4.05, 4.35]);
 });
 
 test('A2. 층별 독립 개폐 — B1만 열어도 2F·B2·3F~5F는 잠김 (서로 따로 열림)', () => {
@@ -142,7 +143,7 @@ test('B2. 가벽 콜라이더 정의 — B1(입구+램프레이어7+B1하차구)
   for (const [f, ly] of [['floor:3F', 3], ['floor:4F', 4], ['floor:5F', 5]]) assert.equal(c[f][0].floor, ly);
   // 2027-01-02 — 1F 구역(zone:1f-s2/s3/s4) 경계 벽 콜라이더는 F1_STAGE_BARRIERS(두께 0.30m) → buildF1Stage 가 등록한다
   assert.equal(c['zone:1f-s3'], undefined, '구 3단계 빈틈 콜라이더 제거');
-  assert.equal(Layout.F1_STAGE_BARRIERS.length, 15, '경계 벽 15개(8+3+4)');
+  assert.equal(Layout.F1_STAGE_BARRIERS.length, 11, '경계 벽 11개(4+3+4)');
   assert.ok(Layout.F1_STAGE_BARRIERS.every((b) => b.until === 2 || b.until === 3 || b.until === 4));
   assert.match(storeSrc, /tag: 'f1stage-barrier-' \+ b\.id/);
 });
@@ -204,7 +205,7 @@ test('C5. 잠긴 구역 NPC 목표 — 미해금 명품관(3,8) 은 가벽 밖 �
   const nav = buildWorld(NEW_GAME);
   assert.equal(nav.findPath(0, 11, 0, 3, 8, 0), null, '잠긴 명품관 서·중앙 목표 거절(가짜 도착 0)');
   assert.equal(nav.findPath(0, 11, 0, 9.0, 7.0, 0), null, '잠긴 명품관 동측 목표 거절');
-  assert.equal(nav.findPath(0, 11, 0, -14.5, 8.0, 0), null, '잠긴 스타터 확장 목표 거절');
+  assert.equal(nav.findPath(0, 11, 0, -8.6, 3.0, 0), null, '잠긴 스타터 북측 밴드(2단계) 목표 거절');
   const nav3 = buildWorld({ ...NEW_GAME, f1Unlocked: 3 });
   assert.ok(nav3.findPath(0, 11, 0, 4.45, 10.75, 0), '3단계 해금 후 명품관 서·중앙 도달');
   assert.equal(nav3.findPath(0, 11, 0, 9.0, 7.0, 0), null, '4단계 전 명품관 동측은 여전히 거절');
@@ -224,12 +225,12 @@ test('C6. 1F 경계 벽 — 잠금 중 막고(명품관 전면 z 11.15~11.45 · 
   assert.equal(open3.pointFree(0, 4.6, 11.3, 0.1), true, '3단계 해금 후 전면 벽 자리 통행');
   assert.ok(open3.findPath(4.75, 14.25, 0, 4.45, 10.75, 0), '3단계 로비→명품관 경로');
   assert.equal(open3.pointFree(0, 9.0, 7.0, 0.2), false, '4단계 전 명품관 동측은 잠김');
-  // 2단계 해금 시 스타터 경계 벽 8개 전부 철거 → 기본 룸과 스타터 나머지가 하나로 열린다
+  // 2단계 해금 시 스타터 경계 벽 4개(뒤 s2-back + 외곽 3면) 전부 철거 → 1자 매장과 뒤 북측 밴드가 하나로 열린다
   const open2 = buildWorld({ ...NEW_GAME, f1Unlocked: 2 });
   assert.equal(open2.pointFree(0, -11.39, 12.0, 0.26), true);
   assert.equal(open2.pointFree(0, -12.0, 13.6, 0.26), true);
-  assert.equal(open2.pointFree(0, -5.5, 8.0, 0.26), true, '기본 룸 동측 벽 철거 후 통행');
-  assert.equal(open2.pointFree(0, -8.6, 3.0, 0.26), true, '북 밴드 열림');
+  assert.equal(open2.pointFree(0, -5.5, 8.0, 0.26), true, '1자 오픈 매장 동측 통행');
+  assert.equal(open2.pointFree(0, -8.6, 3.0, 0.26), true, '뒤 북측 밴드(뷰티 코너) 열림');
   assert.equal(open2.pointFree(0, 3.0, 8.0, 0.26), false, '2단계에서도 명품관은 여전히 잠김');
   assert.ok(open2.findPath(-6.75, 14.25, 0, -11.0, 3.4, 0), '2단계 로비→향수 접근');
 });
