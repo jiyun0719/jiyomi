@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import { MOTION, damp, crouchEyeTarget, stepStride, createMotionState, calmMotion, landPlayerMotion, stepPlayerMotion, bobOffsetWorld } from './player_motion.js';
 import { createAvatarState, resetAvatarState, stepAvatarMotion, CARRY_BOX } from './player_mocap_motion.js';
 import { FloatingFX, ComboMeter } from './fx.js';
-import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState, expansionLayerOpen, expansionWallOpen, expansionNextPoints, normalizeExpansionFlags, EXPANSION_WALL_POINTS } from './layout.js';
+import { L, STAIRS, nearestStair, rampY, inRamp, surfaceY, outdoorY, FLOORS, FLOOR_BY_ID, floorY, floorOf, PRAMP, inPRamp, inPRampLanding, B1_STAIR, B1_STAIRS, B1_HOLES, B1_ESC_OPENING, inB1Ramp, nearestB1Stair, b1RampY, ELEV_CAB, REST_BLOCKS, inRestBlock, F1_STAGES, F1_STAGE_SPLIT_X, f1StageAt, f1StageGate, f1UnlockedStatus, resolveF1SaveState, expansionLayerOpen, expansionWallOpen, expansionNextPoints, normalizeExpansionFlags, EXPANSION_WALL_POINTS, LOADING_DOCK } from './layout.js';
 import { PRODUCTS, BY_ID, BRANDS, BRAND_BY_ID, BOOTHS, DECOR, CCTV_SPOTS, CCTV_PRICE, POPUPS, POPUP_SPOT, PRODUCT_GLB, productThumb, buildBeltProduct } from './products.js';
 import { preloadGLBs, glbInfo as glbStats, FIXTURE_KEYS, PRODUCT_KEYS, registerGLBFloorMap, glbFloorKeys, glbFloorMapInfo } from './glb.js';
 import { warnTex, KFONT, SFONT, skyTex, signTexAspect, drawPOS as drawPOSCanvas } from './textures.js';
@@ -321,13 +321,19 @@ const $ = (id) => document.getElementById(id);
 /* 손맛 연출 — 부유 팝업은 정해진 슬롯을 돌려 쓴다(DOM 누수·렉 방지), 콤보는 2.8초 창 */
 const popupFX = new FloatingFX($('popups'));
 const comboMeter = new ComboMeter($('comboMeter'));
+/* PR #46 — 시작 잔고 50,000 → 80,000원. 50,000원으로는 3박스(약 43,200원 · 진열 20칸)가 최대라
+   오픈 2~3분 만에 매대가 바닥났다. 80,000원이면 4~5박스(진열 29칸+여유)를 채워 첫 영업 흐름이 이어진다.
+   (원하면 「50,000원 + 첫 3박스 무료」 방식으로 전환 가능 — PR #46 본문 참고) */
+const START_MONEY = 80000;
+/* PR #46 — 시작 스폰: 빈 가림막 벽 대신 1F LUMIÈRE 오픈 매장 정면을 바라본다(yaw 0 = -z 북쪽) */
+const START_SPAWN = { x: -8.6, z: 16.8, yaw: 0, pitch: -0.02 };
 const G = {
   phase: 'title',
   time: 0,
   day: 1,
   dayElapsed: 0,
   dayLength: 480,
-  money: 50000,
+  money: START_MONEY,
   pt: 0,
   rep: 4.0,
   storeName: 'MAISON LUMIÈRE',
@@ -398,7 +404,7 @@ const G = {
   staleOrdersBlocked: 0,
   lastMapPrune: null,
   // P0 공통: 거래 ID·현금 원장·재고 이동/반환·임시 보관 상태
-  inv: Econ.createEconomyState(50000),
+  inv: Econ.createEconomyState(START_MONEY),
   nextCarAt: 6,
   hover: null,
   speedScale: 1,
@@ -644,8 +650,26 @@ function clearTroubleState() {
   clearTroubleCustomer(G.trouble.customer);
   G.trouble = null;
 }
+/* PR #46 — 돌발 이벤트(진상 손님·분실물) 스폰 후보는 지금 해금된 구역 안 + 실제로 걸어갈 수 있는 자리만 쓴다.
+   Day 1 잠금 구역(명품관·뷰티 코너)이나 벽 뒤 고립 구역에 스폰돼 제지 불가 별점 −0.3 이 나오던 문제 차단.
+   해금 구역 판정(f1StageGate) · 통행 가능(nav.pointFree) · 1F 로비에서 도보 도달(nav.findPath) 3가지를 모두 통과해야 한다. */
+const EVENT_REACH_SEED = { x: -2, z: 14.2 };   // 1F 로비(정문 안쪽) — 여기서 걸어갈 수 있으면 해금된 구역
+function eventSpotUsable(x, z) {
+  if (!f1StageGate(x, z, f1UnlockedStage())) return false;
+  if (!nav.pointFree(0, x, z, 0.26)) return false;
+  return !!nav.findPath(EVENT_REACH_SEED.x, EVENT_REACH_SEED.z, 0, x, z, 0);
+}
+function usableEventSpots(spots) {
+  return (spots || []).filter((s) => eventSpotUsable(s && s.x != null ? s.x : s[0], s && s.z != null ? s.z : s[1]));
+}
+const TROUBLE_SPOTS = [
+  [-0.5, 8.5], [2.6, 6.4], [-8.4, 7.4], [-6.2, 3.4], [6.6, 4.2], [-10.6, 2.6],
+  [-8.4, 11.4], [-12.5, 11.5], [-6.1, 11.5],   // PR #46: 뒤 3곳은 Day 1 해금 구역(스타터 룸) 안 — 오픈 초반에도 실제 제지 가능한 자리
+];
 function spawnTrouble() {
   if (G.trouble) return null;
+  const spots = usableEventSpots(TROUBLE_SPOTS);
+  if (!spots.length) return null;   // 지금 해금된 구역에 갈 수 있는 자리가 없으면 이벤트를 띄우지 않는다(억울한 별점 감점 0)
   const c = new Customer(GAME, { shady: true });
   c.group.position.set(-2 + Math.random() * 4, 0, 14.2);
   c.layer = 0;
@@ -656,7 +680,6 @@ function spawnTrouble() {
   // P1-1: enterStore(c) 는 state 를 'enter' 로 덮어쓰고 쇼핑 콜백 체인을 걸어,
   //   방치 타임아웃 뒤에도 'enter'·정지 상태로 매장에 영구 잔존하게 만들었다.
   //   진상 손님은 입구에서 진상 전용 상태('trouble') 그대로 목표 지점까지 걸어간다.
-  const spots = [[-0.5, 8.5], [2.6, 6.4], [-8.4, 7.4], [-6.2, 3.4], [6.6, 4.2], [-10.6, 2.6]];
   // 이미 서 있는 손님·줄과 겹치지 않는 자리를 고른다
   const free = spots.filter(([x, z]) => !G.customers.some((o) => o.alive && Math.hypot(o.pos.x - x, o.pos.z - z) < 1.8));
   const [tx, tz] = (free.length ? free : spots)[Math.floor(Math.random() * (free.length || spots.length))];
@@ -2121,10 +2144,78 @@ function updateHintUI() {
   updateHintText(G.hover);
   updateCheckoutUI();
 }
+/* ================= PR #46 — 첫 3분 온보딩(① 발주 → ② 하역장 → ③ 진열 → ④ 오픈) =================
+   · Day 1 영업 전(준비 시간)에만 지금 단계를 ▶로 짚어 주는 4단계 힌트를 띄운다. 영업을 시작하면 일반 힌트로 돌아간다.
+   · 하역장에 수령 대기 상자가 있으면 하역장 위 빛 기둥(beacon)과 방향·거리 안내(하단 가이드)를 함께 보여 준다. */
+function dockBoxCount() {
+  const arr = G.warehouse && G.warehouse.depots ? G.warehouse.depots[0] : null;
+  if (!arr) return 0;
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) if (arr[i]) n++;
+  return n;
+}
+function hasStockedAnyShelf() {
+  if (typeof W === 'undefined' || !W || !W.shelves) return false;
+  for (const s of W.shelves) {
+    if (!s || !s.active) continue;
+    if (s.floor != null && s.floor !== 0) continue;
+    if (s.items && s.items.length > 0) return true;
+  }
+  return false;
+}
+function first3minStep() {
+  if (G.open || G.lastCall || G.closing || G.day !== 1) return 0;
+  if (G.holding) return 3;
+  if ((G.orders && G.orders.length > 0) || dockBoxCount() > 0) return 2;
+  if (!hasStockedAnyShelf()) return 1;
+  return 4;
+}
+function first3minHint() {
+  const step = first3minStep();
+  const arrived = dockBoxCount();
+  if (step === 1) return '① Tab 발주  ›  ② 1F 서측 하역장  ›  ③ 매대 진열  ›  ④ O 영업 오픈';
+  if (step === 2) return arrived
+    ? `▶② 1F 서측 하역장 상자 ${arrived}개 줍기(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈`
+    : '▶② 12초 뒤 1F 서측 하역장 도착(정문 밖 왼쪽)  ›  ③ 매대 진열  ›  ④ O 오픈';
+  if (step === 3) return '▶③ 빈 매대 클릭 = 1개 진열 · 꾹 누르면 연속!  ›  ④ O 영업 오픈';
+  if (step === 4) return '▶④ O 영업 오픈 — 준비 끝! O를 누르면 손님이 입장합니다';
+  return '';
+}
+/* 하역장 빛 기둥 — 하역장에 수령 대기 상자가 있는 동안 하역장 위로 은은한 금빛 기둥이 숨쉰다(상자 0개면 숨김) */
+let dockBeacon = null;
+function ensureDockBeacon() {
+  if (dockBeacon) return dockBeacon;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 7.0, 16, 1, true), mat);
+  pillar.position.y = 3.5; g.add(pillar);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.95, 28), ringMat);
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
+  g.position.set(LOADING_DOCK.cx, LOADING_DOCK.surfaceY, LOADING_DOCK.cz);
+  g.visible = false;
+  scene.add(g);
+  dockBeacon = { group: g, mat, ringMat };
+  return dockBeacon;
+}
+function updateDockBeacon() {
+  if (typeof scene === 'undefined') return;
+  const show = dockBoxCount() > 0 && G.phase === 'play';
+  const b = ensureDockBeacon();
+  b.group.visible = show;
+  if (!show) return;
+  const pulse = 0.5 + 0.5 * Math.sin(G.time * 3.2);
+  b.mat.opacity = 0.14 + 0.12 * pulse;
+  b.ringMat.opacity = 0.35 + 0.3 * pulse;
+  const s = 1 + 0.08 * pulse;
+  b.group.scale.set(s, 1, s);
+}
 function updateHintText(h) {
-  let hint = G.guideOrder ? 'Tab 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요 · WASD 이동 · C 앉기 · Tab 태블릿' : 'WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿';
+  // PR #46 — 첫 3분 온보딩(발주→하역장→진열→오픈)은 4단계 힌트로 안내하고, 영업을 시작하면 일반 힌트로 돌아간다
+  const onboard = first3minStep() ? first3minHint() : null;
+  let hint = onboard || (G.guideOrder ? 'Tab 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요 · WASD 이동 · C 앉기 · Tab 태블릿' : 'WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 상호작용 · Tab 태블릿');
   const reg = currentRegister();
-  if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개)`;
+  if (G.holding) hint = `${BY_ID[G.holding.productId].short} 상자 — 빈 진열대를 클릭해 진열 (${G.holding.units}개) · 꾹 누르면 연속!`;
   if (reg && reg.customer) {
     const left = reg.items.filter((b) => !b.scanned).length;
     if (left) hint = `벨트 위 상품 ${left}개 — 클릭 또는 조준 후 E 스캔`;
@@ -2133,7 +2224,7 @@ function updateHintText(h) {
   if (h) {
     if (h.kind === 'vip') hint = `E — VIP 퍼스널 쇼퍼에게 요청 상품 전달 (남은 ${h.left}종)`;
     else if (h.kind === 'box') hint = `E 또는 클릭 — 상자 집기 (${BY_ID[h.box.productId].short} ${h.box.units}개${h.dist ? ' · ' + h.dist.toFixed(1) + 'm' : ''})`;
-    else if (h.kind === 'shelf') hint = h.shelf && h.shelf.plan ? '클릭 = 1개 진열 · 길게 누르면 연속 채우기 · 빈손 클릭 = 1개 회수' : '클릭해 상품을 진열합니다';
+    else if (h.kind === 'shelf') hint = h.shelf && h.shelf.plan ? '클릭 = 1개 진열 · 길게 누르면 연속 채우기 · 빈손 클릭 = 1개 회수' : (G.holding ? '클릭 = 1개 진열 · 꾹 누르면 연속 진열' : '빈 진열대 — 상자를 들고 클릭하면 진열합니다');
     else if (h.kind === 'belt') hint = `E 또는 클릭 — ${BY_ID[h.item.productId].short} 바코드 스캔 (+${fmt(h.item.price)})`;
     else if (h.kind === 'card') hint = '클릭 또는 E — 카드 결제 (F3)';
     else if (h.kind === 'cash') hint = '클릭 또는 E — 현금 결제 (F2)';
@@ -2161,6 +2252,7 @@ function updateCheckoutUI() {
     $('coSub').textContent = left ? `벨트 위 상품 ${left}개 — 클릭 또는 조준+E 스캔` : '결제 대기 — 현금·카드 버튼 또는 E';
     $('coTotal').textContent = registerScannedTotal(reg).toLocaleString();
     $('coGift').classList.toggle('hidden', !reg.customer.wantsGift);
+    if (reg.customer.wantsGift) $('coGift').textContent = reg.wrap ? '🎀 선물 포장 ON' : '🎀 선물 포장 요청 — G로 포장';
     $('coWrap').classList.toggle('hidden', !reg.wrap);
     // 하단 결제 칩 상태 — 포장 ON 하이라이트, 스캔이 끝나면 현금·카드 칩을 금색으로 강조
     const wrapBtn = $('coWrapBtn');
@@ -2176,7 +2268,19 @@ function updateCheckoutUI() {
   $('hintBar').style.opacity = '1';
   if (!guide) return;
   const w = (G.phase === 'play' || G.phase === 'tablet') ? nearestWaitingRegister() : null;
-  if (!w) { guide.classList.add('hidden'); return; }
+  if (!w) {
+    // PR #46 — 하역장에 수령 대기 상자가 있으면 방향·거리 안내(계산 대기 안내가 없을 때만)
+    const dockN = (G.phase === 'play' && player.floor === 0) ? dockBoxCount() : 0;
+    if (dockN > 0) {
+      const dd = Math.hypot(player.pos.x - LOADING_DOCK.cx, player.pos.z - LOADING_DOCK.cz);
+      const gb0 = $('cgTitle'), gn0 = $('cgNote');
+      if (gb0) gb0.textContent = `📦 1F 서측 하역장 — 상자 ${dockN}개 도착`;
+      if (gn0) gn0.textContent = dd < 3.2 ? '상자 앞에서 E 또는 클릭으로 줍기 · 매대를 꾹 누르면 연속 진열' : `정문 밖 왼쪽(서측) · ${Math.max(1, Math.round(dd))}m · E로 줍기`;
+      guide.classList.remove('hidden');
+      return;
+    }
+    guide.classList.add('hidden'); return;
+  }
   const r = w.reg;
   const brand = r.def.brand ? brandName(r.def.brand) : '카운터';
   const fd = FLOORS.find((f) => f.code === (r.def.floor || 0));
@@ -2404,7 +2508,7 @@ function orderBox(pid, silent, confirmed) {
   G.orders.push({ id: oid, productId: pid, boothId: booth.id, dest: _destId, at: G.time + 12, orderedAt: G.time, retry: 0, epoch: oEpoch });
   Econ.logMove(G, { pid, qty: p.qty, tx: oid, from: 'supplier', to: 'order' });
   audio.confirm();
-  if (!silent) toast(_destDef ? `<b>${p.short}</b> ${p.qty}개입 발주 — 12초 뒤 ${_destId === '1F' ? '1F 하역장' : _destId + ' 공용 창고'}로 입고` : `<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
+  if (!silent) toast(_destDef ? `<b>${p.short}</b> ${p.qty}개입 발주 — 12초 뒤 ${_destId === '1F' ? '1F 서측 하역장' : _destId + ' 공용 창고'}로 입고` : `<b>${p.short}</b> ${p.qty}개입 발주 — ${brandName(p.brand)} 부스 창고로 12초 뒤 입고`);
   updateHUD(true);
   markSave();
   return true;
@@ -2580,7 +2684,7 @@ function deliverBox(boothId, pid, orderId = null) {
   Econ.logMove(G, { pid, qty: res.box.units, tx: orderId, from: 'order', to: 'dock:' + dd.floorId });
   syncWarehouseBoxes();
   audio.delivery();
-  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 하역장' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
+  toast(`<b>${p.short}</b> 입고 — ${dd.floorId === '1F' ? '1F 서측 하역장(정문 밖 왼쪽)' : dd.floorId + ' 공용 창고'} (${res.slot + 1}/${dd.capacity})`);
   // P1-4: 태블릿 발주 탭을 열어 둔 채 입고되면 '창고 N개'가 즉시 갱신되게 한다
   if (G.phase === 'tablet' && tabletTab === 'order') { try { renderTablet(); } catch (e) { console.warn(e); } }
   // 하역장 입고 직후 — overflow 에 쌓인 상품을 매장 미니 재고함으로 회수 시도(남은 자리가 있으면)
@@ -3322,17 +3426,18 @@ function chooseRegister(c) {
 function advanceQueues() {
   for (const reg of G.registers) {
     if (!reg.active || reg.customer || !reg.q.length) continue;
+    // PR #46 자가 치유 — 죽었거나 퇴장 중인 손님이 맨 앞에 유령으로 남아 뒤 대기열 전체를 막는 경우 즉시 걷어낸다.
+    while (reg.q.length && (!reg.q[0] || !reg.q[0].alive || reg.q[0]._leaving || reg.q[0].state === 'leave')) reg.q.shift();
+    if (!reg.q.length) continue;
     const c = reg.q[0];
     if (!c.alive || c.moving || c.state !== 'queue') continue;
-    // B1 V4 REWORK 실주행에서 발견한 dead zone — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
-    //   혼잡 밀치기(separate)나 북측 접근으로 슬롯보다 0.6m 안쪽에 멈춘 맨 앞 손님은 queueWait 가 영원히 쌓이고
-    //   layoutQueue 는 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아 대기열 전체가 멈췄다.
-    //   B1 V4 PR(2026-12-30): 이 완화는 B1 식품관(floor === -1)에만 한정한다 — B1 은 거리와 무관하게 queueWait > 1.6 이면
-    //   고객 자리로 올린다(도달 시 updateCustomers 가 atRegister). 다른 층(0·1·3·4)은 기존 조건
-    //   "고객 자리까지 0.6m 초과 && queueWait > 1.6" 을 그대로 유지한다(회귀 0).
-    const isB1 = (reg.def.floor || 0) === -1;
-    const distOk = isB1 || Math.hypot(c.pos.x - reg.def.customer.x, c.pos.z - reg.def.customer.z) > 0.6;
-    if (distOk && c.queueWait > 1.6) {
+    // 대기열 맨 앞 손님 승격 — 예전엔 "고객 자리까지 0.6m 초과"일 때만 올렸는데,
+    //   혼잡 밀치기(separate)나 슬롯 도착 판정(0.5m) 때문에 손님이 고객 자리 0.52m 앞(z 12.18)에 멈추면
+    //   거리 조건이 영원히 false → layoutQueue 도 "슬롯 0.5m 이내 = 도착"으로 보고 다시 걷지 않아
+    //   대기열 전체가 영구 정지했다(1F·2F 실측 6회 중 3회, 330~345초 매출 0원).
+    //   PR #46(2027-01-02): B1 한정 우회 분기를 없애고 모든 층 공통으로 queueWait > 1.6 이면 승격한다.
+    //   (goTo 는 고객 자리로 걷게 하고, 도착하면 updateCustomers 가 atRegister 로 넘긴다.)
+    if (c.queueWait > 1.6) {
       c.state = 'toRegister';
       c.queueWait = 0;
       c.goTo(reg.def.customer.x, reg.def.customer.z, reg.def.floor || 0);
@@ -4408,6 +4513,9 @@ function leaveStore(c) {
   endBrowse(c);
   c._leaving = true;
   c.state = 'leave';
+  // PR #46 — 계산 줄에 서 있던 손님이 강제 퇴장(좀도둑 이벤트 종료 등)될 때 대기열에 유령으로 남아
+  //   뒤 손님 전체를 영구 정지시키던 문제 수정: 모든 계산대 대기열에서 즉시 제거한다.
+  if (G.registers) for (const r of G.registers) if (r.q && r.q.includes(c)) r.q = r.q.filter((x) => x !== c);
   c.done = true;
   returnBasket(c, 'leave');                  // P0 공통: 미결제 장바구니 상품은 재고로 반환
   c.basket = [];
@@ -6467,7 +6575,7 @@ function orderCartCheckout() {
     }
   }
   for (const pid of boughtPids) orderCart.delete(pid);
-  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 12초 뒤 각 부스 창고로 입고`, 'ok');
+  if (boxes) toast(`<b>${boxes}상자</b> 발주 완료 — ${fmt(spent)} · 12초 뒤 1F 서측 하역장으로 입고`, 'ok');
   if (short) toast('잔고가 부족해 일부 상자는 발주하지 못했습니다', 'warn');
   if (noBooth) toast('납품할 부스가 없는 상품이 있습니다', 'warn');
   updateHUD(true);
@@ -6537,13 +6645,12 @@ function viewOrderBoard() {
     </div>
   </div>
   <div class="ord-list">${items.map(row).join('')}</div>
-  <p class="ord-note">발주한 상자는 12초 뒤 그 상품을 파는 부스의 전용 창고로 입고됩니다. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
+  <p class="ord-note">발주한 상자는 12초 뒤 1F 서측 하역장(정문 밖 왼쪽)으로 입고됩니다 — 하역장에서 상자를 들어 매대에 진열하세요. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
 }
 
 function viewOrderCartBar() {
   const n = orderCartCount();
-  const bids = new Set([...orderCart.keys()].map((pid) => BY_ID[pid] && BY_ID[pid].brand).filter(Boolean));
-  const dest = bids.size === 1 ? `${brandName([...bids][0])} 부스 창고` : bids.size > 1 ? `부스 창고 ${bids.size}곳` : '';
+  const dest = '1F 서측 하역장';
   const total = orderCartTotal();
   const short = Math.max(0, total - G.money);
   const pending = G.orders.length;
@@ -6931,7 +7038,7 @@ function viewStats() {
   return `<section class="stat-alert ${alerts.length ? 'has' : 'calm'}">
       <div class="sa-head"><h3>${alerts.length ? '재고 경고' : '재고 상태'}</h3><span>${alerts.length ? `품절 ${outN}곳 · 부족 ${lowN}곳` : '경고 없음'}</span></div>
       ${alertHTML}
-      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 발주 후 12초 뒤 각 부스 창고에 도착</p>` : ''}
+      ${G.orders.length ? `<p class="sa-pending">${tpIcon('box', 14)} 입고 대기 ${G.orders.length}상자 — 발주 후 12초 뒤 1F 서측 하역장에 도착</p>` : ''}
     </section>
     <section class="stat-kpis">
       <div class="sk sk-main"><span>오늘 매출</span><b>${fmt(sales)}</b><p>결제 ${payCount}건 · ${qty}개${autoCount ? ` · 자동매출 ${autoCount}건 ${fmt(autoAmt)}` : ''}</p></div>
@@ -7505,7 +7612,7 @@ function startGame(resume) {
   audio.init();
   G.phase = 'play';
   G.saveBlocked = false; G.saveMetaBlocked = false; G.saveRefused = false; G.saveRefuseReason = null; G.saveConfirmBlocked = false; G.lastSaveResult = null; G.restoreSaveGuard = false; G.restoreOverflowFail = null; renderSaveBlockedUI();   // MGD-006 안 B(+P1-1·R3): 세션 내 잔여 저장 실패·거부·차단 플래그 리셋 · GPT PR #20: 복원 실패 보호 플래그도 리셋
-  player.yaw = 0; player.pitch = -0.02;
+  player.yaw = START_SPAWN.yaw; player.pitch = START_SPAWN.pitch;
   // P0 추가발견 D: 마스터 세이브 키 선택 오류 수정 — 이어하기(readSave) 전에 MASTER 를 먼저 확정한다
   const typedName = $('storeNameInput').value;
   MASTER = WANT_MASTER || isMasterName(typedName);
@@ -7560,7 +7667,7 @@ function startGame(resume) {
   restState('1F');
   syncRestroom('1F');
   player.floor = 0;
-  player.pos.set(0, 0, 18.2);
+  player.pos.set(START_SPAWN.x, 0, START_SPAWN.z);
   W.setFloorView(0);
   syncTower();
   renderFloorRail();
@@ -7580,7 +7687,7 @@ function startGame(resume) {
   prepareOpenRunForDay();      // 🏃 첫날(또는 마스터) 오픈런 예고 — 정문 앞 대기줄
   updateHUD(true);
   if (MASTER) { applyMasterState(); return; }
-  toast('빈 매장 — <b>Tab</b> 태블릿에서 첫 상품을 발주해 진열대에 채워 보세요', 'info');
+  toast('빈 매장 — ① <b>Tab</b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장(정문 밖 왼쪽)에서 상자 수령 → ③ 매대 클릭 진열(꾹=연속) → ④ <b>O</b> 영업 오픈', 'info');
 }
 
 /* ================= 마스터 확인 모드 상태 만들기 =================
@@ -7673,14 +7780,14 @@ const QUEST_SETS = {
     title: '단골 만들기', icon: '🛍',
     goals: [
       { key: 'served', metric: 'dayServed', label: '손님 6명 응대', target: 6, money: 5000, pt: 1 },
-      { key: 'gift', metric: 'dayGift', label: '선물 포장 2건', target: 2, money: 5000, pt: 1 },
+      { key: 'gift', metric: 'dayGift', label: '선물 포장 2건 (계산대에서 G)', target: 2, money: 5000, pt: 1 },
     ],
   },
   sales: {
     title: '매출 스퍼트', icon: '📈',
     goals: [
       { key: 'sales', metric: 'daySales', label: '오늘 매출 ₩80,000', target: 80000, money: 7000, pt: 1 },
-      { key: 'gift', metric: 'dayGift', label: '선물 포장 1건', target: 1, money: 4000, pt: 1 },
+      { key: 'gift', metric: 'dayGift', label: '선물 포장 1건 (계산대에서 G)', target: 1, money: 4000, pt: 1 },
     ],
   },
   service: {
@@ -8525,7 +8632,9 @@ const LOST_SPOTS = [
 ];
 function spawnLostItem() {
   if (G.lostItems.length >= 2) return null;
-  const spot = LOST_SPOTS[Math.floor(Math.random() * LOST_SPOTS.length)];
+  const spots = usableEventSpots(LOST_SPOTS);
+  if (!spots.length) return null;   // PR #46 — 해금 구역 안 도달 가능한 자리만(잠금 구역 분실물 0)
+  const spot = spots[Math.floor(Math.random() * spots.length)];
   const kind = Math.random() < 0.55 ? 'wallet' : 'bag';
   const g = new THREE.Group();
   g.position.set(spot.x, 0.03, spot.z);
@@ -9404,7 +9513,7 @@ function applySave(d) {
   G.recoveryEpoch = Number(d.recoveryEpoch) || 0;
   if (d.character) { playerLook = { ...PRESETS.ceo_m, ...d.character, role: 'player' }; buildPlayerAvatar(); }
   G.saveName = d.saveName || '1호점 플레이';
-  G.money = d.money ?? 50000; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
+  G.money = d.money ?? START_MONEY; G.pt = d.pt ?? 0; G.day = d.day || 1; G.dayElapsed = d.dayElapsed || 0;
   // P0-05: 평판·별점·리뷰·순위·보안요원·프로모션·마감 상태 복원 (v1 세이브는 저장된 적이 없어 기본값 — 복구 불가 명시됨)
   G.rep = (d.rep != null) ? Number(d.rep) : 4.0;
   G.rating = (d.rating != null) ? Number(d.rating) : 4.0;
@@ -10326,6 +10435,7 @@ function stepSim(dt, realExtra = 0) {
   if (G.time % 1 < adv) renderAlertBar();
   for (const reg of G.registers) if (reg.active) layoutQueue(reg);
   queueWatchdog(dt);
+  updateDockBeacon();
 }
 /* 계산대 바닥 마커 펄스 — 손님이 오면 더 밝게·크게 숨쉬듯 */
 function updateCheckoutMarkers(t = G.time) {
@@ -11466,6 +11576,7 @@ window.__DEPT__ = {
     const sum = warehouseSummary(G.warehouse, { booths: W.booths });
     return { ...sum, renderer: W.warehouse ? W.warehouse.info() : null, overflow: { ...((G.inv && G.inv.overflow) || {}) } };
   },
+  dockInfo() { return { boxes: dockBoxCount(), beaconVisible: !!(dockBeacon && dockBeacon.group && dockBeacon.group.visible), step: first3minStep(), hint: first3minHint() }; },
   warehouseSync() { const n = syncWarehouseBoxes(); return { synced: n, ...this.warehouseInfo() }; },
   warehousePreview(n = 32) { const k = W.warehouse ? W.warehouse.preview(n) : 0; return { synced: k, info: W.warehouse ? W.warehouse.info() : null }; },
   warehousePreviewOff() { if (W.warehouse) W.warehouse.preview(0); return W.warehouse ? W.warehouse.info() : null; },

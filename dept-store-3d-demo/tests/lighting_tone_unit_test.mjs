@@ -120,6 +120,7 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   //   · store.js Mesh 164→152 (−12: 에스컬레이터 코드 메쉬 제거 — installEscalator 6 · buildShaft 원통 유리 1 · buildB1Escalator 4 · mountEscalatorsGLB 1)
   //   · store.js CanvasTexture 4→5 (가격표 레일 캔버스 1) → 5→4 (−1: MGD-ESCALATOR-TWIN-001 A안 — mountEscalatorsGLB 의 손잡이 빛줄기 캔버스 텍스처 제거)
   //   · game.js Mesh 45→46 · CanvasTexture 0→1 (든 박스 흰 라벨 ×N)
+  //   · game.js Mesh 46→48 (PR #46 2027-01-02 — 하역장 빛 기둥: 상자 대기 중일 때만 lazy 생성되는 pillar·ring 2개 · 라이트·그림자 0)
   //   · game.js CanvasTexture 1→2 (MGD-QA-035 저사양 검은 환경맵 원본 equirect 캔버스 1개 — PMREM 베이크 직후 dispose, 상주 텍스처 아님)
   //   · store.js CanvasTexture 4→5 (MGD-PRICETAG-001 2027-01-02 — 매대 ESL 상품별 카드 캔버스 1장: eslCard · Mesh 추가 0: plane()/addBox() 헬퍼 재사용)
   assert.equal(cnt(floorsSrc, /new THREE\.InstancedMesh\(/g), 11);
@@ -129,7 +130,7 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   assert.equal(cnt(storeSrc, /new THREE\.Mesh\(/g), 152);
   assert.equal(cnt(storeSrc, /new THREE\.InstancedMesh\(/g), 2);
   assert.equal(cnt(gameSrc, /new THREE\.PointLight\(/g), 1);
-  assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 46);
+  assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 48);
   // 텍스처 생성 호출 수 — B1 직접 채우기 가격표 레일(store) · 든 박스 라벨(game) 각 +1
   assert.equal(cnt(floorsSrc, /new THREE\.CanvasTexture\(/g), 3);
   assert.equal(cnt(storeSrc, /new THREE\.CanvasTexture\(/g), 5);

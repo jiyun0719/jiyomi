@@ -501,7 +501,7 @@ test('E1. deliverBox 실행 — 발주 상자가 부스 직행이 아니라 1F �
   assert.equal(G.boxes.length, 0, 'G.boxes 와 분리(진열 직원 오픽업 방지)');
   const mv = G.inv.moves[G.inv.moves.length - 1];
   assert.equal(mv.from, 'order'); assert.equal(mv.to, 'dock:1F'); assert.equal(mv.qty, 12); assert.equal(mv.tx, 'tx-1');
-  assert.ok(toasts[0].includes('1F 하역장') && toasts[0].includes('(1/12)'), toasts[0]);
+  assert.ok(toasts[0].includes('1F 서측 하역장') && toasts[0].includes('(1/12)'), toasts[0]);
   // 12자리 모두 채우면 다음 입고는 null(호출부 재시도→overflow 로 상품 보존)
   for (let i = 1; i < 12; i++) assert.ok(fn('bo_lum', 'handcream', 'tx-' + i));
   assert.equal(WH.listDeliveryBoxes(G.warehouse).length, 12);
