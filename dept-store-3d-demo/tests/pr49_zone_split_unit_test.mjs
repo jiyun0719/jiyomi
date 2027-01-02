@@ -28,19 +28,20 @@ const REG_WD = { w: 0.99, d: 0.54 };
 const ISL_WD = { w: 2.24, d: 1.44 };
 
 /* ================= A. 구역 상수 ================= */
-test('A1. PLACE_ZONES — 경계 z=10.0 · 두 구역 비중복 · 스타터룸 실내(x -17~-4.9 · z 4.35~13.5)와 정확히 일치', () => {
+test('A1. PLACE_ZONES — 경계 z=10.0 · 두 구역 비중복 · 스타터룸 실내(x -17~0.80 · z 4.35~13.5)와 정확히 일치 (PR #54 x2 -4.9→0.80)', () => {
   const { counter, display } = P.PLACE_ZONES;
   assert.equal(P.PLACE_ZONE_SPLIT_Z, 10.0);
-  assert.deepEqual([counter.x1, counter.x2, counter.z1, counter.z2], [-17.0, -4.9, 10.0, 13.5]);
-  assert.deepEqual([display.x1, display.x2, display.z1, display.z2], [-17.0, -4.9, 4.35, 10.0]);
+  assert.deepEqual([counter.x1, counter.x2, counter.z1, counter.z2], [-17.0, 0.8, 10.0, 13.5]);
+  assert.deepEqual([display.x1, display.x2, display.z1, display.z2], [-17.0, 0.8, 4.35, 10.0]);
+  assert.equal(counter.x2, Layout.F1_STARTER_EAST_X, '구역 동측 끝 = 스타터룸 동벽 서면 0.80 (layout 단일 출처)');
   // 겹침 0 — 경계선 z=10.0 에서 맞닿기만 한다
   assert.equal(P.rectsOverlap(counter, display, 0), false, '두 구역은 서로 겹치지 않는다');
   assert.equal(display.z2, counter.z1);
-  // 면적 — 합이 스타터룸 실내 면적(12.1 × 9.15 = 110.715㎡)과 0.001㎡ 오차 이내
+  // 면적 — 합이 스타터룸 실내 면적(17.8 × 9.15 = 162.87㎡)과 0.001㎡ 오차 이내 (PR #54: 12.1 → 17.8m)
   const area = (r) => (r.x2 - r.x1) * (r.z2 - r.z1);
-  assert.ok(Math.abs(area(counter) - 42.35) < 1e-9);
-  assert.ok(Math.abs(area(display) - 68.365) < 1e-9);
-  assert.ok(Math.abs(area(counter) + area(display) - 12.1 * 9.15) < 1e-9);
+  assert.ok(Math.abs(area(counter) - 62.30) < 1e-9);
+  assert.ok(Math.abs(area(display) - 100.57) < 1e-9);
+  assert.ok(Math.abs(area(counter) + area(display) - 17.8 * 9.15) < 1e-9);
   // 해금 1단계 구역(F1_STAGE_ZONES[1]) 안에 100% 포함
   const s1 = Layout.F1_STAGE_ZONES[1][0];
   assert.ok(counter.x1 >= s1.x1 && counter.x2 <= s1.x2 && counter.z1 >= s1.z1 && counter.z2 <= s1.z2);
@@ -72,9 +73,13 @@ test('A3. 경계 판정 — 계산대 rot0 은 중심 z≥10.29 부터, 아일�
   // 아일랜드 rot 0: 발자국 z = 중심 ± 0.72 → 중심 9.25 는 z2=9.97 ≤ 9.98 통과 / 9.30 은 z2=10.02 거절
   assert.equal(P.inSubzone('shelf', -8.0, 9.25, 0, ISL_WD.w, ISL_WD.d), true);
   assert.equal(P.inSubzone('shelf', -8.0, 9.30, 0, ISL_WD.w, ISL_WD.d), false);
-  // 동벽 내면(-4.9) 경계 — x2 ≤ -4.92 여야 통과
+  // 동벽 내면(0.80) 경계 — x2 ≤ 0.78 여야 통과 (PR #54: -4.9 → 0.80)
   assert.equal(P.inSubzone('register', -5.45, 11.5, 0, REG_WD.w, REG_WD.d), true);
-  assert.equal(P.inSubzone('register', -5.40, 11.5, 0, REG_WD.w, REG_WD.d), false);
+  assert.equal(P.inSubzone('register', -5.40, 11.5, 0, REG_WD.w, REG_WD.d), true, 'PR #54: 구 동벽(-4.9) 자리도 이제 카운터 존 안');
+  assert.equal(P.inSubzone('register', 0.25, 11.5, 0, REG_WD.w, REG_WD.d), true, 'PR #54: 새 동측 끝(0.26 ≤ 0.78) 통행 가능');
+  assert.equal(P.inSubzone('register', 0.30, 11.5, 0, REG_WD.w, REG_WD.d), false, 'PR #54: 새 동벽 내면(0.80) 밖은 거절');
+  assert.equal(P.inSubzone('shelf', 0.0, 7.0, 0, ISL_WD.w, ISL_WD.d), false, '아일랜드 폭 2.24 → 중심 x 0.0 은 x2=1.12 로 동벽 밖');
+  assert.equal(P.inSubzone('shelf', -0.4, 7.0, 0, ISL_WD.w, ISL_WD.d), true, '아일랜드 중심 x -0.4 → x2=0.72 ≤ 0.78 통과');
 });
 
 test('A4. zoneTintState · subzoneSpecForKind · 안내/거절 문구(지윤 님 스펙 고정)', () => {

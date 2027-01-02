@@ -66,12 +66,12 @@ test('A3. rectsOverlap(여유 포함) · rectInsideRect · pointHitsRects', () =
 test('A4. unlockedStageRects — 1단계는 스타터룸(enclave)만, 2단계부터 스타터 코너 전체, 3·4단계 명품관', () => {
   const s1 = P.unlockedStageRects(1);
   assert.equal(s1.length, 1);
-  assert.deepEqual([s1[0].x1, s1[0].x2, s1[0].z1, s1[0].z2], [-17.0, -4.6, 4.35, 13.5]);
+  assert.deepEqual([s1[0].x1, s1[0].x2, s1[0].z1, s1[0].z2], [-17.0, 0.8, 4.35, 13.5]);
   assert.equal(P.unlockedStageRects(2).length, 2);
   assert.equal(P.unlockedStageRects(4).length, 4);
   assert.deepEqual(P.unlockedStageRects(99).map((r) => r.stage), [1, 2, 3, 4]);
-  // Layout 의 실제 F1_STAGE_ZONES 값과 같은 출처
-  assert.equal(Layout.F1_STAGE_ZONES[1][0].x2, -4.6);
+  // Layout 의 실제 F1_STAGE_ZONES 값과 같은 출처 (PR #54: x2 -4.6 → 0.80 스타터룸 확장)
+  assert.equal(Layout.F1_STAGE_ZONES[1][0].x2, 0.8);
 });
 
 /* ================= B. 평가 ================= */
