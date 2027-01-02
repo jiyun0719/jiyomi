@@ -216,7 +216,7 @@ test('B6. 힌트·하역장 방향 안내·빛 기둥·선물 포장 안내 배�
   assert.match(gameSrc, /toast\('빈 매장 — ① <b>Tab<\/b> 태블릿에서 첫 상품 발주 → ② 1F 서측 하역장\(정문 밖 왼쪽\)에서 상자 수령 → ③ 매대 클릭 진열\(꾹=연속\) → ④ <b>O<\/b> 영업 오픈'/);
   assert.match(gameSrc, /const onboard = first3minStep\(\) \? first3minHint\(\) : null;/);
   assert.match(gameSrc, /꾹 누르면 연속!`;/);
-  assert.match(gameSrc, /'클릭 = 1개 진열 · 꾹 누르면 연속 진열'/);
+  assert.match(gameSrc, /'좌클릭 = 1개 진열 · 꾹 누르면 연속 · 우클릭 = 1개 회수\(박스로\)'/);   // PR #55: 빈손 회수 제거·우클릭 회수 안내로 갱신
   // 하역장 방향·거리 안내 (checkoutGuide 재사용)
   assert.match(gameSrc, /📦 1F 서측 하역장 — 상자 \$\{dockN\}개 도착/);
   assert.match(gameSrc, /정문 밖 왼쪽\(서측\) · \$\{Math\.max\(1, Math\.round\(dd\)\)\}m · E로 줍기/);

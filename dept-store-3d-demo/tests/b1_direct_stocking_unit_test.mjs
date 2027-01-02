@@ -2,7 +2,7 @@
    실행: node --test dept-store-3d-demo/tests/b1_direct_stocking_unit_test.mjs
    A. 곤돌라 규격(3단×8면×깊이3=72 · plan 24면 · 5종) · 기존 chillerIsland 콜라이더 유지
    B. 순수 규칙 — 1개씩 채우기 · 오클릭(다른 상품) 거절+기존 진열 유지 · 앞줄부터 판매 · 저장 복원/overflow(유실 0)
-   C. game.js 규칙 — 클릭 1회=1개 · 길게 누르면 연속 · 빈손 클릭=1개 회수 · 오클릭 거절 · 복원 실패 시 overflow
+   C. game.js 규칙 — 클릭 1회=1개 · 길게 누르면 연속 · 빈손 클릭 회수 금지(PR #55 추가 요청: 회수는 박스 들고 우클릭) · 오클릭 거절 · 복원 실패 시 overflow
    D. store.js/floors.js/index.html/css 배선 — InstancedMesh·가격표 레일·흰 라벨 ×N·우상단 든 아이템 카드 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -319,25 +319,22 @@ test('C2. 다른 상품 들고 오클릭 = 거절 + 기존 진열 유지 (창고
   assert.equal(E.G.holding.units, 8);
 });
 
-test('C3. 빈손 클릭 = 1개 회수 — 맨 앞 1개를 부스 창고로 반납(returnUnits retrieve) · holding 은 그대로 null', () => {
+test('C3. 빈손 클릭 = 회수 없음 + 안내(PR #55 추가 요청) — 매대 상품 유지 · returnUnits 0 · holding null', () => {
   const E = makeEnv();
   const shelf = mkPlainShelf('eggs', 4);
   shelf.addItem(false, 'eggs', 0); shelf.addItem(false, 'eggs', 1);
   E.G.holding = null;
   E.api.fillShelf(shelf, null);
-  assert.equal(shelf.items.length, 1, '1개만 회수');
-  assert.equal(E.state.returns.length, 1);
-  assert.deepEqual(E.state.returns[0], { pid: 'eggs', units: 1, reason: 'retrieve', boothId: 'bo_lum', from: 'retrieve' });
-  assert.equal(E.G.holding, null, '회수는 손으로 집는 게 아니라 창고 반납');
-  assert.equal(E.state.saves, 1);
-  assert.match(E.state.toasts[0].html, /회수/);
-  // 빈 선반 빈손 클릭 → 안내만, 회수 0
-  E.api.fillShelf(shelf, null);   // 1개 더 회수
-  assert.equal(shelf.items.length, 0);
-  const before = E.state.returns.length;
+  assert.equal(shelf.items.length, 2, '빈손 좌클릭·E 로는 회수되지 않는다');
+  assert.equal(E.state.returns.length, 0, '부스 창고 반납(returnUnits) 0');
+  assert.equal(E.G.holding, null);
+  assert.equal(E.state.toasts.length, 1);
+  assert.equal(E.state.toasts[0].cls, 'info');
+  assert.match(E.state.toasts[0].html, /우클릭/);
+  // 여러 번 눌러도 그대로 유지
   E.api.fillShelf(shelf, null);
-  assert.equal(E.state.returns.length, before, '빈 선반에서는 회수 없음');
-  assert.equal(E.state.toasts[E.state.toasts.length - 1].cls, 'warn');
+  assert.equal(shelf.items.length, 2);
+  assert.equal(E.state.returns.length, 0);
 });
 
 test('C4. 곤돌라 — 다른 상품으로 오클릭하면 거절(진열 유지), 같은 상품이면 그 면에 1개 예약', () => {
@@ -370,24 +367,18 @@ test('C4. 곤돌라 — 다른 상품으로 오클릭하면 거절(진열 유지
   assert.match(E.state.toasts[E.state.toasts.length - 1].html, /가득/);
 });
 
-test('C5. 곤돌라 빈손 클릭 = 조준한 면의 맨 앞 1개 회수 · 빈 면은 안내만', () => {
+test('C5. 곤돌라 빈손 클릭 = 회수 없음 + 안내(PR #55 추가 요청) — 조준한 면 스택 유지', () => {
   const E = makeEnv();
   const { s: g, stacks } = mkGondolaShelf(true);
   const milkCol = GONDOLA.plan.indexOf('milk');
-  const eggsCol = GONDOLA.plan.indexOf('eggs');
   const ptMilk = { x: GONDOLA.colX[milkCol % 8], y: GONDOLA.tierY[Math.floor(milkCol / 8)] + 0.18 };
-  const ptEggs = { x: GONDOLA.colX[eggsCol % 8], y: GONDOLA.tierY[Math.floor(eggsCol / 8)] + 0.18 };
   g.addItem(false, 'milk', milkCol); g.addItem(false, 'milk', milkCol); g.addItem(false, 'milk', milkCol);
   E.G.holding = null;
   E.api.fillShelf(g, ptMilk);
-  assert.equal(stacks[milkCol].length, 2, '깊이 3 → 2 (맨 앞 1개 회수)');
-  assert.deepEqual(E.state.returns[0], { pid: 'milk', units: 1, reason: 'retrieve', boothId: 'bo_grocer', from: 'retrieve' });
-  assert.equal(g.slotPid[milkCol], 'milk', '남은 2개는 면 점유 유지');
-  // 빈 달걀 면 → 회수 없음 + 안내
-  const n0 = E.state.returns.length;
-  E.api.fillShelf(g, ptEggs);
-  assert.equal(E.state.returns.length, n0);
-  assert.match(E.state.toasts[E.state.toasts.length - 1].html, /빈 진열 칸/);
+  assert.equal(stacks[milkCol].length, 3, '빈손 클릭으로는 회수되지 않는다(깊이 3 유지)');
+  assert.equal(E.state.returns.length, 0);
+  assert.equal(g.slotPid[milkCol], 'milk');
+  assert.match(E.state.toasts[E.state.toasts.length - 1].html, /우클릭/);
 });
 
 test('C6. 길게 누르면 연속 채우기 — 420ms 뒤부터 150ms 간격으로 fillShelf(repeat) · 놓으면 마우스업 클릭 1회는 생략', () => {

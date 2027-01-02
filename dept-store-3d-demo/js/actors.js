@@ -714,6 +714,8 @@ export class Customer {
     if (promo && promo.active) this.wants = Math.max(this.wants, Math.ceil(this.wants * 1.4) + 1);
     this.wantsGift = this.vip ? true : Math.random() < 0.34;
     if (this.openRunner) this.wantsGift = false;   // 오픈런 손님은 한정 상품 사재기 모드 — 선물 포장 요청 없음
+    // PR #55 — 결제수단은 손님이 고른다(카드 60% / 현금 40%). 플레이어가 현금/카드를 고르는 UI 는 없앤다.
+    this.payMethod = (opts.payMethod === 'cash' || opts.payMethod === 'card') ? opts.payMethod : (Math.random() < 0.6 ? 'card' : 'cash');
     this.patience = 999;
     this.alive = true;
     this.trail = [];
