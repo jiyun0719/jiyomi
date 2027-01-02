@@ -1629,13 +1629,6 @@ function pickHover() {
   }
   G.hover = first || null;
 }
-/* MGD-1F-RENEWAL-001 시안 A — 정문 옆 층별 안내도 키오스크: E/클릭 시 층 안내 토스트 */
-function openFloorGuide() {
-  const cur = currentFloorId();
-  const line = (arr) => arr.map((f) => (f.id === cur ? '▶ ' : '') + f.id + ' ' + f.kr).join(' · ');
-  toast(`<b>🏛 층별 안내 · 현재 ${cur}</b><br>${line(FLOORS.slice(0, 4))}<br>${line(FLOORS.slice(4))}`, 'ok');
-  return true;
-}
 function interact() {
   if (PF.active) { commitFreePlace(); return; }
   // 좀도둑 제지
@@ -1693,7 +1686,6 @@ function interact() {
   if (h.kind === 'cash') return payRegister(gameRegisterOf(h.reg), 'cash');
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'elevator' || h.kind === 'floorpanel') return openFloorPicker();
-  if (h.kind === 'kiosk') return openFloorGuide();
   if (h.kind === 'recycle') return useRecycler();   // MGD-WAREHOUSE-001 Phase 1 — 빈 박스 재활용 압축함
   if (h.kind === 'lost') {
     const rec = G.lostItems.find((r) => r.target === h.object);
@@ -2109,7 +2101,6 @@ function updateHoverUI() {
   else if (h.kind === 'belt') { action = '바코드 스캔'; note = 'E / 클릭 · ' + BY_ID[h.item.productId].short + ' ' + fmt(h.item.price); }
   else if (h.kind === 'elevator') { action = '엘리베이터'; note = 'E · 층 선택'; }
   else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
-  else if (h.kind === 'kiosk') { action = '층별 안내도'; note = 'E / 클릭 · B2~5F 매장 안내'; }
   else if (h.kind === 'recycle') { action = '빈 박스 재활용 압축함'; note = `E / 클릭 · 대기 ${G.warehouse ? G.warehouse.recycle.pending : 0}개 · 누적 ${G.warehouse ? G.warehouse.recycle.count : 0}개`; }
   else if (h.kind === 'pricetag') {
     const tp = BY_ID[h.ud.pid] || (h.ud.shelf && BY_ID[h.ud.shelf.productId || h.ud.shelf.tier]);
@@ -2153,7 +2144,6 @@ function updateHintText(h) {
     }
     else if (h.kind === 'elevator') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
-    else if (h.kind === 'kiosk') hint = 'E 또는 클릭 — 층별 안내도 (B2~5F 매장 안내)';
     else if (h.kind === 'recycle') hint = 'E 또는 클릭 — 빈 박스 재활용 압축 (하역장 수거함)';
     else if (h.kind === 'pricetag') hint = 'E 또는 클릭 — 매대 가격표에서 판매가를 바꿉니다 (빈손으로 조준)';
   }

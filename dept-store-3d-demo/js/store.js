@@ -170,7 +170,6 @@ export function buildStore(scene, renderer) {
   buildFoodCourt(scene, W, M);
   content((g) => buildFloor2(g, W, M));
   buildFloorGuides(scene, W, M);
-  buildFloorKiosk(scene, W, M);
   W.staffRoom = staffRestSpot();
   buildDecorSlots(scene, W, M);
   buildPopup(scene, W, M);
@@ -1043,17 +1042,8 @@ function buildLuxuryFillers(scene, W, M) {
   // 서벽 액자는 부티크(bo_lum·bo_botan·bo_chic)가 벽을 차지해 안에서 보이지 않는다 — 제거
 
   // (허공에 뜬 액자·화장실 벽을 뚫던 아트월/층안내판은 제거 — 벽면에 붙은 것만 남긴다)
-  // 2027-01-02 PR #42 — 구 위치(-12.90, 6.5)는 PR #41 기본 룸 서벽(구 s2-base-west, -13.11~-12.81) 안에 묻혀 있었다.
-  //   스타터룸 1자 정리로 그 벽이 없어지면서 1단계 때는 허공에 뜨게 되므로, 영구 건물 서벽 면(x -17.55) 부근으로 옮겼다.
-  //   (1단계에서는 잠긴 2단계 밴드의 서벽 s2-west-outer 뒤에 가려지고, 2단계 해금과 함께 서벽 안내판으로 드러난다 — 머무는 위치 이동 없음)
-  // Phase A — 층 안내 디렉토리: 영문 통일 7개 층 + 딥그린 판·골드 레터링
-  addBox(scene, 0.06, 1.78, 2.34, M.deepGreen, -17.51, 2.55, 11.6, { receive: false, cast: false });
-  addBox(scene, 0.08, 0.05, 2.4, M.brass, -17.505, 3.46, 11.6, { receive: false, cast: false });
-  addBox(scene, 0.08, 0.05, 2.4, M.brass, -17.505, 1.64, 11.6, { receive: false, cast: false });
-  const guide = signPlane(2.2, 1.6, 'FLOOR GUIDE', 'B2 PARKING\nB1 FOOD HALL\n1F BEAUTY & LUXURY\n2F FASHION HALL\n3F LIVING & APPLIANCE\n4F CULTURE & KIDS\n5F CINEMA & VIP', { tone: 'light', glow: 0.45, px: 1024 });
-  guide.position.set(-17.47, 2.55, 11.6);
-  guide.rotation.y = Math.PI / 2;
-  scene.add(guide);
+  // 2027-01-02 PR #45 — 서벽 층 안내 디렉토리(구 FLOOR GUIDE 7개 층 · x -17.47, z 11.6) 제거:
+  //   해금 전 층 이름을 미리 알려 주지 않는다. 층 안내 표지는 전 층 해금 후 인테리어로 다시 추가 예정.
 
   // 입구 중앙 마네킹 단상은 제거 — 정문 동선·시야를 비운다
 }
@@ -3624,40 +3614,9 @@ function buildB1GourmetArch(scene, W, M) {
   return g;
 }
 
-/* ================= 정문 옆 층별 안내도 키오스크 (MGD-1F-RENEWAL-001 시안 A) =================
-   · 위치 (4.95, 14.9) — 정문(x -5.94~5.94)으로 들어와 오른쪽 로비, 중앙 통로(x -3.2~1.3) 밖.
-     정면은 입구 쪽(남서)을 향해 살짝 틀어 세운다(yaw -0.82 rad).
-   · 화면은 signPlane(plate) 디스플레이, 상호작용 히트박스(userData.kind='kiosk') — E/클릭 시 층 안내 토스트.
-   · 콜라이더는 받침(월드 AABB ±0.46×0.46) 하나 — 계산대 7곳·대기열·단계 구역과 겹침 0. */
-function buildFloorKiosk(scene, W, M) {
-  const KX = 4.95, KZ = 14.90;
-  const g = new THREE.Group(); g.name = 'floor-guide-kiosk'; g.position.set(KX, 0, KZ); g.rotation.y = -0.82; scene.add(g);
-  // 받침 플린스 + 황동 띠
-  addBox(g, 0.74, 0.07, 0.5, M.stoneTop, 0, 0.035, 0);
-  addBox(g, 0.78, 0.025, 0.54, M.brass, 0, 0.078, 0, { receive: false });
-  // 두 기둥(황동) — 화면판 지지
-  for (const sx of [-0.27, 0.27]) addBox(g, 0.055, 0.92, 0.055, M.brass, sx, 0.54, -0.01);
-  addBox(g, 0.64, 0.035, 0.06, M.brass, 0, 0.94, -0.01, { receive: false });
-  // 화면 패널 — 위를 향해 12° 젖힘
-  const panel = new THREE.Group(); panel.position.set(0, 1.22, 0.02); panel.rotation.x = -0.21; g.add(panel);
-  addBox(panel, 0.74, 0.52, 0.07, M.walnut, 0, 0, 0);
-  addBox(panel, 0.78, 0.035, 0.09, M.brass, 0, 0.277, 0, { receive: false });
-  addBox(panel, 0.78, 0.035, 0.09, M.brass, 0, -0.277, 0, { receive: false });
-  addBox(panel, 0.035, 0.52, 0.09, M.brass, 0.39, 0, 0, { receive: false });
-  addBox(panel, 0.035, 0.52, 0.09, M.brass, -0.39, 0, 0, { receive: false });
-  // 디스플레이 — 짙은 패널 위 골드 레터링 (plate)
-  const scr = signPlane(0.68, 0.44, 'FLOOR GUIDE', 'B2 PARKING · B1 FOOD HALL · 1F BEAUTY & LUXURY\n2F FASHION · 3F LIVING · 4F CULTURE · 5F CINEMA', { tone: 'light', plate: true, px: 1024, glow: 0.5 });
-  scr.position.set(0, 0, 0.037);
-  panel.add(scr);
-  // 상호작용 히트박스 (투명 — addBox 로 생성해 메시 생성 수 불변) userData.kind = 'kiosk'
-  const hit = addBox(panel, 0.90, 0.64, 0.18, M.invisible, 0, 0, 0.02, { cast: false, receive: false });
-  hit.userData = { kind: 'kiosk' };
-  W.interactables.push(hit);
-  // 콜라이더 — 받침 회전(-0.82 rad) AABB 근사
-  W.addCollider(KX - 0.46, KX + 0.46, KZ - 0.46, KZ + 0.46, { floor: 0, tag: 'kiosk' });
-  W.kiosk = { group: g, hit, x: KX, z: KZ };
-  return g;
-}
+/* 2027-01-02 PR #45 — 정문 옆 층별 안내도 키오스크(4.95, 14.90) 제거.
+   해금 전 층 이름(FLOOR GUIDE · B2~5F)을 미리 알려 주지 않도록 표지·상호작용 히트박스·콜라이더를 함께 뺐다.
+   층 안내 표지는 전 층 해금 후 인테리어로 다시 추가 예정. */
 
 /* ================= 샹들리에 · CCTV 모델 ================= */
 /* 2단 황동 링 + 크리스탈 드롭 + 촛불 전구 — 예전엔 천장에 금색 링 하나뿐이었다.
@@ -4081,7 +4040,8 @@ function buildDecorSlots(scene, W, M) {
       // 안내 토템 — 대리석 기둥에 진한 브론즈 레터링 (검정 판 대신)
       addBox(g, 0.9, 1.6, 0.08, M.deepGreen, 0, 0.8, 0);
       addBox(g, 0.94, 0.05, 0.1, M.brass, 0, 1.61, 0, { receive: false });
-      const p = signPlane(0.8, 1.4, 'DIRECTORY', 'B2 PARKING\nB1 FOOD HALL\n1F BEAUTY\n2F FASHION\n3F LIVING\n4F CULTURE\n5F CINEMA', { tone: 'light', px: 1024, glow: 0.4, align: 'center', mesh: { } });
+      // 2027-01-02 PR #45 — 층 이름 목록(DIRECTORY · B2~5F) 제거: 해금 전 층 이름을 미리 알려 주지 않는다.
+      const p = signPlane(0.8, 1.4, 'WELCOME', 'LOBBY · INFORMATION', { tone: 'light', px: 1024, glow: 0.4, align: 'center', mesh: { } });
       p.position.set(0, 0.85, 0.05); g.add(p);
       const p2 = p.clone(); p2.rotation.y = Math.PI; p2.position.z = -0.05; g.add(p2);
       collider = W.addCollider(d.x - 0.5, d.x + 0.5, d.z - 0.14, d.z + 0.14, { floor: 0, tag: 'decor', active: false });

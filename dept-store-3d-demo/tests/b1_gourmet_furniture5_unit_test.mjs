@@ -165,7 +165,7 @@ test('C1. floors.js — 칠러(델리 아일랜드 교체) · 디저트 쇼케�
 
 test('C2. store.js — arch_gate 마운트 없음 · e34bbb1 기존 코드 아치로 복원(콜라이더 0 · glb 필드 없음)', () => {
   const i = storeSrc.indexOf('function buildB1GourmetArch(');
-  const j = storeSrc.indexOf('\n/* ================= 정문 옆 층별 안내도', i);
+  const j = storeSrc.indexOf('\n/* ================= 샹들리에 · CCTV 모델', i);
   const seg = storeSrc.slice(i, j);
   assert.ok(i > 0 && j > i, 'buildB1GourmetArch 구간');
   assert.doesNotMatch(seg, /b1-gourmet-arch-gate/, 'arch_gate 키 없음');
