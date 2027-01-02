@@ -65,6 +65,16 @@
       <div class="pb-right"><span id="placePrice">0</span><button id="placeCancel" class="mini-btn">취소 <kbd>Esc</kbd></button></div>
     </div>
 
+    <!-- PR #53 — 배치 모드(B) 매대 상점: 추가 매대 구매·배치 + 겨냥한 매대 회수(70% 환급) -->
+    <div id="placeShop" class="place-shop hidden" aria-label="매대 상점">
+      <div class="ps-head"><b>매대 상점</b><span>설치 구역(안쪽) · 클릭으로 고르고 바닥에 배치</span></div>
+      <div id="placeShopList" class="ps-list"></div>
+      <div class="ps-foot">
+        <button id="placeRemove" class="mini-btn ps-remove" type="button" disabled>매대 회수 <kbd>X</kbd></button>
+        <span id="placeRemoveInfo">매대를 겨냥하면 회수·환급액이 표시됩니다</span>
+      </div>
+    </div>
+
     <div id="placeScope" class="place-scope hidden">
       <span id="psIco">🚻</span><b id="psFloor">1F</b><em id="psName">RESTROOM</em>
     </div>
