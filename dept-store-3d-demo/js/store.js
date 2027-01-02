@@ -2307,6 +2307,9 @@ function buildBooths(scene, W, M) {
       hl.position.set(midX, lv.y + 0.06, d / 2 + 0.02);
       group.add(hl);
       s.highlight = hl; s.hlMat = hMat; s.target = target;
+      // 매대 ESL 가격표 — 선반 앞면 오른쪽 끝 (음식 부스 턱 z=0.50 · 패션/리빙 선반 앞 z≈0.38)
+      const eslZ = cfg.kind === 'food' ? 0.545 : (prod && prod.kind === 'garment' ? 0.50 : 0.44);
+      addShelfEsl(W, group, s, midX + span / 2 - 0.20, lv.y - 0.105, eslZ, 0.34, 0.128);
       // 빈 칸(슬롯) 목록
       s.emptySlots = () => {
         const out = [];
@@ -2348,6 +2351,7 @@ function buildBooths(scene, W, M) {
         s.productId = p;
         s.label = prod.short;
         s.everStocked = true;          // 한 번이라도 진열된 적 있어야 ‘품절’로 센다 (빈 새 진열대는 품절 아님)
+        syncShelfEsl(s);
         mesh.scale.setScalar(SC);
         if (animate) {
           mesh.scale.setScalar(0.05);
@@ -2368,6 +2372,7 @@ function buildBooths(scene, W, M) {
         W.addAnim(0.2, (k) => { mesh.scale.setScalar(1 - k); }, () => group.remove(mesh));
         if (!s.items.length) { s.productId = null; s.label = ''; }
         else if (s.productId === got && !s.items.some((m) => m.userData.pid === got)) s.productId = s.items[0].userData.pid;
+        syncShelfEsl(s);
         return got;
       };
       s.pickPid = () => (s.items.length ? s.items[Math.floor(Math.random() * s.items.length)].userData.pid : null);
@@ -2379,6 +2384,7 @@ function buildBooths(scene, W, M) {
         s.slotPid.fill(null);
         s.productId = null;
         s.everStocked = false;        // 재고를 창고로 되돌리는 등 ‘비운’ 상태는 품절이 아니다
+        syncShelfEsl(s);
       };
       shelves.push(s);
       W.shelves.push(s);
@@ -2648,6 +2654,9 @@ function buildBoutique(scene, W, M, cfg) {
       tier: lv.pid, label: BY_ID[lv.pid].short, localSlots: locals, stand: wallStand, cfg,
       hl: { w: shelfW * 0.98, h: 0.32, x: 0, y: lv.y + 0.05, z: zF + 0.40 },
       aim: { w: shelfW * 1.05, h: 0.38, d: 0.5, x: 0, y: lv.y - 0.06, z: shelfZ + 0.16 },
+      // 매대 ESL — 선반 앞면 오른쪽 끝. 옷걸이 단은 옷 앞에 뜨는 행잉 태그로
+      esl: (() => { const lp = BY_ID[lv.pid]; const garm = lp && lp.kind === 'garment';
+        return { x: shelfW / 2 - 0.26, y: garm ? lv.y + 0.05 : lv.y - 0.105, z: garm ? zF + 0.56 : zF + 0.44, w: 0.34, h: 0.128 }; })(),
       itemScale: 2.2,
     }));
   });
@@ -2664,6 +2673,8 @@ function buildBoutique(scene, W, M, cfg) {
     stand: (() => { const w = localToWorld(cfg, 0, islZ + islD / 2 + 0.62); return { x: w.x, z: w.z, yaw: faceYaw + Math.PI }; })(),
     hl: { w: islW - 0.2, h: islD - 0.2, x: 0, y: islH + 0.06, z: islZ, flat: true },
     aim: { w: islW + 0.1, h: 0.52, d: islD + 0.1, x: 0, y: islH - 0.04, z: islZ },
+    // 매대 ESL — 아일랜드 앞면 오른쪽 아래
+    esl: { x: islW / 2 - 0.22, y: 0.80, z: islZ + islD / 2 + 0.03, w: 0.34, h: 0.128 },
     itemScale: 1.7,
   }));
   for (const sh of shelves) W.shelves.push(sh);
@@ -2720,6 +2731,8 @@ function makeShelfObj(W, group, o) {
   hl.position.set(o.hl.x, o.hl.y, o.hl.z);
   group.add(hl);
   s.highlight = hl; s.hlMat = hMat; s.target = target;
+  // 매대 ESL 가격표 — 선반 앞면 카드 + 클릭 히트박스(kind 'pricetag')
+  if (o.esl) addShelfEsl(W, group, s, o.esl.x, o.esl.y, o.esl.z, o.esl.w || 0.34, o.esl.h || 0.128);
 
   s.emptySlots = () => { const out = []; for (let i = 0; i < s.max; i++) if (s.slotPid[i] == null) out.push(i); return out; };
   s.addItem = (animate = true, pid = null, slotIndex = null) => {
@@ -2749,6 +2762,7 @@ function makeShelfObj(W, group, o) {
     s.productId = p;
     s.label = prod.short;
     s.everStocked = true;
+    syncShelfEsl(s);
     mesh.scale.setScalar(SC);
     if (animate) {
       mesh.scale.setScalar(0.05);
@@ -2768,6 +2782,7 @@ function makeShelfObj(W, group, o) {
     W.addAnim(0.2, (k) => { mesh.scale.setScalar(1 - k); }, () => group.remove(mesh));
     if (!s.items.length) { s.productId = null; s.label = ''; }
     else if (s.productId === got && !s.items.some((m) => m.userData.pid === got)) s.productId = s.items[0].userData.pid;
+    syncShelfEsl(s);
     return got;
   };
   s.pickPid = () => (s.items.length ? s.items[Math.floor(Math.random() * s.items.length)].userData.pid : null);
@@ -2779,6 +2794,7 @@ function makeShelfObj(W, group, o) {
     s.slotPid.fill(null);
     s.productId = null;
     s.everStocked = false;
+    syncShelfEsl(s);
   };
   return s;
 }
@@ -2807,6 +2823,122 @@ let _invMat = null;
 function M_INVISIBLE() {
   if (!_invMat) _invMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
   return _invMat;
+}
+
+/* ================= 매대 ESL(전자 가격표) — 가격표 클릭 수정(MGD-PRICETAG-001) =================
+   · 진열대 선반 앞면마다 작은 ESL 카드 1장 + 조준용 히트박스(userData.kind='pricetag')를 붙인다.
+   · 상품별 카드 텍스처는 1장을 공유하고, 판매가가 바뀌면 refreshEslCards(pid) 가 그 자리에서 다시 그린다.
+   · B1 고메이494 곤돌라 레일(24칸)도 같은 가격 소스로 다시 그린다.
+   · 가격 단일 소스는 game.js 의 priceOf(pid) — buildStore 뒤 setEslPriceLookup(priceOf) 로 꽂는다. */
+const ESL_TAGS = { cards: new Map(), rails: [] };
+let _eslPriceLookup = null;
+const ESL_FONT = '"Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+export function setEslPriceLookup(fn) { _eslPriceLookup = typeof fn === 'function' ? fn : null; }
+export function eslPriceOf(pid) {
+  const p = BY_ID[pid];
+  if (!p) return 0;
+  if (_eslPriceLookup) { const v = Number(_eslPriceLookup(pid)); if (Number.isFinite(v)) return v; }
+  return p.price;
+}
+function eslRoundRect(x, px, py, pw, ph, r) {
+  x.beginPath(); x.moveTo(px + r, py); x.lineTo(px + pw - r, py); x.quadraticCurveTo(px + pw, py, px + pw, py + r);
+  x.lineTo(px + pw, py + ph - r); x.quadraticCurveTo(px + pw, py + ph, px + pw - r, py + ph);
+  x.lineTo(px + r, py + ph); x.quadraticCurveTo(px, py + ph, px, py + ph - r);
+  x.lineTo(px, py + r); x.quadraticCurveTo(px, py, px + r, py); x.closePath();
+}
+function drawEslCard(c, pid) {
+  const p = BY_ID[pid];
+  if (!p) return;
+  const price = eslPriceOf(pid);
+  c.price = price;
+  const x = c.ctx, cw = c.cv.width, ch = c.cv.height;
+  x.clearRect(0, 0, cw, ch);
+  const pad = 8, r = 26;
+  // 매트 웜 아이보리 카드 + 얇은 브론즈 헤어라인 (B1 고메이494 ESL 카드와 같은 톤)
+  const cg = x.createLinearGradient(0, pad, 0, ch - pad);
+  cg.addColorStop(0, '#f8f4eb'); cg.addColorStop(0.55, '#f0ebe1'); cg.addColorStop(1, '#e8e1d4');
+  eslRoundRect(x, pad, pad, cw - pad * 2, ch - pad * 2, r);
+  x.fillStyle = cg; x.fill();
+  x.lineWidth = 4; x.strokeStyle = 'rgba(60,50,38,0.46)'; x.stroke();
+  // 왼쪽 얇은 브론즈 액센트 틱
+  x.fillStyle = 'rgba(168,135,74,0.95)'; eslRoundRect(x, 24, 34, 8, ch - 68, 4); x.fill();
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  // 품목명 — 카드 폭에 맞게 자동 축소
+  let nameSize = 44;
+  x.font = '600 ' + nameSize + 'px ' + ESL_FONT;
+  while (nameSize > 26 && x.measureText(p.short).width > cw - 118) { nameSize -= 2; x.font = '600 ' + nameSize + 'px ' + ESL_FONT; }
+  x.fillStyle = '#443d33';
+  x.fillText(p.short, 46, 62);
+  // 판매가 — 또렷한 800 웨이트
+  const priceTxt = '₩' + Math.round(price).toLocaleString('ko-KR');
+  let priceSize = 68;
+  x.font = '800 ' + priceSize + 'px ' + ESL_FONT;
+  while (priceSize > 36 && x.measureText(priceTxt).width > cw - 112) { priceSize -= 3; x.font = '800 ' + priceSize + 'px ' + ESL_FONT; }
+  x.fillStyle = '#14120e';
+  x.fillText(priceTxt, 44, 136);
+  // 권장가 대비 비율 — 오른쪽 아래 작게
+  const ratio = p.price ? Math.round(price / p.price * 100) : 100;
+  x.textAlign = 'right'; x.font = '600 30px ' + ESL_FONT;
+  x.fillStyle = ratio > 105 ? '#a63b2a' : ratio < 90 ? '#1f7a4d' : '#6b6257';
+  x.fillText(ratio + '%', cw - 34, 152);
+}
+function eslCard(pid) {
+  let c = ESL_TAGS.cards.get(pid);
+  if (c) return c;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+  c = { cv, ctx: cv.getContext('2d'), tex, mat, pid };
+  drawEslCard(c, pid);
+  ESL_TAGS.cards.set(pid, c);
+  return c;
+}
+/* 판매가 변경 직후 — 해당 상품 카드(없으면 전체)와 곤돌라 레일을 즉시 다시 그린다 */
+export function refreshEslCards(pid) {
+  let n = 0;
+  if (pid != null) {
+    const c = ESL_TAGS.cards.get(pid);
+    if (c) { drawEslCard(c, pid); c.tex.needsUpdate = true; n++; }
+  } else {
+    for (const [id, c] of ESL_TAGS.cards) { drawEslCard(c, id); c.tex.needsUpdate = true; n++; }
+  }
+  for (const r of ESL_TAGS.rails) {
+    if (pid == null || r.pids.includes(pid)) { r.redraw(); n++; }
+  }
+  return n;
+}
+/* 진열대 선반 앞면에 ESL 카드 1장 + 조준 히트박스 + 호버 하이라이트를 붙인다 */
+function addShelfEsl(W, group, shelf, x, y, z, w = 0.34, h = 0.128) {
+  const pid = shelf.productId || shelf.tier;
+  if (!BY_ID[pid]) return null;
+  const card = eslCard(pid);
+  const mesh = plane(w, h, card.mat, { receive: false });
+  mesh.position.set(x, y, z);
+  mesh.userData.noMerge = true;
+  mesh.name = 'esl-card:' + shelf.id;
+  group.add(mesh);
+  const hlMat = new THREE.MeshBasicMaterial({ color: 0xffcf6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const hl = plane(w + 0.055, h + 0.04, hlMat, { receive: false });
+  hl.position.set(x, y, z - 0.004);
+  hl.userData.noMerge = true; hl.visible = false;
+  group.add(hl);
+  // 조준용 히트박스 — 카드보다 살짝 크고 앞(z+0.02)에 두어 시선을 두면 진열대 조준판보다 먼저 잡힌다
+  const hit = addBox(group, w + 0.07, h + 0.045, 0.05, M_INVISIBLE(), x, y, z + 0.02, { cast: false, receive: false });
+  hit.userData = { kind: 'pricetag', shelf, pid, esl: null };
+  W.interactables.push(hit);
+  shelf.esl = { mesh, hit, hl, hlMat, pid, card };
+  hit.userData.esl = shelf.esl;
+  return shelf.esl;
+}
+/* 진열 상품이 바뀌면 ESL 카드도 그 상품 것으로 교체 */
+function syncShelfEsl(shelf) {
+  const e = shelf && shelf.esl;
+  if (!e) return;
+  const pid = shelf.productId || shelf.tier;
+  e.hit.userData.pid = BY_ID[pid] ? pid : null;
+  if (!BY_ID[pid]) { e.mesh.visible = false; return; }
+  e.mesh.visible = true;
+  if (e.pid !== pid) { e.pid = pid; e.mesh.material = eslCard(pid).mat; }
 }
 
 /* ================= B1 직접 채우기 — bo_grocer 앞 72칸(3단×8면×깊이3) 냉장 곤돌라 =================
@@ -2883,12 +3015,15 @@ function buildGrocerGondola(W, group, cfg, M) {
   //    · 통짜 시꺼먼/주황 띠 폐기: 아주 얇은 브러시드 다크 브론즈/차콜 슬림 프레임 위에,
   //      상품 칸마다 좌우 여백이 확실히 보이는 작고 얇은 개별 ESL 카드(매트 웜 아이보리 #f0ebe1)를 따로 붙인다.
   //    · 품목명은 얇고 정갈한 Pretendard 600, 가격 숫자는 또렷한 700. 빈 슬롯은 흐린 `품절` 폴백.
-  const railTex = (() => {
-    const cw = 3072, ch = 576;
-    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-    const x = cv.getContext('2d');
+  const cw = 3072, ch = 576;
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const railCtx = cv.getContext('2d');
+  const RAIL_FACEW = cw / GD.faces, RAIL_ROWH = ch / GD.tiers;
+  /* 판매가 변경 시 이 캔버스를 다시 그린다 — 가격 숫자는 priceOf(pid) 단일 소스(eslPriceOf) */
+  const drawGondolaRail = () => {
+    const x = railCtx;
     x.clearRect(0, 0, cw, ch);
-    const faceW = cw / GD.faces, rowH = ch / GD.tiers;
+    const faceW = RAIL_FACEW, rowH = RAIL_ROWH;
     const FONT = '"Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
     const rr = (px, py, pw, ph, r) => {
       x.beginPath(); x.moveTo(px + r, py); x.lineTo(px + pw - r, py); x.quadraticCurveTo(px + pw, py, px + pw, py + r);
@@ -2939,13 +3074,15 @@ function buildGrocerGondola(W, group, cfg, M) {
         x.fillStyle = '#443d33'; x.font = '600 40px ' + FONT;
         x.fillText(p.short, cardX + 30, cardY + 35);
         x.fillStyle = '#14120e'; x.font = '700 52px ' + FONT;
-        x.fillText('₩' + p.price.toLocaleString(), cardX + 30, cardY + 84);
+        x.fillText('₩' + Math.round(eslPriceOf(pid)).toLocaleString('ko-KR'), cardX + 30, cardY + 84);
       }
     }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    return tex;
-  })();
+  };
+  drawGondolaRail();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  ESL_TAGS.rails.push({ pids: [...new Set(GD.plan)], redraw: () => { drawGondolaRail(); tex.needsUpdate = true; } });
   {
     const railGeos = [];
     for (let t = 0; t < GD.tiers; t++) {
@@ -2958,7 +3095,7 @@ function buildGrocerGondola(W, group, cfg, M) {
       g2.translate(CX, GD.tierY[t] - 0.06, frontZ + 0.178);
       railGeos.push(g2);
     }
-    const railMesh = new THREE.Mesh(mergeGeometries(railGeos, false), new THREE.MeshBasicMaterial({ map: railTex, transparent: true, depthWrite: false }));
+    const railMesh = new THREE.Mesh(mergeGeometries(railGeos, false), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     railMesh.castShadow = false; railMesh.receiveShadow = false; railMesh.userData.noMerge = true;
     railMesh.name = 'gondola-price-rail';
     group.add(railMesh);
@@ -3044,6 +3181,22 @@ function buildGrocerGondola(W, group, cfg, M) {
   target.position.set(CX, 0.96, CZ + 0.20);
   target.userData = { kind: 'shelf', shelf: s };
   group.add(target); W.interactables.push(target); s.target = target;
+  /* 진열 칸(24면) ESL 클릭 히트박스 — 가격표에 시선을 두고 E/클릭 → 판매가 미니 팝업 */
+  {
+    const faceWm = (W2 - 0.18) / GD.faces;
+    const hits = [];
+    for (let t = 0; t < GD.tiers; t++) {
+      for (let f = 0; f < GD.faces; f++) {
+        const col = t * GD.faces + f;
+        const hx = CX + (f - (GD.faces - 1) / 2) * faceWm, hy = GD.tierY[t] - 0.06;
+        const hit = addBox(group, faceWm - 0.05, 0.135, 0.05, M_INVISIBLE(), hx, hy, frontZ + 0.198, { cast: false, receive: false });
+        hit.userData = { kind: 'pricetag', shelf: s, pid: GD.plan[col], col, gondola: true };
+        W.interactables.push(hit);
+        hits.push(hit);
+      }
+    }
+    s.eslHits = hits;
+  }
   const hMat = new THREE.MeshBasicMaterial({ color: 0xffcf6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const hl = new THREE.Mesh(new THREE.PlaneGeometry(W2 - 0.02, 1.84), hMat);
   hl.position.set(CX, 0.97, frontZ + 0.20);

@@ -1,6 +1,6 @@
 // My Grand Department — 1인칭 3D 백화점 경영 시뮬레이션
 import * as THREE from 'three';
-import { buildStore } from './store.js';
+import { buildStore, setEslPriceLookup, refreshEslCards } from './store.js';
 import { NavWorld } from './pathfind.js';
 import { Customer, Staff, Walker, makeCar, makePerson, poseHuman } from './actors.js';
 import { preloadPeople, attachPerson, poseAvatarMocap, mocapDebugInfo, setPlayerLook, buildPreviewModel, setArmDrop, PRESETS, normalizeLook, peopleReady, peopleLibInfo } from './people.js';
@@ -415,6 +415,7 @@ const G = {
 };
 
 GAME.G = G;
+setEslPriceLookup(priceOf);   // MGD-PRICETAG-001 — 매대 ESL 카드·곤돌라 레일이 G.prices(priceOf)를 읽는다
 /* ================= MGD-006 1F A안 — 1F 단계 상태(단일 권위) =================
    · G.f1Stage(1..4) + G.f1Legacy('fashion'|'starter'|null) → f1UnlockedStage() 가 실제 개방 단계.
    · G.zones.fashion 은 f1UnlockedStage() >= 4 에서 파생되는 호환 플래그다(2F/B1 개방 조건은 현행 fashion 기준 유지).
@@ -874,7 +875,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 // HUD·버튼·모달 등 UI 요소 클릭은 카메라 드래그/포인터 잠금 재요청으로 넘기지 않는다
 let uiDownAt = -9999;
-const UI_SEL = 'button, a, input, select, textarea, label, option, #hud, #tablet, #startScreen, #modePicker, #settingsPanel, #dayModal, #helpPanel, #placeBar, #floorPicker, #floorRail, .modal, .panel';
+const UI_SEL = 'button, a, input, select, textarea, label, option, #hud, #tablet, #startScreen, #modePicker, #settingsPanel, #dayModal, #helpPanel, #placeBar, #floorPicker, #floorRail, #priceTagModal, .modal, .panel';
 document.addEventListener('pointerdown', (e) => {
   const t = e.target;
   if (t && t.closest && t.closest(UI_SEL)) { uiDownAt = performance.now(); dragging = false; }
@@ -893,6 +894,11 @@ let closeConfirmAt = 0;
 // 캡처 단계에서 Tab 을 먼저 잡는다 — 포커스가 버튼/입력에 있어도 브라우저 탭 이동에 뺏기지 않는다
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  // MGD-PRICETAG-001 — 가격 설정 미니 팝업이 열려 있으면 ESC 만 닫기, 나머지 키는 입력창에 그대로 넘긴다
+  if (priceTagState) {
+    if (code === 'Escape') { e.preventDefault(); closePriceTag(); }
+    return;
+  }
   if (code === 'Tab' || e.key === 'Tab') {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
@@ -1400,6 +1406,10 @@ function activeInteractables() {
   for (const o of W.interactables) {
     const ud = o.userData;
     if (ud.kind === 'shelf' && !ud.shelf.active) continue;
+    if (ud.kind === 'pricetag') {
+      // 가격표는 그 진열대가 활성일 때만 · 상자를 든 채의 조준은 진열 우선
+      if (!ud.shelf || !ud.shelf.active || !ud.pid || G.holding) continue;
+    }
     if (ud.reg && !ud.reg.active) continue;
     if (ud.box && ud.box.booth && !ud.box.booth.group.visible) continue;
     out.push(o);
@@ -1566,13 +1576,22 @@ function pickInteractableAt(nx, ny) {
   raycaster.setFromCamera(_beltNdc.set(nx, ny), camera);
   const hits = raycaster.intersectObjects(activeInteractables(), false);
   // 사거리: 상자는 4.2m, 나머지는 3.6m. 미스캔 상품이 남은 계산대의 POS 모니터는 건너뛴다(벨트 스캔 방해 방지)
-  const first = hits.find((h) => {
+  const inRange = (h) => {
     const ud = h.object.userData;
     if (ud.kind === 'pos') { const gr = gameRegisterOf(ud.reg); if (gr && gr.customer && gr.items.some((b) => !b.scanned)) return false; }
     return ud.kind === 'box'
       ? (h.distance <= BOX_PICK_RANGE && boxOnPlayerFloor(h.object) && boxLineClear(h.object))
       : h.distance <= 3.6;
-  });
+  };
+  // 매대 ESL 가격표를 직접 겨냥했으면 진열대 조준판(투명 박스)보다 먼저 잡는다 — 빈손일 때만
+  if (!G.holding) {
+    const pt = hits.find((h) => h.object.userData.kind === 'pricetag' && inRange(h));
+    if (pt) {
+      const udp = pt.object.userData;
+      return { kind: 'pricetag', ud: udp, object: pt.object, shelf: udp.shelf, point: pt.point, dist: pt.distance };
+    }
+  }
+  const first = hits.find(inRange);
   // MGD-WAREHOUSE-001 Phase 1: 하역장 delivery_box(InstancedMesh) 라이캐스트 — instanceId → 슬롯 박스
   let whHit = null;
   if (W.warehouse) {
@@ -1648,6 +1667,11 @@ function interact() {
     return;
   }
   if (h.kind === 'box') return pickupBox(h.box);
+  if (h.kind === 'pricetag') {
+    const tp = h.ud.pid || (h.ud.shelf && (h.ud.shelf.productId || h.ud.shelf.tier));
+    openPriceTag(tp, { shelf: h.ud.shelf, col: h.ud.col });
+    return;
+  }
   if (h.kind === 'shelf') return fillShelf(h.shelf, h.point);
   if (h.kind === 'belt') return scanItem(h.item);
   if (h.kind === 'pos' || h.kind === 'card' || h.kind === 'cash' || h.kind === 'self') {
@@ -1708,8 +1732,148 @@ function setPrice(pid, v) {
   if (v === null || v === '' || typeof v === 'boolean' || !Number.isFinite(num)) return cur;
   const n = Math.max(100, Math.min(Math.round(num / 100) * 100, p.price * 3));
   G.prices[pid] = n;
+  if (typeof refreshEslCards === 'function') refreshEslCards(pid);   // 매대 ESL 텍스트 즉시 갱신
   updateHUD(true);
   return n;
+}
+
+/* ================= MGD-PRICETAG-001 — 매대 ESL 가격표 클릭 판매가 설정 =================
+   · 매장에서 매대 ESL 카드를 겨냥하고 E/클릭 → 작은 가격 설정 미니 팝업
+   · 저장은 기존 setPrice(pid, v) 단일 경로(100원~권장가 300% 클램프 · G.prices · refreshEslCards 즉시 반영)
+   · ESC/취소/바깥 클릭 닫기 · Enter 저장 · 터치 큰 버튼/숫자 키패드 */
+let priceTagState = null;
+const PRICE_TAG_MIN = 100;
+function priceTagPresets(base) {
+  const b = Number(base) || 0;
+  const r = (x) => Math.max(PRICE_TAG_MIN, Math.round(x / 100) * 100);
+  return { '-10': r(b * 0.9), base: r(b), '+10': r(b * 1.1) };
+}
+function priceTagMax(base) { return Math.round((Number(base) || 0) * 3); }
+/* 새 판매가 입력 검증 — 빈 값·비숫자·0 이하·음수·100원 미만·권장가 300% 초과를 저장 전에 막는다 */
+function priceTagValidate(raw, base) {
+  const s = String(raw ?? '').trim();
+  if (s === '') return { ok: false, value: null, msg: '새 판매가를 입력하세요' };
+  const num = Number(s);
+  if (!Number.isFinite(num)) return { ok: false, value: null, msg: '숫자만 입력하세요' };
+  if (num <= 0) return { ok: false, value: null, msg: '판매가는 0원보다 커야 합니다' };
+  if (num < PRICE_TAG_MIN) return { ok: false, value: null, msg: `최소 ${fmt(PRICE_TAG_MIN)} 이상 입력하세요` };
+  const max = priceTagMax(base);
+  if (num > max) return { ok: false, value: null, msg: `권장가의 300%(${fmt(max)}) 이하로 입력하세요` };
+  const value = Math.max(PRICE_TAG_MIN, Math.round(num / 100) * 100);
+  return { ok: true, value, msg: '' };
+}
+function priceTagRatioText(pid, value) {
+  const p = BY_ID[pid];
+  if (!p) return '';
+  const v = Number(value);
+  if (!Number.isFinite(v)) return '';
+  const ratio = Math.round(v / p.price * 100);
+  const tone = ratio > 105 ? '높음 — 구매 포기 가능' : ratio < 90 ? '낮음 — 더 빨리 팔림' : '적정가';
+  const margin = Math.round((v - p.cost) / (v || 1) * 100);
+  return `권장가의 ${ratio}% · ${tone} · 원가 대비 마진 ${margin}%`;
+}
+function updatePriceTagPreview() {
+  if (!priceTagState) return;
+  const p = BY_ID[priceTagState.pid];
+  const inp = $('ptInput'), hint = $('ptHint');
+  if (!p || !inp || !hint) return;
+  const res = priceTagValidate(inp.value, p.price);
+  hint.textContent = res.ok ? priceTagRatioText(p.id, res.value) : '숫자로 새 판매가를 입력하세요';
+  hint.className = 'pt-hint' + (res.ok ? (res.value > p.price * 1.05 ? ' up' : res.value < p.price * 0.9 ? ' down' : '') : '');
+  const pre = priceTagPresets(p.price);
+  document.querySelectorAll('#priceTagModal [data-ptpreset]').forEach((b) => {
+    const v = pre[b.dataset.ptpreset];
+    b.classList.toggle('on', res.ok && Number(res.value) === v);
+  });
+}
+function openPriceTag(pid, opts = {}) {
+  if (G.phase !== 'play') return false;
+  const p = BY_ID[pid];
+  if (!p) return false;
+  const modal = $('priceTagModal'), inp = $('ptInput');
+  if (!modal || !inp) return false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  cancelStockHold();
+  priceTagState = { pid, shelf: opts.shelf || null, col: opts.col ?? null };
+  G.phase = 'pricetag';
+  G.hover = null;
+  const cur = priceOf(p.id);
+  $('ptTitle').textContent = p.name;
+  $('ptSub').textContent = `${p.sub} · ${p.qty}개입 · ${brandName(p.brand)}`;
+  $('ptCost').textContent = fmt(p.cost);
+  $('ptMarket').textContent = fmt(p.price);
+  $('ptNow').textContent = fmt(cur);
+  inp.value = String(cur);
+  inp.min = String(PRICE_TAG_MIN);
+  inp.max = String(priceTagMax(p.price));
+  $('ptErr').textContent = '';
+  modal.classList.remove('hidden');
+  modal.dataset.pid = p.id;
+  updatePriceTagPreview();
+  updateHoverUI();
+  setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 30);
+  return true;
+}
+function closePriceTag(opts = {}) {
+  if (!priceTagState) return false;
+  priceTagState = null;
+  const modal = $('priceTagModal');
+  if (modal) modal.classList.add('hidden');
+  if (G.phase === 'pricetag') G.phase = 'play';
+  if (!opts.silentLock) requestLock();
+  updateHoverUI();
+  return true;
+}
+function applyPriceTagPreset(key) {
+  if (!priceTagState) return false;
+  const p = BY_ID[priceTagState.pid];
+  const inp = $('ptInput');
+  if (!p || !inp) return false;
+  const pre = priceTagPresets(p.price);
+  if (!(key in pre)) return false;
+  inp.value = String(pre[key]);
+  $('ptErr').textContent = '';
+  updatePriceTagPreview();
+  return true;
+}
+function commitPriceTag() {
+  if (!priceTagState) return false;
+  const pid = priceTagState.pid;
+  const p = BY_ID[pid];
+  if (!p) { closePriceTag(); return false; }
+  const inp = $('ptInput'), err = $('ptErr');
+  const res = priceTagValidate(inp ? inp.value : '', p.price);
+  if (!res.ok) {
+    if (err) err.textContent = res.msg;
+    if (inp) { try { inp.focus(); } catch (e) {} }
+    if (audio.error) audio.error();
+    return false;
+  }
+  const n = setPrice(pid, res.value);   // 기존 판매가 변경 단일 경로(100~300% 클램프 · G.prices · ESL 즉시 갱신)
+  if (n == null) { if (err) err.textContent = '판매가를 저장할 수 없습니다'; return false; }
+  markSaveNow();                        // 세이브 데이터(G.prices) 즉시 보존
+  updateHUD(true);
+  if (audio.confirm) audio.confirm();
+  toast(`<b>${p.short}</b> 판매가 ${fmt(n)} 저장 — 매대 가격표에 바로 반영`, 'ok');
+  closePriceTag();
+  return n;
+}
+function bindPriceTagUI() {
+  const modal = $('priceTagModal');
+  if (!modal || modal.dataset.bound) return;
+  modal.dataset.bound = '1';
+  $('ptClose')?.addEventListener('click', () => closePriceTag());
+  $('ptCancel')?.addEventListener('click', () => closePriceTag());
+  $('ptSave')?.addEventListener('click', () => commitPriceTag());
+  modal.addEventListener('click', (e) => { if (e.target === modal) closePriceTag(); });
+  modal.querySelectorAll('[data-ptpreset]').forEach((b) => b.addEventListener('click', () => applyPriceTagPreset(b.dataset.ptpreset)));
+  const inp = $('ptInput');
+  if (inp) {
+    inp.addEventListener('input', () => { $('ptErr').textContent = ''; updatePriceTagPreview(); });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitPriceTag(); }
+    });
+  }
 }
 const sleepers = [];
 /* P0 R3: 예약 작업은 예약 시점의 recoveryEpoch 를 함께 보관한다.
@@ -1947,6 +2111,11 @@ function updateHoverUI() {
   else if (h.kind === 'floorpanel') { action = '층 선택 패널'; note = 'E · B2~5F'; }
   else if (h.kind === 'kiosk') { action = '층별 안내도'; note = 'E / 클릭 · B2~5F 매장 안내'; }
   else if (h.kind === 'recycle') { action = '빈 박스 재활용 압축함'; note = `E / 클릭 · 대기 ${G.warehouse ? G.warehouse.recycle.pending : 0}개 · 누적 ${G.warehouse ? G.warehouse.recycle.count : 0}개`; }
+  else if (h.kind === 'pricetag') {
+    const tp = BY_ID[h.ud.pid] || (h.ud.shelf && BY_ID[h.ud.shelf.productId || h.ud.shelf.tier]);
+    action = '판매가 수정';
+    note = tp ? `${tp.short} · ${fmt(priceOf(tp.id))} · E / 클릭` : 'E / 클릭';
+  }
   $('hoverAction').textContent = action;
   $('hoverNote').textContent = note;
   tag.classList.remove('hidden'); cross.classList.add('hot');
@@ -1986,6 +2155,7 @@ function updateHintText(h) {
     else if (h.kind === 'floorpanel') hint = 'E로 층을 선택합니다 (B2~5F)';
     else if (h.kind === 'kiosk') hint = 'E 또는 클릭 — 층별 안내도 (B2~5F 매장 안내)';
     else if (h.kind === 'recycle') hint = 'E 또는 클릭 — 빈 박스 재활용 압축 (하역장 수거함)';
+    else if (h.kind === 'pricetag') hint = 'E 또는 클릭 — 매대 가격표에서 판매가를 바꿉니다 (빈손으로 조준)';
   }
   setText('hintText', hint);
 }
@@ -6340,20 +6510,22 @@ function viewOrderBoard() {
     const stock = bb ? (boothStock(bb.id).items[p.id] || 0) : 0;
     const boxP = boxPriceOf(p.id);
     const deal = wholesaleOf(p.id) ? `<span class="ord-deal">오늘의 특가 −${Math.round(wholesaleOf(p.id) * 100)}%</span>` : '';
-    const ratio = Math.round(priceOf(p.id) / p.price * 100);
+    const curP = priceOf(p.id);
+    const ratio = Math.round(curP / p.price * 100);
+    const rCls = ratio > 105 ? 'up' : ratio < 90 ? 'down' : '';
+    // MGD-PRICETAG-001 — 판매가 입력칸은 카드에서 분리(읽기 전용 한 줄). 수정은 매장 매대 ESL 가격표 클릭
     return `<article class="ord-row ${q ? 'in' : ''}">
       <div class="ord-top">
         <div class="ord-title"><b>${p.name}</b>${deal}</div>
-        <div class="ord-meta-row">
-          <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
-          <span class="ord-stock ${stock <= 0 ? 'zero' : ''}">부스 창고 ${stock}개</span>
-        </div>
+        <p class="ord-meta">${p.shortEn} · ${p.qty}개입 · 권장 ${fmt(p.price)}</p>
       </div>
-      <div class="price-edit"><span>판매가</span>
-        <button type="button" data-pminus="${p.id}" class="step" aria-label="판매가 내리기">−</button>
-        <input data-pinput="${p.id}" type="number" step="100" value="${priceOf(p.id)}" aria-label="${p.name} 판매가" />
-        <button type="button" data-pplus="${p.id}" class="step" aria-label="판매가 올리기">+</button>
-        <em class="${priceOf(p.id) > p.price * 1.15 ? 'up' : priceOf(p.id) < p.price * 0.9 ? 'down' : ''}">${ratio}%</em>
+      <dl class="ord-facts">
+        <div class="ord-fact"><dt>원가</dt><dd>${fmt(p.cost)}<em>/개</em></dd></div>
+        <div class="ord-fact"><dt>현재 재고</dt><dd><span class="ord-stock ${stock <= 0 ? 'zero' : ''}">${stock}개</span></dd></div>
+      </dl>
+      <div class="ord-price" aria-label="판매가 — 수정은 매대 가격표에서">
+        <span>판매가</span><b>${fmt(curP)}</b><em class="${rCls}">${ratio}%</em>
+        <i>가격표 클릭 수정</i>
       </div>
       <div class="ord-buy">
         <div class="ord-cost"><span>상자당</span><b>${fmt(boxP)}</b>${q ? `<em>×${q} = ${fmt(boxP * q)}</em>` : ''}</div>
@@ -6375,7 +6547,7 @@ function viewOrderBoard() {
     </div>
   </div>
   <div class="ord-list">${items.map(row).join('')}</div>
-  <p class="ord-note">발주한 상자는 12초 뒤 그 상품을 파는 부스의 전용 창고로 입고됩니다. 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
+  <p class="ord-note">발주한 상자는 12초 뒤 그 상품을 파는 부스의 전용 창고로 입고됩니다. 판매가는 매장 매대의 ESL 가격표를 클릭해 바꿀 수 있고, 권장가보다 20% 이상 올리면 손님이 구매를 포기하고, 10% 이상 낮추면 더 빨리 팔립니다.</p>`;
 }
 
 function viewOrderCartBar() {
@@ -7242,13 +7414,7 @@ function bindTabBody() {
     renderTablet();
   }));
   document.querySelectorAll('[data-mseason]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setMasterSeason(b.dataset.mseason); }));
-  body.querySelectorAll('button[data-pminus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pminus; setPrice(id, priceOf(id) - 100); renderTablet(); }));
-  body.querySelectorAll('button[data-pplus]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.pplus; setPrice(id, priceOf(id) + 100); renderTablet(); }));
-  body.querySelectorAll('input[data-pinput]').forEach((inp) => {
-    const apply = () => { setPrice(inp.dataset.pinput, Number(inp.value) || BY_ID[inp.dataset.pinput].price); renderTablet(); };
-    inp.addEventListener('change', apply);
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
-  });
+  // 판매가 편집은 카드에서 분리됐다 — 매장 매대 ESL 가격표 클릭(openPriceTag)에서 처리
   body.querySelectorAll('button[data-exp]').forEach((b) => { if (b.closest('#expDetail')) return; b.addEventListener('click', () => { buyExpansion(b.dataset.exp); renderTablet(); }); });
   body.querySelectorAll('button[data-brand]').forEach((b) => b.addEventListener('click', () => { admitBrand(b.dataset.brand); renderTablet(); }));
   body.querySelectorAll('button[data-staff]').forEach((b) => b.addEventListener('click', () => {
@@ -7367,6 +7533,7 @@ function startGame(resume) {
   }
   G.saveName = MASTER ? 'master · 확인용' : (typedName || '1호점 플레이').slice(0, 18);
   setStoreName('MAISON LUMIÈRE');
+  refreshEslCards();   // MGD-PRICETAG-001 — 현재 G.prices 로 매대 ESL 카드·곤돌라 레일 동기화
   applyRegion(G.region);
   // Phase A: 일반 새 게임은 1F 기본 부스 진열대·창고가 모두 0에서 시작 — 첫 발주는 시작 자금 50,000원으로 가능
   if (!MASTER) { clearAllStock(); G.guideOrder = true; player.crouch = false; player.eyeCur = MOTION.STAND_EYE; }
@@ -9326,6 +9493,7 @@ function applySave(d) {
   // B1 잠금 상태면 food 브랜드 부스는 활성화하지 않는다 (P0 추가발견 B)
   for (const bid of G.brands) { const bb = BRAND_BY_ID[bid]; if (bb && bb.zone === 'food' && !_b1Open) continue; W.activateBooths(bid); }
   G.prices = { ...(d.prices || {}) };
+  refreshEslCards();   // MGD-PRICETAG-001 — 불러온 판매가로 매대 ESL 텍스트 동기화
   G.reliefDay = d.reliefDay || 0;
   G.wholesale = d.wholesale || { day: 0, map: {} };
   G.difficulty = d.difficulty || 'normal';
@@ -10247,6 +10415,13 @@ function animate() {
   else if (G.phase === 'play') { if ((frameNo & 1) === 0 || !G.hover) pickHover(); updateHoverUI(); updateStockHold(performance.now()); }   // 길게 누르면 연속 채우기
   // 진열대 하이라이트 (곤돌라 plan 은 조준한 면의 지정 상품으로 판정 · 조준한 칸은 따로 은은하게)
   for (const s of W.shelves) {
+    // 매대 ESL 가격표 호버 — 가격표를 겨냥하면 카드 뒤 금빛 테두리가 켜진다
+    if (s.esl) {
+      const e = s.esl;
+      const onEsl = !!(G.hover && G.hover.kind === 'pricetag' && G.hover.ud && G.hover.ud.esl === e);
+      e.hlMat.opacity += ((onEsl ? 0.55 : 0) - e.hlMat.opacity) * Math.min(1, dt * 10);
+      e.hl.visible = s.active && e.hlMat.opacity > 0.004;
+    }
     if (!s.hlMat) continue;
     let target = 0;
     const heldPid = G.holding ? G.holding.productId : null;
@@ -10714,6 +10889,7 @@ $('newCode2').addEventListener('click', () => makeRoomCode());
 $('copyCode2').addEventListener('click', () => copyRoomCode());
 $('joinBtn2').addEventListener('click', () => tryJoinCode($('joinCode2').value));
 $('nameSave').addEventListener('click', () => { setStoreName($('nameInput').value); toast('상호를 변경했습니다'); });
+bindPriceTagUI();   // MGD-PRICETAG-001 — 매대 가격표 판매가 미니 팝업 버튼·입력·프리셋 바인딩
 document.querySelectorAll('#tabletTabs button').forEach((b) => b.addEventListener('click', () => { tabletTab = b.dataset.tab; renderTablet(); }));
 // HUD 버튼 클릭 바인딩 (키보드 단축키와 동일)
 const HUD_BINDS = {
@@ -11375,6 +11551,50 @@ window.__DEPT__ = {
   setPrice(pid, v) { return setPrice(pid, v); },
   prices() { return PRODUCTS.map((p) => ({ id: p.id, base: p.price, now: priceOf(p.id), ratio: +(priceOf(p.id) / p.price).toFixed(2) })); },
   priceReport() { return { rejects: G.priceRejects, sales: (G.legacy && G.legacy.salesMixed) || 0, salesMixedLegacy: (G.legacy && G.legacy.salesMixed) || 0 }; },
+  /* MGD-PRICETAG-001 QA — 매대 ESL 카드 목록·판매가 설정 팝업 상태·실제 레이캐스트 조준 */
+  openPriceTag(pid, opts) { return openPriceTag(pid, opts || {}); },
+  closePriceTag() { return closePriceTag({ silentLock: true }); },
+  commitPriceTag() { return commitPriceTag(); },
+  priceTagState() {
+    const m = $('priceTagModal');
+    return { open: !!priceTagState, pid: priceTagState ? priceTagState.pid : null, phase: G.phase,
+      visible: !!(m && !m.classList.contains('hidden')), value: $('ptInput') ? $('ptInput').value : null,
+      err: $('ptErr') ? $('ptErr').textContent : '', hint: $('ptHint') ? $('ptHint').textContent : '' };
+  },
+  eslInfo() {
+    const tags = [];
+    for (const s of W.shelves) {
+      if (!s.active) continue;
+      if (s.esl) {
+        const v = new THREE.Vector3(); s.esl.mesh.getWorldPosition(v);
+        tags.push({ shelf: s.id, pid: s.esl.pid, x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), price: s.esl.card ? s.esl.card.price : null });
+      } else if (s.isGondola && s.eslHits) {
+        for (const h of s.eslHits) { const v = new THREE.Vector3(); h.getWorldPosition(v); tags.push({ shelf: s.id, col: h.userData.col, pid: h.userData.pid, x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2) }); }
+      }
+    }
+    return tags;
+  },
+  aimEsl(pid) {
+    if (G.phase !== 'play') return { ok: false, reason: 'phase:' + G.phase };
+    let best = null;
+    for (const s of W.shelves) {
+      if (!s.active || !s.esl || s.esl.pid !== pid) continue;
+      const v = new THREE.Vector3(); s.esl.mesh.getWorldPosition(v);
+      const sx = s.stand ? s.stand.x : player.pos.x, sz = s.stand ? s.stand.z : player.pos.z;
+      const d = Math.hypot(v.x - sx, v.z - sz);
+      if (!best || d < best.d) best = { s, v, sx, sz, d };
+    }
+    if (!best) return { ok: false, reason: 'no-esl' };
+    player.floor = best.s.floor;
+    player.pos.set(best.sx, 0, best.sz);
+    const eyeY = floorY(player.floor) + (player.eyeCur || player.eye);
+    const dx = best.v.x - player.pos.x, dy = best.v.y - eyeY, dz = best.v.z - player.pos.z;
+    player.yaw = Math.atan2(-dx, -dz);
+    player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    applyFirstPersonCamera(); camera.updateMatrixWorld(true);
+    pickHover(); updateHoverUI();
+    return { ok: !!(G.hover && G.hover.kind === 'pricetag'), hover: G.hover ? G.hover.kind : null, pid: G.hover && G.hover.ud ? G.hover.ud.pid : null, dist: G.hover && G.hover.dist ? +G.hover.dist.toFixed(2) : null, shelf: best.s.id };
+  },
   setStoreName, setDayRaw(n) { G.day = n; updateHUD(true); },
   order(id) { orderBox(id); renderTablet(); },
   orderRaw(id) { return orderBox(id, true); },

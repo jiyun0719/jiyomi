@@ -121,6 +121,7 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   //   · store.js CanvasTexture 4→5 (가격표 레일 캔버스 1) → 5→4 (−1: MGD-ESCALATOR-TWIN-001 A안 — mountEscalatorsGLB 의 손잡이 빛줄기 캔버스 텍스처 제거)
   //   · game.js Mesh 45→46 · CanvasTexture 0→1 (든 박스 흰 라벨 ×N)
   //   · game.js CanvasTexture 1→2 (MGD-QA-035 저사양 검은 환경맵 원본 equirect 캔버스 1개 — PMREM 베이크 직후 dispose, 상주 텍스처 아님)
+  //   · store.js CanvasTexture 4→5 (MGD-PRICETAG-001 2027-01-02 — 매대 ESL 상품별 카드 캔버스 1장: eslCard · Mesh 추가 0: plane()/addBox() 헬퍼 재사용)
   assert.equal(cnt(floorsSrc, /new THREE\.InstancedMesh\(/g), 11);
   assert.equal(cnt(floorsSrc, /new THREE\.PointLight\(/g), 10);
   assert.equal(cnt(floorsSrc, /new THREE\.Mesh\(/g), 171);
@@ -131,6 +132,6 @@ test('T7. 구조 불변(±0) — 지오메트리·InstancedMesh·조명 개체 �
   assert.equal(cnt(gameSrc, /new THREE\.Mesh\(/g), 46);
   // 텍스처 생성 호출 수 — B1 직접 채우기 가격표 레일(store) · 든 박스 라벨(game) 각 +1
   assert.equal(cnt(floorsSrc, /new THREE\.CanvasTexture\(/g), 3);
-  assert.equal(cnt(storeSrc, /new THREE\.CanvasTexture\(/g), 4);
+  assert.equal(cnt(storeSrc, /new THREE\.CanvasTexture\(/g), 5);
   assert.equal(cnt(gameSrc, /new THREE\.CanvasTexture\(/g), 2);
 });
